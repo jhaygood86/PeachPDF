@@ -318,7 +318,7 @@ public class ParsingAndSerializationTests
     {
         var log = await LogAsync("""
             var t = document.getElementById('t');
-            t.innerHTML = '<math><mfrac id="f"></mfrac><mrow id="r"></mrow></math>';
+            t.innerHTML = '<math><mfrac id="f" style="padding: 0"></mfrac><mrow id="r"></mrow></math>';
             ['f', 'r'].forEach(function (id) {
                 var element = document.getElementById(id);
                 element.insertAdjacentHTML('beforeend', '<mspace width="10px" height="5px" depth="5px"/>');
@@ -343,6 +343,7 @@ public class ParsingAndSerializationTests
             document.body.appendChild(container);
             var math = document.createElementNS(ns, 'math');
             var element = document.createElementNS(ns, 'mfrac');
+            element.setAttribute('style', 'padding: 0');
             var reference = document.createElementNS(ns, 'mrow');
             math.appendChild(element);
             math.appendChild(reference);

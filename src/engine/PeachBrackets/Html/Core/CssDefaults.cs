@@ -111,6 +111,7 @@ namespace PeachBrackets.Html
             mi              { text-transform: math-auto }
             mtd             { padding: 0.5ex 0.4em; text-align: center }
             merror          { border: 1px solid red; background-color: lightyellow }
+            math            { font-family: math }
             mfrac           { padding-inline-start: 1px; padding-inline-end: 1px }
             math[displaystyle="true" i]  { math-style: normal }
             math[displaystyle="false" i] { math-style: compact }

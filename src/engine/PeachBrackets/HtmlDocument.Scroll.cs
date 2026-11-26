@@ -206,6 +206,10 @@ public sealed partial class HtmlDocument
             return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Math.Round(px, 4):0.####}px");
         }
 
+        // The font-family list as it was declared (or inherited), not the face the engine ended up drawing with.
+        if (property.Equals("font-family", StringComparison.OrdinalIgnoreCase) && (box.FontFamilyList ?? box.FontFamily) is { Length: > 0 } declaredFamily)
+            return declaredFamily;
+
         if (property.Equals("font-size", StringComparison.OrdinalIgnoreCase))
         {
             return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{ComputedFontSizePx(box):0.####}px");
