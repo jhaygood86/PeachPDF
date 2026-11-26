@@ -216,4 +216,18 @@ public class ParsingAndSerializationTests
 
         Assert.Equal(["rgb(0, 255, 0)|rgb(255, 0, 0)|30px", "rgb(0, 0, 0)|rgba(0, 0, 0, 0)|true", "rtl|ltr"], log);
     }
+
+    [Fact]
+    public async Task MathMLElements_TakeTheirCssWidthHeightMinAndMax()
+    {
+        var log = await LogAsync("""
+            var t = document.getElementById('t');
+            t.innerHTML = '<math><mspace id="a" width="10px" height="10px" style="width: 50px; height: 40px"/><mspace id="b" width="10px" height="10px" style="width: 2px; height: 1px"/>'
+                + '<mspace id="c" width="30px" height="10px" style="max-width: 20px; min-height: 25px"/><mspace id="d" width="10px" height="10px" style="box-sizing: border-box; width: 30px; padding: 5px"/></math>';
+            var r = ['a', 'b', 'c', 'd'].map(id => document.getElementById(id).getBoundingClientRect());
+            Log.info(r.map(b => Math.round(b.width) + 'x' + Math.round(b.height)).join(' '));
+            """);
+
+        Assert.Equal(["50x40 2x1 20x25 30x20"], log);
+    }
 }

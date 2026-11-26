@@ -80,24 +80,44 @@ namespace PeachBrackets.MathML
         static MathBox WithBoxModel(MathBox content, MathNode node, Html.Dom.CssBox element)
         {
             // The box's own lengths are in layout units, which is what a MathBox is measured in (see MathMetrics: points times the canvas's pixels per point).
+            var unitsPerPoint = element.HtmlContainer?.RenderContext?.LayoutUnitsPerPoint ?? 1.0;
             var marginTop = element.ActualMarginTop;
             var marginRight = element.ActualMarginRight;
             var marginBottom = element.ActualMarginBottom;
             var marginLeft = element.ActualMarginLeft;
-            var top = marginTop + element.ActualBorderTopWidth + element.ActualPaddingTop;
-            var right = marginRight + element.ActualBorderRightWidth + element.ActualPaddingRight;
-            var bottom = marginBottom + element.ActualBorderBottomWidth + element.ActualPaddingBottom;
-            var left = marginLeft + element.ActualBorderLeftWidth + element.ActualPaddingLeft;
-            if (top == 0 && right == 0 && bottom == 0 && left == 0)
+            var insetTop = element.ActualBorderTopWidth + element.ActualPaddingTop;
+            var insetRight = element.ActualBorderRightWidth + element.ActualPaddingRight;
+            var insetBottom = element.ActualBorderBottomWidth + element.ActualPaddingBottom;
+            var insetLeft = element.ActualBorderLeftWidth + element.ActualPaddingLeft;
+
+            // The border box the element asked for: width and height (box-sizing says what they measure), then min and max, each over what its content
+            // laid out; a percentage or auto asks for nothing. The content sits at the start of it, whatever the size.
+            double? Declared(string? css, double included) =>
+                css is { Length: > 0 } && Html.Dom.CssLayoutEngine.TryResolveLength(new Html.Dom.CssLength(css), element, unitsPerPoint, out var units) ? units + included : null;
+
+            var includedWidth = element.ActualBoxSizeIncludedWidth;
+            var includedHeight = element.ActualBoxSizeIncludedHeight;
+            var width = Declared(element.Width, includedWidth) ?? content.InlineSize + insetLeft + insetRight;
+            var height = Declared(element.Height, includedHeight) ?? content.Ascent + content.Descent + insetTop + insetBottom;
+            if (Declared(element.MaxWidth, includedWidth) is { } maxWidth) width = Math.Min(width, maxWidth);
+            if (Declared(element.MinWidth, includedWidth) is { } minWidth) width = Math.Max(width, minWidth);
+            if (Declared(element.MaxHeight, includedHeight) is { } maxHeight) height = Math.Min(height, maxHeight);
+            if (Declared(element.MinHeight, includedHeight) is { } minHeight) height = Math.Max(height, minHeight);
+
+            var natural = content.Ascent + content.Descent + insetTop + insetBottom;
+            if (marginTop == 0 && marginRight == 0 && marginBottom == 0 && marginLeft == 0 && insetTop == 0 && insetRight == 0 && insetBottom == 0 && insetLeft == 0
+                && width == content.InlineSize && height == natural)
                 return content;
 
+            // The baseline stays where the content has it from the top, or at the bottom of a box too short to hold it.
+            var ascent = Math.Min(content.Ascent + insetTop, height);
             return new MathBox
             {
-                InlineSize = content.InlineSize + left + right,
-                Ascent = content.Ascent + top,
-                Descent = content.Descent + bottom,
+                InlineSize = width + marginLeft + marginRight,
+                Ascent = ascent + marginTop,
+                Descent = height - ascent + marginBottom,
                 ItalicCorrection = content.ItalicCorrection,
-                Children = [new MathPositionedBox(content, left, 0)],
+                Children = [new MathPositionedBox(content, marginLeft + insetLeft, 0)],
                 PaintColor = node.PaintColor,
                 Node = node,
                 Margin = (marginTop, marginRight, marginBottom, marginLeft),
