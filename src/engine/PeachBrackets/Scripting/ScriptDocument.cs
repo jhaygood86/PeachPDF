@@ -132,7 +132,23 @@ public sealed class ScriptDocument
         return node;
     }
 
-    internal Func<string, ValueTask<HtmlDocument>>? Probe { get; set; }
+    internal Func<string, int, ValueTask<HtmlDocument>>? Probe { get; set; }
+
+    private ScriptNode? _focused;
+
+    /// <summary>The element a script gave the focus, which matches <c>:focus</c> in the style the script reads; null when none has it.</summary>
+    public ScriptNode? FocusedElement
+    {
+        get => _focused;
+        set
+        {
+            if (ReferenceEquals(_focused, value))
+                return;
+
+            _focused = value;
+            _probeVersion = -1;
+        }
+    }
 
     private HtmlDocument? _probe;
     private int _probeVersion = -1;
@@ -151,7 +167,7 @@ public sealed class ScriptDocument
             {
                 // The scripts run inside a load that is already asynchronous; the probe's own load is of an in-memory string.
                 var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
-                _probe = Probe(Serialize()).AsTask().GetAwaiter().GetResult();
+                _probe = Probe(Serialize(), _focused is { IsConnected: true } focused ? OrdinalOf(focused) : -1).AsTask().GetAwaiter().GetResult();
                 EngineWorkBytes += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
             }
             catch (HtmlRenderException)

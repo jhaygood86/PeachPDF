@@ -14,7 +14,7 @@ internal static class PopoverScripts
     /// and the <c>blur</c>/<c>focusout</c>/<c>focus</c>/<c>focusin</c> events.
     /// </summary>
     public const string Focus = """
-        (function (global) {
+        (function (global, native) {
             "use strict";
             var HTMLElementPrototype = global.HTMLElement.prototype, doc = global.document, focused = null;
             function disabledControl(element) {
@@ -59,12 +59,14 @@ internal static class PopoverScripts
                 var old = current();
                 if (old === this) return;
                 focused = this;
+                native.setFocused(this);
                 if (old) { fire(old, "blur", this, false); fire(old, "focusout", this, true); }
                 if (focused === this) { fire(this, "focus", old, false); fire(this, "focusin", old, true); }
             }, writable: true, configurable: true, enumerable: true });
             Object.defineProperty(HTMLElementPrototype, "blur", { value: function blur() {
                 if (current() !== this) return;
                 focused = null;
+                native.setFocused(null);
                 fire(this, "blur", null, false); fire(this, "focusout", null, true);
             }, writable: true, configurable: true, enumerable: true });
             Object.defineProperty(Object.getPrototypeOf(doc), "activeElement", { get: function () { return current() || this.body; }, enumerable: true, configurable: true });

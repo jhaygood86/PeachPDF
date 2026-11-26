@@ -138,11 +138,15 @@ public sealed partial class HtmlDocument : IDisposable
             {
                 // What a script's layout reads are answered from: the document as it is then, loaded and laid out once more without the scripts.
                 var probeOptions = options.CloneWithoutScripts();
-                container.ScriptProbe = async markup =>
+                container.ScriptProbe = async (markup, focusedOrdinal) =>
                 {
                     var probe = await LoadAsync(markup, renderContext, probeOptions);
                     using var canvas = canvasFactory();
                     await probe.LayoutAsync(canvas);
+
+                    // The element a script gave the focus matches :focus in the style a script reads.
+                    if (focusedOrdinal >= 0)
+                        await probe.ApplyProbeFocusAsync(focusedOrdinal, canvas);
                     return probe;
                 };
             }
@@ -1650,6 +1654,10 @@ public sealed partial class HtmlDocument : IDisposable
         return ApplyStateAsync([], false, _focused, _focusVisible, measuringCanvas);
     }
 
+    // Gives the probe the focus a script gave an element, so the style a script reads has :focus applied.
+    internal ValueTask<UpdateResult> ApplyProbeFocusAsync(int ordinal, Canvas measuringCanvas) =>
+        ApplyStateAsync(_pointerChain, _pressed, ordinal, false, measuringCanvas, reloadInFull: true);
+
     /// <summary>
     /// Moves focus to an element (<c>null</c> takes it away), so the rules that use <c>:focus</c>, <c>:focus-visible</c> and <c>:focus-within</c>
     /// apply. See <see cref="SetPointerStateAsync"/> for what that costs and returns.
@@ -1734,7 +1742,7 @@ public sealed partial class HtmlDocument : IDisposable
         return chain;
     }
 
-    private async ValueTask<UpdateResult> ApplyStateAsync(HashSet<int> pointerChain, bool pressed, int focused, bool focusVisible, Canvas measuringCanvas)
+    private async ValueTask<UpdateResult> ApplyStateAsync(HashSet<int> pointerChain, bool pressed, int focused, bool focusVisible, Canvas measuringCanvas, bool reloadInFull = false)
     {
         ThrowIfDisposed();
         var focusWithin = new HashSet<int>();
@@ -1777,7 +1785,7 @@ public sealed partial class HtmlDocument : IDisposable
             return new UpdateResult(true, null, []);
 
         // A form change waiting for its restyle is not in the tags the cascade would read until the source is loaded again.
-        if (_options.IncrementalRestyle && !FullRestyleForced && _restyleOrdinals.Count == 0 && _container.FragmentTree is { } tree)
+        if (!reloadInFull && _options.IncrementalRestyle && !FullRestyleForced && _restyleOrdinals.Count == 0 && _container.FragmentTree is { } tree)
         {
             // The attempt restyles boxes in place before it finds out it cannot keep the change (a property that moves something), which is then loaded again:
             // what the elements looked like is taken before, for the transitions that load starts.

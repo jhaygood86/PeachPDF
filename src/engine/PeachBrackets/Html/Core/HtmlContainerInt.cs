@@ -1592,7 +1592,7 @@ namespace PeachBrackets.Html
         }
 
         /// <summary>Loads and lays out a copy of the document as it is, for the layout a script reads; null when the host gave no way to measure.</summary>
-        internal Func<string, ValueTask<HtmlDocument>>? ScriptProbe { get; set; }
+        internal Func<string, int, ValueTask<HtmlDocument>>? ScriptProbe { get; set; }
 
         /// <summary>The host that runs the document's scripts, or null when scripting is off.</summary>
         internal IScriptHost? ScriptHost { get; set; }

@@ -13,7 +13,13 @@ internal sealed partial class ScriptRuntime
             Sn(Js.Arg(args, 0)).IsPopoverOpen = Jint.Runtime.TypeConverter.ToBoolean(Js.Arg(args, 1));
             return JsValue.Undefined;
         });
-        Engine.Invoke(Engine.Evaluate(PopoverScripts.Focus), JsValue.Undefined, [Engine.Global]);
+        // The element that has the focus matches :focus in the style a script reads.
+        Js.Method(Engine, native, "setFocused", 1, (_, args) =>
+        {
+            Document.FocusedElement = Js.Arg(args, 0) is JsNull or JsUndefined ? null : Sn(Js.Arg(args, 0));
+            return JsValue.Undefined;
+        });
+        Engine.Invoke(Engine.Evaluate(PopoverScripts.Focus), JsValue.Undefined, [Engine.Global, native]);
         Engine.Invoke(Engine.Evaluate(FormScripts.Source), JsValue.Undefined, [native, Engine.Global]);
         Js.Method(Engine, native, "fire", 4, (_, args) =>
         {
