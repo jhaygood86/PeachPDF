@@ -565,15 +565,19 @@ namespace PeachBrackets.MathML
         static int SpanOf(string? text, int min, int max, int fallback) =>
             text is not null && int.TryParse(text.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var value) ? Math.Clamp(value, min, max) : fallback;
 
+        // An mspace length: a percentage refers to nothing here, so it is the same as none.
+        static MathLength SpaceLength(string? text) =>
+            MathAttributeParser.TryParseLength(text) is { Unit: not MathLengthUnit.Percent } length ? length : MathLength.Zero;
+
         static MathNode BuildSpace(IMathSourceNode node, MathBuildContext context) => new MathSpaceNode
         {
             DisplayStyle = context.DisplayStyle,
             ScriptLevel = context.ScriptLevel,
             PaintColor = ResolveColor(node, context),
             FontSizePt = context.FontSizePt,
-            Width = MathAttributeParser.TryParseLength(node.GetAttribute("width")) ?? MathLength.Zero,
-            Height = MathAttributeParser.TryParseLength(node.GetAttribute("height")) ?? MathLength.Zero,
-            Depth = MathAttributeParser.TryParseLength(node.GetAttribute("depth")) ?? MathLength.Zero,
+            Width = SpaceLength(node.GetAttribute("width")),
+            Height = SpaceLength(node.GetAttribute("height")),
+            Depth = SpaceLength(node.GetAttribute("depth")),
         };
 
         static MathNode BuildPhantom(IMathSourceNode node, MathBuildContext context) => new MathPhantomNode

@@ -229,7 +229,7 @@ namespace PeachBrackets.Html.Dom
 
             // The root-relative units (rem/rex/rch/...) are the HTML root element's, found from this box; its size is in true points.
             _document.RootFonts = DerivedStyle;
-            _document.RightToLeft |= Direction.Value == DirectionMode.Rtl;
+            _document.RightToLeft = Direction.Value == DirectionMode.Rtl;
             _document.RootFontSizePt = GetRemHeight();
             _layout = MathLayoutEngine.Layout(_document, g);
 

@@ -112,6 +112,8 @@ namespace PeachBrackets.Html
             mtd             { padding: 0.5ex 0.4em; text-align: center }
             merror          { border: 1px solid red; background-color: lightyellow }
             mfrac           { padding-inline-start: 1px; padding-inline-end: 1px }
+            math[displaystyle="true" i]  { math-style: normal }
+            math[displaystyle="false" i] { math-style: compact }
             /* MathML Core 3.1.3: a formula is laid out in the horizontal-tb writing mode whatever its elements ask for, and its elements do not float. */
             math, math *    { writing-mode: horizontal-tb !important }
             math *          { float: none !important }
