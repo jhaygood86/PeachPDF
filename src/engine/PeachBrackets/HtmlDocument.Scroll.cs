@@ -345,7 +345,8 @@ public sealed partial class HtmlDocument
                     "munderover" => (index == 1 && Accent("accentunder")) || (index == 2 && Accent("accent")),
                     _ => false,
                 };
-                if (!isAccent)
+                // The placeholders of mmultiscripts (none, mprescripts) are not scripts and keep the level of their parent.
+                if (!isAccent && !(parentName == "mmultiscripts" && name is "none" or "mprescripts"))
                     inherited++;
             }
         }

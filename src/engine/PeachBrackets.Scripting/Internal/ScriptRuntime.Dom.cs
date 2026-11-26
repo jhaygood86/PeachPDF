@@ -347,8 +347,8 @@ internal sealed partial class ScriptRuntime
         InstallParentOperations(p);
 
         Js.Accessor(Engine, p, "tagName", self => Js.Str(QualifiedName(Node(self))));
-        Js.Accessor(Engine, p, "localName", self => Js.Str(Node(self).NamespaceInfo?.LocalName ?? (Sn(self).OwnerDocument.IsHtml ? Sn(self).TagName!.ToLowerInvariant() : Sn(self).TagName)));
-        Js.Accessor(Engine, p, "namespaceURI", self => Js.Str(Node(self).NamespaceInfo is { } ns ? ns.Namespace : HtmlNamespace));
+        Js.Accessor(Engine, p, "localName", self => Js.Str(Node(self).NamespaceInfo?.LocalName ?? (Sn(self).OwnerDocument.IsHtml && Sn(self).ForeignNamespace is null ? Sn(self).TagName!.ToLowerInvariant() : Sn(self).TagName)));
+        Js.Accessor(Engine, p, "namespaceURI", self => Js.Str(Node(self).NamespaceInfo is { } ns ? ns.Namespace : Sn(self).ForeignNamespace ?? HtmlNamespace));
         Js.Accessor(Engine, p, "prefix", self => Js.Str(Node(self).NamespaceInfo?.Prefix));
         Js.Accessor(Engine, p, "id", self => Js.Str(Sn(self).Id), (self, value) => Sn(self).SetAttribute("id", Js.AsText(value)));
         Js.Accessor(Engine, p, "className", self => Js.Str(Sn(self).GetAttribute("class") ?? string.Empty),

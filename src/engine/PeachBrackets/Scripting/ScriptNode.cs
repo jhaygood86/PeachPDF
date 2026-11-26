@@ -95,6 +95,36 @@ public sealed class ScriptNode
     /// <summary>The element's name as the document spells it (<c>div</c>, <c>td</c>, <c>linearGradient</c>), or null for a node that is not an element.</summary>
     public string? TagName => Box.HtmlTag?.Name;
 
+    /// <summary>The namespace of an element the parser made inside <c>math</c> or <c>svg</c> (foreign content): the MathML or SVG one. Null for an element in the HTML namespace.</summary>
+    public string? ForeignNamespace
+    {
+        get
+        {
+            if (Kind != ScriptNodeKind.Element || Box.HtmlTag is not { } tag)
+                return null;
+
+            if (tag.Name.Equals("math", StringComparison.OrdinalIgnoreCase) && (Box.IsWithinForeignContent || Box is CssBoxMath))
+                return "http://www.w3.org/1998/Math/MathML";
+            if (tag.Name.Equals("svg", StringComparison.OrdinalIgnoreCase) && Box.IsWithinForeignContent)
+                return "http://www.w3.org/2000/svg";
+            if (!Box.IsWithinForeignContent)
+                return null;
+
+            for (var ancestor = Box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
+            {
+                var name = ancestor.HtmlTag?.Name;
+                if (name is null)
+                    continue;
+                if (name.Equals("math", StringComparison.OrdinalIgnoreCase))
+                    return "http://www.w3.org/1998/Math/MathML";
+                if (name.Equals("svg", StringComparison.OrdinalIgnoreCase))
+                    return "http://www.w3.org/2000/svg";
+            }
+
+            return null;
+        }
+    }
+
     /// <summary>The text of a text node, or null for any other node. Setting it changes the node's text.</summary>
     public string? Data
     {

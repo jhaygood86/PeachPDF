@@ -604,7 +604,7 @@ internal sealed partial class ScriptRuntime
         return text.Length == 0 ? null : text;
     }
 
-    private string? ElementNamespaceOf(NodeObject element) => element.NamespaceInfo is { } info ? info.Namespace : HtmlNamespace;
+    private string? ElementNamespaceOf(NodeObject element) => element.NamespaceInfo is { } info ? info.Namespace : element.Node.ForeignNamespace ?? HtmlNamespace;
 
     private string? LocateNamespace(JsValue self, string? prefix)
     {

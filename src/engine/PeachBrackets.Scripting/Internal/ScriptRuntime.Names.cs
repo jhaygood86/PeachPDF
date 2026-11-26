@@ -88,7 +88,7 @@ internal sealed partial class ScriptRuntime
     {
         var html = node.Node.OwnerDocument.IsHtml;
         if (node.NamespaceInfo is not { } info)
-            return html ? node.Node.TagName!.ToUpperInvariant() : node.Node.TagName!;
+            return html && node.Node.ForeignNamespace is null ? node.Node.TagName!.ToUpperInvariant() : node.Node.TagName!;
 
         var name = info.Prefix is null ? info.LocalName : info.Prefix + ":" + info.LocalName;
         return info.Namespace == HtmlNamespace && html ? name.ToUpperInvariant() : name;

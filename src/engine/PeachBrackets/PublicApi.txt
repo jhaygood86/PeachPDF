@@ -988,6 +988,7 @@ PeachBrackets.ScriptHosting.ScriptNode : sealed class
   property ScriptNode PreviousSibling { get; }
   property ScriptNodeKind Kind { get; }
   property String Data { get; set; }
+  property String ForeignNamespace { get; }
   property String Id { get; }
   property String InnerHtml { get; set; }
   property String Name { get; }
