@@ -188,7 +188,9 @@ internal sealed class StyleObject : ObjectInstance
         return name.StartsWith("webkit-", StringComparison.Ordinal) || name.StartsWith("moz-", StringComparison.Ordinal) || name.StartsWith("ms-", StringComparison.Ordinal) ? "-" + name : name;
     }
 
-    private static bool LooksLikeProperty(string key) => key.Length > 0 && char.IsLetter(key[0]) && !key.Contains('-') || key.StartsWith('-');
+    // A camel-case name, or a CSS name as written (every lower-case letter, digit or hyphen: style["writing-mode"]).
+    private static bool LooksLikeProperty(string key) =>
+        key.Length > 0 && char.IsLetter(key[0]) && (!key.Contains('-') || System.Linq.Enumerable.All(key, c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-')) || key.StartsWith('-');
 
     public override JsValue Get(JsValue property, JsValue receiver)
     {

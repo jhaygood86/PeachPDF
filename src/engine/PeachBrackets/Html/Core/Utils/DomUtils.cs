@@ -1466,7 +1466,8 @@ namespace PeachBrackets.Html.Utils
 
             if (asked == Containment.None) return Containment.None;
 
-            if (box.IsInline && !IsAtomicInline(box)) return Containment.None;
+            // The elements of a formula are laid out in it as atomic boxes, whatever their display says (MathML Core: they are display: math).
+            if (box.IsInline && !IsAtomicInline(box) && !PeachBrackets.Html.Dom.CssBoxMath.IsInFormula(box)) return Containment.None;
 
             var display = box.DerivedStyle.ActualDisplay;
 

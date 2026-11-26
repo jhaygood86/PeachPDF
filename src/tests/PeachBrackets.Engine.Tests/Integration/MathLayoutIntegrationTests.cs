@@ -698,5 +698,45 @@ namespace PeachBrackets.Engine.Tests.Integration
             var own = await LayoutMath("<math><mrow><mn style=\"font-family: monospace\">0000</mn></mrow></math>");
             Assert.NotEqual(inherited.InlineSize, own.InlineSize, 3);
         }
+    
+
+        [Fact]
+        public async Task ARightToLeftFormula_SetsItsPartsFromTheRight()
+        {
+            var ltr = await LayoutMath("<math><mrow><mi>x</mi><mo>+</mo><mn>12</mn></mrow></math>");
+            var rtl = await LayoutMath("<math dir=\"rtl\"><mrow><mi>x</mi><mo>+</mo><mn>12</mn></mrow></math>");
+            Assert.Equal(ltr.InlineSize, rtl.InlineSize, 3);
+
+            static double[] Xs(MathBox box) => [.. Flatten(box).Where(b => b.PaintKind == MathPaintKind.Text).Select(b => b.X)];
+            static IEnumerable<(MathBox Box, double X, MathPaintKind PaintKind)> Flatten(MathBox box, double x = 0)
+            {
+                foreach (var c in box.Children)
+                {
+                    foreach (var inner in Flatten(c.Box, x + c.X))
+                        yield return inner;
+                }
+
+                yield return (box, x, box.PaintKind);
+            }
+
+            // The text the formula starts with is at the left in one and the right in the other.
+            Assert.True(Xs(ltr).First() < Xs(ltr).Last(), string.Join(",", Xs(ltr)));
+            Assert.True(Xs(rtl).First() > Xs(rtl).Last(), string.Join(",", Xs(rtl)));
+        }
+
+        [Fact]
+        public async Task AnElementThatIsOnlyWhatItHolds_TakesABoxOfItsOwnWhenItAsksForOne()
+        {
+            var plain = await LayoutMath("<math><maction actiontype=\"statusline\"><mn>0000</mn></maction></math>");
+            var padded = await LayoutMath("<math><maction actiontype=\"statusline\" style=\"padding-left: 30pt; margin-right: 10pt\"><mn>0000</mn></maction></math>");
+            Assert.Equal(plain.InlineSize + 40, padded.InlineSize, 2);
+        }
+
+        [Fact]
+        public async Task SizeContainment_MakesAnElementTheSizeItAsksFor_NotTheSizeOfItsContent()
+        {
+            var contained = await LayoutMath("<math><mrow style=\"contain: size; contain-intrinsic-inline-size: 60pt\"><mn>0000000000</mn></mrow></math>");
+            Assert.Equal(60, contained.InlineSize, 2);
+        }
     }
 }

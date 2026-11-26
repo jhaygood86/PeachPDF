@@ -31,6 +31,9 @@ namespace PeachBrackets.MathML
         /// <summary>What 1rem is, in points.</summary>
         public double RootSizePt { get; }
 
+        /// <summary>Whether the formula is set right to left where no element of it says otherwise.</summary>
+        public bool RightToLeft { get; init; }
+
         public MathMetrics(MathTable? mathTable, double unitsPerEm, double pixelsPerPoint,
             Func<double, Font> resolveFont, Canvas graphics,
             IFontMetricSource? rootFonts = null, double rootSizePt = 0)
@@ -48,7 +51,7 @@ namespace PeachBrackets.MathML
         public MathMetrics ForFont(Func<double, Font> resolveFont, double referenceSizePt)
         {
             var font = resolveFont(Math.Max(referenceSizePt, 1));
-            return new MathMetrics(font.HasMathTable ? font.MathTable : null, font.FontUnitsPerEm > 0 ? font.FontUnitsPerEm : 1000, PixelsPerPoint, resolveFont, Graphics, RootFonts, RootSizePt);
+            return new MathMetrics(font.HasMathTable ? font.MathTable : null, font.FontUnitsPerEm > 0 ? font.FontUnitsPerEm : 1000, PixelsPerPoint, resolveFont, Graphics, RootFonts, RootSizePt) { RightToLeft = RightToLeft };
         }
 
         double Scale(double designUnits, double sizePt) => designUnits * sizePt / UnitsPerEm * PixelsPerPoint;

@@ -44,7 +44,10 @@ namespace PeachBrackets.MathML
                 document.ResolveFont,
                 g,
                 document.RootFonts,
-                document.RootFontSizePt ?? document.Root.FontSizePt);
+                document.RootFontSizePt ?? document.Root.FontSizePt)
+            {
+                RightToLeft = document.RightToLeft,
+            };
 
             var root = LayoutNode(document.Root, metrics, null, isRoot: true);
 
@@ -82,6 +85,41 @@ namespace PeachBrackets.MathML
             return Math.Max(node.FontSizePt * ratio, 1);
         }
 
+        // Whether the node is set right to left: its element's direction, or the nearest enclosing element's.
+        static bool IsRightToLeft(MathNode node, MathMetrics metrics)
+        {
+            for (var n = node; n is not null; n = n.Parent)
+            {
+                if (n.Origin is { } origin)
+                    return origin.Direction.Value == PeachBrackets.Css.DirectionMode.Rtl;
+            }
+
+            return metrics.RightToLeft;
+        }
+
+        // The box with what it holds reflected across its middle: each part stays the same, and takes the place its mirror image had.
+        static MathBox Mirrored(MathBox box) => new()
+        {
+            InlineSize = box.InlineSize,
+            Ascent = box.Ascent,
+            Descent = box.Descent,
+            ItalicCorrection = box.ItalicCorrection,
+            Children = [.. box.Children.Select(c => c with { X = box.InlineSize - c.X - c.Box.InlineSize })],
+            Node = box.Node,
+            Invisible = box.Invisible,
+            Hidden = box.Hidden,
+            Margin = box.Margin,
+            PaintKind = box.PaintKind,
+            Text = box.Text,
+            Font = box.Font,
+            RuleX = box.PaintKind == MathPaintKind.Rule ? box.InlineSize - box.RuleX - box.RuleWidth : box.RuleX,
+            RuleY = box.RuleY,
+            RuleWidth = box.RuleWidth,
+            RuleHeight = box.RuleHeight,
+            Glyphs = box.Glyphs,
+            PaintColor = box.PaintColor,
+        };
+
         static MathBox LayoutNode(MathNode node, MathMetrics metrics, StretchConstraint? constraint = null, bool isRoot = false)
         {
             if (node.FontResolver is { } ownFont)
@@ -89,7 +127,12 @@ namespace PeachBrackets.MathML
 
             var box = LayoutNodeCore(node, metrics, constraint, isRoot);
             if (box.Node is null)
+            {
+                // Laid out as it reads from the left; in a right-to-left formula what it holds is set from the right, so the parts trade places.
+                if (box.Children.Count > 0 && IsRightToLeft(node, metrics))
+                    box = Mirrored(box);
                 box.Node = node;
+            }
             else if (!ReferenceEquals(box.Node, node))
             {
                 // The box is another node's (merror and menclose lay out as what they hold): this node's element is that box too.
@@ -103,14 +146,14 @@ namespace PeachBrackets.MathML
             if (node.Origin is { } styled && styled.Visibility.Value != PeachBrackets.Css.Visibility.Visible)
                 box.Hidden = true;
 
-            return node.Origin is { } element ? WithBoxModel(box, node, element) : box;
+            return node.Origin is { } element ? WithBoxModel(box, node, element, metrics) : box;
         }
 
         /// <summary>
         /// Puts an element's own margin, border and padding around what it laid out (MathML Core: every element is a CSS box). The wrapper shares the content's
         /// baseline, so what is inside does not move relative to it; the element's rectangle is the wrapper less its margin.
         /// </summary>
-        static MathBox WithBoxModel(MathBox content, MathNode node, Html.Dom.CssBox element)
+        static MathBox WithBoxModel(MathBox content, MathNode node, Html.Dom.CssBox element, MathMetrics metrics)
         {
             // The box's own lengths are in layout units, which is what a MathBox is measured in (see MathMetrics: points times the canvas's pixels per point).
             var unitsPerPoint = element.HtmlContainer?.RenderContext?.LayoutUnitsPerPoint ?? 1.0;
@@ -130,8 +173,11 @@ namespace PeachBrackets.MathML
 
             var includedWidth = element.ActualBoxSizeIncludedWidth;
             var includedHeight = element.ActualBoxSizeIncludedHeight;
-            var width = Declared(element.Width, includedWidth) ?? content.InlineSize + insetLeft + insetRight;
-            var height = Declared(element.Height, includedHeight) ?? content.Ascent + content.Descent + insetTop + insetBottom;
+            // Size containment (css-contain-2 3.1) makes what the content holds count for nothing in an axis: its size is the contain-intrinsic size, or none.
+            var containedWidth = element.AppliesSizeContainmentInAxis(widthAxis: true) ? element.ContainIntrinsicLength(widthAxis: true) ?? 0 : (double?)null;
+            var containedHeight = element.AppliesSizeContainmentInAxis(widthAxis: false) ? element.ContainIntrinsicLength(widthAxis: false) ?? 0 : (double?)null;
+            var width = Declared(element.Width, includedWidth) ?? (containedWidth ?? content.InlineSize) + insetLeft + insetRight;
+            var height = Declared(element.Height, includedHeight) ?? (containedHeight ?? content.Ascent + content.Descent) + insetTop + insetBottom;
             if (Declared(element.MaxWidth, includedWidth) is { } maxWidth) width = Math.Min(width, maxWidth);
             if (Declared(element.MinWidth, includedWidth) is { } minWidth) width = Math.Max(width, minWidth);
             if (Declared(element.MaxHeight, includedHeight) is { } maxHeight) height = Math.Min(height, maxHeight);
@@ -150,7 +196,7 @@ namespace PeachBrackets.MathML
                 Ascent = ascent + marginTop,
                 Descent = height - ascent + marginBottom,
                 ItalicCorrection = content.ItalicCorrection,
-                Children = [new MathPositionedBox(content, marginLeft + insetLeft, 0)],
+                Children = [new MathPositionedBox(content, IsRightToLeft(node, metrics) ? marginLeft + width - insetRight - content.InlineSize : marginLeft + insetLeft, 0)],
                 PaintColor = node.PaintColor,
                 Node = node,
                 Margin = (marginTop, marginRight, marginBottom, marginLeft),

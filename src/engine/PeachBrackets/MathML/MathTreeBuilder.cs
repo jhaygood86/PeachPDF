@@ -52,7 +52,13 @@ namespace PeachBrackets.MathML
             var root = BuildRowOrSingle([.. mathRoot.Children], context);
             MathOperators.AssignParents(root);
 
-            return new MathDocument { Root = root, Display = display, ResolveFont = mathRoot.GetFontAtSize };
+            return new MathDocument
+            {
+                Root = root,
+                Display = display,
+                ResolveFont = mathRoot.GetFontAtSize,
+                RightToLeft = string.Equals(mathRoot.GetAttribute("dir")?.Trim(), "rtl", StringComparison.OrdinalIgnoreCase),
+            };
         }
 
         /// <summary>Applies <c>displaystyle</c>/<c>scriptlevel</c>/<c>mathsize</c> overrides carried by
@@ -173,10 +179,38 @@ namespace PeachBrackets.MathML
                 if (built.Origin is null)
                     built.Origin = origin;
                 else if (!ReferenceEquals(built.Origin, origin))
+                {
+                    // An element that is only what it holds (maction, semantics, a lone mstyle) has the box its content has - until it has a box of its own to ask for.
+                    if (HasBoxOfItsOwn(origin))
+                    {
+                        return new MathRowNode
+                        {
+                            DisplayStyle = built.DisplayStyle,
+                            ScriptLevel = built.ScriptLevel,
+                            PaintColor = built.PaintColor,
+                            FontSizePt = built.FontSizePt,
+                            Children = [built],
+                            Origin = origin,
+                        };
+                    }
+
                     (built.SharedOrigins ??= []).Add(origin);
+                }
             }
             return built;
         }
+
+        static bool IsSet(string? length) => !string.IsNullOrEmpty(length) && !length.Equals("auto", StringComparison.OrdinalIgnoreCase) && !length.Equals("none", StringComparison.OrdinalIgnoreCase);
+
+        // Whether the element asks for a box beyond its content's: a margin, border or padding, a size, or size containment.
+        static bool HasBoxOfItsOwn(PeachBrackets.Html.Dom.CssBox element) =>
+            element.ActualMarginTop != 0 || element.ActualMarginRight != 0 || element.ActualMarginBottom != 0 || element.ActualMarginLeft != 0
+            || element.ActualBorderTopWidth != 0 || element.ActualBorderRightWidth != 0 || element.ActualBorderBottomWidth != 0 || element.ActualBorderLeftWidth != 0
+            || element.ActualPaddingTop != 0 || element.ActualPaddingRight != 0 || element.ActualPaddingBottom != 0 || element.ActualPaddingLeft != 0
+            || IsSet(element.Width) || IsSet(element.Height)
+            || IsSet(element.MinWidth) || IsSet(element.MinHeight)
+            || IsSet(element.MaxWidth) || IsSet(element.MaxHeight)
+            || element.AppliesSizeContainment;
 
         static MathNode BuildRow(IMathSourceNode node, MathBuildContext context) => new MathRowNode
         {

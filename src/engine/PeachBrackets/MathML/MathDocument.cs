@@ -12,6 +12,9 @@ namespace PeachBrackets.MathML
         /// first, presentation-markup child - see <see cref="MathTreeBuilder"/>).</summary>
         public required MathNode Root { get; init; }
 
+        /// <summary>Whether the formula is set right to left where no element of it says otherwise: the direction of the <c>math</c> element.</summary>
+        public bool RightToLeft { get; set; }
+
         /// <summary>The <c>&lt;math&gt;</c> element's own <c>display</c> attribute: <c>"block"</c> or
         /// <c>"inline"</c> (the initial value, MathML Core §2.1). Read by <c>CssBoxMath</c> - a
         /// <c>display="block"</c> formula still participates in ordinary HTML inline-replaced-element

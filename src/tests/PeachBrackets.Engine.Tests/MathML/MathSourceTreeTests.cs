@@ -119,7 +119,7 @@ namespace PeachBrackets.Engine.Tests.MathML
         [InlineData("mi { counter-increment: n }")]
         [InlineData("mi { bookmark-level: 1 }")]
         [InlineData("mrow { display: inline-block }")]
-        [InlineData("mi { float: left }")]
+        [InlineData("mi { position: absolute }")]
         [InlineData("mi:not(:empty) { color: red }")]
         [InlineData("mrow > mi:first-child { color: red }")]
         [InlineData("@media print { mn { color: red } }")]
