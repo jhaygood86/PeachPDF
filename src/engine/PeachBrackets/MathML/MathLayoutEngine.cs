@@ -973,24 +973,55 @@ namespace PeachBrackets.MathML
             var ascent = baseBox.Ascent;
             var descent = baseBox.Descent;
 
+            // MathML Core 3.4.2: which parameters place a limit depends on the base, an embellished large operator, an embellished stretchy
+            // operator along the inline axis, or any other.
+            var baseCore = MathOperators.CoreOperator(uo.Base);
+            var props = baseCore is null ? default(OperatorProperties?) : MathOperators.PropertiesOf(baseCore);
+            var isLargeOp = props is { LargeOp: true };
+            var isStretchStack = props is { Stretchy: true, InlineAxis: true };
+            var accentOver = uo.AccentOverride == true;
+            var accentUnder = uo.AccentUnderOverride == true;
+
+            double overShift = 0, overExtraAscender = 0, underShift = 0, underExtraDescender = 0;
+            MathBox? overBox = null, underBox = null;
+
             if (uo.Over is { } overNode)
             {
-                var over = LayoutNode(overNode, metrics);
-                // The upper limit's baseline is at least UpperLimitBaselineRiseMin above the top of the base, and its bottom at least UpperLimitGapMin above it.
-                var rise = Math.Max(metrics.UpperLimitBaselineRiseMin(sizePt), metrics.UpperLimitGapMin(sizePt) + over.Descent);
-                children.Add(new MathPositionedBox(over, 0, -(baseBox.Ascent + rise)));
-                width = Math.Max(width, over.InlineSize);
-                ascent = baseBox.Ascent + rise + over.Ascent;
+                overBox = LayoutNode(overNode, metrics);
+                if (isLargeOp)
+                    overShift = Math.Max(metrics.UpperLimitBaselineRiseMin(sizePt), metrics.UpperLimitGapMin(sizePt) + overBox.Descent);
+                else if (isStretchStack)
+                    overShift = Math.Max(metrics.StretchStackTopShiftUp(sizePt), metrics.StretchStackGapAboveMin(sizePt) + overBox.Descent);
+                else
+                {
+                    overShift = !accentOver ? metrics.OverbarVerticalGap(sizePt)
+                        : Math.Max(0, metrics.AccentBaseHeight(sizePt) - baseBox.Ascent);
+                    overExtraAscender = metrics.OverbarExtraAscender(sizePt);
+                }
+
+                children.Add(new MathPositionedBox(overBox, 0, -(baseBox.Ascent + overShift)));
+                width = Math.Max(width, overBox.InlineSize);
+                ascent = Math.Max(baseBox.Ascent, overBox.Ascent + baseBox.Ascent + overShift + overExtraAscender);
+                descent = Math.Max(descent, overBox.Descent - overShift);
             }
 
             if (uo.Under is { } underNode)
             {
-                var under = LayoutNode(underNode, metrics);
-                // The lower limit's baseline is at least LowerLimitBaselineDropMin below the bottom of the base, and its top at least LowerLimitGapMin below it.
-                var drop = Math.Max(metrics.LowerLimitBaselineDropMin(sizePt), metrics.LowerLimitGapMin(sizePt) + under.Ascent);
-                children.Add(new MathPositionedBox(under, 0, baseBox.Descent + drop));
-                width = Math.Max(width, under.InlineSize);
-                descent = baseBox.Descent + drop + under.Descent;
+                underBox = LayoutNode(underNode, metrics);
+                if (isLargeOp)
+                    underShift = Math.Max(metrics.LowerLimitBaselineDropMin(sizePt), metrics.LowerLimitGapMin(sizePt) + underBox.Ascent);
+                else if (isStretchStack)
+                    underShift = Math.Max(metrics.StretchStackBottomShiftDown(sizePt), metrics.StretchStackGapBelowMin(sizePt) + underBox.Ascent);
+                else
+                {
+                    underShift = accentUnder ? 0 : metrics.UnderbarVerticalGap(sizePt);
+                    underExtraDescender = metrics.UnderbarExtraDescender(sizePt);
+                }
+
+                children.Add(new MathPositionedBox(underBox, 0, baseBox.Descent + underShift));
+                width = Math.Max(width, underBox.InlineSize);
+                descent = Math.Max(descent, underBox.Descent + baseBox.Descent + underShift + underExtraDescender);
+                ascent = Math.Max(ascent, underBox.Ascent - baseBox.Descent - underShift);
             }
 
             // Everything is centered on the widest of them.

@@ -79,6 +79,14 @@ namespace PeachBrackets.MathML
             displayStyle ? Val(c => c.StackTopDisplayStyleShiftUp, 0.677, sizePt) : Val(c => c.StackTopShiftUp, 0.394, sizePt);
         public double StackBottomShiftDown(double sizePt, bool displayStyle) =>
             displayStyle ? Val(c => c.StackBottomDisplayStyleShiftDown, 0.686, sizePt) : Val(c => c.StackBottomShiftDown, 0.345, sizePt);
+        public double StretchStackTopShiftUp(double sizePt) => Val(c => c.StretchStackTopShiftUp, 0.45, sizePt);
+        public double StretchStackBottomShiftDown(double sizePt) => Val(c => c.StretchStackBottomShiftDown, 0.6, sizePt);
+        public double StretchStackGapBelowMin(double sizePt) => Val(c => c.StretchStackGapBelowMin, 0.166, sizePt);
+        public double OverbarVerticalGap(double sizePt) => Val(c => c.OverbarVerticalGap, 0.111, sizePt);
+        public double OverbarExtraAscender(double sizePt) => Val(c => c.OverbarExtraAscender, 0.056, sizePt);
+        public double UnderbarVerticalGap(double sizePt) => Val(c => c.UnderbarVerticalGap, 0.111, sizePt);
+        public double UnderbarExtraDescender(double sizePt) => Val(c => c.UnderbarExtraDescender, 0.056, sizePt);
+        public double AccentBaseHeight(double sizePt) => Val(c => c.AccentBaseHeight, 0.45, sizePt);
         public double StackGapMin(double sizePt, bool displayStyle) =>
             displayStyle ? Val(c => c.StackDisplayStyleGapMin, 0.28, sizePt) : Val(c => c.StackGapMin, 0.12, sizePt);
         public double FractionNumeratorGapMin(double sizePt) => Val(c => c.FractionNumeratorGapMin, 0.04, sizePt);
