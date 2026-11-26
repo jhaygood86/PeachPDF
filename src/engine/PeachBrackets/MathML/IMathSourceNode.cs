@@ -69,6 +69,9 @@ namespace PeachBrackets.MathML
         /// <summary>The element's <c>line-height</c> in layout units when it declares one (what its <c>lh</c> lengths are), else null.</summary>
         double? DeclaredLineHeight => null;
 
+        /// <summary>Whether the element's own <c>font-size</c> was declared (so the automatic scaling by <c>math-depth</c> does not apply to it).</summary>
+        bool FontSizeDeclared => false;
+
         /// <summary>What an author's CSS <c>math-style</c> says for this element when it differs from what the element would
         /// otherwise have: true for <c>normal</c> (display style), false for <c>compact</c>, null for no change (or no CSS at all).</summary>
         bool? CssDisplayStyle => null;

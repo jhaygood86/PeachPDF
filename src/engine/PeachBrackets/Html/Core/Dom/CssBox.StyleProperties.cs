@@ -747,6 +747,7 @@ namespace PeachBrackets.Html.Dom
         /// </summary>
         internal string ResolveFontSizeValueComputation(string value)
         {
+            FontSizeDeclared = true;
             var screen = IsScreenMedia;
             var trimmed = value.Trim();
             if (CssValueParser.IsCalcFunction(value))
@@ -844,6 +845,9 @@ namespace PeachBrackets.Html.Dom
         /// absolute) rather than inherited (already absolute, or a bare number).
         /// </summary>
         internal bool LineHeightDeclared { get; set; }
+
+        /// <summary>Whether a <c>font-size</c> declaration (a rule, a <c>style</c> attribute or a presentational hint) was applied to this very box, as opposed to the size being inherited.</summary>
+        internal bool FontSizeDeclared { get; set; }
 
         /// <summary>
         /// <c>line-height</c>'s hook, run by <c>RegistryEmitter.BuildHtmlAssignment</c> against the raw authored text

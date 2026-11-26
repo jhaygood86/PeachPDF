@@ -289,7 +289,7 @@ namespace PeachBrackets.Html.Dom
                         if (box.Margin is not null && box.Children.Count == 1)
                         {
                             var content = box.Children[0];
-                            PlaceInlineChildren(element, x + content.X, rect.Item2, content.Box.InlineSize, rect.Item4);
+                            PlaceInlineChildren(element, x + content.X, baselineY + content.Y - content.Box.Ascent + rootAscent, content.Box.InlineSize, content.Box.Ascent + content.Box.Descent);
                         }
                         else
                             PlaceInlineChildren(element, rect.Item1, rect.Item2, rect.Item3, rect.Item4);

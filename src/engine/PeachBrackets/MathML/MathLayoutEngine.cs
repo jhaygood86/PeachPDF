@@ -77,6 +77,9 @@ namespace PeachBrackets.MathML
         /// TeX or any mainstream MathML implementation).</summary>
         static double EffectiveSizePt(MathNode node, MathMetrics metrics)
         {
+            if (node.ExplicitFontSize)
+                return Math.Max(node.FontSizePt, 1);
+
             var ratio = node.ScriptLevel switch
             {
                 <= 0 => 1.0,

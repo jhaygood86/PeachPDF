@@ -21,6 +21,9 @@ namespace PeachBrackets.MathML
         /// per MathML 3 §3.3.4's inheritance/override rules.</summary>
         public required bool DisplayStyle { get; init; }
 
+        /// <summary>Whether the element's own <c>font-size</c> was declared: its size is then the size it was given, and the scaling by <c>math-depth</c> does not apply to it.</summary>
+        public bool ExplicitFontSize { get; set; }
+
         /// <summary>The <c>scriptlevel</c> this node is laid out under - already resolved (absolute,
         /// not a raw <c>+n</c>/<c>-n</c> delta) by <c>MathTreeBuilder</c>.</summary>
         public required int ScriptLevel { get; init; }

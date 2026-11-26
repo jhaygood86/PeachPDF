@@ -177,6 +177,7 @@ namespace PeachBrackets.MathML
             };
 
             built.Cramped = context.Cramped;
+            built.ExplicitFontSize |= node.FontSizeDeclared;
 
             // The innermost node keeps the element when one node stands for several (a single-child row is its child).
             if (ownFont is not null)
@@ -493,7 +494,7 @@ namespace PeachBrackets.MathML
         static MathNode BuildTable(IMathSourceNode node, MathBuildContext context)
         {
             // MathML 3 §3.3.4: table cells default to displaystyle=false regardless of the table's own.
-            var cellContext = context with { DisplayStyle = false };
+            var cellContext = context with { DisplayStyle = MathAttributeParser.ParseDisplayStyle(node.GetAttribute("displaystyle"), false) };
             var columnAlign = node.GetAttribute("columnalign");
             var rowAlign = node.GetAttribute("rowalign");
 
