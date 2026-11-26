@@ -669,7 +669,7 @@ namespace PeachBrackets.MathML
             var sizePt = EffectiveSizePt(frac, metrics);
 
             var ruleThickness = frac.LineThickness is { } lt
-                ? metrics.Length(lt, sizePt)
+                ? (lt.Unit == MathLengthUnit.Percent ? lt.Value / 100.0 * metrics.FractionRuleThickness(sizePt) : metrics.Length(lt, sizePt))
                 : metrics.FractionRuleThickness(sizePt);
             var axis = metrics.AxisHeight(sizePt);
             var displayStyle = frac.DisplayStyle;

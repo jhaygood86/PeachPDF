@@ -184,8 +184,22 @@ public sealed partial class HtmlDocument
             "margin-right" => box.ActualMarginRight,
             "margin-top" => box.ActualMarginTop,
             "margin-bottom" => box.ActualMarginBottom,
+            "border-left-width" => box.ActualBorderLeftWidth,
+            "border-right-width" => box.ActualBorderRightWidth,
+            "border-top-width" => box.ActualBorderTopWidth,
+            "border-bottom-width" => box.ActualBorderBottomWidth,
             _ => null,
         };
+
+        // A shorthand of the four sides resolves to the four values, in the shortest form that says them.
+        if (property.ToLowerInvariant() is "border-width" or "border-color" or "border-style")
+        {
+            var kind = property.Substring(7).ToLowerInvariant();
+            string Side(string side) => ComputedForm(box, $"border-{side}-{kind}", PeachBrackets.Html.Utils.CssUtils.GetPropertyValue(box, $"border-{side}-{kind}") ?? string.Empty);
+            var (t, r, bt, l) = (Side("top"), Side("right"), Side("bottom"), Side("left"));
+            return t == r && r == bt && bt == l ? t : l == r ? (t == bt ? $"{t} {r}" : $"{t} {r} {bt}") : $"{t} {r} {bt} {l}";
+        }
+
         if (resolved is { } units && !value.Equals("auto", StringComparison.OrdinalIgnoreCase))
         {
             var px = PeachBrackets.Utilities.Utils.ToPoints(new PeachDrawing.Core.Rect(0, 0, units, 0), _unitsPerPoint).Width / 0.75;
