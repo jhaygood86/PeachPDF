@@ -104,7 +104,9 @@ public sealed partial class HtmlDocument
             : PeachBrackets.Html.Utils.CommonUtils.GetFirstValueOrDefault(box.Rectangles, box.Bounds);
         var points = PeachBrackets.Utilities.Utils.ToPoints(rect, _unitsPerPoint);
         const double pointsPerPixel = 0.75;
-        return (points.X / pointsPerPixel, points.Y / pointsPerPixel, points.Width / pointsPerPixel, points.Height / pointsPerPixel);
+        // A browser keeps layout in 1/64 of a pixel, so two measurements of the same distance come out equal; floating point arithmetic along different routes does not.
+        static double Snap(double value) => Math.Round(value * 64) / 64;
+        return (Snap(points.X / pointsPerPixel), Snap(points.Y / pointsPerPixel), Snap(points.Width / pointsPerPixel), Snap(points.Height / pointsPerPixel));
     }
 
     /// <summary>The computed value of a property of the element that is the <paramref name="ordinal"/>-th element of the source, or null.</summary>
