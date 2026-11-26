@@ -601,7 +601,7 @@ internal sealed partial class ScriptRuntime
         Js.Accessor(Engine, p, "forms", self => WrapLive(D(self), () => ElementsByTagName(D(self).Root, "form"), true));
         Js.Accessor(Engine, p, "images", self => WrapLive(D(self), () => ElementsByTagName(D(self).Root, "img"), true));
         Js.Accessor(Engine, p, "links", self => WrapLive(D(self), () => D(self).QuerySelectorAll("a[href], area[href]"), true));
-        Js.Accessor(Engine, p, "fonts", self => FontFaceSet());
+        Js.Accessor(Engine, p, "fonts", self => FontApi().Get("set"));
         Js.Accessor(Engine, p, "styleSheets", self => Js.Array(Engine, []));
         Js.Method(Engine, p, "createElement", 1, (self, args) =>
         {
@@ -684,34 +684,41 @@ internal sealed partial class ScriptRuntime
             Js.Method(Engine, p, no, 0, (self, _) => JsValue.Undefined);
     }
 
-    private JsValue? _fontFaceSet;
+    private ObjectInstance? _fontApi;
 
     /// <summary>
-    /// <c>document.fonts</c>: a set with no <c>FontFace</c> objects in it (the page's <c>@font-face</c> rules are loaded by the engine, not
-    /// through script), but with the whole <c>FontFaceSet</c> shape, so <c>[...document.fonts]</c> and <c>for...of</c> work and everything has
-    /// already loaded.
+    /// <c>document.fonts</c>, <c>FontFace</c> and <c>FontFaceSet</c> (see <see cref="FontScripts"/>), made the first time one is named. A face's load
+    /// waits for the font (the script is waiting for the answer, as for a synchronous request) and gives it to the render context.
     /// </summary>
-    private JsValue FontFaceSet() => _fontFaceSet ??= Engine.Evaluate("""
-        (function () {
-          var none = function () { return [][Symbol.iterator](); };
-          var set = {
-            ready: Promise.resolve(),
-            status: 'loaded',
-            size: 0,
-            onloading: null, onloadingdone: null, onloadingerror: null,
-            load: function () { return Promise.resolve([]); },
-            check: function () { return true; },
-            has: function () { return false; },
-            add: function () { return set; },
-            delete: function () { return false; },
-            clear: function () { },
-            forEach: function () { },
-            entries: none, keys: none, values: none
-          };
-          set[Symbol.iterator] = none;
-          return set;
-        })()
-        """);
+    private ObjectInstance FontApi()
+    {
+        if (_fontApi is not null)
+            return _fontApi;
+
+        var native = Js.NewObject(Engine);
+        Js.Method(Engine, native, "register", 2, (_, args) =>
+            Js.Bool(Document.AddFontAsync(Js.AsText(Js.Arg(args, 0)), Js.AsText(Js.Arg(args, 1))).AsTask().GetAwaiter().GetResult()));
+        Js.Method(Engine, native, "registerBytes", 2, (_, args) =>
+            Js.Bool(Document.AddFontAsync(Js.AsText(Js.Arg(args, 0)), System.Text.Encoding.Latin1.GetBytes(Js.AsText(Js.Arg(args, 1)))).AsTask().GetAwaiter().GetResult()));
+
+        var factory = Engine.Evaluate(FontScripts.Source);
+        return _fontApi = (ObjectInstance)factory.Call(JsValue.Undefined, [native]);
+    }
+
+    private void InstallFontGlobals()
+    {
+        foreach (var name in new[] { "FontFace", "FontFaceSet" })
+        {
+            var captured = name;
+            var getter = Js.Function(Engine, "get " + captured, 0, (_, _) => FontApi().Get(captured));
+            var setter = Js.Function(Engine, "set " + captured, 1, (_, args) =>
+            {
+                Engine.Global.FastSetProperty(captured, new PropertyDescriptor(Js.Arg(args, 0), PropertyFlag.Writable | PropertyFlag.Configurable));
+                return JsValue.Undefined;
+            });
+            Engine.Global.FastSetProperty(captured, new GetSetPropertyDescriptor(getter, setter, enumerable: false, configurable: true));
+        }
+    }
 
     private void InstallStyle()
     {

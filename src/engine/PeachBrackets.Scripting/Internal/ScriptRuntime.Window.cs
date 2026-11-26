@@ -158,6 +158,7 @@ internal sealed partial class ScriptRuntime
 
         InstallExtras();
         InstallLazyWebGlobals();
+        InstallFontGlobals();
 
         Define("location", LocationObject());
         Define("navigator", NavigatorObject());

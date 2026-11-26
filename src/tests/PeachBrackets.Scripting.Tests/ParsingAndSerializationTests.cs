@@ -183,4 +183,22 @@ public class ParsingAndSerializationTests
 
         Assert.Equal(["30|20|true|true|true|true"], log);
     }
+
+    [Fact]
+    public async Task FontFace_IsAConstructorWithAStatus_AndDocumentFontsHoldsFaces()
+    {
+        var log = await LogAsync("""
+            var face = new FontFace('Probe', 'url(/missing.woff)', { weight: '700' });
+            Log.info([face.family, face.status, face.weight, face.style].join('|'));
+            Log.info([document.fonts.add(face) === document.fonts, document.fonts.size, document.fonts.has(face), document.fonts.check('12px Probe')].join('|'));
+            var bad = new FontFace('Bad', 'local(Arial)');
+            Log.info(bad.status);
+            bad.loaded.catch(e => Log.info('rejected ' + e.name));
+            face.load().catch(e => Log.info('load failed ' + e.name + ' ' + face.status));
+            Log.info([[...document.fonts].length, document.fonts.delete(face), document.fonts.size].join('|'));
+            try { FontFace('x', 'y'); } catch (e) { Log.info(e instanceof TypeError); }
+            """);
+
+        Assert.Equal(["Probe|unloaded|700|normal", "true|1|true|false", "error", "1|true|0", "true", "rejected SyntaxError", "load failed NetworkError error"], log);
+    }
 }

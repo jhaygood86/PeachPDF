@@ -536,6 +536,44 @@ public sealed class ScriptDocument
         }
     }
 
+    /// <summary>Gives the render context a font to use under a family name, for a <c>FontFace</c> a script loads. The address resolves against <see cref="BaseUri"/>.</summary>
+    /// <param name="family">the family the font is registered under</param>
+    /// <param name="address">the address as written, absolute or relative</param>
+    /// <returns>whether the font was loaded and is usable</returns>
+    public async ValueTask<bool> AddFontAsync(string family, string address)
+    {
+        ArgumentNullException.ThrowIfNull(family);
+        ArgumentNullException.ThrowIfNull(address);
+
+        try
+        {
+            var uri = CommonUtils.ResolveAgainstDocumentBase(_container, address);
+            return uri is { IsAbsoluteUri: true } && await AsyncGuard.Require(_container.RenderContext.AddFontFamilyFromUrl(family, uri.AbsoluteUri, null), _container.SynchronousOnly, "load the font", uri.AbsoluteUri);
+        }
+        catch (Exception ex) when (ex is not SynchronousOnlyViolationException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Gives the render context a font from its bytes, under a family name.</summary>
+    /// <param name="family">the family the font is registered under</param>
+    /// <param name="data">the font file</param>
+    /// <returns>whether the font was usable</returns>
+    public async ValueTask<bool> AddFontAsync(string family, ReadOnlyMemory<byte> data)
+    {
+        ArgumentNullException.ThrowIfNull(family);
+
+        try
+        {
+            return await _container.RenderContext.AddFontFromBytes(family, data);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or ArgumentException or InvalidDataException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Reads the text of a resource: an external script. It resolves against <see cref="BaseUri"/>.</summary>
     /// <param name="address">the address as written, absolute or relative</param>
     /// <returns>the text, or null when it could not be read</returns>
