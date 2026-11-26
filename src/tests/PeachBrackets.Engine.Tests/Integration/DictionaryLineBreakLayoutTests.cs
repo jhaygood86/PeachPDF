@@ -57,7 +57,7 @@ namespace PeachBrackets.Engine.Tests.Integration
         [Fact]
         public async Task Burmese_WrapsBetweenWords()
         {
-            Assert.Equal(["ကျွန်တော်", "မြန်မာ", "စာ", "ကို", "ချစ်", "တယ်"], LineTexts(await LayOut($"<p id='p' style='{Style(50)}'>ကျွန်တော်မြန်မာစာကိုချစ်တယ်</p>")));
+            Assert.Equal(["ကျွန်တော်", "မြန်မာ", "စာ", "ကို", "ချစ်", "တယ်"], LineTexts(await LayOut($"<p id='p' style='{Style(34)}'>ကျွန်တော်မြန်မာစာကိုချစ်တယ်</p>")));
         }
 
         [Fact]
@@ -65,7 +65,7 @@ namespace PeachBrackets.Engine.Tests.Integration
         {
             var box = await LayOut($"<p id='p' style='{Style(100)}'>ฉันรักภาษาไทย</p>");
             var words = LayoutHarness.Descendants(box).SelectMany(b => b.Words).Where(w => !string.IsNullOrEmpty(w.Text)).ToList();
-            var em = words[0].Width / 3;
+            var em = words[0].Width / 2; // ฉัน is two advances: its vowel sign takes no room of its own
 
             Assert.Equal(["ฉัน", "รัก", "ภาษา", "ไทย"], [.. words.Select(w => w.Text!)]);
             Assert.Equal(3, box.LineBoxes.Count);
@@ -73,7 +73,7 @@ namespace PeachBrackets.Engine.Tests.Integration
             // Two words on the first line, side by side; the next two each start a line, under the first.
             Assert.Equal(words[0].Left, words[2].Left, 3);
             Assert.Equal(words[0].Left, words[3].Left, 3);
-            Assert.Equal(words[0].Left + 3 * em, words[1].Left, 3);
+            Assert.Equal(words[0].Left + 2 * em, words[1].Left, 3);
             Assert.Equal(words[0].Top, words[1].Top, 3);
             Assert.True(words[2].Top > words[1].Top);
             Assert.True(words[3].Top > words[2].Top);

@@ -883,6 +883,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   property ScriptNode Body { get; }
   property ScriptNode DocumentElement { get; }
   property ScriptNode DocumentType { get; }
+  property ScriptNode FocusedElement { get; set; }
   property ScriptNode Head { get; }
   property ScriptNode Root { get; }
   property String CompatMode { get; }

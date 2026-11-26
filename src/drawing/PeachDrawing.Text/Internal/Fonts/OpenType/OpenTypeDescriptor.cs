@@ -355,12 +355,42 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
         {
             List<PlacedGlyph> glyphs = GsubShaper.Shape(this, text, features);
             GposPositioner.Apply(this, glyphs, features);
+            ZeroMarkAdvances(glyphs, text);
             DropHiddenIgnorables(glyphs);
 
             if (features.ReverseForDisplay)
                 ReverseGlyphsForDisplay(glyphs, text);
 
             return glyphs;
+        }
+
+        /// <summary>
+        /// A non-spacing mark takes no room of its own: when positioning did not attach it to a base, its advance is taken away and the glyph is drawn back
+        /// over the base it follows, as HarfBuzz's fallback does (zeroing by the font's own glyph classes when it has them, else by the character's Unicode
+        /// category). Without this a combining mark in a font with no mark positioning is set as a letter of its own.
+        /// </summary>
+        private void ZeroMarkAdvances(List<PlacedGlyph> glyphs, string text)
+        {
+            var gdef = FontFace.gdef?.Table;
+            for (var i = 0; i < glyphs.Count; i++)
+            {
+                var glyph = glyphs[i];
+                if (glyph.AttachedToIndex is not null || glyph.ClusterLength <= 0 || glyph.IsHiddenIgnorable || glyph.ClusterStart >= text.Length)
+                    continue;
+
+                var glyphClass = gdef?.GetGlyphClass((ushort)glyph.GlyphIndex) ?? 0;
+                var isMark = glyphClass != 0
+                    ? glyphClass == 3
+                    : Rune.TryGetRuneAt(text, glyph.ClusterStart, out var rune) && Rune.GetUnicodeCategory(rune) == System.Globalization.UnicodeCategory.NonSpacingMark;
+                if (!isMark || i == 0)
+                    continue;
+
+                var width = GlyphIndexToWidth(glyph.GlyphIndex) + glyph.XAdvanceDelta;
+                if (width == 0)
+                    continue;
+
+                glyphs[i] = glyph with { XAdvanceDelta = glyph.XAdvanceDelta - width, XOffset = glyph.XOffset - width };
+            }
         }
 
         /// <summary>

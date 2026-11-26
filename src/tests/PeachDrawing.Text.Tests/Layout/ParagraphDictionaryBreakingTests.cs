@@ -5,8 +5,8 @@ using PeachPDF.Tests.TestSupport;
 namespace PeachDrawing.Text.Tests.Layout
 {
     /// <summary>
-    /// A paragraph of Thai, Lao, Khmer or Burmese wraps at the words the dictionary finds. The font gives every character (a mark or a
-    /// vowel sign included) an advance of one em, so a width in whole ems says how many characters a line holds.
+    /// A paragraph of Thai, Lao, Khmer or Burmese wraps at the words the dictionary finds. The font gives every character an advance of one em, except a non-spacing mark, which takes no room of its
+    /// own, so a width in whole ems says how many other characters a line holds.
     /// </summary>
     public class ParagraphDictionaryBreakingTests
     {
@@ -57,7 +57,7 @@ namespace PeachDrawing.Text.Tests.Layout
         [Fact]
         public void Burmese_WrapsAtWords()
         {
-            Assert.Equal(["ကျွန်တော်", "မြန်မာ", "စာကို", "ချစ်", "တယ်"], Lines("ကျွန်တော်မြန်မာစာကိုချစ်တယ်", 6));
+            Assert.Equal(["ကျွန်တော်", "မြန်မာ", "စာကို", "ချစ်", "တယ်"], Lines("ကျွန်တော်မြန်မာစာကိုချစ်တယ်", 4));
         }
 
         [Fact]
