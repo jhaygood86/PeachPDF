@@ -578,6 +578,7 @@ namespace PeachBrackets.MathML
             Width = SpaceLength(node.GetAttribute("width")),
             Height = SpaceLength(node.GetAttribute("height")),
             Depth = SpaceLength(node.GetAttribute("depth")),
+            LineHeight = node.DeclaredLineHeight,
         };
 
         static MathNode BuildPhantom(IMathSourceNode node, MathBuildContext context) => new MathPhantomNode

@@ -1335,9 +1335,9 @@ namespace PeachBrackets.MathML
             var sizePt = EffectiveSizePt(space, metrics);
             return new MathBox
             {
-                InlineSize = metrics.Length(space.Width, sizePt),
-                Ascent = metrics.Length(space.Height, sizePt),
-                Descent = metrics.Length(space.Depth, sizePt),
+                InlineSize = metrics.Length(space.Width, sizePt, space.LineHeight),
+                Ascent = metrics.Length(space.Height, sizePt, space.LineHeight),
+                Descent = metrics.Length(space.Depth, sizePt, space.LineHeight),
                 Children = [],
                 PaintColor = space.PaintColor,
             };

@@ -66,6 +66,9 @@ namespace PeachBrackets.MathML
         /// <c>font-family</c> stack that does, else any font the host knows. Null when the source has no way to look one up.</summary>
         Font? GetFontForCodepoint(double sizePt, System.Text.Rune codepoint) => null;
 
+        /// <summary>The element's <c>line-height</c> in layout units when it declares one (what its <c>lh</c> lengths are), else null.</summary>
+        double? DeclaredLineHeight => null;
+
         /// <summary>What an author's CSS <c>math-style</c> says for this element when it differs from what the element would
         /// otherwise have: true for <c>normal</c> (display style), false for <c>compact</c>, null for no change (or no CSS at all).</summary>
         bool? CssDisplayStyle => null;

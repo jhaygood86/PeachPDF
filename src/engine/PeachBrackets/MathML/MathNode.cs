@@ -194,6 +194,9 @@ namespace PeachBrackets.MathML
         public required MathLength Width { get; init; }
         public required MathLength Height { get; init; }
         public required MathLength Depth { get; init; }
+
+        /// <summary>The element's declared <c>line-height</c> in layout units, what an <c>lh</c> length is measured in; null when it declares none.</summary>
+        public double? LineHeight { get; init; }
     }
 
     /// <summary>Content whose size is reserved but which is never actually drawn (<c>mphantom</c>).</summary>

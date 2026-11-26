@@ -26,7 +26,7 @@ namespace PeachBrackets.Html.Paint.Content
 
                 // Like any box a browser paints, an element's background and border sit on whole CSS pixels, so neighbors meet without a seam.
                 var pixel = 0.75 * (box.HtmlContainer?.RenderContext?.LayoutUnitsPerPoint ?? 1.0);
-                double Snap(double value) => Math.Round(value / pixel) * pixel;
+                double Snap(double value) => Math.Round(value / pixel, MidpointRounding.AwayFromZero) * pixel;
                 var left = Snap(rect.X + relative.X);
                 var top = Snap(rect.Y + relative.Y);
                 var elementRect = new Rect(left, top, Snap(rect.X + relative.X + relative.Width) - left, Snap(rect.Y + relative.Y + relative.Height) - top);

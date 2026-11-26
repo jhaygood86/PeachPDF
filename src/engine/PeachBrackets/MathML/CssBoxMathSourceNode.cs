@@ -80,6 +80,8 @@ namespace PeachBrackets.MathML
 
         public Font? GetFontForCodepoint(double sizePt, System.Text.Rune codepoint) => MathFontFallback.For(_box, sizePt, codepoint);
 
+        public double? DeclaredLineHeight => _box.DerivedStyle.HasDeclaredLineHeight ? _box.ActualLineHeight : null;
+
         public CssBox? Box => _box;
     }
 }

@@ -128,8 +128,9 @@ namespace PeachBrackets.MathML
 
         /// <summary>Converts a <see cref="MathLength"/> to the working unit space at
         /// <paramref name="sizePt"/> (the reference size <c>em</c>/<c>%</c>/<c>mu</c> resolve against).</summary>
-        public double Length(MathLength length, double sizePt) => length.Unit switch
+        public double Length(MathLength length, double sizePt, double? lineHeight = null) => length.Unit switch
         {
+            MathLengthUnit.Lh when lineHeight is { } declared => length.Value * declared,
             MathLengthUnit.Pt => length.Value * PixelsPerPoint,
             MathLengthUnit.Px => length.Value * 0.75 * PixelsPerPoint,
             MathLengthUnit.In => length.Value * 72 * PixelsPerPoint,
