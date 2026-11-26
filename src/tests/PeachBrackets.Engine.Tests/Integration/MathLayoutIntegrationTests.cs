@@ -430,13 +430,12 @@ namespace PeachBrackets.Engine.Tests.Integration
         }
 
         [Fact]
-        public async Task Mpadded_DepthAbsent_DefaultsToInnerLineAscent_NotDescent()
+        public async Task Mpadded_DepthAbsent_DefaultsToTheContentsOwnDepth()
         {
-            // MathML Core §3.3.6.1: depth's default (absent/invalid/percentage) is the inner box's
-            // line-ascent, not its line-descent - the same default height uses.
+            // MathML Core 3.3.6: depth's default is the content's own descent, as height's is its ascent.
             var natural = await LayoutMath("<math><mi>x</mi></math>");
             var padded = await LayoutMath("<math><mpadded height=\"1em\"><mi>x</mi></mpadded></math>");
-            Assert.Equal(natural.Ascent, padded.Descent, 3);
+            Assert.Equal(natural.Descent, padded.Descent, 3);
         }
 
         [Fact]

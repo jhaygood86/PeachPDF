@@ -1073,9 +1073,9 @@ namespace PeachBrackets.MathML
             var sizePt = EffectiveSizePt(padded, metrics);
 
             var width = ResolvedPaddedLength(padded.Width, inner.InlineSize, sizePt, metrics);
-            // Per spec, height AND depth both default to the inner box's line-ascent (not line-descent).
+            // MathML Core 3.3.6: height and depth default to the content's own ascent and descent.
             var height = Math.Max(0, ResolvedPaddedLength(padded.Height, inner.Ascent, sizePt, metrics));
-            var depth = Math.Max(0, ResolvedPaddedLength(padded.Depth, inner.Ascent, sizePt, metrics));
+            var depth = Math.Max(0, ResolvedPaddedLength(padded.Depth, inner.Descent, sizePt, metrics));
             var lspace = Math.Max(0, ResolvedPaddedLength(padded.LSpace, 0, sizePt, metrics));
             // voffset is deliberately not clamped - a negative value is valid and shifts content down.
             var voffset = ResolvedPaddedLength(padded.VOffset, 0, sizePt, metrics);
