@@ -738,5 +738,23 @@ namespace PeachBrackets.Engine.Tests.Integration
             var contained = await LayoutMath("<math><mrow style=\"contain: size; contain-intrinsic-inline-size: 60pt\"><mn>0000000000</mn></mrow></math>");
             Assert.Equal(60, contained.InlineSize, 2);
         }
+    
+
+        [Fact]
+        public async Task ASuperscriptInTheCrampedStyle_RisesNoMoreThanInTheNormalOne()
+        {
+            var normal = await LayoutMath("<math><msup><mi>x</mi><mn>2</mn></msup></math>");
+            var cramped = await LayoutMath("<math><msup style=\"math-shift: compact\"><mi>x</mi><mn>2</mn></msup></math>");
+            Assert.True(cramped.Ascent <= normal.Ascent, $"cramped {cramped.Ascent} must not rise more than {normal.Ascent}");
+        }
+
+        [Fact]
+        public async Task TheScriptsOfAnElement_TakeTheSpaceAfterScriptAfterThem()
+        {
+            var base_ = await LayoutMath("<math><mi>x</mi></math>");
+            var scripted = await LayoutMath("<math><msup><mi>x</mi><mn>2</mn></msup></math>");
+            var script = await LayoutMath("<math><mn style=\"font-size: 0.8em\">2</mn></math>");
+            Assert.True(scripted.InlineSize > base_.InlineSize + script.InlineSize * 0.5, "the superscript adds its width and the space after it");
+        }
     }
 }

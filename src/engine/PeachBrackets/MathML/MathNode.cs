@@ -46,6 +46,9 @@ namespace PeachBrackets.MathML
         /// <summary>How this node's own font is resolved at a size, when its element has a font (face) other than its parent's: it and what it holds are laid out in it, with its MATH constants.</summary>
         public System.Func<double, Font>? FontResolver { get; set; }
 
+        /// <summary>Whether this node is set in the cramped style (<c>math-shift: compact</c>): its superscripts rise less.</summary>
+        public bool Cramped { get; set; }
+
         /// <summary>The node this one is a child of, or null for the root: set once the tree is built (see <see cref="MathOperators.AssignParents"/>).</summary>
         public MathNode? Parent { get; set; }
     }
@@ -147,6 +150,9 @@ namespace PeachBrackets.MathML
         public required MathNode Base { get; init; }
         public required IReadOnlyList<MathScriptPair> PostScripts { get; init; }
         public required IReadOnlyList<MathScriptPair> PreScripts { get; init; }
+
+        /// <summary>The <c>mprescripts</c> element, as a node with nothing in it: a box of its own at the base's start, which the element's padding, border and margin make a size.</summary>
+        public MathNode? PrescriptsMarker { get; init; }
     }
 
     /// <summary>One cell of an <c>mtable</c> row (<c>mtd</c>) - multiple children are wrapped in an

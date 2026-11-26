@@ -117,6 +117,10 @@ namespace PeachBrackets.MathML
             // mstyle applies the same through its attributes in BuildStyle; any other element only has the CSS properties.
             if (node.Name != "mstyle") context = ApplyStyleAttributes(node, context);
 
+            // math-shift: compact asks for the cramped style, which what is inside inherits.
+            if (node.Box?.MathShift is { IsGlobalValue: false, IsUnresolved: false } shift && shift.Value == PeachBrackets.Css.MathShiftMode.Compact)
+                context = context with { Cramped = true };
+
             // An element with a font face of its own sets itself and what it holds in it (MathML Core: each element's own font, and so its MATH constants).
             Func<double, Font>? ownFont = null;
             if (node.Box is not null && context.FontResolver is { } enclosing)
@@ -169,6 +173,8 @@ namespace PeachBrackets.MathML
                     node.Children.FirstOrDefault() is { } first ? [first] : Array.Empty<IMathSourceNode>(), context),
                 _ => BuildRow(node, context), // unknown element: degrade to an anonymous row of its children
             };
+
+            built.Cramped = context.Cramped;
 
             // The innermost node keeps the element when one node stands for several (a single-child row is its child).
             if (ownFont is not null)
@@ -305,7 +311,7 @@ namespace PeachBrackets.MathML
                 PaintColor = ResolveColor(node, context),
                 FontSizePt = context.FontSizePt,
                 Numerator = numeratorSource is not null ? BuildNode(numeratorSource, childContext) : EmptyRow(childContext),
-                Denominator = denominatorSource is not null ? BuildNode(denominatorSource, childContext) : EmptyRow(childContext),
+                Denominator = denominatorSource is not null ? BuildNode(denominatorSource, childContext with { Cramped = true }) : EmptyRow(childContext with { Cramped = true }),
                 LineThickness = MathAttributeParser.TryParseLength(node.GetAttribute("linethickness")),
                 Bevelled = MathAttributeParser.TryParseBool(node.GetAttribute("bevelled")) ?? false,
             };
@@ -324,7 +330,7 @@ namespace PeachBrackets.MathML
                     ScriptLevel = context.ScriptLevel,
                     PaintColor = ResolveColor(node, context),
                     FontSizePt = context.FontSizePt,
-                    Radicand = BuildRowOrSingle(children, context),
+                    Radicand = BuildRowOrSingle(children, context with { Cramped = true }),
                     Index = null,
                 };
             }
@@ -341,7 +347,7 @@ namespace PeachBrackets.MathML
                 ScriptLevel = context.ScriptLevel,
                 PaintColor = ResolveColor(node, context),
                 FontSizePt = context.FontSizePt,
-                Radicand = radicandSource is not null ? BuildNode(radicandSource, context) : EmptyRow(context),
+                Radicand = radicandSource is not null ? BuildNode(radicandSource, context with { Cramped = true }) : EmptyRow(context with { Cramped = true }),
                 Index = indexSource is not null ? BuildNode(indexSource, indexContext) : null,
             };
         }
@@ -365,7 +371,7 @@ namespace PeachBrackets.MathML
                 PaintColor = ResolveColor(node, context),
                 FontSizePt = context.FontSizePt,
                 Base = baseSource is not null ? BuildNode(baseSource, context) : EmptyRow(context),
-                Sub = subSource is not null ? BuildNode(subSource, scriptContext) : null,
+                Sub = subSource is not null ? BuildNode(subSource, scriptContext with { Cramped = true }) : null,
                 Sup = supSource is not null ? BuildNode(supSource, scriptContext) : null,
             };
         }
@@ -416,6 +422,7 @@ namespace PeachBrackets.MathML
             var baseSource = children.ElementAtOrDefault(0);
             var scriptContext = context with { ScriptLevel = context.ScriptLevel + 1, DisplayStyle = false };
 
+            MathNode? prescriptsMarker = null;
             var postPairs = new List<MathScriptPair>();
             var prePairs = new List<MathScriptPair>();
             var target = postPairs;
@@ -427,6 +434,19 @@ namespace PeachBrackets.MathML
             {
                 if (children[i].Name == "mprescripts")
                 {
+                    if (children[i].Box is { } markerBox && prescriptsMarker is null)
+                    {
+                        prescriptsMarker = new MathRowNode
+                        {
+                            DisplayStyle = context.DisplayStyle,
+                            ScriptLevel = context.ScriptLevel,
+                            PaintColor = ResolveColor(node, context),
+                            FontSizePt = context.FontSizePt,
+                            Children = [],
+                            Origin = markerBox,
+                        };
+                    }
+
                     target = prePairs;
                     i -= 1; // no pair consumed - realign so the next iteration starts right after the marker
                     continue;
@@ -435,7 +455,7 @@ namespace PeachBrackets.MathML
                 var subSource = children[i];
                 var supSource = children.ElementAtOrDefault(i + 1);
 
-                var sub = subSource.Name == "none" ? null : BuildNode(subSource, scriptContext);
+                var sub = subSource.Name == "none" ? null : BuildNode(subSource, scriptContext with { Cramped = true });
                 var sup = supSource is null || supSource.Name == "none" ? null : BuildNode(supSource, scriptContext);
                 target.Add(new MathScriptPair(sub, sup));
             }
@@ -449,6 +469,7 @@ namespace PeachBrackets.MathML
                 Base = baseSource is not null ? BuildNode(baseSource, context) : EmptyRow(context),
                 PostScripts = postPairs,
                 PreScripts = prePairs,
+                PrescriptsMarker = prescriptsMarker,
             };
         }
 

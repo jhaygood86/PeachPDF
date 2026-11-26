@@ -19,5 +19,8 @@ namespace PeachBrackets.MathML
     {
         /// <summary>How the font of the enclosing element is resolved at a size: the root's, until an element has a font of its own.</summary>
         public System.Func<double, Font>? FontResolver { get; init; }
+
+        /// <summary>Whether the content is in the cramped style (<c>math-shift: compact</c>): what is set under a radical's bar, in a denominator or a subscript, and what inherits it.</summary>
+        public bool Cramped { get; init; }
     }
 }

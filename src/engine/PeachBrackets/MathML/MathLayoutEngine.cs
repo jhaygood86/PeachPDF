@@ -763,36 +763,47 @@ namespace PeachBrackets.MathML
             var subBox = script.Sub is { } s ? LayoutNode(s, metrics) : null;
             var supBox = script.Sup is { } u ? LayoutNode(u, metrics) : null;
 
+            // MathML Core 3.4.3: how far each script is shifted from the baseline (downward for the subscript, upward for the superscript), from the MATH parameters
+            // and from how far the base and the script reach.
             var subShift = subBox is null ? 0 : Math.Max(
-                metrics.SubscriptShiftDown(sizePt),
+                Math.Max(metrics.SubscriptShiftDown(sizePt), baseBox.Descent + metrics.SubscriptBaselineDropMin(sizePt)),
                 subBox.Ascent - metrics.SubscriptTopMax(sizePt));
             var supShift = supBox is null ? 0 : Math.Max(
-                metrics.SuperscriptShiftUp(sizePt),
-                subBox is null ? 0 : 0);
+                Math.Max(metrics.SuperscriptShiftUp(sizePt, script.Cramped), baseBox.Ascent - metrics.SuperscriptBaselineDropMax(sizePt)),
+                supBox.Descent + metrics.SuperscriptBottomMin(sizePt));
 
-            var scriptGap = metrics.SubSuperscriptGapMin(sizePt);
             if (subBox is not null && supBox is not null)
             {
-                // Keep at least scriptGap of clearance between the two scripts (MathML Core's own
-                // subSuperscriptGapMin rule) by pushing the superscript up further if needed.
-                var clearance = (supShift - supBox.Descent) - (-subShift + subBox.Ascent);
-                if (clearance < scriptGap)
-                    supShift += scriptGap - clearance;
+                // The gap between the bottom of the superscript and the top of the subscript: at least SubSuperscriptGapMin, found by lowering the subscript, then raising
+                // the superscript up to SuperscriptBottomMaxWithSubscript (and lowering the subscript back by as much).
+                var gap = (supShift - supBox.Descent) - (subBox.Ascent - subShift);
+                var minimum = metrics.SubSuperscriptGapMin(sizePt);
+                if (gap < minimum)
+                {
+                    subShift += minimum - gap;
+                    var adjustment = metrics.SuperscriptBottomMaxWithSubscript(sizePt) - (supShift - supBox.Descent);
+                    if (adjustment > 0)
+                    {
+                        supShift += adjustment;
+                        subShift -= adjustment;
+                    }
+                }
             }
 
             var children = new List<MathPositionedBox> { new(baseBox, 0, 0) };
             var x = baseBox.InlineSize;
-            var maxScriptWidth = 0.0;
+            var scriptsWidth = 0.0;
 
+            // The superscript starts after the base's italic correction; the subscript right at its advance.
             if (supBox is not null)
             {
-                children.Add(new MathPositionedBox(supBox, x, -supShift));
-                maxScriptWidth = Math.Max(maxScriptWidth, supBox.InlineSize);
+                children.Add(new MathPositionedBox(supBox, x + baseBox.ItalicCorrection, -supShift));
+                scriptsWidth = Math.Max(scriptsWidth, baseBox.ItalicCorrection + supBox.InlineSize);
             }
             if (subBox is not null)
             {
                 children.Add(new MathPositionedBox(subBox, x, subShift));
-                maxScriptWidth = Math.Max(maxScriptWidth, subBox.InlineSize);
+                scriptsWidth = Math.Max(scriptsWidth, subBox.InlineSize);
             }
 
             var ascent = Math.Max(baseBox.Ascent, supBox is null ? 0 : supBox.Ascent + supShift);
@@ -800,7 +811,7 @@ namespace PeachBrackets.MathML
 
             return new MathBox
             {
-                InlineSize = x + maxScriptWidth,
+                InlineSize = x + scriptsWidth + metrics.SpaceAfterScript(sizePt),
                 Ascent = ascent,
                 Descent = descent,
                 Children = children,
@@ -871,41 +882,86 @@ namespace PeachBrackets.MathML
         {
             var baseBox = LayoutNode(ms.Base, metrics, constraint);
             var sizePt = EffectiveSizePt(ms, metrics);
+
+            // Every script is laid out first: they share one shift for the subscripts and one for the superscripts (MathML Core 3.4.7, as 3.4.3 for one pair).
+            (MathBox? Sub, MathBox? Sup) Lay(MathScriptPair pair) =>
+                (pair.Sub is { } sub ? LayoutNode(sub, metrics) : null, pair.Sup is { } sup ? LayoutNode(sup, metrics) : null);
+
+            var post = ms.PostScripts.Select(Lay).ToList();
+            var pre = ms.PreScripts.Select(Lay).ToList();
+            var all = post.Concat(pre).ToList();
+
             var subShift = metrics.SubscriptShiftDown(sizePt);
-            var supShift = metrics.SuperscriptShiftUp(sizePt);
+            var supShift = metrics.SuperscriptShiftUp(sizePt, ms.Cramped);
+            foreach (var (sub, sup) in all)
+            {
+                if (sub is not null)
+                    subShift = Math.Max(subShift, Math.Max(baseBox.Descent + metrics.SubscriptBaselineDropMin(sizePt), sub.Ascent - metrics.SubscriptTopMax(sizePt)));
+                if (sup is not null)
+                    supShift = Math.Max(supShift, Math.Max(baseBox.Ascent - metrics.SuperscriptBaselineDropMax(sizePt), sup.Descent + metrics.SuperscriptBottomMin(sizePt)));
+            }
+
+            foreach (var (sub, sup) in all)
+            {
+                if (sub is null || sup is null)
+                    continue;
+
+                var gap = (supShift - sup.Descent) - (sub.Ascent - subShift);
+                var minimum = metrics.SubSuperscriptGapMin(sizePt);
+                if (gap < minimum)
+                {
+                    subShift += minimum - gap;
+                    var adjustment = metrics.SuperscriptBottomMaxWithSubscript(sizePt) - (supShift - sup.Descent);
+                    if (adjustment > 0)
+                    {
+                        supShift += adjustment;
+                        subShift -= adjustment;
+                    }
+                }
+            }
 
             var children = new List<MathPositionedBox>();
             double x = 0;
             double ascent = baseBox.Ascent, descent = baseBox.Descent;
+            var space = metrics.SpaceAfterScript(sizePt);
 
-            void PlacePair(MathScriptPair pair, ref double cursorX)
+            void Place((MathBox? Sub, MathBox? Sup) pair, double italicCorrection)
             {
                 var pairWidth = 0.0;
-                if (pair.Sub is { } subNode)
+                if (pair.Sub is { } sub)
                 {
-                    var sub = LayoutNode(subNode, metrics);
-                    children.Add(new MathPositionedBox(sub, cursorX, subShift));
+                    children.Add(new MathPositionedBox(sub, x, subShift));
                     pairWidth = Math.Max(pairWidth, sub.InlineSize);
                     descent = Math.Max(descent, sub.Descent + subShift);
                 }
-                if (pair.Sup is { } supNode)
+
+                if (pair.Sup is { } sup)
                 {
-                    var sup = LayoutNode(supNode, metrics);
-                    children.Add(new MathPositionedBox(sup, cursorX, -supShift));
-                    pairWidth = Math.Max(pairWidth, sup.InlineSize);
+                    children.Add(new MathPositionedBox(sup, x + italicCorrection, -supShift));
+                    pairWidth = Math.Max(pairWidth, italicCorrection + sup.InlineSize);
                     ascent = Math.Max(ascent, sup.Ascent + supShift);
                 }
-                cursorX += pairWidth;
+
+                x += pairWidth + space;
             }
 
-            foreach (var pair in ms.PreScripts)
-                PlacePair(pair, ref x);
+            foreach (var pair in pre)
+                Place(pair, 0);
 
             children.Add(new MathPositionedBox(baseBox, x, 0));
+
+            // The mprescripts element is a box of its own at the start of the base, centered on it.
+            if (ms.PrescriptsMarker is { } marker)
+            {
+                var markerBox = LayoutNode(marker, metrics);
+                children.Add(new MathPositionedBox(markerBox, x, (markerBox.Ascent - markerBox.Descent) / 2 - (baseBox.Ascent - baseBox.Descent) / 2));
+            }
+
             x += baseBox.InlineSize;
 
-            foreach (var pair in ms.PostScripts)
-                PlacePair(pair, ref x);
+            // The italic correction of the base moves the first superscript after it, and only that one.
+            for (int i = 0; i < post.Count; i++)
+                Place(post[i], i == 0 ? baseBox.ItalicCorrection : 0);
 
             return new MathBox { InlineSize = x, Ascent = ascent, Descent = descent, Children = children, PaintColor = ms.PaintColor };
         }
