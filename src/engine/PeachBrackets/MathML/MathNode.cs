@@ -39,6 +39,9 @@ namespace PeachBrackets.MathML
 
         /// <summary>The element box this node was built from, when it was built from boxes.</summary>
         public PeachBrackets.Html.Dom.CssBox? Origin { get; set; }
+
+        /// <summary>The node this one is a child of, or null for the root: set once the tree is built (see <see cref="MathOperators.AssignParents"/>).</summary>
+        public MathNode? Parent { get; set; }
     }
 
     /// <summary>Horizontal grouping of a sequence of children (<c>mrow</c>), and MathML Core's implicit

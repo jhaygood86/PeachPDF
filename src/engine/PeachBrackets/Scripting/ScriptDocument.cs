@@ -150,7 +150,9 @@ public sealed class ScriptDocument
             try
             {
                 // The scripts run inside a load that is already asynchronous; the probe's own load is of an in-memory string.
+                var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
                 _probe = Probe(Serialize()).AsTask().GetAwaiter().GetResult();
+                EngineWorkBytes += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
             }
             catch (HtmlRenderException)
             {
@@ -162,6 +164,12 @@ public sealed class ScriptDocument
 
         return _probe;
     }
+
+    /// <summary>
+    /// What the engine itself allocated, on the scripts' thread, answering their layout reads: loading and laying out the document again. It is the document's
+    /// work and not the script's, so a host that limits what a script may allocate leaves it out.
+    /// </summary>
+    public long EngineWorkBytes { get; private set; }
 
     /// <summary>Whether the host gave a way to lay the document out, so <see cref="GetLayoutBox"/> and <see cref="GetComputedValue"/> can answer.</summary>
     public bool CanMeasure => Probe is not null;

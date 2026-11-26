@@ -118,6 +118,31 @@ namespace PeachBrackets.MathML
         static readonly string[] TwoAsciiChars =
             ["!!", "!=", "&&", "**", "*=", "++", "+=", "--", "-=", "->", "//", "/=", ":=", "<=", "<>", "==", ">=", "||"];
 
+        /// <summary>As <see cref="Classify"/>, but false (and the Default entry) when the content and form are in no category.</summary>
+        public static bool TryClassify(string content, string form, out OperatorDictionaryEntry entry)
+        {
+            if (TryGetClassificationCodepoint(content, form, out var codepoint, out var arabicSpecialCase))
+            {
+                if (arabicSpecialCase)
+                {
+                    entry = Categories[8].Entry;
+                    return true;
+                }
+
+                foreach (var category in Categories)
+                {
+                    if (category.Form == form && category.Contains(codepoint))
+                    {
+                        entry = category.Entry;
+                        return true;
+                    }
+                }
+            }
+
+            entry = DefaultEntry;
+            return false;
+        }
+
         /// <summary>Resolves an <c>&lt;mo&gt;</c>'s dictionary entry for its text <paramref name="content"/>
         /// and effective <paramref name="form"/> (<c>"infix"</c>/<c>"prefix"</c>/<c>"postfix"</c>), per
         /// MathML Core Appendix B.1's classification algorithm. Never fails - an operator matching no

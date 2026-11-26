@@ -31,7 +31,7 @@ internal sealed partial class ScriptRuntime
         {
             if (options.ScriptTimeout > TimeSpan.Zero) engine.TimeoutInterval(options.ScriptTimeout);
             if (options.MaxRecursionDepth > 0) engine.LimitRecursion(options.MaxRecursionDepth);
-            if (options.MemoryLimitBytes > 0) engine.LimitMemory(options.MemoryLimitBytes);
+            if (options.MemoryLimitBytes > 0) engine.Constraint(new ScriptMemoryConstraint(options.MemoryLimitBytes, () => Document.EngineWorkBytes));
             engine.CancellationToken(cancellationToken);
         });
 

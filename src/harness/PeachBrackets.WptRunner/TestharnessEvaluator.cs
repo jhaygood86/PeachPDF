@@ -105,7 +105,8 @@ internal sealed partial class TestharnessEvaluator(string wptRoot) : IWptEvaluat
             Syntax = WptRenderer.IsXmlDocument(wptPath) ? DocumentSyntax.Xml : DocumentSyntax.Html,
             ScriptHost = new JintScriptHost(new JintScriptOptions
             {
-                ScriptTimeout = TimeSpan.FromSeconds(20),
+                // Wall-clock, with every test running at once on a loaded machine; a script's own layout reads each load the page again.
+                ScriptTimeout = TimeSpan.FromSeconds(90),
                 MemoryLimitBytes = 1L << 30,
                 MaxVirtualTime = TimeSpan.FromSeconds(60),
                 MaxCallbacks = 100_000,

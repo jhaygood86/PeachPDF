@@ -46,7 +46,23 @@ namespace PeachBrackets.MathML
                 document.RootFonts,
                 document.RootFontSizePt ?? document.Root.FontSizePt);
 
-            return LayoutNode(document.Root, metrics);
+            var root = LayoutNode(document.Root, metrics, null, isRoot: true);
+
+            // The <math> element is a grouping element: it puts the spacing of an embellished operator around it even when it is its only child.
+            if (document.Root is not MathRowNode && MathOperators.CoreOperator(document.Root) is { } core)
+            {
+                var (left, right) = OperatorSpace(MathOperators.PropertiesOf(core), metrics);
+                root = new MathBox
+                {
+                    InlineSize = root.InlineSize + left + right,
+                    Ascent = root.Ascent,
+                    Descent = root.Descent,
+                    Children = [new MathPositionedBox(root, left, 0)],
+                    PaintColor = root.PaintColor,
+                };
+            }
+
+            return root;
         }
 
         /// <summary>The effective point size for <paramref name="node"/>, applying MathML Core's
@@ -66,9 +82,9 @@ namespace PeachBrackets.MathML
             return Math.Max(node.FontSizePt * ratio, 1);
         }
 
-        static MathBox LayoutNode(MathNode node, MathMetrics metrics)
+        static MathBox LayoutNode(MathNode node, MathMetrics metrics, StretchConstraint? constraint = null, bool isRoot = false)
         {
-            var box = LayoutNodeCore(node, metrics);
+            var box = LayoutNodeCore(node, metrics, constraint, isRoot);
             box.Node ??= node;
             return node.Origin is { } element ? WithBoxModel(box, node, element) : box;
         }
@@ -124,87 +140,77 @@ namespace PeachBrackets.MathML
             };
         }
 
-        static MathBox LayoutNodeCore(MathNode node, MathMetrics metrics) => node switch
+        static MathBox LayoutNodeCore(MathNode node, MathMetrics metrics, StretchConstraint? constraint, bool isRoot) => node switch
         {
-            MathRowNode row => LayoutRow(row, metrics),
-            MathTokenNode token => LayoutToken(token, metrics),
-            MathFractionNode frac => LayoutFraction(frac, metrics),
+            MathRowNode row => LayoutRow(row, metrics, constraint, isRoot),
+            MathTokenNode token => LayoutToken(token, metrics, constraint),
+            MathFractionNode frac => LayoutFraction(frac, metrics, constraint),
             MathRadicalNode rad => LayoutRadical(rad, metrics),
-            MathScriptNode script => LayoutScript(script, metrics),
-            MathUnderOverNode uo => LayoutUnderOver(uo, metrics),
-            MathMultiscriptsNode ms => LayoutMultiscripts(ms, metrics),
+            MathScriptNode script => LayoutScript(script, metrics, constraint),
+            MathUnderOverNode uo => LayoutUnderOver(uo, metrics, constraint),
+            MathMultiscriptsNode ms => LayoutMultiscripts(ms, metrics, constraint),
             MathTableNode table => LayoutTable(table, metrics),
             MathSpaceNode space => LayoutSpace(space, metrics),
-            MathPhantomNode phantom => LayoutPhantom(phantom, metrics),
-            MathPaddedNode padded => LayoutPadded(padded, metrics),
+            MathPhantomNode phantom => LayoutPhantom(phantom, metrics, constraint),
+            MathPaddedNode padded => LayoutPadded(padded, metrics, constraint),
             MathEncloseNode enclose => LayoutNode(enclose.Content, metrics),
-            MathErrorNode error => LayoutNode(error.Content, metrics),
+            MathErrorNode error => LayoutNode(error.Content, metrics, constraint),
             _ => throw new InvalidOperationException($"Unhandled MathNode type '{node.GetType().Name}'."),
         };
 
         // ---- mrow, and inter-element spacing ------------------------------------------------------
 
-        static MathBox LayoutRow(MathRowNode row, MathMetrics metrics)
+        /// <summary>
+        /// A row (MathML Core 3.3.1.2): its children laid out one after the other, an embellished operator among them given its spacing, and a
+        /// stretchy one stretched along the block axis to cover the ink of the rest (3.3.1.1). A row that is itself an embellished operator leaves
+        /// its spacing to the row around it, unless it is the <c>math</c> element.
+        /// </summary>
+        static MathBox LayoutRow(MathRowNode row, MathMetrics metrics, StretchConstraint? constraint = null, bool isRoot = false)
         {
-            var built = row.Children
-                .Select((c, i) => LayoutChildPossiblyStretched(c, i == 0, i == row.Children.Count - 1, metrics, row.Children))
-                .ToArray();
-            return AssembleRow(built, row, metrics);
-        }
+            var children = row.Children;
+            var built = new (MathNode Source, MathBox Box)[children.Count];
 
-        /// <summary>Lays out one row child at its natural size, then - if it's a stretchy fence/operator
-        /// - re-lays it out stretched to match the row's own non-stretchy ascent/descent (a simplified,
-        /// single-pass version of MathML Core's stretch algorithm: this engine doesn't iterate to a
-        /// fixed point, it just measures every non-stretchy sibling once).</summary>
-        static (MathNode Source, MathBox Box) LayoutChildPossiblyStretched(
-            MathNode child, bool isFirst, bool isLast, MathMetrics metrics, IReadOnlyList<MathNode> siblings)
-        {
-            if (child is not MathTokenNode { Kind: MathTokenKind.Operator } token || !IsStretchy(token, isFirst, isLast))
-                return (child, LayoutNode(child, metrics));
-
-            var (targetAscent, targetDescent) = NonStretchyExtent(siblings, metrics);
-            return (child, StretchToken(token, targetAscent, targetDescent, metrics));
-        }
-
-        /// <summary>MathML Core §3.2.4's default <c>form</c> inference for an operator with no explicit
-        /// <c>form</c> attribute: the first of several siblings is <c>prefix</c>, the last is
-        /// <c>postfix</c>, anything else (including a lone child) is <c>infix</c>.</summary>
-        static string EffectiveForm(MathTokenNode op, bool isFirst, bool isLast)
-        {
-            if (op.Form is { } explicitForm)
-                return explicitForm;
-            if (isFirst && !isLast)
-                return "prefix";
-            if (isLast && !isFirst)
-                return "postfix";
-            return "infix";
-        }
-
-        /// <summary>Whether an operator token stretches: an explicit <c>stretchy</c> attribute wins,
-        /// then the legacy <c>fence="true"</c> shorthand, then the operator dictionary's own default for
-        /// this character/form (MathML Core Appendix B.1) - e.g. a bare <c>&lt;mo&gt;(&lt;/mo&gt;</c>
-        /// with no explicit attribute at all is still stretchy by default, since <c>(</c> is a dictionary
-        /// fence character.</summary>
-        static bool IsStretchy(MathTokenNode token, bool isFirst, bool isLast) =>
-            token.Stretchy ?? token.Fence ?? MathOperatorDictionary.Classify(token.Text, EffectiveForm(token, isFirst, isLast)).Stretchy;
-
-        static (double Ascent, double Descent) NonStretchyExtent(IReadOnlyList<MathNode> siblings, MathMetrics metrics)
-        {
-            double ascent = 0, descent = 0;
-            for (int i = 0; i < siblings.Count; i++)
+            if (constraint is { } given)
             {
-                var sibling = siblings[i];
-                if (sibling is MathTokenNode { Kind: MathTokenKind.Operator } t && IsStretchy(t, i == 0, i == siblings.Count - 1))
-                    continue;
-
-                var box = LayoutNode(sibling, metrics);
-                ascent = Math.Max(ascent, box.Ascent);
-                descent = Math.Max(descent, box.Descent);
+                // The row is an embellished operator asked to stretch: its one embellished child takes the constraint, the rest are laid out as they are.
+                var carrier = MathOperators.EmbellishingChild(row);
+                for (int i = 0; i < children.Count; i++)
+                    built[i] = (children[i], LayoutNode(children[i], metrics, ReferenceEquals(children[i], carrier) ? given : null));
             }
-            return (ascent, descent);
+            else
+            {
+                var stretches = children.Select(StretchesAlongTheBlockAxis).ToArray();
+                double ascent = 0, descent = 0;
+                for (int i = 0; i < children.Count; i++)
+                {
+                    if (stretches[i]) continue;
+                    var box = LayoutNode(children[i], metrics);
+                    built[i] = (children[i], box);
+                    ascent = Math.Max(ascent, box.Ascent);
+                    descent = Math.Max(descent, box.Descent);
+                }
+
+                // With nothing else in the row to cover, the constraint is empty.
+                var wanted = new StretchConstraint(ascent, descent);
+                for (int i = 0; i < children.Count; i++)
+                {
+                    if (stretches[i])
+                        built[i] = (children[i], LayoutNode(children[i], metrics, wanted));
+                }
+            }
+
+            var addSpace = isRoot || MathOperators.CoreOperator(row) is null;
+            return AssembleRow(built, row, metrics, addSpace);
         }
 
-        static MathBox AssembleRow(IReadOnlyList<(MathNode Source, MathBox Box)> built, MathNode owner, MathMetrics metrics)
+        /// <summary>Whether a child of a row is an embellished operator whose core is stretchy and stretches along the block axis.</summary>
+        static bool StretchesAlongTheBlockAxis(MathNode child) =>
+            MathOperators.CoreOperator(child) is { } core && MathOperators.PropertiesOf(core) is { Stretchy: true, InlineAxis: false } && SingleCharacter(core.Text);
+
+        static bool SingleCharacter(string text) =>
+            text.Length > 0 && System.Text.Rune.TryGetRuneAt(text, 0, out var rune) && rune.Utf16SequenceLength == text.Length;
+
+        static MathBox AssembleRow(IReadOnlyList<(MathNode Source, MathBox Box)> built, MathNode owner, MathMetrics metrics, bool addSpace)
         {
             double x = 0, ascent = 0, descent = 0;
             var children = new List<MathPositionedBox>(built.Count);
@@ -212,13 +218,15 @@ namespace PeachBrackets.MathML
             for (int i = 0; i < built.Count; i++)
             {
                 var (source, box) = built[i];
-                bool isFirst = i == 0, isLast = i == built.Count - 1;
-                x += LeadingSpace(source, isFirst, isLast, metrics);
+                var (left, right) = addSpace && MathOperators.CoreOperator(source) is { } core
+                    ? OperatorSpace(MathOperators.PropertiesOf(core), metrics)
+                    : (0.0, 0.0);
+                x += left;
                 children.Add(new MathPositionedBox(box, x, 0));
                 x += box.InlineSize;
                 ascent = Math.Max(ascent, box.Ascent);
                 descent = Math.Max(descent, box.Descent);
-                x += TrailingSpace(source, isFirst, isLast, metrics);
+                x += right;
             }
 
             return new MathBox
@@ -231,36 +239,43 @@ namespace PeachBrackets.MathML
             };
         }
 
-        /// <summary>The space before one row child - an explicit <c>lspace</c> if the source authored
-        /// one, else the MathML Core operator dictionary's own default for this character/form
-        /// (<see cref="MathOperatorDictionary"/>).</summary>
-        static double LeadingSpace(MathNode source, bool isFirst, bool isLast, MathMetrics metrics)
+        /// <summary>
+        /// The space an embellished operator takes before and after itself: each an attribute of the core operator or its dictionary entry, a percentage being of
+        /// the dictionary's value, in the core operator's own font.
+        /// </summary>
+        static (double Left, double Right) OperatorSpace(OperatorProperties props, MathMetrics metrics)
         {
-            if (source is not MathTokenNode { Kind: MathTokenKind.Operator } op || isFirst)
-                return 0;
+            var sizePt = EffectiveSizePt(props.Core, metrics);
 
-            if (op.LSpace is { } explicitSpace)
-                return metrics.Length(explicitSpace, op.FontSizePt);
+            double Resolve(MathLength declared, MathLength dictionary) =>
+                declared.Unit == MathLengthUnit.Percent
+                    ? metrics.Length(dictionary, sizePt) * declared.Value / 100.0
+                    : metrics.Length(declared, sizePt);
 
-            var entry = MathOperatorDictionary.Classify(op.Text, EffectiveForm(op, isFirst, isLast));
-            return metrics.Length(entry.LSpace, op.FontSizePt);
-        }
-
-        static double TrailingSpace(MathNode source, bool isFirst, bool isLast, MathMetrics metrics)
-        {
-            if (source is not MathTokenNode { Kind: MathTokenKind.Operator } op || isLast)
-                return 0;
-
-            if (op.RSpace is { } explicitSpace)
-                return metrics.Length(explicitSpace, op.FontSizePt);
-
-            var entry = MathOperatorDictionary.Classify(op.Text, EffectiveForm(op, isFirst, isLast));
-            return metrics.Length(entry.RSpace, op.FontSizePt);
+            return (Math.Max(0, Resolve(props.LSpace, props.DictionaryLSpace)), Math.Max(0, Resolve(props.RSpace, props.DictionaryRSpace)));
         }
 
         // ---- token elements ------------------------------------------------------------------------
 
-        static MathBox LayoutToken(MathTokenNode token, MathMetrics metrics)
+        /// <summary>
+        /// A token. An operator of one character may stretch along the block axis to the size it is asked to (MathML Core 3.2.4.3, 3.3.1.1) or, when it is a
+        /// large operator in display style, take the glyph variant that is tall enough for a display operator; anything else is its text.
+        /// </summary>
+        static MathBox LayoutToken(MathTokenNode token, MathMetrics metrics, StretchConstraint? constraint = null)
+        {
+            if (token.Kind == MathTokenKind.Operator && SingleCharacter(token.Text))
+            {
+                var props = MathOperators.PropertiesOf(token);
+                if (props.Stretchy && !props.InlineAxis && constraint is { } asked && StretchAlongTheBlockAxis(token, props, asked, metrics) is { } stretched)
+                    return stretched;
+                if (props.LargeOp && token.DisplayStyle && LargeOperator(token, metrics) is { } large)
+                    return large;
+            }
+
+            return PlainToken(token, metrics);
+        }
+
+        static MathBox PlainToken(MathTokenNode token, MathMetrics metrics)
         {
             var sizePt = EffectiveSizePt(token, metrics);
             var font = metrics.ResolveFont(sizePt);
@@ -280,48 +295,121 @@ namespace PeachBrackets.MathML
             };
         }
 
-        /// <summary>Stretches a single-character operator token to cover at least
-        /// <paramref name="targetAscent"/>/<paramref name="targetDescent"/>, using the resolved math
-        /// font's <c>MathVariants</c> pre-sized variants or, if none is tall enough, an assembled shape
-        /// (<see cref="MathGlyphAssemblyShaper"/>). Falls back to plain (unstretched) token layout when
-        /// the font has no MATH table, the token isn't exactly one character, or no vertical variant
-        /// data covers it at all.</summary>
-        static MathBox StretchToken(MathTokenNode token, double targetAscent, double targetDescent, MathMetrics metrics)
+        /// <summary>
+        /// Stretches a one-character operator along the block axis to cover what it is asked to (MathML Core 3.3.1.1, "Layout of operators" step 2): the size is
+        /// the constraint, centered on the math axis when the operator is symmetric, then held between <c>minsize</c> and <c>maxsize</c>, and the glyph is the
+        /// variant or assembly of that size, centered on the middle of it. Null when the font has no vertical construction for it.
+        /// </summary>
+        static MathBox? StretchAlongTheBlockAxis(MathTokenNode token, OperatorProperties props, StretchConstraint constraint, MathMetrics metrics)
         {
             var sizePt = EffectiveSizePt(token, metrics);
             var font = metrics.ResolveFont(sizePt);
             var mathTable = font.MathTable;
+            if (mathTable is null || !System.Text.Rune.TryGetRuneAt(token.Text, 0, out var rune))
+                return null;
 
-            if (mathTable is null || token.Text.Length == 0 || !System.Text.Rune.TryGetRuneAt(token.Text, 0, out var rune))
-                return LayoutToken(token, metrics);
-
-            var glyphId = (ushort)font.GetGlyphIndex(rune);
-            var chosenOrNull = SelectVerticalVariant(mathTable, glyphId, targetAscent + targetDescent, sizePt, metrics);
-            if (chosenOrNull is not { } chosen)
-                return LayoutToken(token, metrics);
-
-            var scale = sizePt / font.FontUnitsPerEm * metrics.PixelsPerPoint;
-            var half = chosen.SizeDesignUnits * scale / 2;
-            // Vertically centered on the math axis, matching how a symmetric fence is conventionally
-            // placed relative to the content it encloses.
+            var natural = PlainToken(token, metrics);
+            var naturalHeight = natural.Ascent + natural.Descent;
             var axis = metrics.AxisHeight(sizePt);
 
-            // The chosen glyph's own real advance width - not the base/unstretched glyph's, since what
-            // gets drawn is whichever size variant (or assembled shape) SelectVerticalVariant picked to
-            // match the target height, and that glyph is a different, generally wider glyph.
+            double ascent, descent;
+            if (props.Symmetric)
+            {
+                var half = Math.Max(constraint.Ascent - axis, constraint.Descent + axis);
+                ascent = half + axis;
+                descent = half - axis;
+            }
+            else
+            {
+                ascent = constraint.Ascent;
+                descent = constraint.Descent;
+            }
+
+            double SizeOf(MathLength length) =>
+                length.Unit == MathLengthUnit.Percent ? length.Value / 100.0 * naturalHeight : metrics.Length(length, sizePt);
+
+            var minSize = Math.Max(0, props.MinSize is { } min ? SizeOf(min) : naturalHeight);
+            var maxSize = props.MaxSize is { } max ? Math.Max(SizeOf(max), minSize) : double.PositiveInfinity;
+
+            var total = ascent + descent;
+            if (total <= 0)
+            {
+                ascent = minSize / 2 + axis;
+                descent = minSize - ascent;
+            }
+            else if (total < minSize)
+            {
+                ascent = Math.Max(0, (ascent - axis) * minSize / total + axis);
+                descent = minSize - ascent;
+            }
+            else if (total > maxSize)
+            {
+                ascent = Math.Max(0, (ascent - axis) * maxSize / total + axis);
+                descent = maxSize - ascent;
+            }
+
+            var glyphId = (ushort)font.GetGlyphIndex(rune);
+            if (SelectVerticalVariant(mathTable, glyphId, ascent + descent, sizePt, metrics) is not { } chosen)
+                return null;
+
+            var scale = sizePt / font.FontUnitsPerEm * metrics.PixelsPerPoint;
+            var halfGlyph = chosen.SizeDesignUnits * scale / 2;
+            var center = (ascent - descent) / 2;
             var inlineSize = chosen.AdvanceWidthDesignUnits > 0
                 ? chosen.AdvanceWidthDesignUnits * scale
-                : metrics.Graphics.MeasureString(token.Text, font).Width; // no descriptor - unchanged fallback
+                : metrics.Graphics.MeasureString(token.Text, font).Width;
 
             return new MathBox
             {
                 InlineSize = inlineSize,
-                Ascent = axis + half,
-                Descent = half - axis,
+                Ascent = center + halfGlyph,
+                Descent = halfGlyph - center,
                 Children = [],
                 PaintKind = MathPaintKind.Glyphs,
                 Font = font,
-                Glyphs = PositionStretchedGlyphs(chosen, half - axis, scale),
+                Glyphs = PositionStretchedGlyphs(chosen, halfGlyph - center, scale),
+                PaintColor = token.PaintColor,
+            };
+        }
+
+        /// <summary>
+        /// A large operator in display style (MathML Core 3.2.4.3 step 3): the smallest vertical variant at least <c>DisplayOperatorMinHeight</c> tall, else the
+        /// largest one, centered on the math axis. Null when the font has none.
+        /// </summary>
+        static MathBox? LargeOperator(MathTokenNode token, MathMetrics metrics)
+        {
+            var sizePt = EffectiveSizePt(token, metrics);
+            var font = metrics.ResolveFont(sizePt);
+            var mathTable = font.MathTable;
+            if (mathTable is null || !System.Text.Rune.TryGetRuneAt(token.Text, 0, out var rune))
+                return null;
+
+            var glyphId = (ushort)font.GetGlyphIndex(rune);
+            var construction = mathTable.Variants.GetVerticalConstruction(glyphId);
+            if (construction is null || construction.Variants.Count == 0)
+                return null;
+
+            var wanted = mathTable.Constants.DisplayOperatorMinHeight;
+            var variant = construction.Variants.FirstOrDefault(v => v.GlyphId != glyphId && v.AdvanceMeasurement >= wanted);
+            if (variant == default)
+                variant = construction.Variants.LastOrDefault(v => v.GlyphId != glyphId);
+            if (variant == default)
+                return null;
+
+            var scale = sizePt / font.FontUnitsPerEm * metrics.PixelsPerPoint;
+            var halfGlyph = variant.AdvanceMeasurement * scale / 2;
+            var axis = metrics.AxisHeight(sizePt);
+            var width = font.GetGlyphAdvanceWidthDesignUnits(variant.GlyphId);
+
+            return new MathBox
+            {
+                InlineSize = width > 0 ? width * scale : metrics.Graphics.MeasureString(token.Text, font).Width,
+                Ascent = axis + halfGlyph,
+                Descent = halfGlyph - axis,
+                Children = [],
+                PaintKind = MathPaintKind.Glyphs,
+                Font = font,
+                Glyphs = [new MathPositionedGlyph(variant.GlyphId, 0, 0)],
                 PaintColor = token.PaintColor,
             };
         }
@@ -399,9 +487,9 @@ namespace PeachBrackets.MathML
 
         // ---- mfrac -----------------------------------------------------------------------------------
 
-        static MathBox LayoutFraction(MathFractionNode frac, MathMetrics metrics)
+        static MathBox LayoutFraction(MathFractionNode frac, MathMetrics metrics, StretchConstraint? constraint = null)
         {
-            var numerator = LayoutNode(frac.Numerator, metrics);
+            var numerator = LayoutNode(frac.Numerator, metrics, constraint);
             var denominator = LayoutNode(frac.Denominator, metrics);
             var sizePt = EffectiveSizePt(frac, metrics);
 
@@ -528,9 +616,9 @@ namespace PeachBrackets.MathML
 
         // ---- msub / msup / msubsup ----------------------------------------------------------------
 
-        static MathBox LayoutScript(MathScriptNode script, MathMetrics metrics)
+        static MathBox LayoutScript(MathScriptNode script, MathMetrics metrics, StretchConstraint? constraint = null)
         {
-            var baseBox = LayoutNode(script.Base, metrics);
+            var baseBox = LayoutNode(script.Base, metrics, constraint);
             var sizePt = EffectiveSizePt(script, metrics);
 
             var subBox = script.Sub is { } s ? LayoutNode(s, metrics) : null;
@@ -583,9 +671,9 @@ namespace PeachBrackets.MathML
 
         // ---- munder / mover / munderover -----------------------------------------------------------
 
-        static MathBox LayoutUnderOver(MathUnderOverNode uo, MathMetrics metrics)
+        static MathBox LayoutUnderOver(MathUnderOverNode uo, MathMetrics metrics, StretchConstraint? constraint = null)
         {
-            var baseBox = LayoutNode(uo.Base, metrics);
+            var baseBox = LayoutNode(uo.Base, metrics, constraint);
             var sizePt = EffectiveSizePt(uo, metrics);
             var gap = metrics.StretchStackGapAboveMin(sizePt);
 
@@ -628,9 +716,9 @@ namespace PeachBrackets.MathML
 
         // ---- mmultiscripts -----------------------------------------------------------------------------
 
-        static MathBox LayoutMultiscripts(MathMultiscriptsNode ms, MathMetrics metrics)
+        static MathBox LayoutMultiscripts(MathMultiscriptsNode ms, MathMetrics metrics, StretchConstraint? constraint = null)
         {
-            var baseBox = LayoutNode(ms.Base, metrics);
+            var baseBox = LayoutNode(ms.Base, metrics, constraint);
             var sizePt = EffectiveSizePt(ms, metrics);
             var subShift = metrics.SubscriptShiftDown(sizePt);
             var supShift = metrics.SuperscriptShiftUp(sizePt);
@@ -739,9 +827,9 @@ namespace PeachBrackets.MathML
             };
         }
 
-        static MathBox LayoutPhantom(MathPhantomNode phantom, MathMetrics metrics)
+        static MathBox LayoutPhantom(MathPhantomNode phantom, MathMetrics metrics, StretchConstraint? constraint = null)
         {
-            var content = LayoutNode(phantom.Content, metrics);
+            var content = LayoutNode(phantom.Content, metrics, constraint);
             // Same size as the content, but with no paint data of its own and no visible children -
             // MathRenderer draws nothing for it, exactly matching mphantom's "reserve the space, draw
             // nothing" semantics.
@@ -771,9 +859,9 @@ namespace PeachBrackets.MathML
             return metrics.Length(length, sizePt);
         }
 
-        static MathBox LayoutPadded(MathPaddedNode padded, MathMetrics metrics)
+        static MathBox LayoutPadded(MathPaddedNode padded, MathMetrics metrics, StretchConstraint? constraint = null)
         {
-            var inner = LayoutNode(padded.Content, metrics);
+            var inner = LayoutNode(padded.Content, metrics, constraint);
             var sizePt = EffectiveSizePt(padded, metrics);
 
             var width = ResolvedPaddedLength(padded.Width, inner.InlineSize, sizePt, metrics);

@@ -861,6 +861,8 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   method ScriptNode GetElementById(String id)
   method ScriptNode QuerySelector(String selector)
   method String GetComputedValue(ScriptNode element, String property)
+  method ValueTask<Boolean> AddFontAsync(String family, ReadOnlyMemory<Byte> data)
+  method ValueTask<Boolean> AddFontAsync(String family, String address)
   method ValueTask<ScriptImageInfo> LoadImageAsync(String address)
   method ValueTask<ScriptNetworkResponse> SendAsync(ScriptNetworkRequest request, CancellationToken cancellationToken = null)
   method ValueTask<String> LoadTextAsync(String address)
@@ -871,6 +873,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   property IReadOnlyList<ScriptApi> Apis { get; }
   property IReadOnlyList<ScriptNode> Scripts { get; }
   property Int32 Version { get; }
+  property Int64 EngineWorkBytes { get; }
   property Object HostState { get; set; }
   property ScriptNode Body { get; }
   property ScriptNode DocumentElement { get; }

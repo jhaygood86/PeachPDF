@@ -47,6 +47,7 @@ namespace PeachBrackets.MathML
             // it, since <math><semantics>...</semantics></math> is structurally no different from
             // <math><mrow>...</mrow></math> as far as this dispatch is concerned.
             var root = BuildRowOrSingle([.. mathRoot.Children], context);
+            MathOperators.AssignParents(root);
 
             return new MathDocument { Root = root, Display = display, ResolveFont = mathRoot.GetFontAtSize };
         }

@@ -586,5 +586,35 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.True(rect.X >= first.X + first.Box.InlineSize + 5 - 0.001, "the space's border box starts after the first token and the space's left margin");
             Assert.True(math.Layout.InlineSize >= first.Box.InlineSize + 5 + rect.Width + 1, "the formula must hold the space's margin box");
         }
+    
+
+        [Fact]
+        public async Task AnEmbellishedOperator_GetsItsCoresSpacing_AroundTheWholeOfIt()
+        {
+            // msup(+, 2) is an embellished operator whose core is the +, an infix one here: 4/18 em of the 20pt font on each side, around the msup and not the +.
+            var spaced = await LayoutMath("<math><mi>a</mi><msup><mo>+</mo><mn>2</mn></msup><mi>b</mi></math>");
+            var unspaced = await LayoutMath("<math><mi>a</mi><msup><mo lspace=\"0\" rspace=\"0\">+</mo><mn>2</mn></msup><mi>b</mi></math>");
+            Assert.Equal(2 * 4.0 / 18 * 20, spaced.InlineSize - unspaced.InlineSize, 2);
+        }
+
+        [Fact]
+        public async Task AnOperatorsFormComesFromWhereItSits_UnlessItSaysSo()
+        {
+            // First of two, the minus is prefix and takes no space; told to be infix it takes 4/18 em before and after.
+            var byPosition = await LayoutMath("<math><mo>-</mo><mi>x</mi></math>");
+            var infix = await LayoutMath("<math><mo form=\"infix\">-</mo><mi>x</mi></math>");
+            Assert.Equal(2 * 4.0 / 18 * 20, infix.InlineSize - byPosition.InlineSize, 2);
+        }
+
+        [Fact]
+        public async Task ALargeOperator_IsEnlargedInDisplayStyleOnly()
+        {
+            var display = await LayoutMath("<math display=\"block\"><mo largeop=\"true\">\u2211</mo></math>");
+            var inline = await LayoutMath("<math><mo largeop=\"true\">\u2211</mo></math>");
+            // Display style takes the variant glyph tall enough for a display operator (drawn as a glyph); compact style keeps the ordinary text of it.
+            static MathPaintKind Leaf(MathBox box) => box.PaintKind == MathPaintKind.None && box.Children.Count > 0 ? Leaf(box.Children[0].Box) : box.PaintKind;
+            Assert.Equal(MathPaintKind.Glyphs, Leaf(display));
+            Assert.Equal(MathPaintKind.Text, Leaf(inline));
+        }
     }
 }
