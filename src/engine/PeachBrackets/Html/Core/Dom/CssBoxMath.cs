@@ -80,7 +80,7 @@ namespace PeachBrackets.Html.Dom
             foreach (var element in parent.ElementChildren)
             {
                 var tag = element.Tag!;
-                if (tag.HasAttribute("style") || tag.HasAttribute("color") || tag.HasAttribute("id")) return false;
+                if (tag.HasAttribute("style") || tag.HasAttribute("color") || tag.HasAttribute("id") || tag.HasAttribute("mathbackground")) return false;
                 if (cssData.AnyConsequentialRuleMatches(media, element, containerSizes)) return false;
                 if (!InheritsItsColour(element, cssData, media, containerSizes)) return false;
             }

@@ -3368,6 +3368,14 @@ namespace PeachBrackets.Html.Parse
 
             if (!tag.HasAttributes()) return;
 
+            // HTML's presentational attributes (color, face, size, bgcolor, width...) are not MathML's: Core 2.1.5 maps only its own, and the deprecated
+            // MathML 3 ones (color, fontfamily, background...) to nothing.
+            if (box.IsWithinForeignContent && IsInsideMath(box))
+            {
+                TranslateMathAttributes(tag, box, valueParser);
+                return;
+            }
+
             foreach (var attKey in tag.Attributes!.Keys)
             {
                 var value = tag.Attributes[attKey];
@@ -3442,6 +3450,42 @@ namespace PeachBrackets.Html.Parse
                         break;
                     case HtmlConstants.Width:
                         box.Width = TranslateLength(value);
+                        break;
+                }
+            }
+        }
+
+        private static bool IsInsideMath(CssBox box)
+        {
+            for (var ancestor = box; ancestor is not null; ancestor = ancestor.ParentBox)
+            {
+                if (ancestor is CssBoxMath) return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// MathML Core 2.1.5, "Legacy MathML style attributes": <c>mathcolor</c> and <c>mathbackground</c> (a CSS colour) are presentational hints for
+        /// <c>color</c> and <c>background-color</c>, and <c>mathsize</c> (a length or percentage) for <c>font-size</c>. A value that is not valid maps to
+        /// nothing. (Core 2.1.4: <c>dir</c> reaches <c>direction</c> through the user-agent sheet.)
+        /// </summary>
+        private static void TranslateMathAttributes(HtmlTag tag, CssBox box, CssValueParser valueParser)
+        {
+            foreach (var (name, raw) in tag.Attributes!)
+            {
+                var value = raw.Trim();
+                switch (name)
+                {
+                    case "mathcolor" when valueParser.IsColorValid(value):
+                        box.Color = value.ToLowerInvariant();
+                        break;
+                    case "mathbackground" when valueParser.IsColorValid(value):
+                        box.BackgroundColor = value.ToLowerInvariant();
+                        break;
+                    case "mathsize" when !Map.FontSizeKeywords.ContainsKey(value) && CssValueParser.TryParseLengthOrCalc(value, out _):
+                        box.FontSize = CssKeywordOrValueParser.FromCssText<FontSizeKeyword, LengthOrCalc>(
+                            value, Map.FontSizeKeywords, CssValueParser.TryParseLengthOrCalc, FontSizeKeyword.Medium);
                         break;
                 }
             }

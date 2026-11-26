@@ -111,7 +111,40 @@ public sealed partial class HtmlDocument
     internal string? ProbeComputedValue(int ordinal, string property)
     {
         _ = Pages;
-        return FindByOrdinal(_container.Root, ordinal) is { } box ? PeachBrackets.Html.Utils.CssUtils.GetPropertyValue(box, property) : null;
+        if (FindByOrdinal(_container.Root, ordinal) is not { } box)
+            return null;
+
+        var value = PeachBrackets.Html.Utils.CssUtils.GetPropertyValue(box, property);
+        return value is null ? null : ComputedForm(box, property, value);
+    }
+
+    private static readonly HashSet<string> ColorProperties = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "color", "background-color", "border-top-color", "border-right-color", "border-bottom-color", "border-left-color", "outline-color",
+        "text-decoration-color", "column-rule-color", "text-emphasis-color", "caret-color",
+    };
+
+    // CSSOM's resolved value of a colour is rgb() or rgba() (a keyword and a named colour are the colour it stands for), and a font size is its length in pixels:
+    // the engine keeps what the cascade stored, which can be the keyword or the spelling the author used.
+    private string ComputedForm(PeachBrackets.Html.Dom.CssBox box, string property, string value)
+    {
+        if (ColorProperties.Contains(property)
+            && !value.Equals("currentcolor", StringComparison.OrdinalIgnoreCase)
+            && !value.Equals("auto", StringComparison.OrdinalIgnoreCase)
+            && new PeachBrackets.Html.Parse.CssValueParser(_renderContext).TryGetColor(value, 0, value.Length, out var color))
+        {
+            return color.A == 255
+                ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"rgb({color.R}, {color.G}, {color.B})")
+                : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"rgba({color.R}, {color.G}, {color.B}, {color.A / 255.0:0.####})");
+        }
+
+        if (property.Equals("font-size", StringComparison.OrdinalIgnoreCase))
+        {
+            const double pointsPerPixel = 0.75;
+            return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{box.ActualFont.Size / pointsPerPixel:0.####}px");
+        }
+
+        return value;
     }
 
     // Moves the content where a drag put it, with no snapping and no glide.

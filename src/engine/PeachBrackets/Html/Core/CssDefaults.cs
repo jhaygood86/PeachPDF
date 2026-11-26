@@ -221,6 +221,11 @@ namespace PeachBrackets.Html
             *[DIR="ltr"]    { direction: ltr; unicode-bidi: isolate }
             *[DIR="rtl"]    { direction: rtl; unicode-bidi: isolate }
 
+            /* MathML Core 2.1.4: dir on a MathML element is a presentational hint for direction. The attribute of a foreign element is matched
+               case-sensitively, so the rules above, which are spelt for HTML, do not reach it. */
+            math[dir="ltr" i], math *[dir="ltr" i] { direction: ltr }
+            math[dir="rtl" i], math *[dir="rtl" i] { direction: rtl }
+
             /* Redundant with the *[DIR=...] rule above now that both resolve to isolate - kept
                explicit (and at matching attribute-selector specificity, 0,1,1) so <bdi> keeps
                isolate on its own terms per the HTML Standard, independent of whatever value a

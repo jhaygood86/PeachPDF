@@ -201,4 +201,19 @@ public class ParsingAndSerializationTests
 
         Assert.Equal(["Probe|unloaded|700|normal", "true|1|true|false", "error", "1|true|0", "true", "rejected SyntaxError", "load failed NetworkError error"], log);
     }
+
+    [Fact]
+    public async Task MathMLStyleAttributes_MapToCss_AndTheDeprecatedAndInvalidOnesDoNot()
+    {
+        var log = await LogAsync("""
+            var t = document.getElementById('t');
+            t.innerHTML = '<math><mi id="a" mathcolor="#0f0" mathbackground="red" mathsize="30Px">x</mi><mi id="b" color="red" mathcolor="nothing" mathbackground="nothing" mathsize="big">y</mi><mi id="c" dir="RTL">z</mi></math>';
+            var a = getComputedStyle(document.getElementById('a')), b = getComputedStyle(document.getElementById('b')), c = getComputedStyle(document.getElementById('c'));
+            Log.info([a.color, a.backgroundColor, a.fontSize].join('|'));
+            Log.info([b.color, b.backgroundColor, b.fontSize === getComputedStyle(t).fontSize].join('|'));
+            Log.info([c.direction, getComputedStyle(t).direction].join('|'));
+            """);
+
+        Assert.Equal(["rgb(0, 255, 0)|rgb(255, 0, 0)|30px", "rgb(0, 0, 0)|rgba(0, 0, 0, 0)|true", "rtl|ltr"], log);
+    }
 }
