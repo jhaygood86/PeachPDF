@@ -365,6 +365,7 @@ internal sealed partial class ScriptRuntime
         }, (self, value) => new StyleObject(Engine, StylePrototype, Sn(self)).CssText = Js.AsText(value));
 
         Js.Accessor(Engine, p, "innerHTML", self => Js.Str(Sn(self).InnerHtml), (self, value) => Sn(self).InnerHtml = value.IsNull() ? string.Empty : Js.AsText(value));
+        Js.Accessor(Engine, p, "attributeStyleMap", self => TypedOm().Get("mapOf").Call(JsValue.Undefined, [self]));
         Js.Accessor(Engine, p, "outerHTML", self => Js.Str(Sn(self).OuterHtml), (self, value) =>
         {
             var element = Sn(self);
@@ -674,7 +675,10 @@ internal sealed partial class ScriptRuntime
         Js.Method(Engine, p, "importNode", 1, (self, args) => ImportNode(D(self), NodeArg(args, 0), TypeConverter.ToBoolean(Js.Arg(args, 1))));
         Js.Method(Engine, p, "adoptNode", 1, (self, args) => AdoptNode(D(self), NodeArg(args, 0)));
         Js.Method(Engine, p, "hasFocus", 0, (self, _) => JsBoolean.True);
-        Js.Method(Engine, p, "elementFromPoint", 2, (self, _) => WrapOrNull(D(self).Body));
+        Js.Method(Engine, p, "elementFromPoint", 2, (self, args) =>
+            WrapOrNull(ElementsAt(D(self), TypeConverter.ToNumber(Js.Arg(args, 0)), TypeConverter.ToNumber(Js.Arg(args, 1))).FirstOrDefault()));
+        Js.Method(Engine, p, "elementsFromPoint", 2, (self, args) =>
+            Js.Array(Engine, [.. ElementsAt(D(self), TypeConverter.ToNumber(Js.Arg(args, 0)), TypeConverter.ToNumber(Js.Arg(args, 1))).Select(Wrap)]));
         Js.Method(Engine, p, "createEvent", 1, (self, args) => CreateLegacyEvent(Js.AsText(Js.Arg(args, 0))));
         Js.Method(Engine, p, "write", 1, (self, args) => WriteToDocument(D(self), string.Concat(args.Select(Js.AsText))));
         Js.Method(Engine, p, "writeln", 1, (self, args) => WriteToDocument(D(self), string.Concat(args.Select(Js.AsText)) + '\n'));
@@ -701,6 +705,32 @@ internal sealed partial class ScriptRuntime
 
             return JsValue.Undefined;
         });
+    }
+
+    // The elements whose box holds the point, the one painted last first: what comes later in the document, and what is deeper in it, is on top. An element
+    // that is not displayed, is not visible or takes no pointer events is not hit. The boxes are the layout's, so a document that cannot be laid out has none.
+    private static IEnumerable<ScriptNode> ElementsAt(ScriptDocument document, double x, double y)
+    {
+        if (!document.CanMeasure || document.DocumentElement is not { } root)
+            return [];
+
+        var hits = new List<ScriptNode>();
+        void Visit(ScriptNode element)
+        {
+            if (document.GetLayoutBox(element) is { } box && x >= box.X && x < box.X + box.Width && y >= box.Y && y < box.Y + box.Height
+                && document.GetComputedValue(element, "visibility") is not ("hidden" or "collapse")
+                && document.GetComputedValue(element, "pointer-events") is not "none")
+            {
+                hits.Add(element);
+            }
+
+            foreach (var child in element.ChildElements)
+                Visit(child);
+        }
+
+        Visit(root);
+        hits.Reverse();
+        return hits;
     }
 
     private readonly Dictionary<ScriptDocument, System.Text.StringBuilder> _openWrites = [];
@@ -737,8 +767,29 @@ internal sealed partial class ScriptRuntime
         return _fontApi = (ObjectInstance)factory.Call(JsValue.Undefined, [native]);
     }
 
+    private ObjectInstance? _typedOm;
+
+    /// <summary>The CSS Typed OM (see <see cref="TypedOmScripts"/>), made the first time a script names part of it.</summary>
+    private ObjectInstance TypedOm() => _typedOm ??= Engine.Evaluate(TypedOmScripts.Source).AsObject();
+
+    private void InstallTypedOmGlobals()
+    {
+        foreach (var name in new[] { "CSSStyleValue", "CSSKeywordValue", "CSSUnitValue", "CSSNumericValue", "StylePropertyMap" })
+        {
+            var captured = name;
+            var getter = Js.Function(Engine, "get " + captured, 0, (_, _) => TypedOm().Get(captured));
+            var setter = Js.Function(Engine, "set " + captured, 1, (_, args) =>
+            {
+                Engine.Global.FastSetProperty(captured, new PropertyDescriptor(Js.Arg(args, 0), PropertyFlag.Writable | PropertyFlag.Configurable));
+                return JsValue.Undefined;
+            });
+            Engine.Global.FastSetProperty(captured, new GetSetPropertyDescriptor(getter, setter, enumerable: false, configurable: true));
+        }
+    }
+
     private void InstallFontGlobals()
     {
+        InstallTypedOmGlobals();
         foreach (var name in new[] { "FontFace", "FontFaceSet" })
         {
             var captured = name;

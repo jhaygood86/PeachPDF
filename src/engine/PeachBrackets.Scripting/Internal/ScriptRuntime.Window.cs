@@ -283,6 +283,12 @@ internal sealed partial class ScriptRuntime
         var css = Js.NewObject(Engine);
         Js.Method(Engine, css, "supports", 2, (_, args) => Js.Bool(args.Length > 0 && Js.AsText(args[0]).Length > 0));
         Js.Method(Engine, css, "escape", 1, (_, args) => Js.Str(Js.AsText(Js.Arg(args, 0))));
+        foreach (var unit in new[] { "number", "percent", "em", "ex", "ch", "rem", "vw", "vh", "vmin", "vmax", "cm", "mm", "in", "pt", "pc", "px", "Q", "deg", "grad", "rad", "turn", "s", "ms", "Hz", "kHz", "dpi", "dpcm", "dppx", "fr" })
+        {
+            var captured = unit;
+            Js.Method(Engine, css, captured, 1, (_, args) => TypedOm().Get("factories").AsObject().Get(captured).Call(JsValue.Undefined, [Js.Arg(args, 0)]));
+        }
+
         Define("CSS", css);
 
         foreach (var name in new[] { "ResizeObserver", "IntersectionObserver", "PerformanceObserver" })

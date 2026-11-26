@@ -368,4 +368,34 @@ public class ParsingAndSerializationTests
 
         Assert.Equal(["4 0/0 10/10 30/30 60/60 100 100"], log);
     }
+
+    [Fact]
+    public async Task TheTypedOmAttributeStyleMap_ReadsAndWritesTheInlineStyle()
+    {
+        var log = await LogAsync("""
+            var t = document.getElementById('t');
+            t.style.color = 'rgb(0, 255, 0)';
+            var map = t.attributeStyleMap;
+            map.set('margin-left', CSS.px(10));
+            Log.info(map.constructor.name + ' ' + map.get('color').toString() + ' ' + map.get('margin-left').value + map.get('margin-left').unit + ' ' + t.style.marginLeft + ' ' + map.has('color') + ' ' + map.get('nothing'));
+            map.clear();
+            Log.info('[' + t.style.color + ']');
+            """);
+
+        Assert.Equal(["StylePropertyMap rgb(0, 255, 0) 10px 10px true undefined", "[]"], log);
+    }
+
+    [Fact]
+    public async Task ElementsFromAPoint_AreThoseWhoseBoxHoldsIt_TheDeepestFirst()
+    {
+        var log = await LogAsync("""
+            var t = document.getElementById('t');
+            t.innerHTML = '<div id="outer" style="position: absolute; left: 100px; top: 100px; width: 200px; height: 200px"><div id="inner" style="width: 50px; height: 50px"></div></div>';
+            var outer = document.getElementById('outer').getBoundingClientRect();
+            var hits = document.elementsFromPoint(outer.left + 10, outer.top + 10).map(function (e) { return e.id || e.tagName; });
+            Log.info(hits.slice(0, 2).join(' ') + ' ' + document.elementFromPoint(outer.left + 150, outer.top + 150).id);
+            """);
+
+        Assert.Equal(["inner outer outer"], log);
+    }
 }
