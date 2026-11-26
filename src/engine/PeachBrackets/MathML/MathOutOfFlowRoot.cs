@@ -24,5 +24,7 @@ namespace PeachBrackets.MathML
         public double FontSizePt => formula.FontSizePt;
 
         public Font GetFontAtSize(double sizePt) => formula.GetFontAtSize(sizePt);
+
+        public Font? GetFontForCodepoint(double sizePt, System.Text.Rune codepoint) => formula.GetFontForCodepoint(sizePt, codepoint);
     }
 }

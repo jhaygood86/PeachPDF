@@ -150,6 +150,8 @@ namespace PeachBrackets.MathML
 
         public Font GetFontAtSize(double sizePt) => Owner.GetActualFontAtSize(sizePt);
 
+        public Font? GetFontForCodepoint(double sizePt, System.Text.Rune codepoint) => MathFontFallback.For(Owner, sizePt, codepoint);
+
         // The root is the <math> box itself, which is cascaded; the elements below it are never styled while the tree stays as source, so they declare nothing.
         bool? IMathSourceNode.CssDisplayStyle => IsRoot ? new CssBoxMathSourceNode(Owner).CssDisplayStyle : null;
 

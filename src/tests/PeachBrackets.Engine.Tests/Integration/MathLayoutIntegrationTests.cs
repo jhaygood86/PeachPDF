@@ -755,5 +755,26 @@ namespace PeachBrackets.Engine.Tests.Integration
             var script = await LayoutMath("<math><mn style=\"font-size: 0.8em\">2</mn></math>");
             Assert.True(scripted.InlineSize > base_.InlineSize + script.InlineSize * 0.5, "the superscript adds its width and the space after it");
         }
+
+        [Fact]
+        public async Task ACharacterTheMathFontLacks_IsDrawnInTheFontThatHasIt()
+        {
+            // U+0436 is not in the math font; the text engine finds a font that has it, as it does outside a formula.
+            var box = await LayoutMath("<math><mtext>xж</mtext></math>");
+
+            var texts = new List<MathBox>();
+            void Collect(MathBox b)
+            {
+                if (b.PaintKind == MathPaintKind.Text)
+                    texts.Add(b);
+                foreach (var child in b.Children)
+                    Collect(child.Box);
+            }
+
+            Collect(box);
+            var cyrillic = texts.Single(t => t.Text!.Contains('ж'));
+            Assert.True(cyrillic.Font!.HasGlyph(new System.Text.Rune(0x0436)), "the run is drawn with a font that has the glyph");
+            Assert.True(cyrillic.InlineSize > 0);
+        }
     }
 }

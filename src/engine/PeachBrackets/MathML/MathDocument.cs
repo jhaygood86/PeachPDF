@@ -33,6 +33,9 @@ namespace PeachBrackets.MathML
         /// </summary>
         public required System.Func<double, Font> ResolveFont { get; init; }
 
+        /// <summary>Finds the font that draws a character the formula's font has no glyph for, at a point size. Null when the formula has no way to look one up.</summary>
+        public System.Func<double, System.Text.Rune, Font?>? ResolveFallbackFont { get; init; }
+
         /// <summary>The root element's font, for the root-relative units (<c>rem</c>/<c>rex</c>/<c>rch</c>/...).
         /// Null when the formula was not built from a live HTML box, which takes each unit's spec fallback.</summary>
         public PeachBrackets.Css.IFontMetricSource? RootFonts { get; set; }

@@ -73,6 +73,8 @@ namespace PeachBrackets.MathML
 
         public Font GetFontAtSize(double sizePt) => _box.GetActualFontAtSize(sizePt);
 
+        public Font? GetFontForCodepoint(double sizePt, System.Text.Rune codepoint) => MathFontFallback.For(_box, sizePt, codepoint);
+
         public CssBox? Box => _box;
     }
 }

@@ -62,6 +62,10 @@ namespace PeachBrackets.MathML
         /// formula needs, without re-deriving which size to use.</summary>
         Font GetFontAtSize(double sizePt);
 
+        /// <summary>The font that draws <paramref name="codepoint"/> at this size when the element's own font has no glyph for it: the next family in its
+        /// <c>font-family</c> stack that does, else any font the host knows. Null when the source has no way to look one up.</summary>
+        Font? GetFontForCodepoint(double sizePt, System.Text.Rune codepoint) => null;
+
         /// <summary>What an author's CSS <c>math-style</c> says for this element when it differs from what the element would
         /// otherwise have: true for <c>normal</c> (display style), false for <c>compact</c>, null for no change (or no CSS at all).</summary>
         bool? CssDisplayStyle => null;

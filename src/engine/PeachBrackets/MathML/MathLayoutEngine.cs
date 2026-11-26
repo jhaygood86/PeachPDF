@@ -47,6 +47,7 @@ namespace PeachBrackets.MathML
                 document.RootFontSizePt ?? document.Root.FontSizePt)
             {
                 RightToLeft = document.RightToLeft,
+                FallbackFont = document.ResolveFallbackFont,
             };
 
             var root = LayoutNode(document.Root, metrics, null, isRoot: true);
@@ -375,6 +376,9 @@ namespace PeachBrackets.MathML
             var sizePt = EffectiveSizePt(token, metrics);
             var font = metrics.ResolveFont(sizePt);
             var text = token.Text;
+            if (metrics.FallbackFont is not null && FallbackRuns(text, font, sizePt, metrics) is { } runs)
+                return TokenOfRuns(token, runs, font, metrics);
+
             var size = metrics.Graphics.MeasureString(text, font);
 
             return new MathBox
@@ -386,6 +390,76 @@ namespace PeachBrackets.MathML
                 PaintKind = MathPaintKind.Text,
                 Text = text,
                 Font = font,
+                PaintColor = token.PaintColor,
+            };
+        }
+
+        /// <summary>
+        /// Splits token text into runs by the font that draws each: the formula's own font where it has the glyph, else the font that covers the character
+        /// (the next family of the stack, else any the host knows). Null when the font has every glyph, or no character needs a different one.
+        /// </summary>
+        static List<(string Text, Font Font)>? FallbackRuns(string text, Font font, double sizePt, MathMetrics metrics)
+        {
+            var runs = new List<(string Text, Font Font)>();
+            var needed = false;
+            var start = 0;
+            var index = 0;
+            var current = font;
+            foreach (var rune in text.EnumerateRunes())
+            {
+                var chosen = font.HasGlyph(rune) || System.Text.Rune.IsWhiteSpace(rune) || rune.Value < 0x20
+                    ? font
+                    : metrics.FallbackFont!(sizePt, rune) ?? font;
+                needed |= !ReferenceEquals(chosen, font);
+
+                if (!ReferenceEquals(chosen, current))
+                {
+                    if (index > start)
+                        runs.Add((text[start..index], current));
+                    start = index;
+                    current = chosen;
+                }
+
+                index += rune.Utf16SequenceLength;
+            }
+
+            if (!needed)
+                return null;
+
+            runs.Add((text[start..], current));
+            return runs;
+        }
+
+        /// <summary>A token drawn in several fonts: one box per run side by side on the token's baseline, as tall and deep as the tallest and deepest of them.</summary>
+        static MathBox TokenOfRuns(MathTokenNode token, List<(string Text, Font Font)> runs, Font primary, MathMetrics metrics)
+        {
+            var children = new List<MathPositionedBox>();
+            double x = 0, ascent = primary.Ascent, descent = Math.Max(0, primary.Height - primary.Ascent);
+            foreach (var (runText, runFont) in runs)
+            {
+                var width = metrics.Graphics.MeasureString(runText, runFont).Width;
+                children.Add(new MathPositionedBox(new MathBox
+                {
+                    InlineSize = width,
+                    Ascent = runFont.Ascent,
+                    Descent = Math.Max(0, runFont.Height - runFont.Ascent),
+                    Children = [],
+                    PaintKind = MathPaintKind.Text,
+                    Text = runText,
+                    Font = runFont,
+                    PaintColor = token.PaintColor,
+                }, x, 0));
+                x += width;
+                ascent = Math.Max(ascent, runFont.Ascent);
+                descent = Math.Max(descent, Math.Max(0, runFont.Height - runFont.Ascent));
+            }
+
+            return new MathBox
+            {
+                InlineSize = x,
+                Ascent = ascent,
+                Descent = descent,
+                Children = children,
                 PaintColor = token.PaintColor,
             };
         }

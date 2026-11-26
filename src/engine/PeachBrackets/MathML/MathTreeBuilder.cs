@@ -57,6 +57,7 @@ namespace PeachBrackets.MathML
                 Root = root,
                 Display = display,
                 ResolveFont = mathRoot.GetFontAtSize,
+                ResolveFallbackFont = mathRoot.GetFontForCodepoint,
                 RightToLeft = string.Equals(mathRoot.GetAttribute("dir")?.Trim(), "rtl", StringComparison.OrdinalIgnoreCase),
             };
         }
