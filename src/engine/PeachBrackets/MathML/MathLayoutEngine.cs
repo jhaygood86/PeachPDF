@@ -295,7 +295,17 @@ namespace PeachBrackets.MathML
                     descent = Math.Max(descent, box.Descent);
                 }
 
-                // With nothing else in the row to cover, the constraint is empty.
+                // With nothing else in the row to cover, the operators cover the largest of themselves, each at its natural size.
+                if (stretches.All(x => x) && children.Count > 0)
+                {
+                    for (int i = 0; i < children.Count; i++)
+                    {
+                        var natural = LayoutNode(children[i], metrics);
+                        ascent = Math.Max(ascent, natural.Ascent);
+                        descent = Math.Max(descent, natural.Descent);
+                    }
+                }
+
                 var wanted = new StretchConstraint(ascent, descent);
                 for (int i = 0; i < children.Count; i++)
                 {
