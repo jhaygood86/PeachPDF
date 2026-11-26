@@ -1106,10 +1106,11 @@ namespace PeachBrackets.Html
         }
 
         /// <summary>
-        /// Whether any rule applies to <paramref name="node"/> that declares a property other than a purely visual one of its own
-        /// box (fonts, spacing, borders, backgrounds, sizes: see <see cref="DeclaresAConsequentialProperty"/>). Asked of the elements
-        /// of an inline <c>&lt;math&gt;</c> by the cascade (see <c>CssBoxMath.SettleSource</c>): such an element is never laid out or
-        /// painted as a box, so a rule that only styles one does nothing, while a colour, generated content, a counter, a named
+        /// Whether any rule applies to <paramref name="node"/> that declares a property the formula reads or paints an element by
+        /// (see <see cref="DeclaresAConsequentialProperty"/>). Asked of the elements of an inline <c>&lt;math&gt;</c> by the cascade
+        /// (see <c>CssBoxMath.SettleSource</c>): an element has a box of its own, with its margin, border, padding, background and
+        /// size, only when a rule or attribute can give it any; a rule that only sets a font family or a text property does nothing
+        /// to it, while those, a colour, generated content, a counter, a named
         /// string, a bookmark and the like are read from it by the rest of the pipeline. It errs towards yes: a rule for
         /// <c>::before</c>, <c>::after</c> or <c>::marker</c> counts for its element without its other conditions being tested.
         /// It reads only the few rules that declare such a property, not every rule an element could match.
@@ -1348,10 +1349,11 @@ namespace PeachBrackets.Html
         }
 
         /// <summary>
-        /// Whether the rule declares anything but properties that only change how the element's own box looks or is sized. The
-        /// allowlist is of the families authors write for MathML tokens and for resets: font, text, spacing, border, background,
-        /// outline, size and custom properties. <c>color</c> is deliberately not among them, nor is <c>display</c>, <c>content</c>,
-        /// the counter, string and bookmark properties, <c>all</c>, or an unfamiliar name.
+        /// Whether the rule declares anything but properties no element of a formula is laid out or painted by. The allowlist is of
+        /// the families authors write for MathML tokens: font, text and custom properties, and a few that only change how a line of
+        /// text is set. The box model (margin, padding, border, background, outline, sizes, shadow, opacity) is not among them, since
+        /// an element is a box with all of it; nor is <c>color</c>, <c>display</c>, <c>visibility</c>, <c>content</c>, the counter,
+        /// string and bookmark properties, <c>all</c>, or an unfamiliar name.
         /// </summary>
         private static bool DeclaresAConsequentialProperty(IStyleRule rule)
         {
@@ -1360,15 +1362,11 @@ namespace PeachBrackets.Html
                 var name = property.Name;
                 if (name.StartsWith("--", StringComparison.Ordinal)) continue;
 
-                if (name.StartsWith("font", StringComparison.Ordinal) || name.StartsWith("text-", StringComparison.Ordinal)
-                    || name.StartsWith("margin", StringComparison.Ordinal) || name.StartsWith("padding", StringComparison.Ordinal)
-                    || name.StartsWith("border", StringComparison.Ordinal) || name.StartsWith("background", StringComparison.Ordinal)
-                    || name.StartsWith("outline", StringComparison.Ordinal) || name.StartsWith("min-", StringComparison.Ordinal)
-                    || name.StartsWith("max-", StringComparison.Ordinal))
+                if (name.StartsWith("font", StringComparison.Ordinal) || name.StartsWith("text-", StringComparison.Ordinal))
                     continue;
 
-                if (name is "line-height" or "letter-spacing" or "word-spacing" or "box-sizing" or "box-shadow" or "width" or "height"
-                    or "vertical-align" or "white-space" or "white-space-collapse" or "text-wrap" or "text-wrap-mode" or "text-wrap-style" or "opacity" or "cursor")
+                if (name is "line-height" or "letter-spacing" or "word-spacing" or "white-space" or "white-space-collapse" or "text-wrap" or "text-wrap-mode"
+                    or "text-wrap-style" or "cursor")
                     continue;
 
                 return true;

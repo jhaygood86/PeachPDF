@@ -70,7 +70,38 @@ namespace PeachBrackets.MathML
         {
             var box = LayoutNodeCore(node, metrics);
             box.Node ??= node;
-            return box;
+            return node.Origin is { } element ? WithBoxModel(box, node, element) : box;
+        }
+
+        /// <summary>
+        /// Puts an element's own margin, border and padding around what it laid out (MathML Core: every element is a CSS box). The wrapper shares the content's
+        /// baseline, so what is inside does not move relative to it; the element's rectangle is the wrapper less its margin.
+        /// </summary>
+        static MathBox WithBoxModel(MathBox content, MathNode node, Html.Dom.CssBox element)
+        {
+            // The box's own lengths are in layout units, which is what a MathBox is measured in (see MathMetrics: points times the canvas's pixels per point).
+            var marginTop = element.ActualMarginTop;
+            var marginRight = element.ActualMarginRight;
+            var marginBottom = element.ActualMarginBottom;
+            var marginLeft = element.ActualMarginLeft;
+            var top = marginTop + element.ActualBorderTopWidth + element.ActualPaddingTop;
+            var right = marginRight + element.ActualBorderRightWidth + element.ActualPaddingRight;
+            var bottom = marginBottom + element.ActualBorderBottomWidth + element.ActualPaddingBottom;
+            var left = marginLeft + element.ActualBorderLeftWidth + element.ActualPaddingLeft;
+            if (top == 0 && right == 0 && bottom == 0 && left == 0)
+                return content;
+
+            return new MathBox
+            {
+                InlineSize = content.InlineSize + left + right,
+                Ascent = content.Ascent + top,
+                Descent = content.Descent + bottom,
+                ItalicCorrection = content.ItalicCorrection,
+                Children = [new MathPositionedBox(content, left, 0)],
+                PaintColor = node.PaintColor,
+                Node = node,
+                Margin = (marginTop, marginRight, marginBottom, marginLeft),
+            };
         }
 
         static MathBox LayoutNodeCore(MathNode node, MathMetrics metrics) => node switch

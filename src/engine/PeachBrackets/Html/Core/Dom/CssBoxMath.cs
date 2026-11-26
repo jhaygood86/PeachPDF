@@ -236,11 +236,16 @@ namespace PeachBrackets.Html.Dom
         /// <summary>The element boxes the formula was built from (the direct children it took out of <see cref="CssBox.Boxes"/>), so they can still be found.</summary>
         internal IReadOnlyList<CssBox> ElementBoxes => _elementBoxes;
 
-        // Each element's rectangle in points, relative to the formula's top left: the layout's boxes sit at offsets from the parent's origin on its baseline.
+        // Each element's rectangle in layout units (what a MathBox is measured in), relative to the formula's top left: the layout's boxes sit at offsets from the parent's origin on its baseline.
         private void CollectElementRects(MathBox box, double x, double baselineY)
         {
             if (box.Node?.Origin is { } element && !ReferenceEquals(element, this) && !_elementRects.ContainsKey(element))
-                _elementRects[element] = (x, baselineY - box.Ascent + _layout!.Ascent, box.InlineSize, box.Ascent + box.Descent);
+            {
+                // The element's own box is the border box: what the formula laid out around it, less the margin.
+                var (marginTop, marginRight, marginBottom, marginLeft) = box.Margin ?? default;
+                _elementRects[element] = (x + marginLeft, baselineY - box.Ascent + marginTop + _layout!.Ascent,
+                    box.InlineSize - marginLeft - marginRight, box.Ascent + box.Descent - marginTop - marginBottom);
+            }
 
             foreach (var child in box.Children)
                 CollectElementRects(child.Box, x + child.X, baselineY + child.Y);
@@ -252,9 +257,8 @@ namespace PeachBrackets.Html.Dom
         /// </summary>
         internal IEnumerable<(CssBox Element, Rect Rectangle)> ElementRectsInPaintOrder()
         {
-            var unitsPerPoint = HtmlContainer?.RenderContext?.LayoutUnitsPerPoint ?? 1.0;
             foreach (var (element, r) in _elementRects)
-                yield return (element, new Rect(r.X * unitsPerPoint, r.Y * unitsPerPoint, r.Width * unitsPerPoint, r.Height * unitsPerPoint));
+                yield return (element, new Rect(r.X, r.Y, r.Width, r.Height));
         }
 
         /// <summary>Where <paramref name="element"/> (a MathML element inside this formula) ended up, in layout units; false when the formula did not lay it out.</summary>
@@ -266,8 +270,7 @@ namespace PeachBrackets.Html.Dom
                 return false;
             }
 
-            var unitsPerPoint = HtmlContainer?.RenderContext?.LayoutUnitsPerPoint ?? 1.0;
-            rect = new Rect(_mathWord.Left + r.X * unitsPerPoint, _mathWord.Top + r.Y * unitsPerPoint, r.Width * unitsPerPoint, r.Height * unitsPerPoint);
+            rect = new Rect(_mathWord.Left + r.X, _mathWord.Top + r.Y, r.Width, r.Height);
             return true;
         }
 

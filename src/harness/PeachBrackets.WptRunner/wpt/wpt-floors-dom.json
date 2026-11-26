@@ -23,7 +23,7 @@
     "html-semantics-other": 4050,
     "html-tabular": 10,
     "html-text-level": 20,
-    "mathml": 890,
+    "mathml": 977,
     "streams": 1180,
     "url": 8516,
     "webappapis": 920,
@@ -31,13 +31,13 @@
     "xhr": 712
   },
   "margins": {
-    "mathml": 60,
     "dom-nodes": 100,
     "dom-ranges": 300,
     "fetch-api": 10,
     "html-canvas": 10,
     "html-dom": 800,
     "html-img-canvas-elements": 10,
+    "mathml": 60,
     "xhr": 10
   }
 }

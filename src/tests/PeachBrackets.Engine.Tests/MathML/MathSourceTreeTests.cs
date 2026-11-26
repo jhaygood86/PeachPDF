@@ -149,11 +149,11 @@ namespace PeachBrackets.Engine.Tests.MathML
 
         [Theory]
         [InlineData("p { color: red }")]
-        [InlineData("* { box-sizing: border-box; margin: 0 }")]
+        [InlineData("p { box-sizing: border-box; margin: 0 }")]
         [InlineData("mi { font-weight: bold }")]
         [InlineData("mi { font: italic 12pt serif; line-height: 1; text-decoration: underline }")]
-        [InlineData("p mi { background: red; border: 1px solid }")]
-        [InlineData("mi { padding: 0 1pt; margin: 0 2pt; width: 1em; min-width: 1em; max-height: 2em }")]
+        [InlineData("p mi { text-decoration: underline; letter-spacing: 1px }")]
+        [InlineData("mi { line-height: 1; word-spacing: 2px; white-space: nowrap }")]
         [InlineData("mi { --c: red }")]
         [InlineData("mi { unknown-property: 1 }")]
         [InlineData("mi:empty { color: red }")]
@@ -167,6 +167,20 @@ namespace PeachBrackets.Engine.Tests.MathML
         public async Task ARuleThatCannotChangeWhatAnElementReads_LeavesTheMarkupAsSourceElements(string rule)
         {
             await WithMathAsync(LayoutHarness.Wrap($"<style>{rule}</style><p>{Formula}</p>"), math => Assert.NotNull(math.Source));
+        }
+
+        [Theory]
+        [InlineData("mi { padding: 0 1pt }")]
+        [InlineData("* { margin: 0 }")]
+        [InlineData("p mi { background: red; border: 1px solid }")]
+        [InlineData("mi { width: 1em }")]
+        [InlineData("mi { min-width: 1em; max-height: 2em }")]
+        [InlineData("mi { opacity: .5 }")]
+        [InlineData("mi { visibility: hidden }")]
+        [InlineData("mi { box-shadow: 0 0 1px red }")]
+        public async Task ARuleThatGivesAnElementABoxModel_MakesItsElementsBoxes(string rule)
+        {
+            await WithMathAsync(LayoutHarness.Wrap($"<style>{rule}</style><p>{Formula}</p>"), math => Assert.Null(math.Source));
         }
 
         [Fact]

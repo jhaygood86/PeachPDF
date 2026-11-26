@@ -48,6 +48,10 @@ namespace PeachBrackets.MathML
         /// <summary>The node this box is the layout of, set by <see cref="MathLayoutEngine"/> (the first, innermost node when one box stands for several).</summary>
         public MathNode? Node { get; set; }
 
+        /// <summary>The margin of the element this box wraps (top, right, bottom, left, in points) when it is a box-model wrapper made by <see cref="MathLayoutEngine"/>: the element's own
+        /// box, its border box, is the wrapper without it. Null for every other box.</summary>
+        public (double Top, double Right, double Bottom, double Left)? Margin { get; init; }
+
         public MathPaintKind PaintKind { get; init; } = MathPaintKind.None;
 
         /// <summary><see cref="MathPaintKind.Text"/> only: the run to draw via <c>Canvas.DrawString</c>,

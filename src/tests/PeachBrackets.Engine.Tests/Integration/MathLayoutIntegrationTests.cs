@@ -556,5 +556,35 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.Equal(200, mathBox.MathWord.Width, 3);
         }
 
+    
+
+        [Fact]
+        public async Task AnElementsMarginBorderAndPadding_SurroundWhatItLaidOut_AndItsRectangleIsTheBorderBox()
+        {
+            var html = Wrap("<math><mi>a</mi><mspace id=\"s\" width=\"20pt\" height=\"10pt\" style=\"margin: 3pt 1pt 3pt 5pt; border: 1pt solid; padding: 2pt 4pt\"/><mi>b</mi></math>");
+            var renderContext = new HtmlRenderContext { PixelsPerPoint = 1.0 };
+            await BundledFonts.RegisterFont(renderContext, BundledFonts.Math, "TestMath");
+            var container = new HtmlContainerInt(renderContext);
+            await container.SetHtml(html, null);
+            var size = new Size(595, 842);
+            container.PageSize = PeachBrackets.Utilities.Utils.ToPixels(size, 1.0);
+            container.MaxSize = PeachBrackets.Utilities.Utils.ToPixels(size, 1.0);
+            using var graphics = PdfCanvas.CreateMeasuring(renderContext, size);
+            await container.PerformLayout(graphics);
+
+            var math = (CssBoxMath)FindByTag(container.Root!, "math")!;
+            var space = math.ElementBoxes.First(b => b.HtmlTag?.Name == "mspace");
+            Assert.True(math.TryGetElementRect(space, out var rect));
+
+            // The border box is the 20pt by 10pt space plus 4pt of padding and 1pt of border on each side, in each axis: 30pt wide, 15pt tall.
+            Assert.Equal(20 + 2 * 4 + 2 * 1, rect.Width, 3);
+            Assert.Equal(10 + 2 * 2 + 2 * 1, rect.Height, 3);
+
+            // The margin is outside it: the formula is as wide as the two tokens and the space with its margin (5pt left, 1pt right), and the
+            // space starts 5pt after the first token ends.
+            var first = math.Layout!.Children[0];
+            Assert.True(rect.X >= first.X + first.Box.InlineSize + 5 - 0.001, "the space's border box starts after the first token and the space's left margin");
+            Assert.True(math.Layout.InlineSize >= first.Box.InlineSize + 5 + rect.Width + 1, "the formula must hold the space's margin box");
+        }
     }
 }
