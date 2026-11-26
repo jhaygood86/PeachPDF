@@ -96,7 +96,9 @@ namespace PeachBrackets.MathML
             if (_text is not null) return _text;
             if (_children is null) return string.Empty;
 
-            return string.Concat(_children.Where(c => c.Tag is null).Select(c => c._text));
+            // A token holds its text and that of the inline elements in it; any other element holds only its own runs.
+            var isToken = Tag is not null && IsTokenName(Tag.Name);
+            return string.Concat(_children.Where(c => c.Tag is null || isToken).Select(c => c.Tag is null ? c._text : c.GetTextContent()));
         }
 
         /// <summary>

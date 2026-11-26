@@ -281,7 +281,11 @@ namespace PeachBrackets.Html.Dom
                 var rect = (x + marginLeft, baselineY - box.Ascent + marginTop + rootAscent,
                     box.InlineSize - marginLeft - marginRight, box.Ascent + box.Descent - marginTop - marginBottom);
                 if (node.Origin is { } element && !ReferenceEquals(element, this))
+                {
                     _elementRects.TryAdd(element, rect);
+                    if (node is MathTokenNode)
+                        PlaceInlineChildren(element, rect.Item1, rect.Item2, rect.Item3, rect.Item4);
+                }
 
                 // An element that has no node of its own (mstyle, semantics, merror around an inferred row) is the box of the node it wraps.
                 if (node.SharedOrigins is { } shared)
@@ -293,6 +297,29 @@ namespace PeachBrackets.Html.Dom
 
             foreach (var child in box.Children)
                 CollectElementRects(child.Box, x + child.X, baselineY + child.Y, rootAscent);
+        }
+
+        // The inline elements a token holds (an HTML span inside an mi) are set one after the other along the token's text: each takes the share of its width
+        // that its text is of the whole, and the token's height.
+        private void PlaceInlineChildren(CssBox token, double x, double y, double width, double height)
+        {
+            static int Length(CssBox b) => b.Boxes.Count > 0 ? b.Boxes.Sum(Length) : b.Text?.Length ?? 0;
+
+            var total = System.Math.Max(1, token.Boxes.Sum(Length));
+            var offset = 0;
+            foreach (var child in token.Boxes)
+            {
+                var length = Length(child);
+                if (child.HtmlTag is not null)
+                {
+                    var childX = x + width * offset / total;
+                    var childWidth = width * length / total;
+                    _elementRects.TryAdd(child, (childX, y, childWidth, height));
+                    PlaceInlineChildren(child, childX, y, childWidth, height);
+                }
+
+                offset += length;
+            }
         }
 
         /// <summary>

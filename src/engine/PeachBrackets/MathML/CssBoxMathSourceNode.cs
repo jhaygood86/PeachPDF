@@ -35,11 +35,11 @@ namespace PeachBrackets.MathML
             _box.Boxes.Where(b => b.HtmlTag is not null && b.DerivedStyle.ActualDisplay != Keywords.None && !b.IsOutOfFlow)
                 .Select(b => (IMathSourceNode)new CssBoxMathSourceNode(b));
 
-        // A box that is out of the flow has its text wrapped in an anonymous box when it is made a block, so the text is gathered through them.
+        // A box that is out of the flow has its text wrapped in an anonymous box when it is made a block, and a token may hold inline elements, so the text is gathered through them.
         public string GetTextContent() => _box.ForeignText ?? TextOf(_box);
 
         private static string TextOf(CssBox box) =>
-            string.Concat(box.Boxes.Select(b => b.HtmlTag is null && b.Boxes.Count > 0 ? TextOf(b) : b.Text ?? string.Empty));
+            string.Concat(box.Boxes.Select(b => b.Boxes.Count > 0 ? TextOf(b) : b.Text ?? string.Empty));
 
         public PaintColor PaintColor => _box.ActualColor;
 

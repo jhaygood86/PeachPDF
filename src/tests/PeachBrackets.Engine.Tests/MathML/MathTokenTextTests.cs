@@ -77,7 +77,7 @@ namespace PeachBrackets.Engine.Tests.MathML
 
                 Assert.Null(mtext.ForeignText);
                 Assert.Equal(["a", "", "c"], mtext.Boxes.Select(b => b.HtmlTag is null ? b.Text : ""));
-                Assert.Equal("ac", new CssBoxMathSourceNode(mtext).GetTextContent());
+                Assert.Equal("aboldc", new CssBoxMathSourceNode(mtext).GetTextContent());
             });
         }
 

@@ -534,7 +534,9 @@ public sealed class ScriptNode
     // inside the ancestors it needs and the parsed element's children are what is taken.
     private CssBox ParseInContext(string markup)
     {
-        var chain = InMathMl ? ["math"] : (TagName?.ToLowerInvariant()) switch
+        var chain = InMathMl
+            ? ((TagName?.ToLowerInvariant()) is "mi" or "mo" or "mn" or "ms" or "mtext" ? new[] { "math", TagName!.ToLowerInvariant() } : ["math"])
+            : (TagName?.ToLowerInvariant()) switch
         {
             "tr" => new[] { "table", "tbody", "tr" },
             "tbody" or "thead" or "tfoot" => new[] { "table", TagName!.ToLowerInvariant() },
