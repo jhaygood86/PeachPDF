@@ -84,6 +84,10 @@ namespace PeachBrackets.MathML
         public double SubSuperscriptGapMin(double sizePt) => Val(c => c.SubSuperscriptGapMin, 0.15, sizePt);
         public double StretchStackGapAboveMin(double sizePt) => Val(c => c.StretchStackGapAboveMin, 0.1, sizePt);
         public double StackGapMin(double sizePt) => Val(c => c.StackGapMin, 0.15, sizePt);
+        public double UpperLimitGapMin(double sizePt) => Val(c => c.UpperLimitGapMin, 0.111, sizePt);
+        public double UpperLimitBaselineRiseMin(double sizePt) => Val(c => c.UpperLimitBaselineRiseMin, 0.2, sizePt);
+        public double LowerLimitGapMin(double sizePt) => Val(c => c.LowerLimitGapMin, 0.166, sizePt);
+        public double LowerLimitBaselineDropMin(double sizePt) => Val(c => c.LowerLimitBaselineDropMin, 0.6, sizePt);
 
         /// <summary>MathML's <c>thickmathspace</c> named length (5 mu = 5/18 em) - this engine's
         /// simplified default inter-operator spacing (see MathLayoutEngine's file header).</summary>

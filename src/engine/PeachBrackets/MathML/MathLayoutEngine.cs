@@ -763,9 +763,23 @@ namespace PeachBrackets.MathML
 
         static MathBox LayoutUnderOver(MathUnderOverNode uo, MathMetrics metrics, StretchConstraint? constraint = null)
         {
+            // MathML Core 3.4.2: outside display style the limits of an operator that has movablelimits are set as scripts.
+            if (!uo.DisplayStyle && MathOperators.CoreOperator(uo.Base) is { } core && MathOperators.PropertiesOf(core).MovableLimits)
+            {
+                return LayoutScript(new MathScriptNode
+                {
+                    DisplayStyle = uo.DisplayStyle,
+                    ScriptLevel = uo.ScriptLevel,
+                    PaintColor = uo.PaintColor,
+                    FontSizePt = uo.FontSizePt,
+                    Base = uo.Base,
+                    Sub = uo.Under,
+                    Sup = uo.Over,
+                }, metrics, constraint);
+            }
+
             var baseBox = LayoutNode(uo.Base, metrics, constraint);
             var sizePt = EffectiveSizePt(uo, metrics);
-            var gap = metrics.StretchStackGapAboveMin(sizePt);
 
             var children = new List<MathPositionedBox> { new(baseBox, 0, 0) };
             var width = baseBox.InlineSize;
@@ -775,30 +789,28 @@ namespace PeachBrackets.MathML
             if (uo.Over is { } overNode)
             {
                 var over = LayoutNode(overNode, metrics);
-                var overX = (Math.Max(width, over.InlineSize) - over.InlineSize) / 2;
-                var overY = -(ascent + gap + over.Descent);
-                children.Add(new MathPositionedBox(over, overX, overY));
+                // The upper limit's baseline is at least UpperLimitBaselineRiseMin above the top of the base, and its bottom at least UpperLimitGapMin above it.
+                var rise = Math.Max(metrics.UpperLimitBaselineRiseMin(sizePt), metrics.UpperLimitGapMin(sizePt) + over.Descent);
+                children.Add(new MathPositionedBox(over, 0, -(baseBox.Ascent + rise)));
                 width = Math.Max(width, over.InlineSize);
-                ascent = ascent + gap + over.Ascent + over.Descent;
+                ascent = baseBox.Ascent + rise + over.Ascent;
             }
 
             if (uo.Under is { } underNode)
             {
                 var under = LayoutNode(underNode, metrics);
-                var underX = (Math.Max(width, under.InlineSize) - under.InlineSize) / 2;
-                var underY = descent + gap + under.Ascent;
-                children.Add(new MathPositionedBox(under, underX, underY));
+                // The lower limit's baseline is at least LowerLimitBaselineDropMin below the bottom of the base, and its top at least LowerLimitGapMin below it.
+                var drop = Math.Max(metrics.LowerLimitBaselineDropMin(sizePt), metrics.LowerLimitGapMin(sizePt) + under.Ascent);
+                children.Add(new MathPositionedBox(under, 0, baseBox.Descent + drop));
                 width = Math.Max(width, under.InlineSize);
-                descent = descent + gap + under.Ascent + under.Descent;
+                descent = baseBox.Descent + drop + under.Descent;
             }
 
-            // Re-center the base horizontally now that width may have grown.
-            children[0] = new MathPositionedBox(baseBox, (width - baseBox.InlineSize) / 2, 0);
-            for (int i = 1; i < children.Count; i++)
+            // Everything is centered on the widest of them.
+            for (int i = 0; i < children.Count; i++)
             {
                 var c = children[i];
-                var centeredX = (width - c.Box.InlineSize) / 2;
-                children[i] = c with { X = centeredX };
+                children[i] = c with { X = (width - c.Box.InlineSize) / 2 };
             }
 
             return new MathBox { InlineSize = width, Ascent = ascent, Descent = descent, Children = children, PaintColor = uo.PaintColor };
