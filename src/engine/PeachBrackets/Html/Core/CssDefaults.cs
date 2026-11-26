@@ -109,6 +109,7 @@ namespace PeachBrackets.Html
             math[display="inline" i] { math-style: compact }
             mphantom        { visibility: hidden }
             mi              { text-transform: math-auto }
+            mtd             { padding: 0.5ex 0.4em; text-align: center }
             /* MathML Core 3.1.3: a formula is laid out in the horizontal-tb writing mode whatever its elements ask for, and its elements do not float. */
             math, math *    { writing-mode: horizontal-tb !important }
             math *          { float: none !important }

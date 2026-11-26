@@ -150,10 +150,44 @@ public sealed partial class HtmlDocument
                     && !ReferenceEquals(System.Linq.Enumerable.FirstOrDefault(parent.Boxes, b => b.HtmlTag is not null), box))))
             return "none";
 
+        // MathML Core 3.1: what the user-agent sheet gives these elements when the author has not said otherwise.
+        if (property.Equals("display", StringComparison.OrdinalIgnoreCase) && value.Equals("inline", StringComparison.OrdinalIgnoreCase)
+            && box.HtmlTag is { } named && InsideMath(box))
+        {
+            switch (named.Name.ToLowerInvariant())
+            {
+                case "mtable": return "inline-table";
+                case "mtr" or "mlabeledtr": return "table-row";
+                case "mtd": return "table-cell";
+            }
+
+            if (box.ParentBox is { HtmlTag: { } wrapper } && wrapper.Name.ToLowerInvariant() is "semantics" or "maction")
+                return "block math";
+        }
+
         if (property.Equals("math-depth", StringComparison.OrdinalIgnoreCase) && InsideMath(box))
             return MathDepthOf(box).ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (property.Equals("math-style", StringComparison.OrdinalIgnoreCase) && InsideMath(box))
             return MathStyleIsNormal(box) ? "normal" : "compact";
+
+        // The resolved value of a padding, margin or border width is its length in pixels.
+        var resolved = property.ToLowerInvariant() switch
+        {
+            "padding-left" => (double?)box.ActualPaddingLeft,
+            "padding-right" => box.ActualPaddingRight,
+            "padding-top" => box.ActualPaddingTop,
+            "padding-bottom" => box.ActualPaddingBottom,
+            "margin-left" => box.ActualMarginLeft,
+            "margin-right" => box.ActualMarginRight,
+            "margin-top" => box.ActualMarginTop,
+            "margin-bottom" => box.ActualMarginBottom,
+            _ => null,
+        };
+        if (resolved is { } units && !value.Equals("auto", StringComparison.OrdinalIgnoreCase))
+        {
+            var px = PeachBrackets.Utilities.Utils.ToPoints(new PeachDrawing.Core.Rect(0, 0, units, 0), _unitsPerPoint).Width / 0.75;
+            return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Math.Round(px, 4):0.####}px");
+        }
 
         if (property.Equals("font-size", StringComparison.OrdinalIgnoreCase))
         {
