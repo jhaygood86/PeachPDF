@@ -385,7 +385,7 @@ namespace PeachBrackets.MathML
                 return TokenOfRuns(token, runs, font, metrics);
 
             var size = metrics.Graphics.MeasureString(text, font);
-            var (inkAscent, inkDescent) = TextInk(text, font, sizePt, metrics) ?? (font.Ascent, Math.Max(0, font.Height - font.Ascent));
+            var (inkAscent, inkDescent) = text.Length == 0 ? (0.0, 0.0) : TextInk(text, font, sizePt, metrics) ?? (font.Ascent, Math.Max(0, font.Height - font.Ascent));
 
             return new MathBox
             {
@@ -514,12 +514,12 @@ namespace PeachBrackets.MathML
             }
             else if (total < minSize)
             {
-                ascent = Math.Max(0, (ascent - axis) * minSize / total + axis);
+                ascent = Math.Max(0, ascent - axis) * minSize / total + axis;
                 descent = minSize - ascent;
             }
             else if (total > maxSize)
             {
-                ascent = Math.Max(0, (ascent - axis) * maxSize / total + axis);
+                ascent = Math.Max(0, ascent - axis) * maxSize / total + axis;
                 descent = maxSize - ascent;
             }
 
