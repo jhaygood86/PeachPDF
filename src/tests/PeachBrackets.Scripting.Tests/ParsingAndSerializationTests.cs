@@ -413,4 +413,16 @@ public class ParsingAndSerializationTests
 
         Assert.Equal(["[red][add(1)] true false false true"], log);
     }
+
+    [Fact]
+    public async Task AnMtdHoldingAnEmbellishedOperator_HasTheWidthOfIt()
+    {
+        var log = await LogAsync("""
+            var t = document.getElementById('t');
+            t.innerHTML = '<math><mtable><mtr><mtd id="d"><mfrac id="f"><mo lspace="100px" rspace="100px">X</mo><mo lspace="100px" rspace="100px">X</mo></mfrac></mtd></mtr></mtable></math>';
+            Log.info(document.getElementById('d').getBoundingClientRect().width >= 200);
+            """);
+
+        Assert.Equal(["true"], log);
+    }
 }

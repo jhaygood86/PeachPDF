@@ -218,9 +218,27 @@ namespace PeachBrackets.MathML
             MathPaddedNode padded => LayoutPadded(padded, metrics, constraint),
             MathEncloseNode enclose => LayoutNode(enclose.Content, metrics),
             MathErrorNode error => LayoutNode(error.Content, metrics, constraint),
-            MathTableCellNode cell => LayoutNode(cell.Content, metrics),
+            MathTableCellNode cell => LayoutCell(cell, metrics),
             _ => throw new InvalidOperationException($"Unhandled MathNode type '{node.GetType().Name}'."),
         };
+
+        // A table cell is laid out as a row (MathML Core 3.5.3): an embellished operator that is all it holds gets its spacing, as it does in the math element.
+        static MathBox LayoutCell(MathTableCellNode cell, MathMetrics metrics)
+        {
+            var content = LayoutNode(cell.Content, metrics);
+            if (cell.Content is MathRowNode || MathOperators.CoreOperator(cell.Content) is not { } core)
+                return content;
+
+            var (left, right) = OperatorSpace(MathOperators.PropertiesOf(core), metrics);
+            return new MathBox
+            {
+                InlineSize = content.InlineSize + left + right,
+                Ascent = content.Ascent,
+                Descent = content.Descent,
+                Children = [new MathPositionedBox(content, left, 0)],
+                PaintColor = content.PaintColor,
+            };
+        }
 
         // ---- mrow, and inter-element spacing ------------------------------------------------------
 
