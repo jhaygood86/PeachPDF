@@ -671,5 +671,23 @@ namespace PeachBrackets.Engine.Tests.Integration
             // The numerator is at least its shift constant above the baseline and the denominator its constant below, more in display style.
             Assert.True(display.Ascent + display.Descent > inline.Ascent + inline.Descent);
         }
+    
+
+        [Fact]
+        public async Task ARadicalSign_IsDrawnFromTheTopOfTheVinculum_DownToWhereItReaches()
+        {
+            var plain = await LayoutMath("<math><mi>x</mi></math>");
+            var radical = await LayoutMath("<math><msqrt><mi>x</mi></msqrt></math>");
+
+            // The vinculum is above the radicand with its gap, and the box holds it and the sign that hangs from it.
+            Assert.True(radical.RuleY < -plain.Ascent, "the vinculum must be above the radicand");
+            Assert.True(radical.Ascent > -radical.RuleY, "the box reaches above the vinculum by the extra ascender");
+            Assert.True(radical.Descent >= plain.Descent, "the sign reaches at least as low as the radicand");
+
+            // The sign is one glyph, placed so its ink starts at the vinculum's top (its baseline lies below that by the ink above it).
+            var sign = radical.Children.Select(c => c.Box).Single(b => b.PaintKind == MathPaintKind.Glyphs);
+            Assert.Single(sign.Glyphs!);
+            Assert.True(sign.Glyphs![0].Y > radical.RuleY, "the glyph's baseline is below the top of the vinculum");
+        }
     }
 }

@@ -72,6 +72,8 @@ namespace PeachBrackets.MathML
         public double FractionDenominatorGapMin(double sizePt) => Val(c => c.FractionDenominatorGapMin, 0.04, sizePt);
         public double RadicalRuleThickness(double sizePt) => Val(c => c.RadicalRuleThickness, 0.04, sizePt);
         public double RadicalVerticalGap(double sizePt) => Val(c => c.RadicalVerticalGap, 0.05, sizePt);
+        public double RadicalVerticalGap(double sizePt, bool displayStyle) =>
+            displayStyle ? Val(c => c.RadicalDisplayStyleVerticalGap, 0.075, sizePt) : Val(c => c.RadicalVerticalGap, 0.05, sizePt);
         public double RadicalExtraAscender(double sizePt) => Val(c => c.RadicalExtraAscender, 0.04, sizePt);
         public double RadicalKernBeforeDegree(double sizePt) => Val(c => c.RadicalKernBeforeDegree, 5.0 / 18, sizePt);
         public double RadicalKernAfterDegree(double sizePt) => Val(c => c.RadicalKernAfterDegree, -10.0 / 18, sizePt);

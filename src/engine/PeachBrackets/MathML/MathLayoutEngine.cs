@@ -574,41 +574,63 @@ namespace PeachBrackets.MathML
             var radicand = LayoutNode(rad.Radicand, metrics);
             var sizePt = EffectiveSizePt(rad, metrics);
             var ruleThickness = metrics.RadicalRuleThickness(sizePt);
-            var gap = metrics.RadicalVerticalGap(sizePt);
+            var gap = metrics.RadicalVerticalGap(sizePt, rad.DisplayStyle);
             var extraAscender = metrics.RadicalExtraAscender(sizePt);
 
-            var ascent = radicand.Ascent + gap + ruleThickness + extraAscender;
-            var descent = radicand.Descent;
-
-            // The radical sign itself (U+221A), stretched via the same MathVariants mechanism
-            // StretchToken uses for fences, placed at the radicand's own baseline. Silently omitted
-            // (blank reserved space only, sized by a flat fraction of the current size) when the font
-            // has no MATH table or no vertical construction for U+221A - matches this box's own
-            // PaintKind.Rule vinculum-only fallback.
-            MathBox? signBox = null;
+            // The radical sign (U+221A) is stretched to cover the radicand, the gap above it and the vinculum; a sign taller than that takes the excess out of the
+            // gap, half of it (MathML Core 3.3.5). It is drawn with its top at the top of the vinculum, so how far it reaches below the baseline is its own size.
+            var target = radicand.Ascent + radicand.Descent + gap + ruleThickness;
             var signWidth = sizePt * 0.75;
             var signFont = metrics.ResolveFont(sizePt);
+            StretchedGlyphResult? signVariant = null;
+            double signSize = 0, signInkAscent = 0, signScale = 0;
             if (signFont.MathTable is { } signMathTable && System.Text.Rune.TryCreate(0x221A, out var radicalRune))
             {
                 var signGlyphId = (ushort)signFont.GetGlyphIndex(radicalRune);
-                if (SelectVerticalVariant(signMathTable, signGlyphId, ascent + descent, sizePt, metrics) is { } signVariant)
+                if (SelectVerticalVariant(signMathTable, signGlyphId, target, sizePt, metrics) is { } variant)
                 {
-                    var signScale = sizePt / signFont.FontUnitsPerEm * metrics.PixelsPerPoint;
-                    if (signVariant.AdvanceWidthDesignUnits > 0)
-                        signWidth = signVariant.AdvanceWidthDesignUnits * signScale;
+                    signVariant = variant;
+                    signScale = sizePt / signFont.FontUnitsPerEm * metrics.PixelsPerPoint;
+                    if (variant.AdvanceWidthDesignUnits > 0)
+                        signWidth = variant.AdvanceWidthDesignUnits * signScale;
 
-                    signBox = new MathBox
+                    // The ink of a single glyph says how tall it is and where its baseline falls; a built assembly is the size it was asked for.
+                    if (!variant.IsAssembly && InkExtent(signFont, variant.Parts[0].GlyphId, signScale) is { } ink)
                     {
-                        InlineSize = signWidth,
-                        Ascent = ascent,
-                        Descent = descent,
-                        Children = [],
-                        PaintKind = MathPaintKind.Glyphs,
-                        Font = signFont,
-                        Glyphs = PositionStretchedGlyphs(signVariant, descent, signScale),
-                        PaintColor = rad.PaintColor,
-                    };
+                        signSize = ink.Ascent + ink.Descent;
+                        signInkAscent = ink.Ascent;
+                    }
+                    else
+                    {
+                        signSize = variant.SizeDesignUnits * signScale;
+                        signInkAscent = signSize;
+                    }
                 }
+            }
+
+            if (signSize > target)
+                gap += (signSize - target) / 2;
+
+            var ascent = radicand.Ascent + gap + ruleThickness + extraAscender;
+            var vinculumTop = ascent - extraAscender;
+            var descent = Math.Max(radicand.Descent, signSize - vinculumTop);
+
+            MathBox? signBox = null;
+            if (signVariant is { } chosen)
+            {
+                signBox = new MathBox
+                {
+                    InlineSize = signWidth,
+                    Ascent = ascent,
+                    Descent = descent,
+                    Children = [],
+                    PaintKind = MathPaintKind.Glyphs,
+                    Font = signFont,
+                    Glyphs = chosen.IsAssembly
+                        ? PositionStretchedGlyphs(chosen, signSize - vinculumTop, signScale)
+                        : [new MathPositionedGlyph(chosen.Parts[0].GlyphId, 0, -vinculumTop + signInkAscent)],
+                    PaintColor = rad.PaintColor,
+                };
             }
 
             var width = signWidth + radicand.InlineSize;
@@ -623,10 +645,14 @@ namespace PeachBrackets.MathML
             {
                 var index = LayoutNode(indexNode, metrics);
                 var raise = ascent * metrics.RadicalDegreeBottomRaisePercent(sizePt) / 100.0;
-                indexWidth = index.InlineSize + metrics.RadicalKernBeforeDegree(sizePt);
-                groupX = indexWidth + signWidth + metrics.RadicalKernAfterDegree(sizePt);
-                width += indexWidth + metrics.RadicalKernAfterDegree(sizePt);
-                children.Add(new MathPositionedBox(index, metrics.RadicalKernBeforeDegree(sizePt), -raise));
+
+                // MathML Core 3.3.5: the kern before the degree is never negative, and the one after it never takes back more than the degree is wide.
+                var kernBefore = Math.Max(0, metrics.RadicalKernBeforeDegree(sizePt));
+                var kernAfter = Math.Max(metrics.RadicalKernAfterDegree(sizePt), -index.InlineSize);
+                indexWidth = index.InlineSize + kernBefore;
+                groupX = indexWidth + signWidth + kernAfter;
+                width += indexWidth + kernAfter;
+                children.Add(new MathPositionedBox(index, kernBefore, -raise));
             }
 
             children.Add(new MathPositionedBox(radicand, groupX, 0));
@@ -641,11 +667,41 @@ namespace PeachBrackets.MathML
                 Children = children,
                 PaintKind = MathPaintKind.Rule,
                 RuleX = groupX,
-                RuleY = -ascent + extraAscender,
+                RuleY = -vinculumTop,
                 RuleWidth = radicand.InlineSize,
                 RuleHeight = ruleThickness,
                 PaintColor = rad.PaintColor,
             };
+        }
+
+        /// <summary>How far one glyph's ink reaches above and below its baseline, in the units the font is scaled to by <paramref name="scale"/>; null when it has no outline.</summary>
+        static (double Ascent, double Descent)? InkExtent(Font font, ushort glyphId, double scale)
+        {
+            if (font.Typeface is not { } typeface || !typeface.TryGetOutline(glyphId, out var outline) || outline.IsEmpty)
+                return null;
+
+            double min = double.MaxValue, max = double.MinValue;
+            void Include(double y)
+            {
+                if (y < min) min = y;
+                if (y > max) max = y;
+            }
+
+            foreach (var contour in outline.Contours)
+            {
+                Include(contour.Start.Y);
+                foreach (var segment in contour.Segments)
+                {
+                    Include(segment.End.Y);
+                    if (segment.IsCubic)
+                    {
+                        Include(segment.Control1.Y);
+                        Include(segment.Control2.Y);
+                    }
+                }
+            }
+
+            return (max * scale, -min * scale);
         }
 
         // ---- msub / msup / msubsup ----------------------------------------------------------------

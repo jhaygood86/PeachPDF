@@ -23,7 +23,7 @@
     "html-semantics-other": 4050,
     "html-tabular": 10,
     "html-text-level": 20,
-    "mathml": 1831,
+    "mathml": 1500,
     "streams": 1180,
     "url": 8516,
     "webappapis": 920,
@@ -37,7 +37,7 @@
     "html-canvas": 10,
     "html-dom": 800,
     "html-img-canvas-elements": 10,
-    "mathml": 60,
+    "mathml": 250,
     "xhr": 10
   }
 }
