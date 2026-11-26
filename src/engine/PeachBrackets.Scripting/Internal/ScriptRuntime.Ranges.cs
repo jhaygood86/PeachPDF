@@ -398,14 +398,28 @@ internal sealed partial class ScriptRuntime
         return fragment;
     }
 
-    private string RangeText(RangeObject range)
+    // What a selection says is what is drawn: the single letter of an mi is its italic form (text-transform: math-auto), which the data of the text node is not.
+    private string Rendered(ScriptNode node, string piece)
     {
+        if (node.Parent is { Kind: ScriptNodeKind.Element } parent && piece.Length == 1 && node.Data!.Length == 1
+            && string.Equals(parent.TagName, "mi", StringComparison.OrdinalIgnoreCase)
+            && node.OwnerDocument.GetComputedValue(parent, "text-transform") == "math-auto"
+            && ScriptDocument.TryTransformMathAuto(piece, out var mapped))
+            return mapped;
+
+        return piece;
+    }
+
+    private string RangeText(RangeObject range, bool rendered = false)
+    {
+        string Piece(ScriptNode node, string data) => rendered ? Rendered(node, data) : data;
+
         var text = new StringBuilder();
         if (ReferenceEquals(range.StartNode, range.EndNode) && range.StartNode.Kind == ScriptNodeKind.Text)
-            return range.StartNode.Data![range.StartOffset..range.EndOffset];
+            return Piece(range.StartNode, range.StartNode.Data![range.StartOffset..range.EndOffset]);
 
         if (range.StartNode.Kind == ScriptNodeKind.Text)
-            text.Append(range.StartNode.Data![range.StartOffset..]);
+            text.Append(Piece(range.StartNode, range.StartNode.Data![range.StartOffset..]));
 
         var common = range.StartNode;
         while (!IsInclusiveAncestor(common, range.EndNode))
@@ -416,7 +430,7 @@ internal sealed partial class ScriptRuntime
             foreach (var child in node.Children)
             {
                 if (child.Kind == ScriptNodeKind.Text && IsContained(range, child))
-                    text.Append(child.Data);
+                    text.Append(Piece(child, child.Data!));
                 else if (child.Kind != ScriptNodeKind.Text)
                     Walk(child);
             }
@@ -424,7 +438,7 @@ internal sealed partial class ScriptRuntime
 
         Walk(common);
         if (range.EndNode.Kind == ScriptNodeKind.Text && !ReferenceEquals(range.StartNode, range.EndNode))
-            text.Append(range.EndNode.Data![..range.EndOffset]);
+            text.Append(Piece(range.EndNode, range.EndNode.Data![..range.EndOffset]));
 
         return text.ToString();
     }
@@ -844,7 +858,7 @@ internal sealed partial class ScriptRuntime
 
             return JsValue.Undefined;
         });
-        Js.Method(Engine, p, "toString", 0, (self, _) => Js.Str(Sel(self).Range is { } r ? RangeText(r) : string.Empty));
+        Js.Method(Engine, p, "toString", 0, (self, _) => Js.Str(Sel(self).Range is { } r ? RangeText(r, rendered: true) : string.Empty));
 
         Define(Engine.Global, "Selection", Js.Constructor(Engine, "Selection", SelectionPrototype, 0, (_, _, _) => throw TypeError("Illegal constructor")));
         Func<JsValue, JsValue[], JsValue> get = (_, _) => _selection ??= new SelectionObject(Engine, SelectionPrototype);

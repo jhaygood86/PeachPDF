@@ -230,4 +230,23 @@ public class ParsingAndSerializationTests
 
         Assert.Equal(["50x40 2x1 20x25 30x20"], log);
     }
+
+    [Fact]
+    public async Task ASelectionOfAnMiLetter_SaysTheItalicLetterThatIsDrawn_AndARangeSaysItsData()
+    {
+        var log = await LogAsync("""
+            var t = document.getElementById('t');
+            t.innerHTML = '<math><mi id="a">A</mi><mi id="b" mathvariant="normal">B</mi><mi id="c">AB</mi><mo id="d">+</mo></math>';
+            function selected(id) {
+                var range = document.createRange();
+                range.selectNodeContents(document.getElementById(id));
+                getSelection().removeAllRanges();
+                getSelection().addRange(range);
+                return [getSelection().toString(), range.toString()].join('/');
+            }
+            Log.info(['a', 'b', 'c', 'd'].map(selected).join(' '));
+            """);
+
+        Assert.Equal(["\U0001D434/A B/B AB/AB +/+"], log);
+    }
 }

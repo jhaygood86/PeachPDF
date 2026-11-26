@@ -544,6 +544,26 @@ public sealed class ScriptDocument
         }
     }
 
+    /// <summary>
+    /// The text <c>text-transform: math-auto</c> makes of a single character (MathML Core 4.2): the italic letter it is set in, as an <c>mi</c> holding it is drawn.
+    /// </summary>
+    /// <param name="text">the text of one character</param>
+    /// <param name="mapped">the transformed text</param>
+    /// <returns>whether the character has an italic form</returns>
+    public static bool TryTransformMathAuto(string text, out string mapped)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+
+        if (text.Length == 1 && PeachBrackets.MathML.MathItalicMappings.TryGetItalic(text[0], out var codePoint))
+        {
+            mapped = char.ConvertFromUtf32(codePoint);
+            return true;
+        }
+
+        mapped = text;
+        return false;
+    }
+
     /// <summary>Gives the render context a font to use under a family name, for a <c>FontFace</c> a script loads. The address resolves against <see cref="BaseUri"/>.</summary>
     /// <param name="family">the family the font is registered under</param>
     /// <param name="address">the address as written, absolute or relative</param>
