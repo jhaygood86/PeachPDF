@@ -1207,57 +1207,116 @@ namespace PeachBrackets.MathML
         static MathBox LayoutTable(MathTableNode table, MathMetrics metrics)
         {
             var sizePt = EffectiveSizePt(table, metrics);
-            var rowSpacing = metrics.StackGapMin(sizePt);
-            var colSpacing = metrics.ThickMathSpace(sizePt);
+            // MathML Core has no spacing between the cells of a table: what holds them apart is their own padding.
+            const double rowSpacing = 0, colSpacing = 0;
+            var rowCount = table.Rows.Count;
 
-            var rowBoxes = table.Rows
-                .Select(row => row.Cells.Select(cell => LayoutNode(cell, metrics)).ToArray())
-                .ToArray();
+            // The cells are placed in a grid, as in an HTML table: each takes the next free column of its row, and the rows and columns it spans are taken from the
+            // rows below and the columns beside it.
+            var placed = new List<(int Row, int Col, int RowSpan, int ColSpan, MathBox Box)>();
+            var occupied = new HashSet<int>[rowCount];
+            for (var r = 0; r < rowCount; r++)
+                occupied[r] = [];
 
-            var columnCount = rowBoxes.Length == 0 ? 0 : rowBoxes.Max(r => r.Length);
+            var columnCount = 0;
+            for (var r = 0; r < rowCount; r++)
+            {
+                var col = 0;
+                foreach (var cell in table.Rows[r].Cells)
+                {
+                    while (occupied[r].Contains(col)) col++;
+                    var colSpan = Math.Max(1, cell.ColumnSpan);
+                    var rowSpan = cell.RowSpan == 0 ? rowCount - r : Math.Min(cell.RowSpan, rowCount - r);
+                    for (var rr = r; rr < r + rowSpan; rr++)
+                        for (var cc = col; cc < col + colSpan; cc++)
+                            occupied[rr].Add(cc);
+
+                    placed.Add((r, col, rowSpan, colSpan, LayoutNode(cell, metrics)));
+                    col += colSpan;
+                    columnCount = Math.Max(columnCount, col);
+                }
+            }
+
+            // Column widths: the cells of one column first, then the wider ones that span several share out what they need beyond what the columns have.
             var columnWidths = new double[columnCount];
-            for (int c = 0; c < columnCount; c++)
-                columnWidths[c] = rowBoxes.Where(r => c < r.Length).Select(r => r[c].InlineSize).DefaultIfEmpty(0).Max();
+            foreach (var p in placed.Where(p => p.ColSpan == 1))
+                columnWidths[p.Col] = Math.Max(columnWidths[p.Col], p.Box.InlineSize);
+            foreach (var p in placed.Where(p => p.ColSpan > 1).OrderBy(p => p.ColSpan))
+            {
+                var have = Enumerable.Range(p.Col, p.ColSpan).Sum(c => columnWidths[c]) + (p.ColSpan - 1) * colSpacing;
+                if (p.Box.InlineSize > have)
+                    for (var c = p.Col; c < p.Col + p.ColSpan; c++)
+                        columnWidths[c] += (p.Box.InlineSize - have) / p.ColSpan;
+            }
 
-            var rowHeights = rowBoxes.Select(r => (
-                Ascent: r.Select(b => b.Ascent).DefaultIfEmpty(0).Max(),
-                Descent: r.Select(b => b.Descent).DefaultIfEmpty(0).Max())).ToArray();
+            // Row heights likewise: a row is as tall above and below its baseline as the cells that sit on it.
+            var rowAscent = new double[rowCount];
+            var rowDescent = new double[rowCount];
+            foreach (var p in placed.Where(p => p.RowSpan == 1))
+            {
+                rowAscent[p.Row] = Math.Max(rowAscent[p.Row], p.Box.Ascent);
+                rowDescent[p.Row] = Math.Max(rowDescent[p.Row], p.Box.Descent);
+            }
+            foreach (var p in placed.Where(p => p.RowSpan > 1).OrderBy(p => p.RowSpan))
+            {
+                var have = Enumerable.Range(p.Row, p.RowSpan).Sum(r => rowAscent[r] + rowDescent[r]) + (p.RowSpan - 1) * rowSpacing;
+                var need = p.Box.Ascent + p.Box.Descent;
+                if (need > have)
+                    rowDescent[p.Row + p.RowSpan - 1] += need - have;
+            }
 
             var rightToLeft = IsRightToLeft(table, metrics);
-            var children = new List<MathPositionedBox>();
-            double totalWidth = columnWidths.Sum() + Math.Max(0, columnCount - 1) * colSpacing;
-            double y = -(rowHeights.Sum(r => r.Ascent + r.Descent) + Math.Max(0, rowBoxes.Length - 1) * rowSpacing) / 2;
+            var totalWidth = columnWidths.Sum() + Math.Max(0, columnCount - 1) * colSpacing;
+            var columnX = new double[columnCount];
+            for (var c = 1; c < columnCount; c++)
+                columnX[c] = columnX[c - 1] + columnWidths[c - 1] + colSpacing;
 
-            for (int r = 0; r < rowBoxes.Length; r++)
+            var totalHeight = Enumerable.Range(0, rowCount).Sum(r => rowAscent[r] + rowDescent[r]) + Math.Max(0, rowCount - 1) * rowSpacing;
+            var rowTop = new double[rowCount];
+            var y = -totalHeight / 2;
+            for (var r = 0; r < rowCount; r++)
             {
-                y += rowHeights[r].Ascent;
-                double x = 0;
+                rowTop[r] = y;
+                y += rowAscent[r] + rowDescent[r] + rowSpacing;
+            }
+
+            var children = new List<MathPositionedBox>();
+            for (var r = 0; r < rowCount; r++)
+            {
+                var baseline = rowTop[r] + rowAscent[r];
                 var cells = new List<MathPositionedBox>();
-                for (int c = 0; c < rowBoxes[r].Length; c++)
+                foreach (var p in placed.Where(p => p.Row == r))
                 {
-                    var cellBox = rowBoxes[r][c];
-                    var cellX = x + (columnWidths[c] - cellBox.InlineSize) / 2; // centered - see accepted gap for columnalign
+                    var spanWidth = Enumerable.Range(p.Col, p.ColSpan).Sum(c => columnWidths[c]) + (p.ColSpan - 1) * colSpacing;
+                    var cellX = columnX[p.Col] + (spanWidth - p.Box.InlineSize) / 2; // centered - see accepted gap for columnalign
+                    var cellY = 0.0;
+                    if (p.RowSpan > 1)
+                    {
+                        // A cell over several rows sits in the middle of them.
+                        var last = p.Row + p.RowSpan - 1;
+                        var spanHeight = rowTop[last] + rowAscent[last] + rowDescent[last] - rowTop[p.Row];
+                        cellY = rowTop[p.Row] + (spanHeight - p.Box.Ascent - p.Box.Descent) / 2 + p.Box.Ascent - baseline;
+                    }
+
                     // The cells of a right-to-left table run from the right: each takes the place its mirror image had.
-                    cells.Add(new MathPositionedBox(cellBox, rightToLeft ? totalWidth - cellX - cellBox.InlineSize : cellX, 0));
-                    x += columnWidths[c] + colSpacing;
+                    cells.Add(new MathPositionedBox(p.Box, rightToLeft ? totalWidth - cellX - p.Box.InlineSize : cellX, cellY));
                 }
 
                 // The row is a box of its own, as wide as the table and as tall as its cells, so the mtr element has a rectangle.
                 children.Add(new MathPositionedBox(new MathBox
                 {
                     InlineSize = totalWidth,
-                    Ascent = rowHeights[r].Ascent,
-                    Descent = rowHeights[r].Descent,
+                    Ascent = rowAscent[r],
+                    Descent = rowDescent[r],
                     Children = cells,
                     PaintColor = table.Rows[r].PaintColor,
                     Node = table.Rows[r],
-                }, 0, y));
-                y += rowHeights[r].Descent + rowSpacing;
+                }, 0, baseline));
             }
 
             var axis = metrics.AxisHeight(sizePt);
-            var totalAscent = rowHeights.Sum(r => r.Ascent + r.Descent) / 2 + Math.Max(0, rowBoxes.Length - 1) * rowSpacing / 2 + axis;
-            var totalDescent = rowHeights.Sum(r => r.Ascent + r.Descent) / 2 + Math.Max(0, rowBoxes.Length - 1) * rowSpacing / 2 - axis;
+            var totalAscent = totalHeight / 2 + axis;
+            var totalDescent = totalHeight / 2 - axis;
 
             return new MathBox
             {

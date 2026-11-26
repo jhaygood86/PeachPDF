@@ -162,6 +162,12 @@ namespace PeachBrackets.MathML
         public required MathNode Content { get; init; }
         public string? ColumnAlign { get; init; }
         public string? RowAlign { get; init; }
+
+        /// <summary>How many columns the cell spans (<c>columnspan</c>, at least 1).</summary>
+        public int ColumnSpan { get; init; } = 1;
+
+        /// <summary>How many rows the cell spans (<c>rowspan</c>); 0 is to the end of the table.</summary>
+        public int RowSpan { get; init; } = 1;
     }
 
     /// <summary>One row of an <c>mtable</c> (<c>mtr</c> or <c>mlabeledtr</c>).</summary>

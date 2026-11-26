@@ -1,3 +1,4 @@
+using System;
 using PeachDrawing.Core;
 using PeachBrackets.Html.Dom;
 using PeachBrackets.Html.Handlers;
@@ -23,7 +24,12 @@ namespace PeachBrackets.Html.Paint.Content
                 if (element.Visibility.Value != PeachBrackets.Css.Visibility.Visible)
                     continue;
 
-                var elementRect = new Rect(rect.X + relative.X, rect.Y + relative.Y, relative.Width, relative.Height);
+                // Like any box a browser paints, an element's background and border sit on whole CSS pixels, so neighbors meet without a seam.
+                var pixel = 0.75 * (box.HtmlContainer?.RenderContext?.LayoutUnitsPerPoint ?? 1.0);
+                double Snap(double value) => Math.Round(value / pixel) * pixel;
+                var left = Snap(rect.X + relative.X);
+                var top = Snap(rect.Y + relative.Y);
+                var elementRect = new Rect(left, top, Snap(rect.X + relative.X + relative.Width) - left, Snap(rect.Y + relative.Y + relative.Height) - top);
                 FragmentPainter.PaintBackground(g, element, BoxDecorationGeometry.Unbroken(elementRect));
                 BordersDrawHandler.DrawBoxBorders(g, element, elementRect, hasLeftEdge: true, hasRightEdge: true);
             }

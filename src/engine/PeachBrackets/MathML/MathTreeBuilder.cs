@@ -556,8 +556,14 @@ namespace PeachBrackets.MathML
                 Origin = isMtd ? cellSource.Box : null,
                 ColumnAlign = isMtd ? cellSource.GetAttribute("columnalign") : null,
                 RowAlign = isMtd ? cellSource.GetAttribute("rowalign") : null,
+                ColumnSpan = isMtd ? SpanOf(cellSource.GetAttribute("columnspan"), 1, 1000, 1) : 1,
+                RowSpan = isMtd ? SpanOf(cellSource.GetAttribute("rowspan"), 0, 65534, 1) : 1,
             };
         }
+
+        // A span attribute: a non-negative integer, held between the limits; anything else is the default.
+        static int SpanOf(string? text, int min, int max, int fallback) =>
+            text is not null && int.TryParse(text.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var value) ? Math.Clamp(value, min, max) : fallback;
 
         static MathNode BuildSpace(IMathSourceNode node, MathBuildContext context) => new MathSpaceNode
         {
