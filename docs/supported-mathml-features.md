@@ -83,7 +83,7 @@ holds even for an attribute name that would otherwise be on the HTML Standard's 
 |----------|-------|
 | `math-style` | `normal` (display style) or `compact` (inline style), inherited. The user-agent stylesheet gives `<math>` `compact`, and `<math display="block">` `normal`. A value that differs from the one the element would inherit replaces the `displaystyle` attribute on that element and its subtree; a value equal to the inherited one does not override an explicit `displaystyle` (the cascade keeps no "declared" bit). The layout reads it for fractions, large operators and limits |
 | `math-depth` | `auto-add`, `add(<integer>)` or an `<integer>`, inherited. An integer sets the script depth, `add()` changes it, and either replaces `scriptlevel` on the element. `auto-add` is what the script and fraction elements already do and changes nothing. A value equal to the one inherited does not apply again |
-| `math-shift` | `normal` or `compact`, inherited. Accepted and cascaded; the layout has no cramped style yet, so it does not change the output |
+| `math-shift` | `normal` or `compact`, inherited. `compact` is the cramped style, in which a superscript rises by `SuperscriptShiftUpCramped` instead of `SuperscriptShiftUp`. What is under a radical's bar, in a denominator and in a subscript is cramped without it |
 
 ## Operator Dictionary
 
@@ -163,4 +163,7 @@ Each gap noted above with "an accepted gap" is deliberately not implemented. In 
   it either).
 - Elementary math (`mstack`/`mlongdiv` and its children) and Content MathML are not implemented at all —
   both dropped entirely by MathML Core.
-- `math-shift: compact` (cramped style) is parsed and cascaded but not read by the layout: there is no cramped superscript shift.
+- A formula is always laid out in the `horizontal-tb` writing mode, and its elements do not float (the UA sheet forces both). It is set right to left
+  by `dir="rtl"` or `direction: rtl`: the parts of each element trade places, so a row runs from the right, scripts come before the base and a fraction's
+  explicit width starts the content at the right. The glyph forms are not mirrored (`rtlm`).
+- `display: block`/`inline-block`/`table`/`flex`... on a MathML element other than `<math>` is not honored as a CSS box: its elements are laid out by the formula.
