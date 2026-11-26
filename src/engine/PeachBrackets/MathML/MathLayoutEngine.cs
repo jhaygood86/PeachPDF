@@ -255,9 +255,22 @@ namespace PeachBrackets.MathML
             if (constraint is { } given)
             {
                 // The row is an embellished operator asked to stretch: its one embellished child takes the constraint, the rest are laid out as they are.
+                // What the rest of this row holds counts too: the operator covers it as well as what the enclosing row asked for.
                 var carrier = MathOperators.EmbellishingChild(row);
+                var wanted = given;
                 for (int i = 0; i < children.Count; i++)
-                    built[i] = (children[i], LayoutNode(children[i], metrics, ReferenceEquals(children[i], carrier) ? given : null));
+                {
+                    if (ReferenceEquals(children[i], carrier)) continue;
+                    var box = LayoutNode(children[i], metrics);
+                    built[i] = (children[i], box);
+                    wanted = new StretchConstraint(Math.Max(wanted.Ascent, box.Ascent), Math.Max(wanted.Descent, box.Descent));
+                }
+
+                for (int i = 0; i < children.Count; i++)
+                {
+                    if (ReferenceEquals(children[i], carrier))
+                        built[i] = (children[i], LayoutNode(children[i], metrics, wanted));
+                }
             }
             else
             {
