@@ -119,7 +119,7 @@ public sealed partial class HtmlDocument
             return null;
 
         var value = PeachBrackets.Html.Utils.CssUtils.GetPropertyValue(box, property);
-        return value is null ? null : ComputedForm(box, property, value);
+        return ComputedForm(box, property, value ?? string.Empty) is var form && (value is not null || form.Length > 0) ? form : null;
     }
 
     private static readonly HashSet<string> ColorProperties = new(StringComparer.OrdinalIgnoreCase)
@@ -164,6 +164,9 @@ public sealed partial class HtmlDocument
             if (box.ParentBox is { HtmlTag: { } wrapper } && wrapper.Name.ToLowerInvariant() is "semantics" or "maction")
                 return "block math";
         }
+
+        if (property.Equals("text-align", StringComparison.OrdinalIgnoreCase) && string.IsNullOrEmpty(value) && box.HtmlTag?.Name.Equals("mtd", StringComparison.OrdinalIgnoreCase) == true)
+            return "center";
 
         if (property.Equals("math-depth", StringComparison.OrdinalIgnoreCase) && InsideMath(box))
             return MathDepthOf(box).ToString(System.Globalization.CultureInfo.InvariantCulture);
