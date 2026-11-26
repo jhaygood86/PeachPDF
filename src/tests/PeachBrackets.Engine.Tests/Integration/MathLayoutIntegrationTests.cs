@@ -199,6 +199,9 @@ namespace PeachBrackets.Engine.Tests.Integration
         {
             var box = await LayoutMath("<math><mfrac><mi>a</mi><mi>bb</mi></mfrac></math>");
 
+            // The fraction has the 1px of inline padding the user-agent sheet gives it: its own box is inside the one that holds the padding.
+            box = box.Children.Single().Box;
+
             Assert.Equal(MathPaintKind.Rule, box.PaintKind);
             Assert.True(box.RuleHeight > 0);
             Assert.Equal(2, box.Children.Count);
