@@ -1,4 +1,6 @@
 using PeachDrawing.Core;
+using PeachBrackets.Css;
+using PeachBrackets.Html.Parse;
 using PeachBrackets.MathML;
 using System.Collections.Generic;
 using System.Linq;
@@ -32,6 +34,7 @@ namespace PeachBrackets.Html.Dom
         private MathBox? _layout;
         private string? _serializedSource;
         private MathSourceElement? _source;
+        private bool _baselineLowered;
 
         public CssBoxMath(CssBox? parent, HtmlTag tag)
             : base(parent, tag)
@@ -145,6 +148,18 @@ namespace PeachBrackets.Html.Dom
 
             if (_layout is { } layout)
             {
+                // The formula's baseline is the one its elements sit on, which is not its bottom: what hangs below it hangs below the text's baseline too (MathML
+                // Core: the box is aligned on its baseline like an inline-block's). A box that asks to sit on the baseline is lowered by its descent, which the line
+                // then sizes itself from, as it does for any vertical-align length.
+                if (!_baselineLowered && layout.Descent > 0 && !IsOutOfFlow && VerticalAlign.Value is { IsValue: false, Keyword: VerticalAlignment.Baseline })
+                {
+                    var px = layout.Descent / (0.75 * (HtmlContainer?.RenderContext?.LayoutUnitsPerPoint ?? 1.0));
+                    VerticalAlign = CssKeywordOrValueParser.FromCssText<VerticalAlignment, LengthOrCalc>(
+                        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{-px:0.####}px"),
+                        Map.VerticalAlignments, CssValueParser.TryParseLengthOrCalc, VerticalAlignment.Baseline);
+                    _baselineLowered = true;
+                }
+
                 // An explicit CSS width/height overrides this box's own reported size per axis,
                 // independently - reusing CssLayoutEngine's own absolute-length resolution (the same one
                 // img/svg's intrinsic-size override uses) plus the same percentage-of-containing-block

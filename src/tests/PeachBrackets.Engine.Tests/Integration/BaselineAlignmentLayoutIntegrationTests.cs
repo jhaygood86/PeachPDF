@@ -185,7 +185,9 @@ namespace PeachBrackets.Engine.Tests.Integration
             var atomicWord = Assert.Single(line.Words, w => ReferenceEquals(w.OwnerBox, atomic));
 
             Assert.True(atomicWord.IsImage, $"{atomic.GetType().Name} must use the atomic replaced-word path");
-            Assert.Equal(text.Top + text.OwnerBox.ActualFont.Ascent,
+            // A formula is aligned on its own baseline, so what hangs below that hangs below the text's baseline too; the others rest their bottom on it.
+            var below = atomic is CssBoxMath formula ? formula.Layout!.Descent : 0;
+            Assert.Equal(text.Top + text.OwnerBox.ActualFont.Ascent + below,
                 atomicWord.Bottom + atomic.ActualMarginBottom, 3);
         }
 
