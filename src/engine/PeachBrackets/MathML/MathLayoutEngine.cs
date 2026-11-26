@@ -269,7 +269,7 @@ namespace PeachBrackets.MathML
                     if (ReferenceEquals(children[i], carrier)) continue;
                     var box = LayoutNode(children[i], metrics);
                     built[i] = (children[i], box);
-                    wanted = new StretchConstraint(Math.Max(wanted.Ascent, box.Ascent), Math.Max(wanted.Descent, box.Descent));
+                    wanted = wanted with { Ascent = Math.Max(wanted.Ascent, box.Ascent), Descent = Math.Max(wanted.Descent, box.Descent) };
                 }
 
                 for (int i = 0; i < children.Count; i++)
@@ -307,6 +307,10 @@ namespace PeachBrackets.MathML
         /// <summary>Whether a child of a row is an embellished operator whose core is stretchy and stretches along the block axis.</summary>
         static bool StretchesAlongTheBlockAxis(MathNode child) =>
             MathOperators.CoreOperator(child) is { } core && MathOperators.PropertiesOf(core) is { Stretchy: true, InlineAxis: false } && SingleCharacter(core.Text);
+
+        /// <summary>Whether a child is an embellished operator whose core is stretchy and stretches along the inline axis.</summary>
+        static bool StretchesAlongTheInlineAxis(MathNode child) =>
+            MathOperators.CoreOperator(child) is { } core && MathOperators.PropertiesOf(core) is { Stretchy: true, InlineAxis: true } && SingleCharacter(core.Text);
 
         static bool SingleCharacter(string text) =>
             text.Length > 0 && System.Text.Rune.TryGetRuneAt(text, 0, out var rune) && rune.Utf16SequenceLength == text.Length;
@@ -367,8 +371,10 @@ namespace PeachBrackets.MathML
             if (token.Kind == MathTokenKind.Operator && SingleCharacter(token.Text))
             {
                 var props = MathOperators.PropertiesOf(token);
-                if (props.Stretchy && !props.InlineAxis && constraint is { } asked && StretchAlongTheBlockAxis(token, props, asked, metrics) is { } stretched)
+                if (props.Stretchy && !props.InlineAxis && constraint is { Inline: null } asked && StretchAlongTheBlockAxis(token, props, asked, metrics) is { } stretched)
                     return stretched;
+                if (props.Stretchy && props.InlineAxis && constraint is { Inline: { } width } && StretchAlongTheInlineAxis(token, props, width, metrics) is { } widened)
+                    return widened;
                 if (props.LargeOp && token.DisplayStyle && LargeOperator(token, metrics) is { } large)
                     return large;
             }
@@ -466,6 +472,57 @@ namespace PeachBrackets.MathML
                 Ascent = ascent,
                 Descent = descent,
                 Children = children,
+                PaintColor = token.PaintColor,
+            };
+        }
+
+        /// <summary>
+        /// Stretches a one-character operator along the inline axis to cover <paramref name="target"/> (MathML Core 3.2.4.3 for an operator of an <c>munder</c>,
+        /// <c>mover</c> or <c>munderover</c>): the target held between <c>minsize</c> and <c>maxsize</c>, and the glyph the horizontal variant or assembly of that
+        /// size. Null when the font has no horizontal construction for it.
+        /// </summary>
+        static MathBox? StretchAlongTheInlineAxis(MathTokenNode token, OperatorProperties props, double target, MathMetrics metrics)
+        {
+            var sizePt = EffectiveSizePt(token, metrics);
+            var font = metrics.ResolveFont(sizePt);
+            var mathTable = font.MathTable;
+            if (mathTable is null || !System.Text.Rune.TryGetRuneAt(token.Text, 0, out var rune))
+                return null;
+
+            var natural = PlainToken(token, metrics);
+            double SizeOf(MathLength length) =>
+                length.Unit == MathLengthUnit.Percent ? length.Value / 100.0 * natural.InlineSize : metrics.Length(length, sizePt);
+
+            var minSize = Math.Max(0, props.MinSize is { } min ? SizeOf(min) : 0);
+            var maxSize = props.MaxSize is { } max ? Math.Max(SizeOf(max), minSize) : double.PositiveInfinity;
+            var size = Math.Min(Math.Max(target, minSize), maxSize);
+
+            var glyphId = (ushort)font.GetGlyphIndex(rune);
+            if (SelectVariant(mathTable, glyphId, size, sizePt, metrics, horizontal: true) is not { } chosen)
+                return null;
+
+            var scale = sizePt / font.FontUnitsPerEm * metrics.PixelsPerPoint;
+            double ascent = 0, descent = 0;
+            foreach (var part in chosen.Parts)
+            {
+                if (InkExtent(font, part.GlyphId, scale) is { } ink)
+                {
+                    ascent = Math.Max(ascent, ink.Ascent);
+                    descent = Math.Max(descent, ink.Descent);
+                }
+            }
+
+            return new MathBox
+            {
+                InlineSize = chosen.SizeDesignUnits * scale,
+                Ascent = ascent,
+                Descent = descent,
+                Children = [],
+                PaintKind = MathPaintKind.Glyphs,
+                Font = font,
+                Glyphs = chosen.IsAssembly
+                    ? [.. chosen.Parts.Select(p => new MathPositionedGlyph(p.GlyphId, p.OffsetDesignUnits * scale, 0))]
+                    : [new MathPositionedGlyph(chosen.Parts[0].GlyphId, 0, 0)],
                 PaintColor = token.PaintColor,
             };
         }
@@ -625,9 +682,14 @@ namespace PeachBrackets.MathML
         /// the last one that was tried" final fallback. Null when the font has no vertical construction
         /// data for this glyph at all.</summary>
         static StretchedGlyphResult? SelectVerticalVariant(
-            MathTable mathTable, ushort glyphId, double targetExtent, double sizePt, MathMetrics metrics)
+            MathTable mathTable, ushort glyphId, double targetExtent, double sizePt, MathMetrics metrics) =>
+            SelectVariant(mathTable, glyphId, targetExtent, sizePt, metrics, horizontal: false);
+
+        /// <summary>As <see cref="SelectVerticalVariant"/>, along either axis.</summary>
+        static StretchedGlyphResult? SelectVariant(
+            MathTable mathTable, ushort glyphId, double targetExtent, double sizePt, MathMetrics metrics, bool horizontal)
         {
-            var construction = mathTable.Variants.GetVerticalConstruction(glyphId);
+            var construction = horizontal ? mathTable.Variants.GetHorizontalConstruction(glyphId) : mathTable.Variants.GetVerticalConstruction(glyphId);
             if (construction is null)
                 return null;
 
@@ -970,8 +1032,19 @@ namespace PeachBrackets.MathML
                 }, metrics, constraint);
             }
 
-            var baseBox = LayoutNode(uo.Base, metrics, constraint);
             var sizePt = EffectiveSizePt(uo, metrics);
+
+            // MathML Core 3.4.2.2: the children that are embellished operators stretching along the inline axis cover the widest of the others (or nothing, when
+            // there are no others); the others are laid out first.
+            var stretchesInline = new[] { uo.Base, uo.Under, uo.Over }.Select(c => c is not null && StretchesAlongTheInlineAxis(c)).ToArray();
+            var widest = 0.0;
+            MathBox? firstBase = null, firstUnder = null, firstOver = null;
+            if (!stretchesInline[0]) { firstBase = LayoutNode(uo.Base, metrics, constraint); widest = Math.Max(widest, firstBase.InlineSize); }
+            if (uo.Under is { } plainUnder && !stretchesInline[1]) { firstUnder = LayoutNode(plainUnder, metrics); widest = Math.Max(widest, firstUnder.InlineSize); }
+            if (uo.Over is { } plainOver && !stretchesInline[2]) { firstOver = LayoutNode(plainOver, metrics); widest = Math.Max(widest, firstOver.InlineSize); }
+
+            var inlineAsked = new StretchConstraint(0, 0, widest);
+            var baseBox = firstBase ?? LayoutNode(uo.Base, metrics, inlineAsked);
 
             var children = new List<MathPositionedBox> { new(baseBox, 0, 0) };
             var width = baseBox.InlineSize;
@@ -992,7 +1065,7 @@ namespace PeachBrackets.MathML
 
             if (uo.Over is { } overNode)
             {
-                overBox = LayoutNode(overNode, metrics);
+                overBox = firstOver ?? LayoutNode(overNode, metrics, inlineAsked);
                 if (isLargeOp)
                     overShift = Math.Max(metrics.UpperLimitBaselineRiseMin(sizePt), metrics.UpperLimitGapMin(sizePt) + overBox.Descent);
                 else if (isStretchStack)
@@ -1012,7 +1085,7 @@ namespace PeachBrackets.MathML
 
             if (uo.Under is { } underNode)
             {
-                underBox = LayoutNode(underNode, metrics);
+                underBox = firstUnder ?? LayoutNode(underNode, metrics, inlineAsked);
                 if (isLargeOp)
                     underShift = Math.Max(metrics.LowerLimitBaselineDropMin(sizePt), metrics.LowerLimitGapMin(sizePt) + underBox.Ascent);
                 else if (isStretchStack)

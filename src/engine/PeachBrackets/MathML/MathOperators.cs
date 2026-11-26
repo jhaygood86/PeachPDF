@@ -13,7 +13,9 @@ using System.Linq;
 namespace PeachBrackets.MathML
 {
     /// <summary>The size a stretchy operator is asked to cover along the block axis: the ink ascent and descent of the other children of its row.</summary>
-    internal readonly record struct StretchConstraint(double Ascent, double Descent);
+    internal readonly record struct StretchConstraint(double Ascent, double Descent, double? Inline = null);
+
+    // (Inline is set when the operator is asked to cover a width along the inline axis, which is the only thing then asked of it.)
 
     /// <summary>An operator's properties once its attributes and dictionary entry are resolved (MathML Core 3.2.4.2).</summary>
     internal readonly record struct OperatorProperties(
