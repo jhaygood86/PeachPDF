@@ -68,5 +68,8 @@ namespace PeachBrackets.MathML
 
         /// <summary>The element's own <c>math-depth</c> declaration text when it differs from its parent's, else null.</summary>
         string? CssMathDepth => null;
+
+        /// <summary>The CSS box this node was read from, when it was read from one (null for a source element): the layout reports each element's rectangle back onto it.</summary>
+        PeachBrackets.Html.Dom.CssBox? Box => null;
     }
 }

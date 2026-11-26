@@ -66,7 +66,14 @@ namespace PeachBrackets.MathML
             return Math.Max(node.FontSizePt * ratio, 1);
         }
 
-        static MathBox LayoutNode(MathNode node, MathMetrics metrics) => node switch
+        static MathBox LayoutNode(MathNode node, MathMetrics metrics)
+        {
+            var box = LayoutNodeCore(node, metrics);
+            box.Node ??= node;
+            return box;
+        }
+
+        static MathBox LayoutNodeCore(MathNode node, MathMetrics metrics) => node switch
         {
             MathRowNode row => LayoutRow(row, metrics),
             MathTokenNode token => LayoutToken(token, metrics),

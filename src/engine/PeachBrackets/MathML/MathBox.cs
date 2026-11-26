@@ -45,6 +45,9 @@ namespace PeachBrackets.MathML
 
         public required IReadOnlyList<MathPositionedBox> Children { get; init; }
 
+        /// <summary>The node this box is the layout of, set by <see cref="MathLayoutEngine"/> (the first, innermost node when one box stands for several).</summary>
+        public MathNode? Node { get; set; }
+
         public MathPaintKind PaintKind { get; init; } = MathPaintKind.None;
 
         /// <summary><see cref="MathPaintKind.Text"/> only: the run to draw via <c>Canvas.DrawString</c>,

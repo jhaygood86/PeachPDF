@@ -99,7 +99,9 @@ public sealed partial class HtmlDocument
             return null;
 
         box = PeachBrackets.Html.Utils.DomUtils.ResolveGeometryBox(box);
-        var rect = PeachBrackets.Html.Utils.CommonUtils.GetFirstValueOrDefault(box.Rectangles, box.Bounds);
+        var rect = PeachBrackets.Html.Dom.CssBoxMath.TryGetElementRectInFormula(box, out var inFormula)
+            ? inFormula
+            : PeachBrackets.Html.Utils.CommonUtils.GetFirstValueOrDefault(box.Rectangles, box.Bounds);
         var points = PeachBrackets.Utilities.Utils.ToPoints(rect, _unitsPerPoint);
         const double pointsPerPixel = 0.75;
         return (points.X / pointsPerPixel, points.Y / pointsPerPixel, points.Width / pointsPerPixel, points.Height / pointsPerPixel);

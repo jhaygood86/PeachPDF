@@ -1969,6 +1969,16 @@ public sealed partial class HtmlDocument : IDisposable
                 return found;
         }
 
+        // A formula took its elements out of its children when it laid them out.
+        if (box is PeachBrackets.Html.Dom.CssBoxMath math)
+        {
+            foreach (var child in math.ElementBoxes)
+            {
+                if (FindByOrdinal(child, ordinal) is { } found)
+                    return found;
+            }
+        }
+
         return null;
     }
 

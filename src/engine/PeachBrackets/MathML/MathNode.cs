@@ -36,6 +36,9 @@ namespace PeachBrackets.MathML
         /// <c>MathLayoutEngine</c>'s job, not this tree's - it needs the chosen math typeface, which
         /// isn't resolved yet when this tree is built.</summary>
         public required double FontSizePt { get; init; }
+
+        /// <summary>The element box this node was built from, when it was built from boxes.</summary>
+        public PeachBrackets.Html.Dom.CssBox? Origin { get; set; }
     }
 
     /// <summary>Horizontal grouping of a sequence of children (<c>mrow</c>), and MathML Core's implicit

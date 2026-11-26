@@ -224,8 +224,53 @@ namespace PeachBrackets.Html.Dom
             // populating its own Rectangles/line-box bookkeeping, breaking this box's own background/
             // border/content positioning. Clearing them makes this box a true leaf (one phantom word,
             // no children), exactly like CssBoxSvg/CssBoxImage.
+            _elementBoxes = [.. Boxes];
             Boxes.Clear();
             _source = null;
+            CollectElementRects(_layout, 0, 0);
+        }
+
+        private List<CssBox> _elementBoxes = [];
+        private readonly Dictionary<CssBox, (double X, double Y, double Width, double Height)> _elementRects = new(ReferenceEqualityComparer.Instance as IEqualityComparer<CssBox>);
+
+        /// <summary>The element boxes the formula was built from (the direct children it took out of <see cref="CssBox.Boxes"/>), so they can still be found.</summary>
+        internal IReadOnlyList<CssBox> ElementBoxes => _elementBoxes;
+
+        // Each element's rectangle in points, relative to the formula's top left: the layout's boxes sit at offsets from the parent's origin on its baseline.
+        private void CollectElementRects(MathBox box, double x, double baselineY)
+        {
+            if (box.Node?.Origin is { } element && !ReferenceEquals(element, this) && !_elementRects.ContainsKey(element))
+                _elementRects[element] = (x, baselineY - box.Ascent + _layout!.Ascent, box.InlineSize, box.Ascent + box.Descent);
+
+            foreach (var child in box.Children)
+                CollectElementRects(child.Box, x + child.X, baselineY + child.Y);
+        }
+
+        /// <summary>Where <paramref name="element"/> (a MathML element inside this formula) ended up, in layout units; false when the formula did not lay it out.</summary>
+        internal bool TryGetElementRect(CssBox element, out Rect rect)
+        {
+            if (!_elementRects.TryGetValue(element, out var r))
+            {
+                rect = default;
+                return false;
+            }
+
+            var unitsPerPoint = HtmlContainer?.RenderContext?.LayoutUnitsPerPoint ?? 1.0;
+            rect = new Rect(_mathWord.Left + r.X * unitsPerPoint, _mathWord.Top + r.Y * unitsPerPoint, r.Width * unitsPerPoint, r.Height * unitsPerPoint);
+            return true;
+        }
+
+        /// <summary>The rectangle of <paramref name="box"/> when it is an element inside a laid-out formula.</summary>
+        internal static bool TryGetElementRectInFormula(CssBox box, out Rect rect)
+        {
+            for (var ancestor = box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
+            {
+                if (ancestor is CssBoxMath math)
+                    return math.TryGetElementRect(box, out rect);
+            }
+
+            rect = default;
+            return false;
         }
     }
 }

@@ -102,7 +102,7 @@ namespace PeachBrackets.MathML
             // mstyle applies the same through its attributes in BuildStyle; any other element only has the CSS properties.
             if (node.Name != "mstyle") context = ApplyCssStyle(node, context);
 
-            return node.Name switch
+            var built = node.Name switch
             {
                 "mrow" => BuildRow(node, context),
                 "mi" => BuildToken(node, context, MathTokenKind.Identifier),
@@ -133,6 +133,10 @@ namespace PeachBrackets.MathML
                     node.Children.FirstOrDefault() is { } first ? [first] : Array.Empty<IMathSourceNode>(), context),
                 _ => BuildRow(node, context), // unknown element: degrade to an anonymous row of its children
             };
+
+            // The innermost node keeps the element when one node stands for several (a single-child row is its child).
+            built.Origin ??= node.Box;
+            return built;
         }
 
         static MathNode BuildRow(IMathSourceNode node, MathBuildContext context) => new MathRowNode

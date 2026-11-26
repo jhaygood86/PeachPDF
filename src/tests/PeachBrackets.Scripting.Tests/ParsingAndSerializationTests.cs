@@ -170,4 +170,17 @@ public class ParsingAndSerializationTests
 
         Assert.Equal(["0|0|loaded|true|true", "ready", "settled 0"], log);
     }
+
+    [Fact]
+    public async Task MathMLElements_HaveTheRectangleTheFormulaGaveThem()
+    {
+        var log = await LogAsync("""
+            var t = document.getElementById('t');
+            t.innerHTML = '<math><mfrac id="f"><mspace id="n" width="30px" height="10px"/><mspace id="d" width="20px" height="10px"/></mfrac></math>';
+            var n = document.getElementById('n').getBoundingClientRect(), d = document.getElementById('d').getBoundingClientRect(), f = document.getElementById('f').getBoundingClientRect();
+            Log.info([Math.round(n.width), Math.round(d.width), n.height > 0, n.bottom <= d.top, f.width >= n.width, Math.round((n.left + n.right) / 2) === Math.round((d.left + d.right) / 2)].join('|'));
+            """);
+
+        Assert.Equal(["30|20|true|true|true|true"], log);
+    }
 }

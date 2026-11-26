@@ -65,5 +65,7 @@ namespace PeachBrackets.MathML
         }
 
         public Font GetFontAtSize(double sizePt) => _box.GetActualFontAtSize(sizePt);
+
+        public CssBox? Box => _box;
     }
 }
