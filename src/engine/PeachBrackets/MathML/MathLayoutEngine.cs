@@ -380,12 +380,13 @@ namespace PeachBrackets.MathML
                 return TokenOfRuns(token, runs, font, metrics);
 
             var size = metrics.Graphics.MeasureString(text, font);
+            var (inkAscent, inkDescent) = TextInk(text, font, sizePt, metrics) ?? (font.Ascent, Math.Max(0, font.Height - font.Ascent));
 
             return new MathBox
             {
                 InlineSize = size.Width,
-                Ascent = font.Ascent,
-                Descent = Math.Max(0, font.Height - font.Ascent),
+                Ascent = inkAscent,
+                Descent = inkDescent,
                 Children = [],
                 PaintKind = MathPaintKind.Text,
                 Text = text,
@@ -827,6 +828,26 @@ namespace PeachBrackets.MathML
                 RuleHeight = ruleThickness,
                 PaintColor = rad.PaintColor,
             };
+        }
+
+        /// <summary>How far the ink of a token's text reaches above and below its baseline (the tallest and deepest glyph); null when none of its glyphs has an outline.</summary>
+        static (double Ascent, double Descent)? TextInk(string text, Font font, double sizePt, MathMetrics metrics)
+        {
+            if (font.FontUnitsPerEm <= 0)
+                return null;
+
+            var scale = sizePt / font.FontUnitsPerEm * metrics.PixelsPerPoint;
+            double ascent = double.MinValue, descent = double.MinValue;
+            foreach (var rune in text.EnumerateRunes())
+            {
+                if (InkExtent(font, (ushort)font.GetGlyphIndex(rune), scale) is { } ink)
+                {
+                    ascent = Math.Max(ascent, ink.Ascent);
+                    descent = Math.Max(descent, ink.Descent);
+                }
+            }
+
+            return ascent == double.MinValue ? null : (Math.Max(0, ascent), Math.Max(0, descent));
         }
 
         /// <summary>How far one glyph's ink reaches above and below its baseline, in the units the font is scaled to by <paramref name="scale"/>; null when it has no outline.</summary>

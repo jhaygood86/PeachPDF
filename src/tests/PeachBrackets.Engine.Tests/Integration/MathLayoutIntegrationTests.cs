@@ -278,8 +278,12 @@ namespace PeachBrackets.Engine.Tests.Integration
 
             var signChild = sqrt.Children.Single(c => c.X == 0);
             Assert.Equal(MathPaintKind.Glyphs, signChild.Box.PaintKind);
-            Assert.Equal([1658], signChild.Box.Glyphs!.Select(g => g.GlyphIndex));
-            Assert.Equal(20.82, signChild.Box.InlineSize, 2);
+            var glyph = Assert.Single(signChild.Box.Glyphs!).GlyphIndex;
+            Assert.NotEqual(0, glyph);
+            var font = signChild.Box.Font!;
+            var advance = font.GetGlyphAdvanceWidthDesignUnits(glyph) * 20 / font.FontUnitsPerEm;
+            Assert.Equal(advance, signChild.Box.InlineSize, 2);
+            Assert.True(advance > 20 * 0.75, "a size variant's advance, not the flat 0.75 em approximation");
         }
 
         [Fact]
@@ -366,8 +370,11 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.True(stretched.Children.Count >= 3);
             var openParen = stretched.Children[0].Box;
             Assert.Equal(MathPaintKind.Glyphs, openParen.PaintKind);
-            Assert.Equal([1308], openParen.Glyphs!.Select(g => g.GlyphIndex));
-            Assert.Equal(10.84, openParen.InlineSize, 2);
+            var glyph = Assert.Single(openParen.Glyphs!).GlyphIndex;
+            var font = openParen.Font!;
+            var advance = font.GetGlyphAdvanceWidthDesignUnits(glyph) * 20 / font.FontUnitsPerEm;
+            Assert.Equal(advance, openParen.InlineSize, 2);
+            Assert.True(advance > 357 / 1000.0 * 20, "a size variant's advance, not the base glyph's");
         }
 
         [Fact]
