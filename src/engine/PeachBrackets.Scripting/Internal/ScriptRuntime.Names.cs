@@ -270,7 +270,12 @@ internal sealed partial class ScriptRuntime
             SaveTokens(self, kept);
             return JsBoolean.True;
         });
-        Js.Method(Engine, p, "supports", 1, (_, _) => throw TypeError("The class attribute has no supported tokens."));
+        Js.Method(Engine, p, "supports", 1, (self, args) =>
+        {
+            var list = (TokenListObject)self;
+            var supported = SupportedTokens(list.Node, list.Attribute) ?? throw TypeError($"The {list.Attribute} attribute has no supported tokens.");
+            return Js.Bool(supported.Contains(Js.AsText(Js.Arg(args, 0)).ToLowerInvariant()));
+        });
         Js.Method(Engine, p, "forEach", 1, (self, args) =>
         {
             var i = 0;
@@ -279,4 +284,13 @@ internal sealed partial class ScriptRuntime
         });
         Js.Method(Engine, p, "toString", 0, (self, _) => Js.Str(((TokenListObject)self).Node.GetAttribute(((TokenListObject)self).Attribute) ?? string.Empty));
     }
+
+    // The tokens an attribute's token list supports (HTML: the "supported tokens" of each attribute), or null when it defines none.
+    private static string[]? SupportedTokens(ScriptNode node, string attribute) => (node.TagName?.ToLowerInvariant(), attribute) switch
+    {
+        ("a" or "area" or "form", "rel") => ["noopener", "noreferrer", "opener"],
+        ("link", "rel") => ["modulepreload", "preload", "preconnect", "dns-prefetch", "prefetch", "stylesheet", "icon", "alternate", "canonical", "manifest"],
+        ("iframe", "sandbox") => ["allow-downloads", "allow-forms", "allow-modals", "allow-orientation-lock", "allow-pointer-lock", "allow-popups", "allow-popups-to-escape-sandbox", "allow-presentation", "allow-same-origin", "allow-scripts", "allow-top-navigation", "allow-top-navigation-by-user-activation", "allow-top-navigation-to-custom-protocols"],
+        _ => null,
+    };
 }

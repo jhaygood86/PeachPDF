@@ -24,22 +24,63 @@ internal static class TestdriverVendor
             function fire(target, type, init) { return target.dispatchEvent(make(type, init)); }
             function target(element) { return element || document.activeElement || document.body; }
 
+            // The WebDriver code points of the keys a test sends, with the key and key code a browser reports for each.
+            var NAMED = { '': ['Enter', 13], '': ['Enter', 13], '': ['Tab', 9], '': ['Escape', 27], '': ['Backspace', 8], '': [' ', 32],
+                          '': ['ArrowLeft', 37], '': ['ArrowUp', 38], '': ['ArrowRight', 39], '': ['ArrowDown', 40] };
+
+            // Tab: what a browser does with it, the focus moving to the next stop of the sequential order (positive tabindex first, then document order).
+            function moveFocus(from, backwards) {
+                var all = Array.prototype.slice.call(document.querySelectorAll('*')).filter(function (e) {
+                    var t = e.getAttribute('tabindex');
+                    return typeof window.__peachFocusable === 'function' && window.__peachFocusable(e) && !(t !== null && parseInt(t, 10) < 0);
+                });
+                var index = function (e) { var t = parseInt(e.getAttribute('tabindex'), 10); return t > 0 ? t : 0; };
+                var ordered = all.filter(function (e) { return index(e) > 0; }).sort(function (a, b) { return index(a) - index(b) || (a.compareDocumentPosition(b) & 4 ? -1 : 1); })
+                    .concat(all.filter(function (e) { return index(e) === 0; }));
+                if (!ordered.length) return;
+                var at = ordered.indexOf(document.activeElement && document.activeElement !== document.body ? document.activeElement : from);
+                var next = at < 0 ? (backwards ? ordered.length - 1 : 0) : at + (backwards ? -1 : 1);
+                if (next >= 0 && next < ordered.length) ordered[next].focus();
+            }
+
             function type(element, key) {
                 var el = target(element);
-                var code = key.length === 1 ? 'Key' + key.toUpperCase() : key;
-                fire(el, 'keydown', { key: key, code: code });
-                if (key.length === 1 && fire(el, 'keypress', { key: key, code: code }) && 'value' in el && !el.readOnly && !el.disabled) {
-                    el.value = (el.value || '') + key;
-                    fire(el, 'input', { data: key, inputType: 'insertText' });
+                var named = NAMED[key];
+                var name = named ? named[0] : key;
+                var code = named ? (named[0] === ' ' ? 'Space' : named[0]) : key.length === 1 ? 'Key' + key.toUpperCase() : key;
+                var keyCode = named ? named[1] : key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0;
+                var init = { key: name, code: code, keyCode: keyCode, which: keyCode };
+                var proceed = fire(el, 'keydown', init);
+                if (proceed && name === 'Enter' && el.localName === 'a' && el.hasAttribute('href')) el.click();
+                if (proceed && name === 'Tab') moveFocus(el, false);
+                if (name.length === 1 && fire(el, 'keypress', init) && 'value' in el && !el.readOnly && !el.disabled) {
+                    el.value = (el.value || '') + name;
+                    fire(el, 'input', { data: name, inputType: 'insertText' });
                 }
-                fire(el, 'keyup', { key: key, code: code });
+                fire(el, 'keyup', init);
             }
 
             internal.click = function (element) {
                 var coords = { clientX: 0, clientY: 0, button: 0 };
                 fire(element, 'pointerdown', coords); fire(element, 'mousedown', coords);
                 fire(element, 'pointerup', coords); fire(element, 'mouseup', coords);
-                fire(element, 'click', coords);
+                // The default action of a click on a link whose address is a script: it runs.
+                if (fire(element, 'click', coords)) {
+                    for (var link = element; link && link.nodeType === 1; link = link.parentNode) {
+                        if (link.localName === 'a' && link.hasAttribute('href')) {
+                            var href = link.getAttribute('href');
+                            if (/^\s*javascript:/i.test(href)) { try { (0, eval)(decodeURIComponent(href.replace(/^\s*javascript:/i, ''))); } catch (e) {} }
+                            // A link whose target names a frame navigates that frame (an empty target falls back to the <base>'s).
+                            var base = document.querySelector('base[target]');
+                            var targetName = link.getAttribute('target') || (base && base.getAttribute('target')) || '';
+                            if (targetName && !/^_(self|blank|top|parent)$/i.test(targetName) && !/^\s*javascript:/i.test(href)) {
+                                var frame = document.querySelector('iframe[name="' + targetName + '"]');
+                                if (frame) frame.src = new URL(href, document.baseURI).href;
+                            }
+                            break;
+                        }
+                    }
+                }
                 return Promise.resolve();
             };
             internal.send_keys = function (element, keys) {

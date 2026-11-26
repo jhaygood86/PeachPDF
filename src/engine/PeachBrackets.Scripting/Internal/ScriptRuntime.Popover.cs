@@ -20,6 +20,7 @@ internal sealed partial class ScriptRuntime
             return JsValue.Undefined;
         });
         Engine.Invoke(Engine.Evaluate(PopoverScripts.Focus), JsValue.Undefined, [Engine.Global, native]);
+        Engine.Invoke(Engine.Evaluate(PopoverScripts.Dataset), JsValue.Undefined, [Engine.Global]);
         Engine.Invoke(Engine.Evaluate(FormScripts.Source), JsValue.Undefined, [native, Engine.Global]);
         Js.Method(Engine, native, "fire", 4, (_, args) =>
         {

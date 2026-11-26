@@ -18,7 +18,7 @@ internal sealed partial class ScriptRuntime
         "keydown", "keyup", "keypress", "input", "change", "submit", "reset", "focus", "blur", "focusin", "focusout", "select",
         "load", "error", "abort", "scroll", "resize", "pointerdown", "pointerup", "pointermove", "touchstart", "touchend", "touchmove",
         "transitionend", "transitionstart", "transitionrun", "transitioncancel", "animationstart", "animationend", "animationiteration", "animationcancel",
-        "readystatechange", "complete", "visibilitychange", "hashchange", "popstate", "pageshow", "pagehide", "unload", "beforeunload", "message", "toggle",
+        "copy", "cut", "paste", "readystatechange", "complete", "visibilitychange", "hashchange", "popstate", "pageshow", "pagehide", "unload", "beforeunload", "message", "toggle",
     ];
 
     // Events that go to the window when written as attributes of the body.
@@ -113,7 +113,7 @@ internal sealed partial class ScriptRuntime
         {
             var captured = type;
             Js.Accessor(Engine, EventTargetPrototype, "on" + captured,
-                self => Target(self).Handlers.TryGetValue(captured, out var handler) ? handler : JsValue.Null,
+                self => HandlerFor(Target(self), captured) ?? JsValue.Null,
                 (self, value) =>
                 {
                     if (Js.IsCallable(value)) Target(self).Handlers[captured] = value;
@@ -220,7 +220,7 @@ internal sealed partial class ScriptRuntime
         ("TransitionEvent", "Event", "propertyName:e elapsedTime:0 pseudoElement:e"), ("AnimationEvent", "Event", "animationName:e elapsedTime:0 pseudoElement:e"),
         ("ErrorEvent", "Event", "message:e filename:e lineno:0 colno:0 error:n"), ("MessageEvent", "Event", "data:n origin:e lastEventId:e source:n ports:a"),
         ("ProgressEvent", "Event", "lengthComputable:f loaded:0 total:0"), ("ToggleEvent", "Event", "oldState:e newState:e source:n"), ("HashChangeEvent", "Event", "oldURL:e newURL:e"),
-        ("PageTransitionEvent", "Event", "persisted:f"), ("StorageEvent", "Event", "key:n oldValue:n newValue:n url:e storageArea:n"),
+        ("ClipboardEvent", "Event", "clipboardData:n"), ("PageTransitionEvent", "Event", "persisted:f"), ("StorageEvent", "Event", "key:n oldValue:n newValue:n url:e storageArea:n"),
         ("BeforeUnloadEvent", "Event", "returnValue:e"), ("DeviceMotionEvent", "Event", "acceleration:n accelerationIncludingGravity:n rotationRate:n interval:0"),
         ("DeviceOrientationEvent", "Event", "alpha:n beta:n gamma:n absolute:f"),
     ];
