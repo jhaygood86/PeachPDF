@@ -76,6 +76,8 @@ namespace PeachBrackets.MathML
             MathRowNode row => row.Children.All(IsSpaceLike),
             MathPaddedNode padded => IsSpaceLike(padded.Content),
             MathErrorNode error => IsSpaceLike(error.Content),
+            MathPhantomNode phantom => IsSpaceLike(phantom.Content),
+            MathEncloseNode enclose => IsSpaceLike(enclose.Content),
             _ => false,
         };
 

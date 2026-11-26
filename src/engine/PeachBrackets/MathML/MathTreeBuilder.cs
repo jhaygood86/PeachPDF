@@ -140,6 +140,7 @@ namespace PeachBrackets.MathML
             {
                 "mfrac" or "mroot" or "msub" or "msup" or "munder" or "mover" => node.Children.Count() != 2,
                 "msubsup" or "munderover" => node.Children.Count() != 3,
+                "mmultiscripts" => !IsValidMultiscripts(node),
                 _ => false,
             };
 
@@ -415,6 +416,21 @@ namespace PeachBrackets.MathML
                 AccentOverride = accentOverride,
                 AccentUnderOverride = accentUnderOverride,
             };
+        }
+
+        // MathML Core 3.4.7: a base, then pairs of scripts, then optionally one mprescripts followed by pairs; anything else lays out as an mrow.
+        static bool IsValidMultiscripts(IMathSourceNode node)
+        {
+            var children = node.Children.ToArray();
+            if (children.Length == 0 || children[0].Name == "mprescripts")
+                return false;
+
+            var marker = Array.FindIndex(children, 1, c => c.Name == "mprescripts");
+            if (marker < 0)
+                return (children.Length - 1) % 2 == 0;
+
+            return (marker - 1) % 2 == 0 && (children.Length - marker - 1) % 2 == 0
+                && !children.Skip(marker + 1).Any(c => c.Name == "mprescripts");
         }
 
         static MathNode BuildMultiscripts(IMathSourceNode node, MathBuildContext context)
