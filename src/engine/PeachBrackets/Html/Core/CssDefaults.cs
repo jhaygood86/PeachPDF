@@ -104,8 +104,8 @@ namespace PeachBrackets.Html
             var, address    { font-style: italic }
             pre, tt, code,
             kbd, samp       { font-family: monospace }
-            math            { font-family: math; math-style: compact }
-            math[display="block" i] { math-style: normal }
+            math            { font-family: math; math-style: compact; direction: ltr; text-indent: 0; letter-spacing: normal; line-height: normal; word-spacing: normal; font-style: normal; font-weight: normal }
+            math[display="block" i] { math-style: normal; display: block; text-align: center }
             math[display="inline" i] { math-style: compact }
             mphantom        { visibility: hidden }
             mi              { text-transform: math-auto }

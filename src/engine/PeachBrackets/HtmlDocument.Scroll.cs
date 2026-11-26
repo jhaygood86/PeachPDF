@@ -142,6 +142,14 @@ public sealed partial class HtmlDocument
                 : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"rgba({color.R}, {color.G}, {color.B}, {color.A / 255.0:0.####})");
         }
 
+        // MathML Core 3.1.3: the annotations, and all but the first child of semantics and maction, are not displayed.
+        if (property.Equals("display", StringComparison.OrdinalIgnoreCase) && box.HtmlTag is { } tag && InsideMath(box)
+            && (tag.Name.Equals("annotation", StringComparison.OrdinalIgnoreCase) || tag.Name.Equals("annotation-xml", StringComparison.OrdinalIgnoreCase)
+                || (box.ParentBox is { HtmlTag: { } parentTag } parent
+                    && (parentTag.Name.Equals("semantics", StringComparison.OrdinalIgnoreCase) || parentTag.Name.Equals("maction", StringComparison.OrdinalIgnoreCase))
+                    && !ReferenceEquals(System.Linq.Enumerable.FirstOrDefault(parent.Boxes, b => b.HtmlTag is not null), box))))
+            return "none";
+
         if (property.Equals("math-depth", StringComparison.OrdinalIgnoreCase) && InsideMath(box))
             return MathDepthOf(box).ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (property.Equals("math-style", StringComparison.OrdinalIgnoreCase) && InsideMath(box))
@@ -151,6 +159,32 @@ public sealed partial class HtmlDocument
         {
             const double pointsPerPixel = 0.75;
             return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{box.ActualFont.Size / pointsPerPixel:0.####}px");
+        }
+
+        // CSSOM's resolved value of a length is in pixels, and "normal" spacing is zero; the engine keeps points, or what the author wrote.
+        if (property.ToLowerInvariant() is "text-indent" or "letter-spacing" or "word-spacing" or "line-height")
+        {
+            var trimmed = value.Trim();
+            if (trimmed.Equals("normal", StringComparison.OrdinalIgnoreCase))
+                return property.Equals("word-spacing", StringComparison.OrdinalIgnoreCase) ? "0px" : "normal";
+
+            if (System.Text.RegularExpressions.Regex.Match(trimmed, @"^(-?(?:\d+\.?\d*|\.\d+))(pt|px)?$") is { Success: true } length
+                && double.TryParse(length.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number))
+            {
+                if (length.Groups[2].Value == "pt")
+                    number /= 0.75;
+                return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Math.Round(number, 4):0.####}px");
+            }
+        }
+
+        if (property.Equals("font-weight", StringComparison.OrdinalIgnoreCase))
+        {
+            return value.Trim().ToLowerInvariant() switch
+            {
+                "normal" => "400",
+                "bold" => "700",
+                _ => value,
+            };
         }
 
         return value;
