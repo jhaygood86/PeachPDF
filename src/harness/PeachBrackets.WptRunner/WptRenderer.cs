@@ -39,6 +39,20 @@ internal sealed partial class WptRenderer(string wptRoot) : IReftestRenderer
         "LiberationMono-Regular", "LiberationMono-Bold", "LiberationMono-Italic", "LiberationMono-BoldItalic",
     ];
 
+    /// <summary>
+    /// Pins the <c>math</c> generic family to STIX Two Math, under the family the engine resolves it to first (Chromium's own choice, Latin Modern Math), so a
+    /// formula in the default font is set in the same face on every machine.
+    /// </summary>
+    public static async Task PinMathFontAsync(RasterRenderContext context)
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "fonts", "StixTwoMath-Regular.ttf");
+        if (!File.Exists(path))
+            return;
+
+        await using var stream = File.OpenRead(path);
+        await context.AddFont(stream, "Latin Modern Math");
+    }
+
     private static async Task PinGenericFontsAsync(RasterRenderContext context)
     {
         var directory = Path.Combine(AppContext.BaseDirectory, "fonts");
@@ -87,6 +101,7 @@ internal sealed partial class WptRenderer(string wptRoot) : IReftestRenderer
         var source = Prepare(wptPath, text);
 
         var context = new RasterRenderContext { ResourceLoader = uri => LoadAsync(server, uri), PixelsPerPoint = 96.0 / 72.0 };
+        await PinMathFontAsync(context);
 
         // A browser resolves each generic family (`monospace`...) to its platform's real family; without this the raster context falls back to
         // whatever the font set finds first, and a reftest written with `font: 24px monospace` measures a different font than the browser's.

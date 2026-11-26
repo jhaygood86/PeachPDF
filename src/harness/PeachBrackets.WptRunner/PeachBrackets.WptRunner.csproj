@@ -29,6 +29,10 @@
     <None Include="..\..\..\assets\fonts\Liberation*.woff" Link="fonts\%(Filename)%(Extension)">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- The math font the math generic family is pinned to: browsers on the WPT machines have a real one, and the MathML tests ask the default font for stretchy glyphs. -->
+    <None Include="..\..\..\assets\fonts\StixTwoMath-Regular.ttf" Link="fonts\StixTwoMath-Regular.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Include="wpt\WPT_COMMIT" Link="WPT_COMMIT">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
