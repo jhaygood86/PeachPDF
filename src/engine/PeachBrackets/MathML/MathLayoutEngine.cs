@@ -85,7 +85,21 @@ namespace PeachBrackets.MathML
         static MathBox LayoutNode(MathNode node, MathMetrics metrics, StretchConstraint? constraint = null, bool isRoot = false)
         {
             var box = LayoutNodeCore(node, metrics, constraint, isRoot);
-            box.Node ??= node;
+            if (box.Node is null)
+                box.Node = node;
+            else if (!ReferenceEquals(box.Node, node))
+            {
+                // The box is another node's (merror and menclose lay out as what they hold): this node's element is that box too.
+                var shared = box.Node.SharedOrigins ??= [];
+                if (node.Origin is { } origin && !shared.Contains(origin) && !ReferenceEquals(box.Node.Origin, origin))
+                    shared.Add(origin);
+                if (node.SharedOrigins is { } more)
+                    shared.AddRange(more.Where(m => !shared.Contains(m)));
+            }
+
+            if (node.Origin is { } styled && styled.Visibility.Value != PeachBrackets.Css.Visibility.Visible)
+                box.Hidden = true;
+
             return node.Origin is { } element ? WithBoxModel(box, node, element) : box;
         }
 
@@ -830,16 +844,16 @@ namespace PeachBrackets.MathML
         static MathBox LayoutPhantom(MathPhantomNode phantom, MathMetrics metrics, StretchConstraint? constraint = null)
         {
             var content = LayoutNode(phantom.Content, metrics, constraint);
-            // Same size as the content, but with no paint data of its own and no visible children -
-            // MathRenderer draws nothing for it, exactly matching mphantom's "reserve the space, draw
-            // nothing" semantics.
+            // The size of the content, which is laid out as it is (its elements have their places) but never painted: mphantom's "reserve the space, draw
+            // nothing".
             return new MathBox
             {
                 InlineSize = content.InlineSize,
                 Ascent = content.Ascent,
                 Descent = content.Descent,
-                Children = [],
+                Children = [new MathPositionedBox(content, 0, 0)],
                 PaintColor = phantom.PaintColor,
+                Invisible = true,
             };
         }
 

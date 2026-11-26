@@ -616,5 +616,45 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.Equal(MathPaintKind.Glyphs, Leaf(display));
             Assert.Equal(MathPaintKind.Text, Leaf(inline));
         }
+    
+
+        [Fact]
+        public async Task AnElementThatLaysOutAsWhatItHolds_HasItsRectangle_AndAPhantomsContentIsLaidOutButNotPainted()
+        {
+            var html = Wrap("<math><mstyle id=\"s\"><mi id=\"i\">x</mi></mstyle><merror id=\"e\"><mi>y</mi><mi>z</mi></merror><mphantom id=\"p\"><mi id=\"q\">wide</mi></mphantom></math>");
+            var renderContext = new HtmlRenderContext { PixelsPerPoint = 1.0 };
+            await BundledFonts.RegisterFont(renderContext, BundledFonts.Math, "TestMath");
+            var container = new HtmlContainerInt(renderContext);
+            await container.SetHtml(html, null);
+            var size = new Size(595, 842);
+            container.PageSize = PeachBrackets.Utilities.Utils.ToPixels(size, 1.0);
+            container.MaxSize = PeachBrackets.Utilities.Utils.ToPixels(size, 1.0);
+            using var graphics = PdfCanvas.CreateMeasuring(renderContext, size);
+            await container.PerformLayout(graphics);
+
+            var math = (CssBoxMath)FindByTag(container.Root!, "math")!;
+            CssBox? ById(string id)
+            {
+                CssBox? Walk(CssBox box) => box.HtmlTag?.TryGetAttribute("id") == id ? box : box.Boxes.Select(Walk).FirstOrDefault(b => b is not null);
+                return math.ElementBoxes.Select(Walk).FirstOrDefault(b => b is not null);
+            }
+
+            // mstyle and merror add no node of their own: each is the box of what it holds.
+            foreach (var id in new[] { "s", "e", "p", "q" })
+            {
+                Assert.True(math.TryGetElementRect(ById(id)!, out var rect), id);
+                Assert.True(rect.Width > 0 && rect.Height > 0, id);
+            }
+
+            math.TryGetElementRect(ById("s")!, out var styled);
+            math.TryGetElementRect(ById("i")!, out var token);
+            Assert.Equal(token.Width, styled.Width, 3);
+
+            // The phantom reserves the room of its content and paints none of it.
+            math.TryGetElementRect(ById("p")!, out var phantom);
+            math.TryGetElementRect(ById("q")!, out var inside);
+            Assert.Equal(inside.Width, phantom.Width, 3);
+            Assert.True(math.Layout!.Children.Any(c => c.Box.Invisible), "the phantom must be an invisible box");
+        }
     }
 }

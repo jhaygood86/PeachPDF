@@ -27,7 +27,10 @@ namespace PeachBrackets.MathML
 
         static void RenderBox(Canvas g, MathBox box, double x, double y)
         {
-            switch (box.PaintKind)
+            if (box.Invisible)
+                return;
+
+            switch (box.Hidden ? MathPaintKind.None : box.PaintKind)
             {
                 case MathPaintKind.Text when !string.IsNullOrEmpty(box.Text):
                     g.DrawString(box.Text!, box.Font!, box.PaintColor, new PaintPoint(x, y - box.Font!.Ascent),

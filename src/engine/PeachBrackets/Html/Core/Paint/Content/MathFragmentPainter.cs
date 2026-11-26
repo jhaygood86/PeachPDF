@@ -20,6 +20,9 @@ namespace PeachBrackets.Html.Paint.Content
             // Each element the formula laid out has the box of its own: its background and border are painted at the place it was given, under the text.
             foreach (var (element, relative) in math.ElementRectsInPaintOrder())
             {
+                if (element.Visibility.Value != PeachBrackets.Css.Visibility.Visible)
+                    continue;
+
                 var elementRect = new Rect(rect.X + relative.X, rect.Y + relative.Y, relative.Width, relative.Height);
                 FragmentPainter.PaintBackground(g, element, BoxDecorationGeometry.Unbroken(elementRect));
                 BordersDrawHandler.DrawBoxBorders(g, element, elementRect, hasLeftEdge: true, hasRightEdge: true);

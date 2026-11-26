@@ -239,12 +239,21 @@ namespace PeachBrackets.Html.Dom
         // Each element's rectangle in layout units (what a MathBox is measured in), relative to the formula's top left: the layout's boxes sit at offsets from the parent's origin on its baseline.
         private void CollectElementRects(MathBox box, double x, double baselineY)
         {
-            if (box.Node?.Origin is { } element && !ReferenceEquals(element, this) && !_elementRects.ContainsKey(element))
+            if (box.Node is { } node && (node.Origin is not null || node.SharedOrigins is not null))
             {
                 // The element's own box is the border box: what the formula laid out around it, less the margin.
                 var (marginTop, marginRight, marginBottom, marginLeft) = box.Margin ?? default;
-                _elementRects[element] = (x + marginLeft, baselineY - box.Ascent + marginTop + _layout!.Ascent,
+                var rect = (x + marginLeft, baselineY - box.Ascent + marginTop + _layout!.Ascent,
                     box.InlineSize - marginLeft - marginRight, box.Ascent + box.Descent - marginTop - marginBottom);
+                if (node.Origin is { } element && !ReferenceEquals(element, this))
+                    _elementRects.TryAdd(element, rect);
+
+                // An element that has no node of its own (mstyle, semantics, merror around an inferred row) is the box of the node it wraps.
+                if (node.SharedOrigins is { } shared)
+                {
+                    foreach (var other in shared)
+                        _elementRects.TryAdd(other, rect);
+                }
             }
 
             foreach (var child in box.Children)

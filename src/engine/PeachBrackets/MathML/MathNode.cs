@@ -40,6 +40,9 @@ namespace PeachBrackets.MathML
         /// <summary>The element box this node was built from, when it was built from boxes.</summary>
         public PeachBrackets.Html.Dom.CssBox? Origin { get; set; }
 
+        /// <summary>The other elements this node stands for: an <c>mstyle</c> or <c>semantics</c> around one child is that child's node, and has the same rectangle.</summary>
+        public System.Collections.Generic.List<PeachBrackets.Html.Dom.CssBox>? SharedOrigins { get; set; }
+
         /// <summary>The node this one is a child of, or null for the root: set once the tree is built (see <see cref="MathOperators.AssignParents"/>).</summary>
         public MathNode? Parent { get; set; }
     }

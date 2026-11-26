@@ -136,7 +136,13 @@ namespace PeachBrackets.MathML
             };
 
             // The innermost node keeps the element when one node stands for several (a single-child row is its child).
-            built.Origin ??= node.Box;
+            if (node.Box is { } origin)
+            {
+                if (built.Origin is null)
+                    built.Origin = origin;
+                else if (!ReferenceEquals(built.Origin, origin))
+                    (built.SharedOrigins ??= []).Add(origin);
+            }
             return built;
         }
 

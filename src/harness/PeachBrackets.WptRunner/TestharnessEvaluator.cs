@@ -97,6 +97,13 @@ internal sealed partial class TestharnessEvaluator(string wptRoot) : IWptEvaluat
         var diagnostics = new List<string>();
         var context = new RasterRenderContext { DocumentAddress = pageAddress, ResourceLoader = uri => LoadAsync(server, uri) };
         await WptRenderer.PinMathFontAsync(context);
+
+        // The WPT machines have Ahem installed, and a test that sets font-family: Ahem without an @font-face rule relies on that.
+        if (Path.Combine(wptRoot, "fonts", "Ahem.ttf") is { } ahem && File.Exists(ahem))
+        {
+            await using var ahemStream = File.OpenRead(ahem);
+            await context.AddFont(ahemStream, "Ahem");
+        }
         var options = new HtmlDocumentOptions
         {
             MediaType = MediaType.Screen,

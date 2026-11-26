@@ -29,8 +29,11 @@ namespace PeachBrackets.MathML
         public IEnumerable<KeyValuePair<string, string>> Attributes =>
             _box.HtmlTag?.Attributes ?? Enumerable.Empty<KeyValuePair<string, string>>();
 
+        // Only the children in the flow: an element that is not displayed, floated or positioned has no part in the formula's layout (MathML Core 3.1.3), so it
+        // is not a child of it - not for spacing, nor for deciding which operator is the embellished one.
         public IEnumerable<IMathSourceNode> Children =>
-            _box.Boxes.Where(b => b.HtmlTag is not null).Select(b => (IMathSourceNode)new CssBoxMathSourceNode(b));
+            _box.Boxes.Where(b => b.HtmlTag is not null && b.DerivedStyle.ActualDisplay != Keywords.None && !b.IsOutOfFlow)
+                .Select(b => (IMathSourceNode)new CssBoxMathSourceNode(b));
 
         public string GetTextContent() => _box.ForeignText ?? string.Concat(_box.Boxes.Select(b => b.Text ?? string.Empty));
 
