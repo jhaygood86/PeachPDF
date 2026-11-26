@@ -158,6 +158,8 @@ internal sealed class StyleObject : ObjectInstance
     public void SetValue(string name, string value, string priority)
     {
         if (_computed is not null) return;
+        // A value the property does not take is dropped, and the declaration stays as it was.
+        if (value.Length > 0 && _node is not null && !_node.OwnerDocument.SupportsDeclaration(name, value)) return;
         var style = Declarations;
         if (value.Length == 0) style.Remove(name);
         else style.Set(name, value, priority.Equals("important", StringComparison.OrdinalIgnoreCase));

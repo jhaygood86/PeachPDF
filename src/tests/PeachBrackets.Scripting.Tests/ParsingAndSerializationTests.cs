@@ -398,4 +398,19 @@ public class ParsingAndSerializationTests
 
         Assert.Equal(["inner outer outer"], log);
     }
+
+    [Fact]
+    public async Task AStyleValueThePropertyDoesNotTake_IsDropped_AndCssSupportsSaysSo()
+    {
+        var log = await LogAsync("""
+            var t = document.getElementById('t');
+            t.style['math-depth'] = 'auto';
+            t.style.color = 'red';
+            t.style.color = 'not-a-color';
+            t.style.setProperty('math-depth', 'add(1)');
+            Log.info('[' + t.style.color + '][' + t.style.getPropertyValue('math-depth') + '] ' + CSS.supports('color', 'red') + ' ' + CSS.supports('color', 'nonsense') + ' ' + CSS.supports('(math-depth: auto)') + ' ' + CSS.supports('--x', 'anything'));
+            """);
+
+        Assert.Equal(["[red][add(1)] true false false true"], log);
+    }
 }

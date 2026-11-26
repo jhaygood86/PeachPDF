@@ -281,7 +281,18 @@ internal sealed partial class ScriptRuntime
         Define("isSecureContext", JsBoolean.False);
 
         var css = Js.NewObject(Engine);
-        Js.Method(Engine, css, "supports", 2, (_, args) => Js.Bool(args.Length > 0 && Js.AsText(args[0]).Length > 0));
+        Js.Method(Engine, css, "supports", 2, (_, args) =>
+        {
+            if (args.Length >= 2)
+                return Js.Bool(Document.SupportsDeclaration(Js.AsText(args[0]), Js.AsText(args[1])));
+
+            // One argument is a condition: a single declaration in parentheses is judged, anything else is taken as supported.
+            var condition = args.Length == 0 ? string.Empty : Js.AsText(args[0]).Trim();
+            if (condition.StartsWith('(') && condition.EndsWith(')') && condition.IndexOf('(', 1) < 0 && condition.IndexOf(':') is var colon and > 1)
+                return Js.Bool(Document.SupportsDeclaration(condition[1..colon], condition[(colon + 1)..^1]));
+
+            return Js.Bool(condition.Length > 0);
+        });
         Js.Method(Engine, css, "escape", 1, (_, args) => Js.Str(Js.AsText(Js.Arg(args, 0))));
         foreach (var unit in new[] { "number", "percent", "em", "ex", "ch", "rem", "vw", "vh", "vmin", "vmax", "cm", "mm", "in", "pt", "pc", "px", "Q", "deg", "grad", "rad", "turn", "s", "ms", "Hz", "kHz", "dpi", "dpcm", "dppx", "fr" })
         {

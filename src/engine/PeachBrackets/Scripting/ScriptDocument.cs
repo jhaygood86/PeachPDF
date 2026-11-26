@@ -199,6 +199,28 @@ public sealed class ScriptDocument
         return ordinal < 0 || CurrentProbe() is not { } probe ? null : probe.ProbeComputedValue(ordinal, property);
     }
 
+    /// <summary>
+    /// Whether the engine takes this value for the property: false only when it knows the property and the value is not one it accepts, as a style declaration
+    /// that a browser drops. A property it does not know, a value with <c>var()</c> in it and the CSS-wide keywords are accepted.
+    /// </summary>
+    /// <param name="property">the property name</param>
+    /// <param name="value">the value</param>
+    /// <returns>true when it is, or may be, valid</returns>
+    public bool SupportsDeclaration(string property, string value)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        ArgumentNullException.ThrowIfNull(value);
+        var name = property.Trim().ToLowerInvariant();
+        var text = value.Trim();
+        if (!PeachBrackets.Html.Utils.CssPropertyRegistry.IsKnownProperty(name) || text.Contains("var(", StringComparison.OrdinalIgnoreCase)
+            || text.ToLowerInvariant() is "inherit" or "initial" or "unset" or "revert" or "revert-layer")
+        {
+            return true;
+        }
+
+        return PeachBrackets.Html.Utils.CssPropertyRegistry.SupportsDeclaration(_container.RenderContext, name, text);
+    }
+
     /// <summary>Whether the document's Content Security Policy (its <c>meta</c> elements) lets a <c>style</c> attribute with this value apply.</summary>
     /// <param name="value">the attribute's value</param>
     /// <returns>true when it is allowed, or the document sets no policy</returns>
