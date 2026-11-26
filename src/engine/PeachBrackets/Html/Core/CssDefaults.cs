@@ -108,6 +108,7 @@ namespace PeachBrackets.Html
             math[display="block" i] { math-style: normal }
             math[display="inline" i] { math-style: compact }
             mphantom        { visibility: hidden }
+            mi              { text-transform: math-auto }
             pre             { white-space: pre }
             button, textarea,
             input, select   { display: inline-block; line-height: normal }

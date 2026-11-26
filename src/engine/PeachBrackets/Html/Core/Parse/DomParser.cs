@@ -3483,6 +3483,10 @@ namespace PeachBrackets.Html.Parse
                     case "mathbackground" when valueParser.IsColorValid(value):
                         box.BackgroundColor = value.ToLowerInvariant();
                         break;
+                    // Core 3.2.2: mathvariant="normal" on an mi is the one value with a mapping, text-transform: none (an mi otherwise takes math-auto).
+                    case "mathvariant" when tag.Name == "mi" && value.Equals("normal", StringComparison.OrdinalIgnoreCase):
+                        box.TextTransform = CssProperty<TextTransform>.FromValue(Keywords.None, TextTransform.None);
+                        break;
                     case "mathsize" when !Map.FontSizeKeywords.ContainsKey(value) && CssValueParser.TryParseLengthOrCalc(value, out _):
                         // Through the property's own setter, which resolves a percentage or em against the parent's size as a declaration would.
                         CssUtils.SetPropertyValue(valueParser, box, "font-size", value);

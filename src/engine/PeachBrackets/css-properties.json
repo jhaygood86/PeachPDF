@@ -3848,7 +3848,8 @@
         "uppercase",
         "lowercase",
         "full-width",
-        "full-size-kana"
+        "full-size-kana",
+        "math-auto"
       ],
       "html": {
         "propertyPath": "TextTransform",

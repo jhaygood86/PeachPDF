@@ -140,6 +140,11 @@ public sealed partial class HtmlDocument
                 : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"rgba({color.R}, {color.G}, {color.B}, {color.A / 255.0:0.####})");
         }
 
+        if (property.Equals("math-depth", StringComparison.OrdinalIgnoreCase) && InsideMath(box))
+            return MathDepthOf(box).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (property.Equals("math-style", StringComparison.OrdinalIgnoreCase) && InsideMath(box))
+            return MathStyleIsNormal(box) ? "normal" : "compact";
+
         if (property.Equals("font-size", StringComparison.OrdinalIgnoreCase))
         {
             const double pointsPerPixel = 0.75;
@@ -147,6 +152,86 @@ public sealed partial class HtmlDocument
         }
 
         return value;
+    }
+
+    private static bool InsideMath(PeachBrackets.Html.Dom.CssBox box)
+    {
+        for (var b = box; b is not null; b = b.ParentBox)
+        {
+            if (b is PeachBrackets.Html.Dom.CssBoxMath) return true;
+        }
+
+        return false;
+    }
+
+    private static string? MathAttribute(PeachBrackets.Html.Dom.CssBox box, string name) => box.HtmlTag?.TryGetAttribute(name);
+
+    private static int ChildIndex(PeachBrackets.Html.Dom.CssBox parent, PeachBrackets.Html.Dom.CssBox child)
+    {
+        var index = 0;
+        foreach (var candidate in parent is PeachBrackets.Html.Dom.CssBoxMath math ? math.ElementBoxes : parent.Boxes)
+        {
+            if (candidate.HtmlTag is null) continue;
+            if (ReferenceEquals(candidate, child)) return index;
+            index++;
+        }
+
+        return -1;
+    }
+
+    // MathML Core's user-agent sheet, as it decides math-style: mtable and the children of a fraction, the non-first children of a root and of the script and limit
+    // elements are compact; everything else is what its parent is, a display="block" math starting normal; the displaystyle attribute is a hint over all of it.
+    private static bool MathStyleIsNormal(PeachBrackets.Html.Dom.CssBox box)
+    {
+        switch (MathAttribute(box, "displaystyle")?.Trim().ToLowerInvariant())
+        {
+            case "true": return true;
+            case "false": return false;
+        }
+
+        var name = box.HtmlTag?.Name;
+        if (box is PeachBrackets.Html.Dom.CssBoxMath || name == "math")
+            return string.Equals(MathAttribute(box, "display")?.Trim(), "block", StringComparison.OrdinalIgnoreCase);
+        if (name == "mtable" || box.ParentBox is not { } parent)
+            return false;
+
+        var parentName = parent.HtmlTag?.Name;
+        var index = ChildIndex(parent, box);
+        if (parentName == "mfrac"
+            || (index > 0 && parentName is "mroot" or "msub" or "msup" or "msubsup" or "mmultiscripts" or "munder" or "mover" or "munderover"))
+            return false;
+
+        return MathStyleIsNormal(parent);
+    }
+
+    // And math-depth: a fraction's children add one while the fraction is not in display style, a root's index two, a script or limit one; the scriptlevel attribute
+    // is <U> (absolute), +<U> or -<U> (a change).
+    private static int MathDepthOf(PeachBrackets.Html.Dom.CssBox box)
+    {
+        var inherited = 0;
+        var name = box.HtmlTag?.Name;
+        if (!(box is PeachBrackets.Html.Dom.CssBoxMath || name == "math") && box.ParentBox is { } parent)
+        {
+            inherited = MathDepthOf(parent);
+            var parentName = parent.HtmlTag?.Name;
+            var index = ChildIndex(parent, box);
+            if (parentName == "mfrac" && !MathStyleIsNormal(parent))
+                inherited++;
+            else if (index > 0 && parentName == "mroot")
+                inherited += 2;
+            else if (index > 0 && parentName is "msub" or "msup" or "msubsup" or "mmultiscripts" or "munder" or "mover" or "munderover")
+                inherited++;
+        }
+
+        var level = MathAttribute(box, "scriptlevel")?.Trim();
+        if (level is { Length: > 0 })
+        {
+            var digits = level[0] is '+' or '-' ? level[1..] : level;
+            if (digits.Length > 0 && System.Linq.Enumerable.All(digits, char.IsAsciiDigit) && int.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var value))
+                return level[0] == '+' ? inherited + value : level[0] == '-' ? inherited - value : value;
+        }
+
+        return inherited;
     }
 
     // Moves the content where a drag put it, with no snapping and no glide.
