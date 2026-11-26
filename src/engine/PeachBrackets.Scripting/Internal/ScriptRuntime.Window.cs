@@ -193,7 +193,7 @@ internal sealed partial class ScriptRuntime
             if (Js.Arg(args, 0) is not NodeObject element || element.Node.Kind != ScriptNodeKind.Element)
                 throw TypeError("The argument is not an Element.");
 
-            return new StyleObject(Engine, StylePrototype, name => ComputedValue(element.Node, name));
+            return new StyleObject(Engine, StylePrototype, name => ComputedValue(element.Node, name), element.Node.OwnerDocument.KnowsProperty);
         });
         Js.Method(Engine, global, "matchMedia", 1, (_, args) =>
         {

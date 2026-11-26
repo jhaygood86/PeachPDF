@@ -219,6 +219,18 @@ public sealed partial class HtmlDocument
     // elements are compact; everything else is what its parent is, a display="block" math starting normal; the displaystyle attribute is a hint over all of it.
     private static bool MathStyleIsNormal(PeachBrackets.Html.Dom.CssBox box)
     {
+        // A math-style an author declared (a value other than what the element would have had) is the style.
+        var declared = box.MathStyle;
+        if (!declared.IsGlobalValue && !declared.IsUnresolved)
+        {
+            var isRoot = box is PeachBrackets.Html.Dom.CssBoxMath || box.HtmlTag?.Name == "math";
+            var baseline = isRoot
+                ? (string.Equals(MathAttribute(box, "display")?.Trim(), "block", StringComparison.OrdinalIgnoreCase) ? PeachBrackets.Css.MathStyleMode.Normal : PeachBrackets.Css.MathStyleMode.Compact)
+                : box.ParentBox?.MathStyle is { IsGlobalValue: false, IsUnresolved: false } parentStyle ? parentStyle.Value : PeachBrackets.Css.MathStyleMode.Compact;
+            if (declared.Value != baseline)
+                return declared.Value == PeachBrackets.Css.MathStyleMode.Normal;
+        }
+
         switch (MathAttribute(box, "displaystyle")?.Trim().ToLowerInvariant())
         {
             case "true": return true;
@@ -257,6 +269,21 @@ public sealed partial class HtmlDocument
                 inherited += 2;
             else if (index > 0 && parentName is "msub" or "msup" or "msubsup" or "mmultiscripts" or "munder" or "mover" or "munderover")
                 inherited++;
+        }
+
+        // A math-depth an author declared (a value other than the one inherited): an integer is the depth, add(n) a change to it.
+        if (box.MathDepth is { } cssDepth && !string.IsNullOrWhiteSpace(cssDepth))
+        {
+            var parentDepth = box.ParentBox is { } parentBox && !(box is PeachBrackets.Html.Dom.CssBoxMath || name == "math") ? parentBox.MathDepth : "0";
+            var text = cssDepth.Trim();
+            if (!string.Equals(text, parentDepth?.Trim() ?? "0", StringComparison.OrdinalIgnoreCase))
+            {
+                if (int.TryParse(text, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var absolute))
+                    return absolute;
+                if (text.StartsWith("add(", StringComparison.OrdinalIgnoreCase) && text.EndsWith(')')
+                    && int.TryParse(text[4..^1].Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var change))
+                    return inherited + change;
+            }
         }
 
         var level = MathAttribute(box, "scriptlevel")?.Trim();

@@ -574,7 +574,7 @@ internal sealed partial class ScriptRuntime
                 if (Js.Arg(args, 0) is not NodeObject target || target.Node.Kind != ScriptNodeKind.Element)
                     throw TypeError("The argument is not an Element.");
 
-                return new StyleObject(Engine, StylePrototype, name => ComputedValue(target.Node, name));
+                return new StyleObject(Engine, StylePrototype, name => ComputedValue(target.Node, name), target.Node.OwnerDocument.KnowsProperty);
             });
             _viewports[loaded] = FrameViewport(element.Node);
             var frameDocument = loaded;

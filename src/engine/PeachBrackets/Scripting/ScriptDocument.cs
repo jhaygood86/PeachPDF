@@ -221,6 +221,15 @@ public sealed class ScriptDocument
         return PeachBrackets.Html.Utils.CssPropertyRegistry.SupportsDeclaration(_container.RenderContext, name, text);
     }
 
+    /// <summary>Whether the engine has this CSS property (a longhand it can lay out or paint by): what <c>"color" in getComputedStyle(element)</c> asks.</summary>
+    /// <param name="property">the property name, as written in CSS</param>
+    /// <returns>true when it has it</returns>
+    public bool KnowsProperty(string property)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        return PeachBrackets.Html.Utils.CssPropertyRegistry.IsKnownProperty(property.Trim().ToLowerInvariant());
+    }
+
     /// <summary>Whether the document's Content Security Policy (its <c>meta</c> elements) lets a <c>style</c> attribute with this value apply.</summary>
     /// <param name="value">the attribute's value</param>
     /// <returns>true when it is allowed, or the document sets no policy</returns>

@@ -110,6 +110,7 @@ internal sealed class StyleObject : ObjectInstance
 {
     private readonly ScriptNode? _node;
     private readonly Func<string, string?>? _computed;
+    private readonly Func<string, bool>? _knows;
 
     public StyleObject(Engine engine, ObjectInstance prototype, ScriptNode node) : base(engine)
     {
@@ -117,10 +118,11 @@ internal sealed class StyleObject : ObjectInstance
         _node = node;
     }
 
-    public StyleObject(Engine engine, ObjectInstance prototype, Func<string, string?> computed) : base(engine)
+    public StyleObject(Engine engine, ObjectInstance prototype, Func<string, string?> computed, Func<string, bool>? knows = null) : base(engine)
     {
         Prototype = prototype;
         _computed = computed;
+        _knows = knows;
     }
 
     public bool ReadOnly => _computed is not null;
@@ -193,6 +195,16 @@ internal sealed class StyleObject : ObjectInstance
     // A camel-case name, or a CSS name as written (every lower-case letter, digit or hyphen: style["writing-mode"]).
     private static bool LooksLikeProperty(string key) =>
         key.Length > 0 && char.IsLetter(key[0]) && (!key.Contains('-') || System.Linq.Enumerable.All(key, c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-')) || key.StartsWith('-');
+
+    // `"math-style" in getComputedStyle(element)` asks whether the engine supports the property: it does when it has it.
+    public override bool HasProperty(JsValue property)
+    {
+        if (base.HasProperty(property))
+            return true;
+
+        return property.IsString() && LooksLikeProperty(property.AsString())
+            && (_knows is not null ? _knows(ToCssName(property.AsString())) : _node?.OwnerDocument.KnowsProperty(ToCssName(property.AsString())) == true);
+    }
 
     public override JsValue Get(JsValue property, JsValue receiver)
     {
