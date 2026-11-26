@@ -50,7 +50,7 @@ namespace PeachBrackets.MathML
 
                 // The root is compared with what the UA sheet gives it (block normal, inline compact); anything else with its parent's value.
                 var baseline = Name == "math"
-                    ? (_box.GetAttribute("display", null) == "block" ? MathStyleMode.Normal : MathStyleMode.Compact)
+                    ? (string.Equals(_box.GetAttribute("display", null)?.Trim(), "block", StringComparison.OrdinalIgnoreCase) ? MathStyleMode.Normal : MathStyleMode.Compact)
                     : _box.ParentBox?.MathStyle is { IsGlobalValue: false, IsUnresolved: false } parentStyle ? parentStyle.Value : MathStyleMode.Compact;
                 return style.Value == baseline ? null : style.Value == MathStyleMode.Normal;
             }

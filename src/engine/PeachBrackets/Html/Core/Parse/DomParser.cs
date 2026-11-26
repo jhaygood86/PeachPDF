@@ -3484,8 +3484,8 @@ namespace PeachBrackets.Html.Parse
                         box.BackgroundColor = value.ToLowerInvariant();
                         break;
                     case "mathsize" when !Map.FontSizeKeywords.ContainsKey(value) && CssValueParser.TryParseLengthOrCalc(value, out _):
-                        box.FontSize = CssKeywordOrValueParser.FromCssText<FontSizeKeyword, LengthOrCalc>(
-                            value, Map.FontSizeKeywords, CssValueParser.TryParseLengthOrCalc, FontSizeKeyword.Medium);
+                        // Through the property's own setter, which resolves a percentage or em against the parent's size as a declaration would.
+                        CssUtils.SetPropertyValue(valueParser, box, "font-size", value);
                         break;
                 }
             }

@@ -109,11 +109,12 @@ namespace PeachBrackets.Engine.Tests.MathML
         }
 
         [Theory]
-        [InlineData("small", 10.0, 7.1)]
+        [InlineData("small", 10.0, 10.0)]
         [InlineData("normal", 10.0, 10.0)]
-        [InlineData("big", 10.0, 14.1)]
+        [InlineData("big", 10.0, 10.0)]
+        [InlineData("x-large", 10.0, 10.0)]
         [InlineData(null, 10.0, 10.0)]
-        public void ParseMathSize_KeywordsAreRatiosOfInherited(string? value, double inheritedPt, double expectedPt)
+        public void ParseMathSize_KeywordsHaveNoEffect(string? value, double inheritedPt, double expectedPt)
         {
             Assert.Equal(expectedPt, MathAttributeParser.ParseMathSize(value, inheritedPt), 2);
         }

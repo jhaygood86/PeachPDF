@@ -98,7 +98,7 @@ namespace PeachBrackets.MathML
         };
 
         /// <summary>Parses a MathML boolean attribute (<c>"true"</c>/<c>"false"</c>), or null if absent/invalid.</summary>
-        public static bool? TryParseBool(string? value) => value?.Trim() switch
+        public static bool? TryParseBool(string? value) => value?.Trim().ToLowerInvariant() switch
         {
             "true" => true,
             "false" => false,
@@ -106,9 +106,9 @@ namespace PeachBrackets.MathML
         };
 
         /// <summary><c>&lt;mo&gt;</c>'s <c>form</c> attribute: <c>"prefix"</c>/<c>"infix"</c>/<c>"postfix"</c>, or null if absent/invalid.</summary>
-        public static string? TryParseForm(string? value) => value?.Trim() switch
+        public static string? TryParseForm(string? value) => value?.Trim().ToLowerInvariant() switch
         {
-            "prefix" or "infix" or "postfix" => value.Trim(),
+            "prefix" or "infix" or "postfix" => value.Trim().ToLowerInvariant(),
             _ => null,
         };
 
@@ -167,18 +167,8 @@ namespace PeachBrackets.MathML
             if (string.IsNullOrWhiteSpace(value))
                 return inheritedSizePt;
 
-            var trimmed = value.Trim();
-            var keywordRatio = trimmed switch
-            {
-                "small" => 0.71,
-                "normal" => 1.0,
-                "big" => 1.41,
-                _ => (double?)null,
-            };
-            if (keywordRatio is { } ratio)
-                return inheritedSizePt * ratio;
-
-            if (TryParseLength(trimmed) is not { } length)
+            // MathML Core 2.1.5: only a length or percentage is a mathsize; the MathML 3 keywords (small, normal, big) and CSS's own have no effect.
+            if (TryParseLength(value.Trim()) is not { } length)
                 return inheritedSizePt;
 
             return length.Unit switch

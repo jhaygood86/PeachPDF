@@ -105,7 +105,8 @@ namespace PeachBrackets.Html
             pre, tt, code,
             kbd, samp       { font-family: monospace }
             math            { font-family: math; math-style: compact }
-            math[display=block] { math-style: normal }
+            math[display="block" i] { math-style: normal }
+            math[display="inline" i] { math-style: compact }
             mphantom        { visibility: hidden }
             pre             { white-space: pre }
             button, textarea,

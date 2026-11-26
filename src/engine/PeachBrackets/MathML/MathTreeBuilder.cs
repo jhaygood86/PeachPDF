@@ -27,7 +27,7 @@ namespace PeachBrackets.MathML
         /// <summary>Builds a <see cref="MathDocument"/> from the root <c>&lt;math&gt;</c> source node.</summary>
         public static MathDocument Build(IMathSourceNode mathRoot, RenderContext renderContext)
         {
-            var display = mathRoot.GetAttribute("display") == "block" ? "block" : "inline";
+            var display = string.Equals(mathRoot.GetAttribute("display")?.Trim(), "block", StringComparison.OrdinalIgnoreCase) ? "block" : "inline";
 
             // MathML Core §2.1: display="block" (or the legacy MathML 3 mode="display") starts
             // displaystyle true; inline starts it false.
@@ -61,7 +61,12 @@ namespace PeachBrackets.MathML
         {
             var displayStyle = MathAttributeParser.ParseDisplayStyle(node.GetAttribute("displaystyle"), context.DisplayStyle);
             var scriptLevel = MathAttributeParser.ParseScriptLevel(node.GetAttribute("scriptlevel"), context.ScriptLevel);
-            var fontSizePt = MathAttributeParser.ParseMathSize(node.GetAttribute("mathsize"), context.FontSizePt);
+
+            // An element that is a box has its font size from CSS (its own rule, or the mathsize the cascade has mapped); a source element has no style of its
+            // own, so mathsize is all there is.
+            var fontSizePt = node.Box is not null
+                ? node.FontSizePt
+                : MathAttributeParser.ParseMathSize(node.GetAttribute("mathsize"), context.FontSizePt);
 
             return ApplyCssStyle(node, context with { DisplayStyle = displayStyle, ScriptLevel = scriptLevel, FontSizePt = fontSizePt });
         }
@@ -101,7 +106,7 @@ namespace PeachBrackets.MathML
         static MathNode BuildNode(IMathSourceNode node, MathBuildContext context)
         {
             // mstyle applies the same through its attributes in BuildStyle; any other element only has the CSS properties.
-            if (node.Name != "mstyle") context = ApplyCssStyle(node, context);
+            if (node.Name != "mstyle") context = ApplyStyleAttributes(node, context);
 
             var built = node.Name switch
             {
