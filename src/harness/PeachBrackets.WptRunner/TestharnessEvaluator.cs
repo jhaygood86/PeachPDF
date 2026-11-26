@@ -104,6 +104,8 @@ internal sealed partial class TestharnessEvaluator(string wptRoot) : IWptEvaluat
             await using var ahemStream = File.OpenRead(ahem);
             await context.AddFont(ahemStream, "Ahem");
         }
+        // A test marked timeout=long gets six times the time (testharness.js's own multiplier), in virtual and in wall-clock time.
+        var isLong = text.Contains("name=\"timeout\" content=\"long\"", StringComparison.Ordinal);
         var options = new HtmlDocumentOptions
         {
             MediaType = MediaType.Screen,
@@ -113,9 +115,9 @@ internal sealed partial class TestharnessEvaluator(string wptRoot) : IWptEvaluat
             ScriptHost = new JintScriptHost(new JintScriptOptions
             {
                 // Wall-clock, with every test running at once on a loaded machine; a script's own layout reads each load the page again.
-                ScriptTimeout = TimeSpan.FromSeconds(90),
+                ScriptTimeout = TimeSpan.FromSeconds(isLong ? 540 : 90),
                 MemoryLimitBytes = 1L << 30,
-                MaxVirtualTime = TimeSpan.FromSeconds(60),
+                MaxVirtualTime = TimeSpan.FromSeconds(isLong ? 360 : 60),
                 MaxCallbacks = 100_000,
                 Logger = new CollectingLogger(lines, errors, diagnostics),
             }),

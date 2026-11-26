@@ -21,7 +21,7 @@ namespace PeachBrackets.WptRunner
                   --test <path>        one test (WPT-relative path), implies --dump
                   --sample <n>         every nth test in path order
                   --parallel <n>       concurrent tests (default: processor count)
-                  --timeout <seconds>  per-test limit (default 60)
+                  --timeout <seconds>  per-test limit (default 600: the testharness evaluator bounds its own scripts, and a timeout=long test needs minutes under load)
                   --out <dir>          write <dir>/<commit>/<module>.json and summary.md
                   --dump <dir>         write PNGs of every image compared
                   --testharness        run the testharness.js tests of testharness-modules.json (PeachBrackets.Scripting); the floors count passing subtests
@@ -146,7 +146,7 @@ namespace PeachBrackets.WptRunner
             var wpt = o.GetValueOrDefault("wpt") ?? throw new ArgumentException("--wpt <dir> is required (run 'fetch' first).");
             var commit = PinnedCommit();
             var parallel = int.Parse(o.GetValueOrDefault("parallel") ?? Environment.ProcessorCount.ToString(), System.Globalization.CultureInfo.InvariantCulture);
-            var timeout = TimeSpan.FromSeconds(int.Parse(o.GetValueOrDefault("timeout") ?? "60", System.Globalization.CultureInfo.InvariantCulture));
+            var timeout = TimeSpan.FromSeconds(int.Parse(o.GetValueOrDefault("timeout") ?? "600", System.Globalization.CultureInfo.InvariantCulture));
             var stride = int.Parse(o.GetValueOrDefault("sample") ?? "1", System.Globalization.CultureInfo.InvariantCulture);
             var filter = o.GetValueOrDefault("filter");
             var single = o.GetValueOrDefault("test");
