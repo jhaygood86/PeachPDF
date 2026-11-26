@@ -35,7 +35,10 @@ namespace PeachBrackets.MathML
                 DisplayStyle: display == "block",
                 ScriptLevel: 0,
                 FontSizePt: mathRoot.FontSizePt,
-                RenderContext: renderContext);
+                RenderContext: renderContext)
+            {
+                FontResolver = mathRoot.GetFontAtSize,
+            };
 
             context = ApplyStyleAttributes(mathRoot, context);
 
@@ -108,6 +111,19 @@ namespace PeachBrackets.MathML
             // mstyle applies the same through its attributes in BuildStyle; any other element only has the CSS properties.
             if (node.Name != "mstyle") context = ApplyStyleAttributes(node, context);
 
+            // An element with a font face of its own sets itself and what it holds in it (MathML Core: each element's own font, and so its MATH constants).
+            Func<double, Font>? ownFont = null;
+            if (node.Box is not null && context.FontResolver is { } enclosing)
+            {
+                var probe = Math.Max(context.FontSizePt, 1);
+                var mine = node.GetFontAtSize(probe).Typeface;
+                if (mine is not null && !ReferenceEquals(mine, enclosing(probe).Typeface))
+                {
+                    ownFont = node.GetFontAtSize;
+                    context = context with { FontResolver = ownFont };
+                }
+            }
+
             // MathML Core 3.3: an element with the wrong number of children (a fraction of one, a root of three...) lays out as an mrow of them.
             var invalid = node.Name switch
             {
@@ -149,6 +165,9 @@ namespace PeachBrackets.MathML
             };
 
             // The innermost node keeps the element when one node stands for several (a single-child row is its child).
+            if (ownFont is not null)
+                built.FontResolver ??= ownFont;
+
             if (node.Box is { } origin)
             {
                 if (built.Origin is null)

@@ -1350,8 +1350,8 @@ namespace PeachBrackets.Html
 
         /// <summary>
         /// Whether the rule declares anything but properties no element of a formula is laid out or painted by. The allowlist is of
-        /// the families authors write for MathML tokens: font, text and custom properties, and a few that only change how a line of
-        /// text is set. The box model (margin, padding, border, background, outline, sizes, shadow, opacity) is not among them, since
+        /// the families authors write for MathML tokens: text and custom properties, and a few that only change how a line of
+        /// text is set; a font is not among them, since an element is set in its own font. The box model (margin, padding, border, background, outline, sizes, shadow, opacity) is not among them, since
         /// an element is a box with all of it; nor is <c>color</c>, <c>display</c>, <c>visibility</c>, <c>content</c>, the counter,
         /// string and bookmark properties, <c>all</c>, or an unfamiliar name.
         /// </summary>
@@ -1362,7 +1362,7 @@ namespace PeachBrackets.Html
                 var name = property.Name;
                 if (name.StartsWith("--", StringComparison.Ordinal)) continue;
 
-                if (name.StartsWith("font", StringComparison.Ordinal) || name.StartsWith("text-", StringComparison.Ordinal))
+                if (name.StartsWith("text-", StringComparison.Ordinal))
                     continue;
 
                 if (name is "line-height" or "letter-spacing" or "word-spacing" or "white-space" or "white-space-collapse" or "text-wrap" or "text-wrap-mode"

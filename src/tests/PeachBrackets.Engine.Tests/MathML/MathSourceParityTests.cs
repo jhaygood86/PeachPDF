@@ -56,7 +56,7 @@ namespace PeachBrackets.Engine.Tests.MathML
             { "rule on tokens", $"<style>mi {{ color: red }}</style><p>{Formula}</p>" },
             { "rule on everything", $"<style>math * {{ color: #070 }}</style><p>{Formula}</p>" },
             { "rule by class", "<style>.k { color: blue }</style><p><math><mi class='k'>x</mi><mi>y</mi></math></p>" },
-            { "visual rules only", $"<style>mi {{ font-style: normal; letter-spacing: 0 }} p {{ margin: 0; box-sizing: border-box }}</style><p>{Formula}</p>" },
+            { "visual rules only", $"<style>mi {{ letter-spacing: 0 }} p {{ margin: 0; box-sizing: border-box }}</style><p>{Formula}</p>" },
             { "box model rules", $"<style>mi {{ padding: 0 1pt }} mo {{ background: #eef }}</style><p>{Formula}</p>" },
             { "color attribute", "<p><math><mi color='red'>x</mi><mi>y</mi></math></p>" },
             { "style attribute", "<p><math><mi style='color: red'>x</mi><mi>y</mi></math></p>" },

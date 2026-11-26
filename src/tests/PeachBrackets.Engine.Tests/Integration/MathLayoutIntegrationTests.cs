@@ -689,5 +689,14 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.Single(sign.Glyphs!);
             Assert.True(sign.Glyphs![0].Y > radical.RuleY, "the glyph's baseline is below the top of the vinculum");
         }
+    
+
+        [Fact]
+        public async Task AnElementWithAFontOfItsOwn_IsSetInIt()
+        {
+            var inherited = await LayoutMath("<math><mrow><mn>0000</mn></mrow></math>");
+            var own = await LayoutMath("<math><mrow><mn style=\"font-family: monospace\">0000</mn></mrow></math>");
+            Assert.NotEqual(inherited.InlineSize, own.InlineSize, 3);
+        }
     }
 }

@@ -84,6 +84,9 @@ namespace PeachBrackets.MathML
 
         static MathBox LayoutNode(MathNode node, MathMetrics metrics, StretchConstraint? constraint = null, bool isRoot = false)
         {
+            if (node.FontResolver is { } ownFont)
+                metrics = metrics.ForFont(ownFont, node.FontSizePt);
+
             var box = LayoutNodeCore(node, metrics, constraint, isRoot);
             if (box.Node is null)
                 box.Node = node;

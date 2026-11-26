@@ -44,6 +44,13 @@ namespace PeachBrackets.MathML
             Graphics = graphics;
         }
 
+        /// <summary>The metrics of an element with a font of its own: its MATH constants and its way of resolving the font at a size, the rest as they were.</summary>
+        public MathMetrics ForFont(Func<double, Font> resolveFont, double referenceSizePt)
+        {
+            var font = resolveFont(Math.Max(referenceSizePt, 1));
+            return new MathMetrics(font.HasMathTable ? font.MathTable : null, font.FontUnitsPerEm > 0 ? font.FontUnitsPerEm : 1000, PixelsPerPoint, resolveFont, Graphics, RootFonts, RootSizePt);
+        }
+
         double Scale(double designUnits, double sizePt) => designUnits * sizePt / UnitsPerEm * PixelsPerPoint;
 
         double Val(Func<MathConstantsTable, double> select, double fallbackEm, double sizePt) =>

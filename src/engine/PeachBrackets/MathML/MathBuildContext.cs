@@ -15,5 +15,9 @@ namespace PeachBrackets.MathML
         bool DisplayStyle,
         int ScriptLevel,
         double FontSizePt,
-        RenderContext RenderContext);
+        RenderContext RenderContext)
+    {
+        /// <summary>How the font of the enclosing element is resolved at a size: the root's, until an element has a font of its own.</summary>
+        public System.Func<double, Font>? FontResolver { get; init; }
+    }
 }

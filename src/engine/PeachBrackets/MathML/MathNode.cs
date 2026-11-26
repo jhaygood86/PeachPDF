@@ -43,6 +43,9 @@ namespace PeachBrackets.MathML
         /// <summary>The other elements this node stands for: an <c>mstyle</c> or <c>semantics</c> around one child is that child's node, and has the same rectangle.</summary>
         public System.Collections.Generic.List<PeachBrackets.Html.Dom.CssBox>? SharedOrigins { get; set; }
 
+        /// <summary>How this node's own font is resolved at a size, when its element has a font (face) other than its parent's: it and what it holds are laid out in it, with its MATH constants.</summary>
+        public System.Func<double, Font>? FontResolver { get; set; }
+
         /// <summary>The node this one is a child of, or null for the root: set once the tree is built (see <see cref="MathOperators.AssignParents"/>).</summary>
         public MathNode? Parent { get; set; }
     }
