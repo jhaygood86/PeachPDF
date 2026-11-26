@@ -82,5 +82,29 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Paint
             // them (see MathItalicMappingsTests); "+" is an mo token, never affected by it.
             Assert.Equal(new[] { char.ConvertFromUtf32(0x1D44E), "+", char.ConvertFromUtf32(0x1D44F) }, strings);
         }
+    
+
+        [Fact]
+        public async Task ElementBackground_IsFilledAtTheElementsRectangle_BeforeTheTextOverIt()
+        {
+            var html = Wrap("<math><mi>a</mi><mo style=\"background: rgb(0, 255, 0)\">+</mo><mi>b</mi></math>");
+
+            var (root, container) = await LayoutHarness.LayoutAsync(html, configureRenderContext: RegisterMathFont);
+            var math = (CssBoxMath)LayoutHarness.Descendants(root).First(b => b is CssBoxMath);
+
+            var renderContext = new HtmlRenderContext();
+            var recording = new RecordingGraphics(renderContext);
+            FragmentPaintHarness.PaintPage(container, recording);
+
+            var fills = recording.Log.Select((op, i) => (op, i)).Where(t => t.op.Kind == PaintOpKind.FillRect).ToList();
+            var plus = recording.Log.Select((op, i) => (op, i)).Single(t => t.op.Kind == PaintOpKind.DrawString && t.op.Text == "+");
+
+            // The one background is the mo's: drawn before its text, inside the formula, and as wide as the operator it sits behind.
+            var fill = Assert.Single(fills);
+            Assert.True(fill.i < plus.i, "the background must be drawn before the operator's text");
+            Assert.True(fill.op.Bounds.Width > 0 && fill.op.Bounds.Height > 0);
+            Assert.True(fill.op.Bounds.X >= math.MathWord.Left - 0.01 && fill.op.Bounds.Right <= math.MathWord.Left + math.MathWord.Width + 0.01);
+            Assert.True(math.ElementRectsInPaintOrder().Count(r => r.Element.HtmlTag?.Name == "mo") == 1);
+        }
     }
 }

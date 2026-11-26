@@ -246,6 +246,17 @@ namespace PeachBrackets.Html.Dom
                 CollectElementRects(child.Box, x + child.X, baselineY + child.Y);
         }
 
+        /// <summary>
+        /// The elements the formula laid out with the rectangle each took relative to the formula's top left, in layout units, parents before their
+        /// children: the order their own backgrounds and borders are painted in, under the text.
+        /// </summary>
+        internal IEnumerable<(CssBox Element, Rect Rectangle)> ElementRectsInPaintOrder()
+        {
+            var unitsPerPoint = HtmlContainer?.RenderContext?.LayoutUnitsPerPoint ?? 1.0;
+            foreach (var (element, r) in _elementRects)
+                yield return (element, new Rect(r.X * unitsPerPoint, r.Y * unitsPerPoint, r.Width * unitsPerPoint, r.Height * unitsPerPoint));
+        }
+
         /// <summary>Where <paramref name="element"/> (a MathML element inside this formula) ended up, in layout units; false when the formula did not lay it out.</summary>
         internal bool TryGetElementRect(CssBox element, out Rect rect)
         {
