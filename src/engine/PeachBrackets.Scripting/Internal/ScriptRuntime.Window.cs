@@ -396,5 +396,6 @@ internal sealed partial class ScriptRuntime
 
     // What the cascade says a property of an element is. Without a layout it is what the element's own style attribute says.
     private string? ComputedValue(ScriptNode element, string name) =>
-        Document.GetComputedValue(element, name) ?? InlineStyle.Parse(element.GetAttribute("style")).Get(name);
+        element.OwnerDocument.GetComputedValue(element, name)
+        ?? (element.GetAttribute("style") is { } inline && element.OwnerDocument.AllowsStyleAttribute(inline) ? InlineStyle.Parse(inline).Get(name) : null);
 }

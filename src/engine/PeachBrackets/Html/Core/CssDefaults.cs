@@ -252,7 +252,7 @@ namespace PeachBrackets.Html
             }
 
             /* Not in the specification but necessary */
-            a               { color: #0055BB; text-decoration:underline }
+            a:any-link      { color: #0055BB; text-decoration:underline }
             table           { border-color:#dfdfdf; }
             td, th          { border-color:#dfdfdf; }
             pre             { font-size: 10pt; margin: 1em 0 }

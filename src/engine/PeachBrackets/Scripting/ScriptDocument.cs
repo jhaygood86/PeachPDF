@@ -64,7 +64,7 @@ public sealed class ScriptDocument
     /// <param name="contentType">its MIME type, or null for the default of its kind</param>
     /// <returns>the document</returns>
     public ScriptDocument CreateDocument(bool html, bool withDocumentType, string? contentType = null) =>
-        new(_container, new CssBox(null, null), withDocumentType ? DocumentMode.NoQuirks : DocumentMode.Quirks, html, withDocumentType, contentType);
+        new(_container, new CssBox(null, null), withDocumentType ? DocumentMode.NoQuirks : DocumentMode.Quirks, html, withDocumentType, contentType) { Probe = Probe };
 
     /// <summary>Parses HTML into another document, as a browser parses a page.</summary>
     /// <param name="html">the markup</param>
@@ -89,7 +89,7 @@ public sealed class ScriptDocument
             Html.Parse.HtmlParser.KeepMathTokenText.Value = keepText;
         }
 
-        return new ScriptDocument(_container, root, mode, html: true, declareDoctype: true);
+        return new ScriptDocument(_container, root, mode, html: true, declareDoctype: true) { Probe = Probe };
     }
 
     // A node that came from another document, and its descendants, now belong to this one.
@@ -197,6 +197,27 @@ public sealed class ScriptDocument
         ArgumentNullException.ThrowIfNull(property);
         var ordinal = OrdinalOf(element);
         return ordinal < 0 || CurrentProbe() is not { } probe ? null : probe.ProbeComputedValue(ordinal, property);
+    }
+
+    /// <summary>Whether the document's Content Security Policy (its <c>meta</c> elements) lets a <c>style</c> attribute with this value apply.</summary>
+    /// <param name="value">the attribute's value</param>
+    /// <returns>true when it is allowed, or the document sets no policy</returns>
+    public bool AllowsStyleAttribute(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        PeachBrackets.Html.Utils.ContentSecurityPolicy? policy = null;
+        foreach (var meta in Head?.ChildElements ?? [])
+        {
+            if (string.Equals(meta.TagName, "meta", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(meta.GetAttribute("http-equiv")?.Trim(), "content-security-policy", StringComparison.OrdinalIgnoreCase)
+                && meta.GetAttribute("content") is { } content)
+            {
+                policy ??= new PeachBrackets.Html.Utils.ContentSecurityPolicy();
+                policy.Add(content);
+            }
+        }
+
+        return policy is null || policy.AllowsStyleAttribute(value);
     }
 
     internal void ReleaseProbe()

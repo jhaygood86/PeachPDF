@@ -569,6 +569,13 @@ internal sealed partial class ScriptRuntime
             }
 
             Js.Value(window, "window", window);
+            Js.Method(Engine, window, "getComputedStyle", 1, (_, args) =>
+            {
+                if (Js.Arg(args, 0) is not NodeObject target || target.Node.Kind != ScriptNodeKind.Element)
+                    throw TypeError("The argument is not an Element.");
+
+                return new StyleObject(Engine, StylePrototype, name => ComputedValue(target.Node, name));
+            });
             _viewports[loaded] = FrameViewport(element.Node);
             var frameDocument = loaded;
             window.FastSetProperty("location", new GetSetPropertyDescriptor(

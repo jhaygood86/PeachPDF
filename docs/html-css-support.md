@@ -68,7 +68,7 @@ Layout, painting and the SVG renderer walk the document tree recursively, so how
 
 | Element | MDN Reference | Notes |
 |---------|--------------|-------|
-| `style` | [style](https://developer.mozilla.org/en-US/docs/Web/HTML/Element/style) | Inline stylesheets are applied |
+| `style` | [style](https://developer.mozilla.org/en-US/docs/Web/HTML/Element/style) | Inline stylesheets are applied, unless a `<meta http-equiv="Content-Security-Policy">` blocks them (`style-src-elem`, falling back to `style-src` and `default-src`; `'unsafe-inline'`, a hash or a nonce admits one). The same policy governs `style` attributes (`style-src-attr`; a hash needs `'unsafe-hashes'`). Other directives, and a policy sent as an HTTP header, are not read |
 | `link` | [link](https://developer.mozilla.org/en-US/docs/Web/HTML/Element/link) | Only `rel="stylesheet"` is processed; other link types are ignored |
 | `meta` | [meta](https://developer.mozilla.org/en-US/docs/Web/HTML/Element/meta) | `name="author"`, `name="subject"`, `name="keywords"`, `name="date"`, and `name="generator"` are extracted and written to the PDF info dictionary; all other meta names are ignored |
 | `title` | [title](https://developer.mozilla.org/en-US/docs/Web/HTML/Element/title) | Text content is written to the PDF document title in the info dictionary |

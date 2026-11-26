@@ -249,4 +249,23 @@ public class ParsingAndSerializationTests
 
         Assert.Equal(["\U0001D434/A B/B AB/AB +/+"], log);
     }
+
+    [Fact]
+    public async Task AFramesStyleElementAndComputedStyle_AreReadThroughItsOwnWindow()
+    {
+        var log = await LogAsync("""
+            var frame = document.createElement('iframe');
+            document.body.appendChild(frame);
+            var doc = frame.contentDocument;
+            doc.open();
+            doc.write('<!doctype html><html><head></head><body><math><mspace id="m"></mspace></math></body></html>');
+            doc.close();
+            var style = doc.createElement('style');
+            style.textContent = 'math { color: rgb(0, 128, 0); }';
+            doc.head.appendChild(style);
+            Log.info(frame.contentWindow.getComputedStyle(doc.body.firstElementChild).color + ' ' + frame.contentWindow.getComputedStyle(doc.getElementById('m')).color);
+            """);
+
+        Assert.Equal(["rgb(0, 128, 0) rgb(0, 128, 0)"], log);
+    }
 }

@@ -837,6 +837,7 @@ PeachBrackets.ScriptHosting.ScriptCanvasPainting : sealed class
   property Double Height { get; init; }
   property Double Width { get; init; }
 PeachBrackets.ScriptHosting.ScriptDocument : sealed class
+  method Boolean AllowsStyleAttribute(String value)
   method Boolean TryParseColor(String css, out PaintColor color)
   method Canvas CreateMeasuringCanvas()
   method Font GetFont(String family, Double sizePixels, PaintFontStyle style, Double weight)

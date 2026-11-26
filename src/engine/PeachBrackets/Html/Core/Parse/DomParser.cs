@@ -151,6 +151,8 @@ namespace PeachBrackets.Html.Parse
 
             const bool cssDataChanged = false;
 
+            htmlContainer.StylePolicy = FindContentSecurityPolicy(root);
+
             // PdfGenerateConfig.IgnoreAuthorStyleSheets (--no-author-style): skip collecting the
             // document's own <style>/<link> author sheets entirely, so only the UA default styles and
             // any caller-supplied cssData apply. Inline style="" attributes are unaffected (they're
@@ -775,6 +777,28 @@ namespace PeachBrackets.Html.Parse
                 CollectStylesheetAddresses(child, htmlContainer, addresses);
         }
 
+        // The policy the document's <meta http-equiv="Content-Security-Policy"> elements set, or null when there are none.
+        private static Utils.ContentSecurityPolicy? FindContentSecurityPolicy(CssBox root)
+        {
+            Utils.ContentSecurityPolicy? policy = null;
+            void Walk(CssBox box)
+            {
+                if (box.HtmlTag is { } tag && tag.Name.Equals("meta", StringComparison.OrdinalIgnoreCase)
+                    && tag.TryGetAttribute("http-equiv") is { } equiv && equiv.Trim().Equals("content-security-policy", StringComparison.OrdinalIgnoreCase)
+                    && tag.TryGetAttribute("content") is { } content)
+                {
+                    policy ??= new Utils.ContentSecurityPolicy();
+                    policy.Add(content);
+                }
+
+                foreach (var child in box.Boxes)
+                    Walk(child);
+            }
+
+            Walk(root);
+            return policy;
+        }
+
         /// <summary>
         /// Read styles defined inside the dom structure in links and style elements.<br/>
         /// If the html tag is "style" tag parse it content and add to the css data for all future tags parsing.<br/>
@@ -818,7 +842,8 @@ namespace PeachBrackets.Html.Parse
                     // producing several child text boxes. They are one stylesheet and must be concatenated
                     // before parsing — parsing each fragment separately splits declarations mid-value.
                     var styleText = string.Concat(box.Boxes.Select(child => child.Text));
-                    await _cssParser.ParseStyleSheet(cssData, styleText);
+                    if (htmlContainer?.StylePolicy is not { } policy || policy.AllowsStyleElement(styleText, box.HtmlTag.TryGetAttribute("nonce")))
+                        await _cssParser.ParseStyleSheet(cssData, styleText);
                 }
             }
 
@@ -1547,7 +1572,7 @@ namespace PeachBrackets.Html.Parse
             // this rule's Selector/SelectorText, so the constructor's default "match everything" selector
             // is simply unused, not incorrect.
             IStyleRule? inlineRule = null;
-            if (box.HtmlTag != null && box.HtmlTag.HasAttribute("style"))
+            if (box.HtmlTag != null && box.HtmlTag.HasAttribute("style") && (box.HtmlContainer?.StylePolicy is not { } stylePolicy || stylePolicy.AllowsStyleAttribute(box.HtmlTag.TryGetAttribute("style")!)))
             {
                 var styleAttributeText = box.HtmlTag.TryGetAttribute("style")!;
                 // Machine-generated markup often repeats the same style="..." text across many
@@ -2167,7 +2192,7 @@ namespace PeachBrackets.Html.Parse
                 var (authorNormal, authorImportant) = cssData.GetAuthorStyleRulesForCascade(media, box, containerSizes);
 
                 IStyleRule? inlineRule = null;
-                if (box.HtmlTag is { } tag && tag.HasAttribute("style"))
+                if (box.HtmlTag is { } tag && tag.HasAttribute("style") && (box.HtmlContainer?.StylePolicy is not { } shadowPolicy || shadowPolicy.AllowsStyleAttribute(tag.TryGetAttribute("style")!)))
                     inlineRule = valueParser.GetOrParseInlineStyleRule(tag.TryGetAttribute("style")!, box.HtmlContainer?.DocumentMode == DocumentMode.Quirks);
 
                 AssignCssBlocks(valueParser, shadowBox, uaRules, importantPass: false, null, null, null, null, pendingVarProperties);

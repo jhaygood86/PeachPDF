@@ -665,23 +665,44 @@ internal sealed partial class ScriptRuntime
         Js.Method(Engine, p, "hasFocus", 0, (self, _) => JsBoolean.True);
         Js.Method(Engine, p, "elementFromPoint", 2, (self, _) => WrapOrNull(D(self).Body));
         Js.Method(Engine, p, "createEvent", 1, (self, args) => CreateLegacyEvent(Js.AsText(Js.Arg(args, 0))));
-        Js.Method(Engine, p, "write", 1, (self, args) =>
+        Js.Method(Engine, p, "write", 1, (self, args) => WriteToDocument(D(self), string.Concat(args.Select(Js.AsText))));
+        Js.Method(Engine, p, "writeln", 1, (self, args) => WriteToDocument(D(self), string.Concat(args.Select(Js.AsText)) + '\n'));
+        Js.Method(Engine, p, "open", 0, (self, _) =>
         {
-            // A write after the parser is done would replace the document; during a script it adds to the body, which is the common intent.
-            if (D(self).Body is { } body)
-                body.AppendChild(D(self).CreateFragment(string.Concat(args.Select(Js.AsText))));
+            // document.open() empties the document and starts collecting what is written until close().
+            var document = D(self);
+            foreach (var child in document.Root.Children)
+                document.Root.RemoveChild(child);
+
+            _openWrites[document] = new System.Text.StringBuilder();
+            return self;
+        });
+        Js.Method(Engine, p, "close", 0, (self, _) =>
+        {
+            var document = D(self);
+            if (_openWrites.Remove(document, out var written))
+            {
+                // What was written is parsed as a whole document, whose nodes become this document's.
+                var parsed = document.ParseDocument(written.ToString());
+                foreach (var child in parsed.Root.Children)
+                    document.Root.AppendChild(document.AdoptNode(child));
+            }
 
             return JsValue.Undefined;
         });
-        Js.Method(Engine, p, "writeln", 1, (self, args) =>
-        {
-            if (D(self).Body is { } body)
-                body.AppendChild(D(self).CreateFragment(string.Concat(args.Select(Js.AsText)) + "\n"));
+    }
 
-            return JsValue.Undefined;
-        });
-        foreach (var no in new[] { "open", "close" })
-            Js.Method(Engine, p, no, 0, (self, _) => JsValue.Undefined);
+    private readonly Dictionary<ScriptDocument, System.Text.StringBuilder> _openWrites = [];
+
+    private JsValue WriteToDocument(ScriptDocument document, string text)
+    {
+        // After document.open() the text is collected until close(); otherwise, during a script, it adds to the body, which is the common intent.
+        if (_openWrites.TryGetValue(document, out var written))
+            written.Append(text);
+        else if (document.Body is { } body)
+            body.AppendChild(document.CreateFragment(text));
+
+        return JsValue.Undefined;
     }
 
     private ObjectInstance? _fontApi;
