@@ -208,8 +208,7 @@ public sealed partial class HtmlDocument
 
         if (property.Equals("font-size", StringComparison.OrdinalIgnoreCase))
         {
-            const double pointsPerPixel = 0.75;
-            return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{box.ActualFont.Size / pointsPerPixel:0.####}px");
+            return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{ComputedFontSizePx(box):0.####}px");
         }
 
         // CSSOM's resolved value of a length is in pixels, and "normal" spacing is zero; the engine keeps points, or what the author wrote.
@@ -239,6 +238,19 @@ public sealed partial class HtmlDocument
         }
 
         return value;
+    }
+
+    // The computed font-size in pixels. Inside a formula an element that does not declare its own size is its parent's, scaled by the script factor once for each level
+    // its math-depth is deeper than its parent's (MathML Core 3.3, the font-size: math rule of the user-agent sheet).
+    private static double ComputedFontSizePx(PeachBrackets.Html.Dom.CssBox box)
+    {
+        const double pointsPerPixel = 0.75;
+        if (!InsideMath(box) || box is PeachBrackets.Html.Dom.CssBoxMath || box.FontSizeDeclared || box.ParentBox is not { } parent || !InsideMath(parent))
+            return box.ActualFont.Size / pointsPerPixel;
+
+        var scale = box.ActualFont.MathTable is { } table && table.Constants.ScriptPercentScaleDown is > 0 and var percent ? percent / 100.0 : 0.71;
+        var steps = MathDepthOf(box) - MathDepthOf(parent);
+        return ComputedFontSizePx(parent) * Math.Pow(scale, steps);
     }
 
     private static bool InsideMath(PeachBrackets.Html.Dom.CssBox box)
@@ -319,7 +331,19 @@ public sealed partial class HtmlDocument
             else if (index > 0 && parentName == "mroot")
                 inherited += 2;
             else if (index > 0 && parentName is "msub" or "msup" or "msubsup" or "mmultiscripts" or "munder" or "mover" or "munderover")
-                inherited++;
+            {
+                // An accent over or under script takes the size of its base (MathML Core 3.4.4).
+                bool Accent(string attribute) => string.Equals(MathAttribute(parent, attribute)?.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+                var isAccent = parentName switch
+                {
+                    "munder" => index == 1 && Accent("accentunder"),
+                    "mover" => index == 1 && Accent("accent"),
+                    "munderover" => (index == 1 && Accent("accentunder")) || (index == 2 && Accent("accent")),
+                    _ => false,
+                };
+                if (!isAccent)
+                    inherited++;
+            }
         }
 
         // A math-depth an author declared (a value other than the one inherited): an integer is the depth, add(n) a change to it.
