@@ -37,6 +37,9 @@ namespace PeachBrackets.MathML
         /// <summary>Finds the font that draws a character the formula's font has no glyph for, at a point size; null when the formula cannot look one up.</summary>
         public Func<double, System.Text.Rune, Font?>? FallbackFont { get; init; }
 
+        /// <summary>The viewport's width and height in layout units, what the viewport units are measured against; null when the document has none.</summary>
+        public (double Width, double Height)? Viewport { get; init; }
+
         public MathMetrics(MathTable? mathTable, double unitsPerEm, double pixelsPerPoint,
             Func<double, Font> resolveFont, Canvas graphics,
             IFontMetricSource? rootFonts = null, double rootSizePt = 0)
@@ -54,7 +57,7 @@ namespace PeachBrackets.MathML
         public MathMetrics ForFont(Func<double, Font> resolveFont, double referenceSizePt)
         {
             var font = resolveFont(Math.Max(referenceSizePt, 1));
-            return new MathMetrics(font.HasMathTable ? font.MathTable : null, font.FontUnitsPerEm > 0 ? font.FontUnitsPerEm : 1000, PixelsPerPoint, resolveFont, Graphics, RootFonts, RootSizePt) { RightToLeft = RightToLeft, FallbackFont = FallbackFont };
+            return new MathMetrics(font.HasMathTable ? font.MathTable : null, font.FontUnitsPerEm > 0 ? font.FontUnitsPerEm : 1000, PixelsPerPoint, resolveFont, Graphics, RootFonts, RootSizePt) { RightToLeft = RightToLeft, FallbackFont = FallbackFont, Viewport = Viewport };
         }
 
         double Scale(double designUnits, double sizePt) => designUnits * sizePt / UnitsPerEm * PixelsPerPoint;
@@ -152,6 +155,10 @@ namespace PeachBrackets.MathML
             MathLengthUnit.Rcap => length.Value * RootRatio(FontMetric.Cap) * RootSizePt * PixelsPerPoint,
             MathLengthUnit.Ric => length.Value * RootRatio(FontMetric.Ic) * RootSizePt * PixelsPerPoint,
             MathLengthUnit.Rlh => length.Value * RootRatio(FontMetric.Lh) * RootSizePt * PixelsPerPoint,
+            MathLengthUnit.Vw when Viewport is { } v => length.Value / 100.0 * v.Width,
+            MathLengthUnit.Vh when Viewport is { } v => length.Value / 100.0 * v.Height,
+            MathLengthUnit.Vmin when Viewport is { } v => length.Value / 100.0 * Math.Min(v.Width, v.Height),
+            MathLengthUnit.Vmax when Viewport is { } v => length.Value / 100.0 * Math.Max(v.Width, v.Height),
             MathLengthUnit.Percent => length.Value / 100.0 * sizePt * PixelsPerPoint,
             MathLengthUnit.Mu => length.Value / 18.0 * sizePt * PixelsPerPoint,
             _ => 0,

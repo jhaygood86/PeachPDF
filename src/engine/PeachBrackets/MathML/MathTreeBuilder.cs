@@ -58,6 +58,7 @@ namespace PeachBrackets.MathML
                 Display = display,
                 ResolveFont = mathRoot.GetFontAtSize,
                 ResolveFallbackFont = mathRoot.GetFontForCodepoint,
+                Viewport = mathRoot.ViewportSize,
                 RightToLeft = string.Equals(mathRoot.GetAttribute("dir")?.Trim(), "rtl", StringComparison.OrdinalIgnoreCase),
             };
         }
@@ -695,11 +696,8 @@ namespace PeachBrackets.MathML
             if (children.Length == 0)
                 return EmptyRow(context);
 
-            var selection = 1;
-            if (int.TryParse(node.GetAttribute("selection"), out var parsed) && parsed is >= 1)
-                selection = parsed;
-
-            var index = Math.Min(selection, children.Length) - 1;
+            // MathML Core 3.6: only the first child is displayed; the actiontype and selection attributes of MathML 3 are not used.
+            const int index = 0;
             return BuildNode(children[index], context);
         }
 

@@ -82,6 +82,8 @@ namespace PeachBrackets.MathML
 
         public bool FontSizeDeclared => _box.FontSizeDeclared;
 
+        public (double Width, double Height)? ViewportSize => _box.GetViewportUnitBasis() is ({ } width, { } height, _, _) ? (width, height) : null;
+
         public double? DeclaredLineHeight => _box.DerivedStyle.HasDeclaredLineHeight ? _box.ActualLineHeight : null;
 
         public CssBox? Box => _box;

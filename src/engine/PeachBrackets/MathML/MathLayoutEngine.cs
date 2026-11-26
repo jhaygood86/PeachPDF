@@ -48,6 +48,7 @@ namespace PeachBrackets.MathML
             {
                 RightToLeft = document.RightToLeft,
                 FallbackFont = document.ResolveFallbackFont,
+                Viewport = document.Viewport,
             };
 
             var root = LayoutNode(document.Root, metrics, null, isRoot: true);

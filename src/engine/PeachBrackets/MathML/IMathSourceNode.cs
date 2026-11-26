@@ -72,6 +72,9 @@ namespace PeachBrackets.MathML
         /// <summary>Whether the element's own <c>font-size</c> was declared (so the automatic scaling by <c>math-depth</c> does not apply to it).</summary>
         bool FontSizeDeclared => false;
 
+        /// <summary>The viewport's width and height in layout units, for the viewport units, or null.</summary>
+        (double Width, double Height)? ViewportSize => null;
+
         /// <summary>What an author's CSS <c>math-style</c> says for this element when it differs from what the element would
         /// otherwise have: true for <c>normal</c> (display style), false for <c>compact</c>, null for no change (or no CSS at all).</summary>
         bool? CssDisplayStyle => null;
