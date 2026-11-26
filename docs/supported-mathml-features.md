@@ -73,9 +73,9 @@ holds even for an attribute name that would otherwise be on the HTML Standard's 
 
 | Element | MDN Reference | Notes |
 |---------|---------------|-------|
-| `mtable` | [mtable](https://developer.mozilla.org/en-US/docs/Web/MathML/Reference/Element/mtable) | A real grid: each column sized to its widest cell, each row to its tallest, centered on the table's own vertical center. Per-column/per-row `columnalign`/`rowalign` are parsed but every cell is currently centered regardless of the requested alignment — an accepted gap |
+| `mtable` | [mtable](https://developer.mozilla.org/en-US/docs/Web/MathML/Reference/Element/mtable) | A real grid: each column sized to its widest cell, each row to its tallest, centered on the table's own vertical center. `columnspan` and `rowspan` on an `mtd` are honored (`rowspan="0"` runs to the end of the table; a spanning cell is centered over what it spans), and the cells touch: MathML Core has no gap between them, only each `mtd`'s own padding. Each `mtr` is a box of its own. Per-column/per-row `columnalign`/`rowalign` are parsed but every cell is currently centered regardless of the requested alignment — an accepted gap |
 | `mtr` / `mlabeledtr` | [mtr](https://developer.mozilla.org/en-US/docs/Web/MathML/Reference/Element/mtr) / [mlabeledtr](https://developer.mozilla.org/en-US/docs/Web/MathML/Reference/Element/mlabeledtr) | `mlabeledtr`'s label cell is parsed and carried on the row but not yet drawn (equation numbering is a rare feature for a v1) — an accepted gap |
-| `mtd` | [mtd](https://developer.mozilla.org/en-US/docs/Web/MathML/Reference/Element/mtd) | Cell content cascades `displaystyle="false"` unless overridden, per MathML Core's own table default (the layout does not yet read the display style) |
+| `mtd` | [mtd](https://developer.mozilla.org/en-US/docs/Web/MathML/Reference/Element/mtd) | Cell content is laid out with `displaystyle="false"` unless the `mtable` says `displaystyle="true"` |
 
 ## CSS Properties of Math
 
@@ -107,6 +107,8 @@ taller shape is assembled from the font's `GlyphAssembly` parts (a top cap, a re
 bottom cap, for a typical fence) — the same construction real browsers use, so arbitrarily tall content
 (deeply nested fractions inside parentheses, a large matrix, ...) stretches the fence to match rather than
 clamping at the font's largest pre-sized step.
+
+An operator that stretches along the inline axis (an arrow, an overbar, a brace) in an `munder`, `mover` or `munderover` grows to the width of the widest other child, from the font's horizontal variants or glyph assembly; `minsize` and `maxsize` hold that width. An under or over script is placed by the parameters of its case — the large-operator limit constants for an operator with `largeop`, the stretch stack constants for a horizontally stretchy base, the over/underbar constants and `AccentBaseHeight` otherwise (the `accent` and `accentunder` attributes decide which).
 
 ## Fallback When No `MATH` Table Is Present
 
