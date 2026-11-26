@@ -359,8 +359,8 @@ namespace PeachBrackets.Engine.Tests.Integration
             // reserved InlineSize before this fix always matched the smaller, wrong figure).
             var stretched = await LayoutMath(
                 "<math><mrow><mo stretchy=\"true\">(</mo><mtable>" +
-                "<mtr><mtd><mn>1</mn></mtd><mtd><mn>0</mn></mtd></mtr>" +
-                "<mtr><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd></mtr>" +
+                "<mtr><mtd style=\"padding: 0\"><mn>1</mn></mtd><mtd style=\"padding: 0\"><mn>0</mn></mtd></mtr>" +
+                "<mtr><mtd style=\"padding: 0\"><mn>0</mn></mtd><mtd style=\"padding: 0\"><mn>1</mn></mtd></mtr>" +
                 "</mtable><mo stretchy=\"true\">)</mo></mrow></math>");
 
             Assert.True(stretched.Children.Count >= 3);

@@ -17,3 +17,4 @@ What a document author would see differently:
 - **Links**: `a` without an `href` is no longer blue and underlined (the `:any-link` rule), as in a browser.
 - **Scripts that read styles**: `el.style.prop = value` drops a value the property does not take, `CSS.supports(property, value)` answers for real, and
   `"prop" in getComputedStyle(el)` says whether the engine has the property.
+- **Tables**: an `mtd` has the padding MathML Core gives it (`0.5ex 0.4em`) and, like any element, its own padding/border/margin, so matrices and tables are a little roomier than before.

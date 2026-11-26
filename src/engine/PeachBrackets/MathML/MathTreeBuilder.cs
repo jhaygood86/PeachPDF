@@ -535,6 +535,7 @@ namespace PeachBrackets.MathML
                 PaintColor = ResolveColor(cellSource, cellContext),
                 FontSizePt = cellContext.FontSizePt,
                 Content = BuildRowOrSingle(contentChildren, cellContext),
+                Origin = isMtd ? cellSource.Box : null,
                 ColumnAlign = isMtd ? cellSource.GetAttribute("columnalign") : null,
                 RowAlign = isMtd ? cellSource.GetAttribute("rowalign") : null,
             };

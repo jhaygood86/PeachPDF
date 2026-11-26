@@ -218,6 +218,7 @@ namespace PeachBrackets.MathML
             MathPaddedNode padded => LayoutPadded(padded, metrics, constraint),
             MathEncloseNode enclose => LayoutNode(enclose.Content, metrics),
             MathErrorNode error => LayoutNode(error.Content, metrics, constraint),
+            MathTableCellNode cell => LayoutNode(cell.Content, metrics),
             _ => throw new InvalidOperationException($"Unhandled MathNode type '{node.GetType().Name}'."),
         };
 
@@ -975,7 +976,7 @@ namespace PeachBrackets.MathML
             var colSpacing = metrics.ThickMathSpace(sizePt);
 
             var rowBoxes = table.Rows
-                .Select(row => row.Cells.Select(cell => LayoutNode(cell.Content, metrics)).ToArray())
+                .Select(row => row.Cells.Select(cell => LayoutNode(cell, metrics)).ToArray())
                 .ToArray();
 
             var columnCount = rowBoxes.Length == 0 ? 0 : rowBoxes.Max(r => r.Length);
