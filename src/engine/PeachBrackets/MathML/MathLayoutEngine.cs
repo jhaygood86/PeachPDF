@@ -510,21 +510,41 @@ namespace PeachBrackets.MathML
             var ruleThickness = frac.LineThickness is { } lt
                 ? metrics.Length(lt, sizePt)
                 : metrics.FractionRuleThickness(sizePt);
-            var numGap = metrics.FractionNumeratorGapMin(sizePt);
-            var denGap = metrics.FractionDenominatorGapMin(sizePt);
             var axis = metrics.AxisHeight(sizePt);
+            var displayStyle = frac.DisplayStyle;
 
             var width = Math.Max(numerator.InlineSize, denominator.InlineSize);
             var numX = (width - numerator.InlineSize) / 2;
             var denX = (width - denominator.InlineSize) / 2;
 
-            // Numerator's baseline sits ruleThickness/2 + numGap + numerator.Descent above the axis;
-            // denominator's baseline sits ruleThickness/2 + denGap + denominator.Ascent below it.
-            var numBaselineAboveAxis = ruleThickness / 2 + numGap + numerator.Descent;
-            var denBaselineBelowAxis = ruleThickness / 2 + denGap + denominator.Ascent;
+            // MathML Core 3.3.2: how far each baseline sits from the fraction's own, up for the numerator and down for the denominator.
+            double numeratorShift, denominatorShift;
+            if (ruleThickness > 0)
+            {
+                // Each part is at least its constant away, and far enough that the gap between it and the bar is at least the minimum.
+                numeratorShift = Math.Max(
+                    metrics.FractionNumeratorShiftUp(sizePt, displayStyle),
+                    axis + ruleThickness / 2 + metrics.FractionNumeratorGapMin(sizePt, displayStyle) + numerator.Descent);
+                denominatorShift = Math.Max(
+                    metrics.FractionDenominatorShiftDown(sizePt, displayStyle),
+                    ruleThickness / 2 - axis + metrics.FractionDenominatorGapMin(sizePt, displayStyle) + denominator.Ascent);
+            }
+            else
+            {
+                // No bar: a stack, the parts moved apart until the gap between them is at least the minimum.
+                numeratorShift = metrics.StackTopShiftUp(sizePt, displayStyle);
+                denominatorShift = metrics.StackBottomShiftDown(sizePt, displayStyle);
+                var gap = numeratorShift - numerator.Descent - (denominator.Ascent - denominatorShift);
+                var shortfall = metrics.StackGapMin(sizePt, displayStyle) - gap;
+                if (shortfall > 0)
+                {
+                    numeratorShift += shortfall / 2;
+                    denominatorShift += shortfall / 2;
+                }
+            }
 
-            var ascent = axis + numBaselineAboveAxis + numerator.Ascent;
-            var descent = -axis + denBaselineBelowAxis + denominator.Descent;
+            var ascent = numeratorShift + numerator.Ascent;
+            var descent = denominatorShift + denominator.Descent;
 
             var children = new List<MathPositionedBox>
             {

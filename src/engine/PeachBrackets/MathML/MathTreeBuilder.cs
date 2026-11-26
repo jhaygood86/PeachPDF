@@ -227,9 +227,10 @@ namespace PeachBrackets.MathML
             var numeratorSource = children.ElementAtOrDefault(0);
             var denominatorSource = children.ElementAtOrDefault(1);
 
-            // MathML 3 §3.3.4: both the numerator and denominator are laid out one scriptlevel deeper,
-            // and never in displaystyle, regardless of the fraction's own displaystyle.
-            var childContext = context with { ScriptLevel = context.ScriptLevel + 1, DisplayStyle = false };
+            // MathML Core 3.3.2: the numerator and denominator are never in display style, and are one script level deeper only when the fraction is not
+            // in display style itself (math-depth: auto-add adds one while the inherited math-style is compact) - so a fraction in display style keeps its
+            // parts at full size, as TeX sets them in text style.
+            var childContext = context with { ScriptLevel = context.ScriptLevel + (context.DisplayStyle ? 0 : 1), DisplayStyle = false };
 
             return new MathFractionNode
             {

@@ -54,6 +54,20 @@ namespace PeachBrackets.MathML
 
         public double AxisHeight(double sizePt) => Val(c => c.AxisHeight, 0.25, sizePt);
         public double FractionRuleThickness(double sizePt) => Val(c => c.FractionRuleThickness, 0.04, sizePt);
+        public double FractionNumeratorShiftUp(double sizePt, bool displayStyle) =>
+            displayStyle ? Val(c => c.FractionNumeratorDisplayStyleShiftUp, 0.677, sizePt) : Val(c => c.FractionNumeratorShiftUp, 0.394, sizePt);
+        public double FractionDenominatorShiftDown(double sizePt, bool displayStyle) =>
+            displayStyle ? Val(c => c.FractionDenominatorDisplayStyleShiftDown, 0.686, sizePt) : Val(c => c.FractionDenominatorShiftDown, 0.345, sizePt);
+        public double FractionNumeratorGapMin(double sizePt, bool displayStyle) =>
+            displayStyle ? Val(c => c.FractionNumDisplayStyleGapMin, 0.12, sizePt) : Val(c => c.FractionNumeratorGapMin, 0.04, sizePt);
+        public double FractionDenominatorGapMin(double sizePt, bool displayStyle) =>
+            displayStyle ? Val(c => c.FractionDenomDisplayStyleGapMin, 0.12, sizePt) : Val(c => c.FractionDenominatorGapMin, 0.04, sizePt);
+        public double StackTopShiftUp(double sizePt, bool displayStyle) =>
+            displayStyle ? Val(c => c.StackTopDisplayStyleShiftUp, 0.677, sizePt) : Val(c => c.StackTopShiftUp, 0.394, sizePt);
+        public double StackBottomShiftDown(double sizePt, bool displayStyle) =>
+            displayStyle ? Val(c => c.StackBottomDisplayStyleShiftDown, 0.686, sizePt) : Val(c => c.StackBottomShiftDown, 0.345, sizePt);
+        public double StackGapMin(double sizePt, bool displayStyle) =>
+            displayStyle ? Val(c => c.StackDisplayStyleGapMin, 0.28, sizePt) : Val(c => c.StackGapMin, 0.12, sizePt);
         public double FractionNumeratorGapMin(double sizePt) => Val(c => c.FractionNumeratorGapMin, 0.04, sizePt);
         public double FractionDenominatorGapMin(double sizePt) => Val(c => c.FractionDenominatorGapMin, 0.04, sizePt);
         public double RadicalRuleThickness(double sizePt) => Val(c => c.RadicalRuleThickness, 0.04, sizePt);

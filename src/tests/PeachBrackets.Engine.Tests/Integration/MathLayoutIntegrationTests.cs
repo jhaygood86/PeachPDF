@@ -656,5 +656,20 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.Equal(inside.Width, phantom.Width, 3);
             Assert.True(math.Layout!.Children.Any(c => c.Box.Invisible), "the phantom must be an invisible box");
         }
+    
+
+        [Fact]
+        public async Task AFractionInDisplayStyle_KeepsItsPartsAtFullSize_AndInTextStyleShrinksThem()
+        {
+            var single = await LayoutMath("<math display=\"block\"><mi>a</mi></math>");
+            var display = await LayoutMath("<math display=\"block\"><mfrac><mi>a</mi><mi>b</mi></mfrac></math>");
+            var inline = await LayoutMath("<math><mfrac><mi>a</mi><mi>b</mi></mfrac></math>");
+
+            Assert.Equal(single.InlineSize, display.Children[0].Box.InlineSize, 3);
+            Assert.True(inline.Children[0].Box.InlineSize < single.InlineSize, "in text style the numerator is a script");
+
+            // The numerator is at least its shift constant above the baseline and the denominator its constant below, more in display style.
+            Assert.True(display.Ascent + display.Descent > inline.Ascent + inline.Descent);
+        }
     }
 }
