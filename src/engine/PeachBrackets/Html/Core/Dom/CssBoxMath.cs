@@ -284,7 +284,16 @@ namespace PeachBrackets.Html.Dom
                 {
                     _elementRects.TryAdd(element, rect);
                     if (node is MathTokenNode)
-                        PlaceInlineChildren(element, rect.Item1, rect.Item2, rect.Item3, rect.Item4);
+                        {
+                        // What the token's text takes is its content, which a box of its own (a width, a padding) may leave away from the start of the border box.
+                        if (box.Margin is not null && box.Children.Count == 1)
+                        {
+                            var content = box.Children[0];
+                            PlaceInlineChildren(element, x + content.X, rect.Item2, content.Box.InlineSize, rect.Item4);
+                        }
+                        else
+                            PlaceInlineChildren(element, rect.Item1, rect.Item2, rect.Item3, rect.Item4);
+                    }
                 }
 
                 // An element that has no node of its own (mstyle, semantics, merror around an inferred row) is the box of the node it wraps.

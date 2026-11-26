@@ -189,15 +189,20 @@ namespace PeachBrackets.MathML
                 && width == content.InlineSize && height == natural)
                 return content;
 
-            // The baseline stays where the content has it from the top, or at the bottom of a box too short to hold it.
-            var ascent = Math.Min(content.Ascent + insetTop, height);
+            // A fraction or an element with limits keeps its content centered on the middle of its box, wider or narrower than it; the others set it at the start.
+            var contentX = node is MathFractionNode or MathUnderOverNode
+                ? marginLeft + insetLeft + (width - insetLeft - insetRight - content.InlineSize) / 2
+                : IsRightToLeft(node, metrics) ? marginLeft + width - insetRight - content.InlineSize : marginLeft + insetLeft;
+
+            // The baseline stays where the content has it from the top, even in a box too short to hold the content: what does not fit overflows.
+            var ascent = content.Ascent + insetTop;
             return new MathBox
             {
                 InlineSize = width + marginLeft + marginRight,
                 Ascent = ascent + marginTop,
                 Descent = height - ascent + marginBottom,
                 ItalicCorrection = content.ItalicCorrection,
-                Children = [new MathPositionedBox(content, IsRightToLeft(node, metrics) ? marginLeft + width - insetRight - content.InlineSize : marginLeft + insetLeft, 0)],
+                Children = [new MathPositionedBox(content, contentX, 0)],
                 PaintColor = node.PaintColor,
                 Node = node,
                 Margin = (marginTop, marginRight, marginBottom, marginLeft),
