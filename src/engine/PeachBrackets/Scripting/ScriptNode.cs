@@ -409,6 +409,7 @@ public sealed class ScriptNode
         {
             var attributes = tag.Attributes is null ? null : new Dictionary<string, string>(tag.Attributes, StringComparer.OrdinalIgnoreCase);
             copy = CssBox.CreateBox(new HtmlTag(tag.Name, tag.IsSingle, attributes));
+            copy.TakeForeignStatusOf(source);
             if (deep)
             {
                 foreach (var child in source.Boxes.Where(IsPartOfSource))
@@ -509,11 +510,31 @@ public sealed class ScriptNode
         }
     }
 
+    /// <summary>Whether this node is a <c>math</c> element or inside one: markup parsed for it is MathML, where an element may close itself (<c>&lt;mspace/&gt;</c>).</summary>
+    internal bool InMathMl
+    {
+        get
+        {
+            for (var box = Box; box is not null; box = box.ParentBox)
+            {
+                if (box.HtmlTag is { } tag && tag.Name.Equals("math", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>Parses markup that goes into this node (as <see cref="InnerHtml"/> does) and holds the nodes in a holder that is not in the tree.</summary>
+    /// <param name="markup">the markup</param>
+    /// <returns>the holder</returns>
+    internal CssBox ParseFragmentInContext(string markup) => ParseInContext(markup);
+
     // The fragment parsing algorithm needs the element the markup goes into: a <td> is dropped outside a table, so a table part's own markup is parsed
     // inside the ancestors it needs and the parsed element's children are what is taken.
     private CssBox ParseInContext(string markup)
     {
-        var chain = (TagName?.ToLowerInvariant()) switch
+        var chain = InMathMl ? ["math"] : (TagName?.ToLowerInvariant()) switch
         {
             "tr" => new[] { "table", "tbody", "tr" },
             "tbody" or "thead" or "tfoot" => new[] { "table", TagName!.ToLowerInvariant() },

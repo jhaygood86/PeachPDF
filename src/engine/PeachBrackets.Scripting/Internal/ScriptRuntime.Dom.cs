@@ -437,7 +437,18 @@ internal sealed partial class ScriptRuntime
             Sn(self).Parent?.ReplaceChild(ToNode(Sn(self).OwnerDocument, args), Sn(self));
             return JsValue.Undefined;
         });
-        Js.Method(Engine, p, "insertAdjacentHTML", 2, (self, args) => InsertAdjacent(Sn(self), Js.AsText(Js.Arg(args, 0)), Sn(self).OwnerDocument.CreateFragment(Js.AsText(Js.Arg(args, 1))), JsValue.Undefined, markup: true));
+        Js.Method(Engine, p, "insertAdjacentHTML", 2, (self, args) =>
+        {
+            // The markup is parsed for the element it goes into: the element itself, or its parent when it goes before or after it.
+            var element = Sn(self);
+            var where = Js.AsText(Js.Arg(args, 0));
+            var markup = Js.AsText(Js.Arg(args, 1));
+            var context = where.Equals("beforebegin", StringComparison.OrdinalIgnoreCase) || where.Equals("afterend", StringComparison.OrdinalIgnoreCase) ? element.Parent : element;
+            var fragment = context is { Kind: ScriptNodeKind.Element } enclosing
+                ? element.OwnerDocument.CreateFragment(markup, enclosing)
+                : element.OwnerDocument.CreateFragment(markup);
+            return InsertAdjacent(element, where, fragment, JsValue.Undefined, markup: true);
+        });
         Js.Method(Engine, p, "insertAdjacentElement", 2, (self, args) => InsertAdjacent(Sn(self), Js.AsText(Js.Arg(args, 0)), NodeArg(args, 1), Js.Arg(args, 1)));
         Js.Method(Engine, p, "insertAdjacentText", 2, (self, args) => InsertAdjacent(Sn(self), Js.AsText(Js.Arg(args, 0)), Sn(self).OwnerDocument.CreateTextNode(Js.AsText(Js.Arg(args, 1))), JsValue.Undefined));
         // click() sends the click a user would: a bubbling, cancelable mouse event, unless the element is a disabled control.

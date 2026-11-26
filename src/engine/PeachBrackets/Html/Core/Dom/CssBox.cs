@@ -174,7 +174,10 @@ namespace PeachBrackets.Html.Dom
         /// the HTML-only case-insensitivity rules <see cref="ICssDomNode.NameComparison"/> and
         /// <see cref="ICssDomNode.GetAttribute"/> otherwise apply. See issue #1384.
         /// </summary>
-        internal bool IsWithinForeignContent { get; }
+        internal bool IsWithinForeignContent { get; private set; }
+
+        /// <summary>Makes this box foreign content as <paramref name="source"/> is: a copy of an element is the same kind of element, wherever it is put.</summary>
+        internal void TakeForeignStatusOf(CssBox source) => IsWithinForeignContent = source.IsWithinForeignContent;
 
         public uint Id { get; }
 

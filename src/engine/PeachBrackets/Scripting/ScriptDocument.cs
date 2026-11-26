@@ -415,6 +415,22 @@ public sealed class ScriptDocument
         return Wrap(holder);
     }
 
+    /// <summary>As <see cref="CreateFragment(string)"/>, parsing the markup as it is parsed for an element of the tree that it is going to be put in or next to.</summary>
+    /// <param name="html">the markup</param>
+    /// <param name="context">the element the markup goes into: in MathML, an element that closes itself (<c>&lt;mspace/&gt;</c>) is closed</param>
+    /// <returns>the holder</returns>
+    public ScriptNode CreateFragment(string html, ScriptNode context)
+    {
+        ArgumentNullException.ThrowIfNull(html);
+        ArgumentNullException.ThrowIfNull(context);
+        // The markup was parsed inside the element it goes into; what it made is taken out of that into a holder of its own.
+        var holder = new CssBox(null, null);
+        foreach (var child in context.ParseFragmentInContext(html).Boxes.ToArray())
+            child.ParentBox = holder;
+
+        return Wrap(holder);
+    }
+
     /// <summary>Makes an empty fragment: a holder that is not in the tree, whose children replace it when it is inserted.</summary>
     /// <returns>the fragment</returns>
     public ScriptNode CreateEmptyFragment() => Wrap(new CssBox(null, null));

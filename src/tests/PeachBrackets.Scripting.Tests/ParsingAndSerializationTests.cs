@@ -297,4 +297,75 @@ public class ParsingAndSerializationTests
 
         Assert.Equal(["true 30 20 true"], log);
     }
+
+    [Fact]
+    public async Task AnMrowOfSpaces_HoldsItsChildrenInItsRectangle()
+    {
+        var log = await LogAsync("""
+            var t = document.getElementById('t');
+            t.innerHTML = '<math><mrow id="r"><mspace id="a" width="10px" height="5px" depth="15px" style="background: black"></mspace><mspace id="b" width="20px" height="30px" depth="10px" style="background: black"></mspace></mrow></math>';
+            var r = document.getElementById('r').getBoundingClientRect();
+            var a = document.getElementById('a').getBoundingClientRect();
+            var b = document.getElementById('b').getBoundingClientRect();
+            Log.info([a.left - r.left, b.left - r.left, a.top - r.top, b.top - r.top, r.width, r.height].join(' '));
+            """);
+
+        Assert.Equal(["0 10 25 0 30 45"], log);
+    }
+
+    [Fact]
+    public async Task SelfClosingMathElementsInsertedAsMarkup_AreSiblings_NotNested()
+    {
+        var log = await LogAsync("""
+            var t = document.getElementById('t');
+            t.innerHTML = '<math><mfrac id="f"></mfrac><mrow id="r"></mrow></math>';
+            ['f', 'r'].forEach(function (id) {
+                var element = document.getElementById(id);
+                element.insertAdjacentHTML('beforeend', '<mspace width="10px" height="5px" depth="5px"/>');
+                element.insertAdjacentHTML('beforeend', '<mspace width="20px" height="5px" depth="5px"/>');
+                element.insertAdjacentHTML('beforeend', '<mspace width="30px" height="5px" depth="5px"/>');
+            });
+            var f = document.getElementById('f');
+            var r = document.getElementById('r');
+            Log.info(f.children.length + ' ' + r.children.length + ' ' + f.firstElementChild.children.length);
+            Log.info(Math.round(f.getBoundingClientRect().width) + ' ' + Math.round(r.getBoundingClientRect().width));
+            """);
+
+        Assert.Equal(["3 3 0", "60 60"], log.Where(l => !l.StartsWith("<")).ToArray());
+    }
+
+    [Fact]
+    public async Task AnInvalidFractionBuiltByScript_LaysOutLikeAnMrowBesideIt()
+    {
+        var log = await LogAsync("""
+            var ns = 'http://www.w3.org/1998/Math/MathML';
+            var container = document.createElement('div');
+            document.body.appendChild(container);
+            var math = document.createElementNS(ns, 'math');
+            var element = document.createElementNS(ns, 'mfrac');
+            var reference = document.createElementNS(ns, 'mrow');
+            math.appendChild(element);
+            math.appendChild(reference);
+            for (var count = 0; count <= 5; count++) {
+                var width = (count + 1) * 10;
+                var height = (count + 1) * (count % 2 ? 15 : 5);
+                var depth = (count + 1) * (count % 2 ? 5 : 15);
+                [element, reference].forEach(function (el) {
+                    el.insertAdjacentHTML('beforeend', '<mspace height="' + height + 'px" depth="' + depth + 'px" width="' + width + 'px" style="background: black"/>');
+                });
+                if (count == 3) container.appendChild(math.cloneNode(true));
+            }
+            var m = container.firstElementChild;
+            var e = m.firstElementChild;
+            var r = e.nextElementSibling;
+            var eb = e.getBoundingClientRect(), rb = r.getBoundingClientRect();
+            var out = [];
+            for (var i = 0; i < e.children.length; i++) {
+                out.push(Math.round(e.children[i].getBoundingClientRect().left - eb.left) + '/' + Math.round(r.children[i].getBoundingClientRect().left - rb.left));
+            }
+            Log.info(e.children.length + ' ' + out.join(' ') + ' ' + Math.round(eb.width) + ' ' + Math.round(rb.width));
+            """);
+
+        Assert.Equal(["4 0/0 10/10 30/30 60/60 100 100"], log);
+    }
 }

@@ -857,6 +857,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   method ScriptNode CreateElement(String tagName)
   method ScriptNode CreateEmptyFragment()
   method ScriptNode CreateFragment(String html)
+  method ScriptNode CreateFragment(String html, ScriptNode context)
   method ScriptNode CreateProcessingInstruction(String target, String data)
   method ScriptNode CreateTextNode(String text)
   method ScriptNode GetElementById(String id)
