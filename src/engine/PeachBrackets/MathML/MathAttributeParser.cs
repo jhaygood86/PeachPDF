@@ -35,15 +35,13 @@ namespace PeachBrackets.MathML
 
             var trimmed = value.Trim();
 
-            if (NamedSpaces.TryGetValue(trimmed, out var namedMu))
-                return new MathLength(namedMu, MathLengthUnit.Mu);
-
+            // MathML Core 2.1.5: the MathML 3 named spaces (thickmathspace...) are not lengths.
             if (trimmed == "0")
                 return MathLength.Zero;
 
             foreach (var (suffix, unit) in UnitSuffixes)
             {
-                if (trimmed.EndsWith(suffix, System.StringComparison.Ordinal) &&
+                if (trimmed.EndsWith(suffix, System.StringComparison.Ordinal) && IsCssNumber(trimmed[..^suffix.Length]) &&
                     double.TryParse(trimmed[..^suffix.Length], NumberStyles.Float, CultureInfo.InvariantCulture, out var withUnit))
                 {
                     return new MathLength(withUnit, unit);
@@ -52,6 +50,10 @@ namespace PeachBrackets.MathML
 
             return null;
         }
+
+        // A CSS number: an optional sign, then digits with an optional fraction, or a fraction alone ("7." and ".e1" are not numbers).
+        static bool IsCssNumber(string text) =>
+            System.Text.RegularExpressions.Regex.IsMatch(text, @"^[+-]?(\d+(\.\d+)?|\.\d+)([eE][+-]?\d+)?$");
 
         static readonly (string Suffix, MathLengthUnit Unit)[] UnitSuffixes =
         [
@@ -75,6 +77,7 @@ namespace PeachBrackets.MathML
             ("in", MathLengthUnit.In),
             ("cm", MathLengthUnit.Cm),
             ("mm", MathLengthUnit.Mm),
+            ("q", MathLengthUnit.Q),
             ("pt", MathLengthUnit.Pt),
             ("pc", MathLengthUnit.Pc),
         ];
@@ -180,6 +183,7 @@ namespace PeachBrackets.MathML
                 MathLengthUnit.In => length.Value * 72,
                 MathLengthUnit.Cm => length.Value * 72 / 2.54,
                 MathLengthUnit.Mm => length.Value * 72 / 25.4,
+                MathLengthUnit.Q => length.Value * 72 / 101.6,
                 MathLengthUnit.Pc => length.Value * 12,
                 _ => inheritedSizePt, // ex/mu are meaningless for a font-size itself
             };

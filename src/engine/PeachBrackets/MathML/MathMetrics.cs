@@ -124,6 +124,7 @@ namespace PeachBrackets.MathML
             MathLengthUnit.In => length.Value * 72 * PixelsPerPoint,
             MathLengthUnit.Cm => length.Value * 72 / 2.54 * PixelsPerPoint,
             MathLengthUnit.Mm => length.Value * 72 / 25.4 * PixelsPerPoint,
+            MathLengthUnit.Q => length.Value * 72 / 101.6 * PixelsPerPoint,
             MathLengthUnit.Pc => length.Value * 12 * PixelsPerPoint,
             MathLengthUnit.Em => length.Value * sizePt * PixelsPerPoint,
             // ex/ch/cap/ic/lh are measured from the math font at this size (CSS Values and Units 4 §6.1.1); each

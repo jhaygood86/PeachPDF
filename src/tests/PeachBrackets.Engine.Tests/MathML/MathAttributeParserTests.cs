@@ -49,12 +49,10 @@ namespace PeachBrackets.Engine.Tests.MathML
         [InlineData("veryverythickmathspace", 7)]
         [InlineData("negativethinmathspace", -3)]
         [InlineData("negativeveryverythickmathspace", -7)]
-        public void TryParseLength_NamedSpaces_ResolveToMuMultiples(string keyword, double expectedMu)
+        public void TryParseLength_NamedSpaces_AreNotLengths(string keyword, double ignored)
         {
-            var length = MathAttributeParser.TryParseLength(keyword);
-            Assert.NotNull(length);
-            Assert.Equal(expectedMu, length!.Value.Value);
-            Assert.Equal(MathLengthUnit.Mu, length.Value.Unit);
+            // MathML Core drops the MathML 3 named spaces.
+            Assert.Null(MathAttributeParser.TryParseLength(keyword));
         }
 
         [Theory]
