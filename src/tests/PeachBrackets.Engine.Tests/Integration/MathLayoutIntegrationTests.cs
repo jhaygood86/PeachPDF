@@ -304,13 +304,10 @@ namespace PeachBrackets.Engine.Tests.Integration
                 "<math><mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>0</mn></mtd></mtr>" +
                 "<mtr><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd></mtr></mtable></math>");
 
-            Assert.Equal(4, box.Children.Count);
-
-            // Two distinct rows (different Y) and two distinct columns (different X).
-            var ys = box.Children.Select(c => c.Y).Distinct().ToList();
-            var xs = box.Children.Select(c => c.X).Distinct().ToList();
-            Assert.Equal(2, ys.Count);
-            Assert.Equal(2, xs.Count);
+            // Two rows, one above the other, each a box of its own holding two cells side by side.
+            Assert.Equal(2, box.Children.Count);
+            Assert.Equal(2, box.Children.Select(c => c.Y).Distinct().Count());
+            Assert.All(box.Children, row => Assert.Equal(2, row.Box.Children.Select(c => c.X).Distinct().Count()));
         }
 
         [Fact]

@@ -1150,6 +1150,7 @@ namespace PeachBrackets.MathML
                 Ascent: r.Select(b => b.Ascent).DefaultIfEmpty(0).Max(),
                 Descent: r.Select(b => b.Descent).DefaultIfEmpty(0).Max())).ToArray();
 
+            var rightToLeft = IsRightToLeft(table, metrics);
             var children = new List<MathPositionedBox>();
             double totalWidth = columnWidths.Sum() + Math.Max(0, columnCount - 1) * colSpacing;
             double y = -(rowHeights.Sum(r => r.Ascent + r.Descent) + Math.Max(0, rowBoxes.Length - 1) * rowSpacing) / 2;
@@ -1158,13 +1159,26 @@ namespace PeachBrackets.MathML
             {
                 y += rowHeights[r].Ascent;
                 double x = 0;
+                var cells = new List<MathPositionedBox>();
                 for (int c = 0; c < rowBoxes[r].Length; c++)
                 {
                     var cellBox = rowBoxes[r][c];
                     var cellX = x + (columnWidths[c] - cellBox.InlineSize) / 2; // centered - see accepted gap for columnalign
-                    children.Add(new MathPositionedBox(cellBox, cellX, y));
+                    // The cells of a right-to-left table run from the right: each takes the place its mirror image had.
+                    cells.Add(new MathPositionedBox(cellBox, rightToLeft ? totalWidth - cellX - cellBox.InlineSize : cellX, 0));
                     x += columnWidths[c] + colSpacing;
                 }
+
+                // The row is a box of its own, as wide as the table and as tall as its cells, so the mtr element has a rectangle.
+                children.Add(new MathPositionedBox(new MathBox
+                {
+                    InlineSize = totalWidth,
+                    Ascent = rowHeights[r].Ascent,
+                    Descent = rowHeights[r].Descent,
+                    Children = cells,
+                    PaintColor = table.Rows[r].PaintColor,
+                    Node = table.Rows[r],
+                }, 0, y));
                 y += rowHeights[r].Descent + rowSpacing;
             }
 

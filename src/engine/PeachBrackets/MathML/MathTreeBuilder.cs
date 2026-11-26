@@ -534,6 +534,7 @@ namespace PeachBrackets.MathML
                 FontSizePt = cellContext.FontSizePt,
                 Cells = cells,
                 Label = label,
+                Origin = row.Box,
             };
         }
 
