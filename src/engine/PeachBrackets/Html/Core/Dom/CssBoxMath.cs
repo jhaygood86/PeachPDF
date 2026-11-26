@@ -312,7 +312,7 @@ namespace PeachBrackets.Html.Dom
         // that its text is of the whole, and the token's height.
         private void PlaceInlineChildren(CssBox token, double x, double y, double width, double height)
         {
-            static int Length(CssBox b) => b.Boxes.Count > 0 ? b.Boxes.Sum(Length) : b.Text?.Length ?? 0;
+            static int Length(CssBox b) => b.HtmlTag is not null && (b.DerivedStyle.ActualDisplay == Keywords.None || b.IsOutOfFlow) ? 0 : b.Boxes.Count > 0 ? b.Boxes.Sum(Length) : b.Text?.Length ?? 0;
 
             var total = System.Math.Max(1, token.Boxes.Sum(Length));
             var offset = 0;

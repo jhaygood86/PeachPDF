@@ -1825,6 +1825,21 @@ namespace PeachBrackets.Html.Parse
             "frame", "frameset", "input", "textarea", "select", "svg", "math"
         }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
+        // MathML Core 3.1.3: an element of a formula that is display: contents computes to none, as it takes no part in the formula's layout.
+        private static bool InsideFormula(CssBox box)
+        {
+            if (!box.IsWithinForeignContent)
+                return false;
+
+            for (var parent = box.ParentBox; parent is not null; parent = parent.ParentBox)
+            {
+                if (parent is CssBoxMath)
+                    return true;
+            }
+
+            return false;
+        }
+
         /// <summary>
         /// Settles a box whose computed <c>display</c> is <c>contents</c> (CSS Display 3 §2.5): an element
         /// Appendix B lists computes to <c>none</c>, the root element to <c>block</c> (§2.8), and any other
@@ -1838,7 +1853,8 @@ namespace PeachBrackets.Html.Parse
             if (box.Display.Value != DisplayMode.Contents) return;
 
             if (box is CssBoxImage or CssBoxFrame or CssBoxCanvas or CssBoxSvg or CssBoxMath or CssBoxObject or CssBoxVideo or CssBoxFormField
-                || (box.HtmlTag is { } tag && DisplayContentsComputesToNoneTags.Contains(tag.Name)))
+                || (box.HtmlTag is { } tag && DisplayContentsComputesToNoneTags.Contains(tag.Name))
+                || InsideFormula(box))
             {
                 box.Display = CssProperty<DisplayMode>.FromValue(Keywords.None, DisplayMode.None);
                 return;

@@ -32,14 +32,15 @@ namespace PeachBrackets.MathML
         // Only the children in the flow: an element that is not displayed, floated or positioned has no part in the formula's layout (MathML Core 3.1.3), so it
         // is not a child of it - not for spacing, nor for deciding which operator is the embellished one.
         public IEnumerable<IMathSourceNode> Children =>
-            _box.Boxes.Where(b => b.HtmlTag is not null && b.DerivedStyle.ActualDisplay != Keywords.None && !b.IsOutOfFlow)
+            _box.Boxes.Where(b => b.HtmlTag is not null && b.DerivedStyle.ActualDisplay is not (Keywords.None or Keywords.Contents) && !b.IsOutOfFlow)
                 .Select(b => (IMathSourceNode)new CssBoxMathSourceNode(b));
 
         // A box that is out of the flow has its text wrapped in an anonymous box when it is made a block, and a token may hold inline elements, so the text is gathered through them.
         public string GetTextContent() => _box.ForeignText ?? TextOf(_box);
 
         private static string TextOf(CssBox box) =>
-            string.Concat(box.Boxes.Select(b => b.Boxes.Count > 0 ? TextOf(b) : b.Text ?? string.Empty));
+            string.Concat(box.Boxes.Where(b => b.HtmlTag is null || (b.DerivedStyle.ActualDisplay != Keywords.None && !b.IsOutOfFlow))
+                .Select(b => b.Boxes.Count > 0 ? TextOf(b) : b.Text ?? string.Empty));
 
         public PaintColor PaintColor => _box.ActualColor;
 
