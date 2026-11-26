@@ -102,6 +102,8 @@ public sealed partial class HtmlDocument
         var rect = PeachBrackets.Html.Dom.CssBoxMath.TryGetElementRectInFormula(box, out var inFormula)
             ? inFormula
             : PeachBrackets.Html.Utils.CommonUtils.GetFirstValueOrDefault(box.Rectangles, box.Bounds);
+        if (box.IsAbsolutelyPositioned && PeachBrackets.Html.Dom.CssBoxMath.IsInFormula(box))
+            rect = PeachBrackets.Html.Dom.CssBoxMath.PlaceOutOfFlow(box, rect);
         var points = PeachBrackets.Utilities.Utils.ToPoints(rect, _unitsPerPoint);
         const double pointsPerPixel = 0.75;
         // A browser keeps layout in 1/64 of a pixel, so two measurements of the same distance come out equal; floating point arithmetic along different routes does not.

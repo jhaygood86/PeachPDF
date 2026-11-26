@@ -268,4 +268,33 @@ public class ParsingAndSerializationTests
 
         Assert.Equal(["rgb(0, 128, 0) rgb(0, 128, 0)"], log);
     }
+
+    [Fact]
+    public async Task AnAbsolutelyPositionedElementOfAFormula_SitsWhereItsOffsetsPutItInItsContainingBlock()
+    {
+        var log = await LogAsync("""
+            var t = document.getElementById('t');
+            t.innerHTML = '<div id="cb" style="position: absolute; left: 20px; top: 30px"><math><mrow><mi>x</mi><mspace id="s" style="position: absolute; left: 100px; top: 200px" width="5px" height="5px"></mspace></mrow></math></div>';
+            var cb = document.getElementById('cb').getBoundingClientRect();
+            var s = document.getElementById('s').getBoundingClientRect();
+            Log.info((s.left - cb.left) + ' ' + (s.top - cb.top));
+            """);
+
+        Assert.Equal(["100 200"], log);
+    }
+
+    [Fact]
+    public async Task AnAbsolutelyPositionedElementThatIsTheOnlyChild_IsSizedByWhatItHolds()
+    {
+        var log = await LogAsync("""
+            var t = document.getElementById('t');
+            t.innerHTML = '<div id="c" style="position: absolute; left: 0; top: 0"><math><mi id="a" style="position: absolute; top: 20px; left: 30px">x</mi></math></div><div style="position: absolute; left: 0; top: 0"><math><mrow id="b" style="position: absolute; top: 20px; left: 30px"><mi>x</mi><mn>2</mn></mrow></math></div>';
+            var c = document.getElementById('c').getBoundingClientRect();
+            var a = document.getElementById('a').getBoundingClientRect();
+            var b = document.getElementById('b').getBoundingClientRect();
+            Log.info((a.width > 0) + ' ' + (a.left - c.left) + ' ' + (a.top - c.top) + ' ' + (b.width > a.width));
+            """);
+
+        Assert.Equal(["true 30 20 true"], log);
+    }
 }

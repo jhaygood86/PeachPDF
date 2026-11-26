@@ -242,7 +242,26 @@ namespace PeachBrackets.Html.Dom
             _elementBoxes = [.. Boxes];
             Boxes.Clear();
             _source = null;
-            CollectElementRects(_layout, 0, 0);
+            CollectElementRects(_layout, 0, 0, _layout.Ascent);
+            foreach (var box in _elementBoxes)
+                LayOutOutOfFlow(box, sourceNode, g);
+        }
+
+        // An absolutely positioned element is out of its parent's layout and is sized by what it holds, as a formula of its own: laid out here, found by its rectangle
+        // like the others (the place its offsets give it is worked out when it is read).
+        private void LayOutOutOfFlow(CssBox box, IMathSourceNode formula, Canvas g)
+        {
+            if (box.IsAbsolutelyPositioned && box.DerivedStyle.ActualDisplay != Keywords.None)
+            {
+                var document = MathTreeBuilder.Build(new MathOutOfFlowRoot(formula, new CssBoxMathSourceNode(box)), HtmlContainer!.RenderContext);
+                document.RootFonts = DerivedStyle;
+                document.RootFontSizePt = GetRemHeight();
+                var layout = MathLayoutEngine.Layout(document, g);
+                CollectElementRects(layout, 0, 0, layout.Ascent);
+            }
+
+            foreach (var child in box.Boxes)
+                LayOutOutOfFlow(child, formula, g);
         }
 
         private List<CssBox> _elementBoxes = [];
@@ -252,13 +271,13 @@ namespace PeachBrackets.Html.Dom
         internal IReadOnlyList<CssBox> ElementBoxes => _elementBoxes;
 
         // Each element's rectangle in layout units (what a MathBox is measured in), relative to the formula's top left: the layout's boxes sit at offsets from the parent's origin on its baseline.
-        private void CollectElementRects(MathBox box, double x, double baselineY)
+        private void CollectElementRects(MathBox box, double x, double baselineY, double rootAscent)
         {
             if (box.Node is { } node && (node.Origin is not null || node.SharedOrigins is not null))
             {
                 // The element's own box is the border box: what the formula laid out around it, less the margin.
                 var (marginTop, marginRight, marginBottom, marginLeft) = box.Margin ?? default;
-                var rect = (x + marginLeft, baselineY - box.Ascent + marginTop + _layout!.Ascent,
+                var rect = (x + marginLeft, baselineY - box.Ascent + marginTop + rootAscent,
                     box.InlineSize - marginLeft - marginRight, box.Ascent + box.Descent - marginTop - marginBottom);
                 if (node.Origin is { } element && !ReferenceEquals(element, this))
                     _elementRects.TryAdd(element, rect);
@@ -272,7 +291,7 @@ namespace PeachBrackets.Html.Dom
             }
 
             foreach (var child in box.Children)
-                CollectElementRects(child.Box, x + child.X, baselineY + child.Y);
+                CollectElementRects(child.Box, x + child.X, baselineY + child.Y, rootAscent);
         }
 
         /// <summary>
@@ -296,6 +315,58 @@ namespace PeachBrackets.Html.Dom
 
             rect = new Rect(_mathWord.Left + r.X, _mathWord.Top + r.Y, r.Width, r.Height);
             return true;
+        }
+
+        /// <summary>
+        /// Where an absolutely or fixed positioned element of a formula sits: its <c>left</c> and <c>top</c> measured from the padding edge of its containing block (the
+        /// viewport's corner for a fixed one), as the box would be if the formula laid it out like any other box. An offset that is <c>auto</c> leaves its place in the formula.
+        /// </summary>
+        /// <param name="box">the element</param>
+        /// <param name="rect">where the formula put it</param>
+        /// <returns>the rectangle it occupies</returns>
+        internal static Rect PlaceOutOfFlow(CssBox box, Rect rect)
+        {
+            if (!box.IsAbsolutelyPositioned)
+                return rect;
+
+            var x = rect.X;
+            var y = rect.Y;
+            double originX, originY, width, height;
+            var container = box.HtmlContainer;
+            var containingBlock = box.Position.Value == PositionMode.Fixed ? null : PeachBrackets.Html.Utils.DomUtils.GetNearestPositionedAncestor(box);
+            if (containingBlock is not null && PeachBrackets.Html.Utils.DomUtils.FormsAbsoluteContainingBlock(containingBlock))
+            {
+                originX = containingBlock.Location.X + containingBlock.ActualBorderLeftWidth;
+                originY = containingBlock.Location.Y + containingBlock.ActualBorderTopWidth;
+                width = containingBlock.Size.Width;
+                height = containingBlock.Size.Height;
+            }
+            else
+            {
+                originX = container?.MarginLeft ?? 0;
+                originY = container?.MarginTop ?? 0;
+                width = container?.PageSize.Width ?? 0;
+                height = container?.PageSize.Height ?? 0;
+            }
+
+            if (box.Left.Value.IsValue)
+                x = originX + box.ActualMarginLeft + CssBox.ResolveOffsetOrZero(box.Left, width, box);
+            if (box.Top.Value.IsValue)
+                y = originY + box.ActualMarginTop + CssBox.ResolveOffsetOrZero(box.Top, height, box);
+
+            return new Rect(x, y, rect.Width, rect.Height);
+        }
+
+        /// <summary>Whether <paramref name="box"/> is inside a formula (a <c>math</c> element's descendant).</summary>
+        internal static bool IsInFormula(CssBox box)
+        {
+            for (var ancestor = box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
+            {
+                if (ancestor is CssBoxMath)
+                    return true;
+            }
+
+            return false;
         }
 
         /// <summary>The rectangle of <paramref name="box"/> when it is an element inside a laid-out formula.</summary>
