@@ -108,7 +108,15 @@ namespace PeachBrackets.MathML
             // mstyle applies the same through its attributes in BuildStyle; any other element only has the CSS properties.
             if (node.Name != "mstyle") context = ApplyStyleAttributes(node, context);
 
-            var built = node.Name switch
+            // MathML Core 3.3: an element with the wrong number of children (a fraction of one, a root of three...) lays out as an mrow of them.
+            var invalid = node.Name switch
+            {
+                "mfrac" or "mroot" or "msub" or "msup" or "munder" or "mover" => node.Children.Count() != 2,
+                "msubsup" or "munderover" => node.Children.Count() != 3,
+                _ => false,
+            };
+
+            var built = invalid ? BuildRow(node, context) : node.Name switch
             {
                 "mrow" => BuildRow(node, context),
                 "mi" => BuildToken(node, context, MathTokenKind.Identifier),
