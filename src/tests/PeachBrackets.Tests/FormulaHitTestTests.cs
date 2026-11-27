@@ -101,4 +101,13 @@ public class FormulaHitTestTests
         Assert.True(bounds.Y > 80, $"placed by top: {bounds}");
         Assert.Equal("m", document.GetElementAt(0, bounds.X + 5, bounds.Y + 5)?.Id);
     }
+    [Fact]
+    public async Task ABlockFormulaWithADepth_StartsAtTheTopOfItsBox()
+    {
+        var (_, document) = await TestDocument.LoadAsync(TestDocument.Wrap("<div style='margin:0'><math display='block' style='font-size: 20px'><mrow><mspace depth='5em'/><mi id='a'>x</mi></mrow></math></div>"));
+
+        var bounds = document.GetElementBounds("a")!.Value;
+
+        Assert.True(bounds.Y < 40, $"the formula is not lowered by what hangs below it: {bounds}");
+    }
 }

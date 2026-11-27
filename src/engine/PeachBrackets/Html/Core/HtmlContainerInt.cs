@@ -1578,9 +1578,17 @@ namespace PeachBrackets.Html
 
             // The scripts run once for a source. What they left is the document from then on, so the loads that follow (a restyle that has to parse
             // again, a container query's next pass) start from that and not from the page the author wrote.
-            if (ScriptHost is { } scriptHost && DocumentSyntax != DocumentSyntax.Xml && !string.Equals(htmlSource, _scriptedSource, StringComparison.Ordinal))
+            if (ScriptHost is { } scriptHost && !string.Equals(htmlSource, _scriptedSource, StringComparison.Ordinal))
             {
+                var written = htmlSource;
                 htmlSource = await RunScriptsAsync(scriptHost, htmlSource);
+                // What the scripts left of an XML document is its serialization as markup, which the HTML parser reads (it knows the foreign elements by name).
+                if (DocumentSyntax == DocumentSyntax.Xml && !string.Equals(written, htmlSource, StringComparison.Ordinal))
+                {
+                    DocumentSyntax = DocumentSyntax.Html;
+                    // An XML document is never in quirks mode, and markup with no doctype would be.
+                    if (!htmlSource.TrimStart().StartsWith("<!doctype", StringComparison.OrdinalIgnoreCase)) htmlSource = "<!DOCTYPE html>" + htmlSource;
+                }
                 _scriptedSource = htmlSource;
                 _lastHtmlSource = htmlSource;
             }

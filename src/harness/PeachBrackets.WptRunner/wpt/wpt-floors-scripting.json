@@ -13,12 +13,12 @@
     "css-text": 990,
     "css-transforms": 569,
     "css-values": 104,
-    "css2-floats": 227,
-    "css2-flow": 1881,
-    "css2-generated": 259,
+    "css2-floats": 228,
+    "css2-flow": 1882,
+    "css2-generated": 260,
     "css2-positioning": 512,
-    "css2-tables": 183,
-    "mathml": 226
+    "css2-tables": 188,
+    "mathml": 241
   },
   "margins": {}
 }

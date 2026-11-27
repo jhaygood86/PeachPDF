@@ -151,7 +151,7 @@ namespace PeachBrackets.Html.Dom
                 // The formula's baseline is the one its elements sit on, which is not its bottom: what hangs below it hangs below the text's baseline too (MathML
                 // Core: the box is aligned on its baseline like an inline-block's). A box that asks to sit on the baseline is lowered by its descent, which the line
                 // then sizes itself from, as it does for any vertical-align length.
-                if (!_baselineLowered && layout.Descent > 0 && !IsOutOfFlow && VerticalAlign.Value is { IsValue: false, Keyword: VerticalAlignment.Baseline })
+                if (!_baselineLowered && layout.Descent > 0 && !IsOutOfFlow && DerivedStyle.ActualDisplay != Keywords.Block && VerticalAlign.Value is { IsValue: false, Keyword: VerticalAlignment.Baseline })
                 {
                     var px = layout.Descent / (0.75 * (HtmlContainer?.RenderContext?.LayoutUnitsPerPoint ?? 1.0));
                     VerticalAlign = CssKeywordOrValueParser.FromCssText<VerticalAlignment, LengthOrCalc>(

@@ -371,7 +371,11 @@ namespace PeachBrackets.MathML
                     ? metrics.Length(dictionary, sizePt) * declared.Value / 100.0
                     : metrics.Length(declared, sizePt);
 
-            return (Math.Max(0, Resolve(props.LSpace, props.DictionaryLSpace)), Math.Max(0, Resolve(props.RSpace, props.DictionaryRSpace)));
+            // On the grid of a 64th of a CSS pixel that browsers lay out on, so that 5/18 em and 0.27777em, which differ by less than anything visible, are the same space.
+            var grid = 0.75 * metrics.PixelsPerPoint / 64;
+            double OnGrid(double value) => Math.Round(value / grid) * grid;
+
+            return (Math.Max(0, OnGrid(Resolve(props.LSpace, props.DictionaryLSpace))), Math.Max(0, OnGrid(Resolve(props.RSpace, props.DictionaryRSpace))));
         }
 
         // ---- token elements ------------------------------------------------------------------------
@@ -1344,12 +1348,19 @@ namespace PeachBrackets.MathML
 
         // ---- mspace / mphantom -----------------------------------------------------------------------
 
+        /// <summary>A length on the grid of a 64th of a CSS pixel that browsers lay out on, so that 5/18 em and 0.27777em, which differ by less than anything visible, are the same length.</summary>
+        static double OnLayoutGrid(double value, MathMetrics metrics)
+        {
+            var grid = 0.75 * metrics.PixelsPerPoint / 64;
+            return Math.Round(value / grid) * grid;
+        }
+
         static MathBox LayoutSpace(MathSpaceNode space, MathMetrics metrics)
         {
             var sizePt = EffectiveSizePt(space, metrics);
             return new MathBox
             {
-                InlineSize = metrics.Length(space.Width, sizePt, space.LineHeight),
+                InlineSize = OnLayoutGrid(metrics.Length(space.Width, sizePt, space.LineHeight), metrics),
                 Ascent = metrics.Length(space.Height, sizePt, space.LineHeight),
                 Descent = metrics.Length(space.Depth, sizePt, space.LineHeight),
                 Children = [],

@@ -583,7 +583,7 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.True(math.TryGetElementRect(space, out var rect));
 
             // The border box is the 20pt by 10pt space plus 4pt of padding and 1pt of border on each side, in each axis: 30pt wide, 15pt tall.
-            Assert.Equal(20 + 2 * 4 + 2 * 1, rect.Width, 3);
+            Assert.Equal(20 + 2 * 4 + 2 * 1, rect.Width, 2);
             Assert.Equal(10 + 2 * 2 + 2 * 1, rect.Height, 3);
 
             // The margin is outside it: the formula is as wide as the two tokens and the space with its margin (5pt left, 1pt right), and the
@@ -600,7 +600,7 @@ namespace PeachBrackets.Engine.Tests.Integration
             // msup(+, 2) is an embellished operator whose core is the +, an infix one here: 4/18 em of the 20pt font on each side, around the msup and not the +.
             var spaced = await LayoutMath("<math><mi>a</mi><msup><mo>+</mo><mn>2</mn></msup><mi>b</mi></math>");
             var unspaced = await LayoutMath("<math><mi>a</mi><msup><mo lspace=\"0\" rspace=\"0\">+</mo><mn>2</mn></msup><mi>b</mi></math>");
-            Assert.Equal(2 * 4.0 / 18 * 20, spaced.InlineSize - unspaced.InlineSize, 2);
+            Assert.Equal(2 * 4.0 / 18 * 20, spaced.InlineSize - unspaced.InlineSize, 1);
         }
 
         [Fact]
@@ -609,7 +609,7 @@ namespace PeachBrackets.Engine.Tests.Integration
             // First of two, the minus is prefix and takes no space; told to be infix it takes 4/18 em before and after.
             var byPosition = await LayoutMath("<math><mo>-</mo><mi>x</mi></math>");
             var infix = await LayoutMath("<math><mo form=\"infix\">-</mo><mi>x</mi></math>");
-            Assert.Equal(2 * 4.0 / 18 * 20, infix.InlineSize - byPosition.InlineSize, 2);
+            Assert.Equal(2 * 4.0 / 18 * 20, infix.InlineSize - byPosition.InlineSize, 1);
         }
 
         [Fact]

@@ -143,6 +143,7 @@ internal sealed partial class WptRenderer(string wptRoot) : IReftestRenderer
             {
                 ScriptTimeout = TimeSpan.FromSeconds(10),
                 MaxVirtualTime = TimeSpan.FromSeconds(10),
+                KeepAliveForInput = source.Contains("TestRendered", StringComparison.Ordinal),
             });
             options.MeasuringCanvasFactory = () => context.CreateCanvas(1, 1);
             options.ScriptNetwork = new ServerNetwork(server);
@@ -152,6 +153,13 @@ internal sealed partial class WptRenderer(string wptRoot) : IReftestRenderer
         using (var measuring = context.CreateCanvas(1, 1))
         {
             await document.LayoutAsync(measuring);
+        }
+
+        // The reftest harness tells the page it has been rendered once, and a test that changes itself then is shown as it ends up.
+        if (document.AcceptsScriptInput)
+        {
+            using var scripting = context.CreateCanvas(1, 1);
+            await document.DispatchScriptInputAsync(null, new PeachBrackets.ScriptHosting.ScriptInput("TestRendered"), scripting);
         }
 
         // A browser shows the page through a viewport at scroll position 0, which is what makes `position: sticky` boxes stick; without one

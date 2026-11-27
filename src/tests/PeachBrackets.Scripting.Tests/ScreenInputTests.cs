@@ -120,4 +120,40 @@ public class ScreenInputTests
 
         Assert.Equal("a", document.FocusedNode?.ElementId);
     }
+    [Fact]
+    public async Task TestRendered_IsAnEventOfTheWindow_AndWhatItChangesIsLoadedAgain()
+    {
+        var (document, context, _) = await LoadAsync("""
+            <p id="p">before</p>
+            <script>window.addEventListener('TestRendered', function () { document.getElementById('p').textContent = 'after'; });</script>
+            """);
+        using var _ = document;
+        using var canvas = context.CreateCanvas(1, 1);
+
+        var result = await document.DispatchScriptInputAsync(null, new ScriptInput("TestRendered"), canvas);
+
+        Assert.True(result.DocumentChanged);
+        Assert.Contains(document.GetAccessibilityTree().Nodes, n => n.Text.Contains("after") || n.Name.Contains("after"));
+    }
+
+    [Fact]
+    public async Task TheScriptsOfAnXmlDocument_Run_AndWhatTheyLeaveIsTheDocument()
+    {
+        var context = await TestDocument.NewContextAsync();
+        var options = new HtmlDocumentOptions
+        {
+            MediaType = MediaType.Screen,
+            PageWidthPoints = 400,
+            Syntax = DocumentSyntax.Xml,
+            ScriptHost = new JintScriptHost(new JintScriptOptions()),
+            MeasuringCanvasFactory = () => context.CreateCanvas(1, 1),
+        };
+        using var document = await HtmlDocument.LoadAsync("""
+            <html xmlns="http://www.w3.org/1999/xhtml"><body><p id="p">before</p><script>document.getElementById('p').textContent = 'after';</script></body></html>
+            """, context, options);
+        using var canvas = context.CreateCanvas(1, 1);
+        await document.LayoutAsync(canvas);
+
+        Assert.Contains(document.GetAccessibilityTree().Nodes, n => n.Text.Contains("after") || n.Name.Contains("after"));
+    }
 }
