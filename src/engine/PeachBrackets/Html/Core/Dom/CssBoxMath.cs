@@ -246,6 +246,17 @@ namespace PeachBrackets.Html.Dom
             CollectElementRects(_layout, 0, 0, _layout.Ascent);
             foreach (var box in _elementBoxes)
                 LayOutOutOfFlow(box, sourceNode, g);
+            GiveElementsTheirSizes();
+        }
+
+        // An element's size is what a percentage of its own box, such as the origin of its transform, is of.
+        private void GiveElementsTheirSizes()
+        {
+            foreach (var (element, r) in _elementRects)
+            {
+                element.Size = new Size(r.Width, r.Height);
+                element.DerivedStyle.InvalidateTransform();
+            }
         }
 
         // An absolutely positioned element is out of its parent's layout and is sized by what it holds, as a formula of its own: laid out here, found by its rectangle

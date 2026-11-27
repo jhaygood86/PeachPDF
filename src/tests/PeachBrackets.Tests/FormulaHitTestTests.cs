@@ -110,4 +110,14 @@ public class FormulaHitTestTests
 
         Assert.True(bounds.Y < 40, $"the formula is not lowered by what hangs below it: {bounds}");
     }
+    [Fact]
+    public async Task ABlockFormula_IsAsTallAsWhatItHolds_WithNoLineStrutBelowIt()
+    {
+        var (_, document) = await TestDocument.LoadAsync(TestDocument.Wrap("<math id='m' display='block' style='font-size: 20px'><mspace id='s' width='50px' height='100px'/></math>"));
+
+        var formula = document.GetElementBounds("m")!.Value;
+        var space = document.GetElementBounds("s")!.Value;
+
+        Assert.Equal(space.Height, formula.Height, 1);
+    }
 }
