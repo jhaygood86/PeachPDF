@@ -128,7 +128,7 @@ namespace PeachBrackets.MathML
         static MathBox LayoutNode(MathNode node, MathMetrics metrics, StretchConstraint? constraint = null, bool isRoot = false)
         {
             if (node.FontResolver is { } ownFont)
-                metrics = metrics.ForFont(ownFont, node.FontSizePt);
+                metrics = metrics.ForFont(ownFont, node.FontSizePt, node.FallbackResolver);
 
             var box = LayoutNodeCore(node, metrics, constraint, isRoot);
             if (box.Node is null)
@@ -435,7 +435,8 @@ namespace PeachBrackets.MathML
         {
             var sizePt = EffectiveSizePt(token, metrics);
             var font = metrics.ResolveFont(sizePt);
-            var text = token.Text;
+            // An operator that is a hyphen-minus is drawn as the minus sign (MathML Core 3.2.4), which is the character the fonts draw as a minus.
+            var text = token is { Kind: MathTokenKind.Operator, Text: "-" } ? "−" : token.Text;
             if (metrics.FallbackFont is not null && FallbackRuns(text, font, sizePt, metrics) is { } runs)
                 return TokenOfRuns(token, runs, font, metrics);
 
@@ -491,19 +492,22 @@ namespace PeachBrackets.MathML
             return runs;
         }
 
-        /// <summary>A token drawn in several fonts: one box per run side by side on the token's baseline, as tall and deep as the tallest and deepest of them.</summary>
+        /// <summary>A token drawn in several fonts: one box per run side by side on the token's baseline, as tall and deep as the ink of the tallest and deepest of them, as a token of one font is.</summary>
         static MathBox TokenOfRuns(MathTokenNode token, List<(string Text, Font Font)> runs, Font primary, MathMetrics metrics)
         {
+            var sizePt = EffectiveSizePt(token, metrics);
             var children = new List<MathPositionedBox>();
-            double x = 0, ascent = primary.Ascent, descent = Math.Max(0, primary.Height - primary.Ascent);
+            double x = 0, ascent = 0, descent = 0;
+            var anyInk = false;
             foreach (var (runText, runFont) in runs)
             {
                 var width = metrics.Graphics.MeasureString(runText, runFont).Width;
+                var (runAscent, runDescent) = TextInk(runText, runFont, sizePt, metrics) ?? (runFont.Ascent, Math.Max(0, runFont.Height - runFont.Ascent));
                 children.Add(new MathPositionedBox(new MathBox
                 {
                     InlineSize = width,
-                    Ascent = runFont.Ascent,
-                    Descent = Math.Max(0, runFont.Height - runFont.Ascent),
+                    Ascent = runAscent,
+                    Descent = runDescent,
                     Children = [],
                     PaintKind = MathPaintKind.Text,
                     Text = runText,
@@ -511,8 +515,9 @@ namespace PeachBrackets.MathML
                     PaintColor = token.PaintColor,
                 }, x, 0));
                 x += width;
-                ascent = Math.Max(ascent, runFont.Ascent);
-                descent = Math.Max(descent, Math.Max(0, runFont.Height - runFont.Ascent));
+                ascent = anyInk ? Math.Max(ascent, runAscent) : runAscent;
+                descent = anyInk ? Math.Max(descent, runDescent) : runDescent;
+                anyInk = true;
             }
 
             return new MathBox

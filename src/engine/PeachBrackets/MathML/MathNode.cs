@@ -49,6 +49,9 @@ namespace PeachBrackets.MathML
         /// <summary>How this node's own font is resolved at a size, when its element has a font (face) other than its parent's: it and what it holds are laid out in it, with its MATH constants.</summary>
         public System.Func<double, Font>? FontResolver { get; set; }
 
+        /// <summary>How a character the font of this node has no glyph for is resolved, for a node with a <see cref="FontResolver"/>: through the font stack of its own element, not its parent's.</summary>
+        public System.Func<double, System.Text.Rune, Font?>? FallbackResolver { get; set; }
+
         /// <summary>Whether this node is set in the cramped style (<c>math-shift: compact</c>): its superscripts rise less.</summary>
         public bool Cramped { get; set; }
 

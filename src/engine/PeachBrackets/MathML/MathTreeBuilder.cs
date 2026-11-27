@@ -181,7 +181,10 @@ namespace PeachBrackets.MathML
 
             // The innermost node keeps the element when one node stands for several (a single-child row is its child).
             if (ownFont is not null)
+            {
                 built.FontResolver ??= ownFont;
+                built.FallbackResolver ??= node.GetFontForCodepoint;
+            }
 
             if (node.Box is { } origin)
             {

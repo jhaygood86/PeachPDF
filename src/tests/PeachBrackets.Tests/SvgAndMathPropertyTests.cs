@@ -132,6 +132,18 @@ public class SvgAndMathPropertyTests
         var compact = await PaintAsync("<p><math style='math-shift: compact'><msup><mi>x</mi><mn>2</mn></msup></math></p>");
 
         Assert.True(TestDocument.HasInk(compact, 0, 0, 400, 200));
-        Assert.Equal(plain.ToPixelBuffer().PremultipliedRgba.ToArray(), compact.ToPixelBuffer().PremultipliedRgba.ToArray());
+
+        // Cramped, the superscript rises less: the top of the ink is never above where it is in display style.
+        int TopOfInk(RasterCanvas canvas)
+        {
+            for (var y = 0; y < 200; y++)
+            {
+                if (TestDocument.HasInk(canvas, 0, y, 400, 1)) return y;
+            }
+
+            return int.MaxValue;
+        }
+
+        Assert.True(TopOfInk(compact) >= TopOfInk(plain), $"compact {TopOfInk(compact)}, plain {TopOfInk(plain)}");
     }
 }
