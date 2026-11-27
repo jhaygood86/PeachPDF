@@ -219,6 +219,41 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.True(numerator.X > 0);
         }
 
+        static IEnumerable<(MathBox Box, double X)> Flatten(MathBox box, double x = 0)
+        {
+            yield return (box, x);
+            foreach (var child in box.Children)
+            {
+                foreach (var inner in Flatten(child.Box, x + child.X))
+                    yield return inner;
+            }
+        }
+
+        [Fact]
+        public async Task Fraction_WithAWidth_HasABarAsWideAsItsContentBox()
+        {
+            var box = await LayoutMath("<math><mfrac style='width: 100pt; padding: 0'><mspace></mspace><mspace></mspace></mfrac></math>");
+
+            var fraction = Flatten(box).Select(f => f.Box).First(b => b.PaintKind == MathPaintKind.Rule);
+
+            Assert.Equal(100, fraction.InlineSize, 1);
+            Assert.Equal(100, fraction.RuleWidth, 1);
+            Assert.Equal(0, fraction.RuleX, 1);
+        }
+
+        [Fact]
+        public async Task Multiscripts_PreScriptsAreSetAgainstTheBase()
+        {
+            // A 60pt script and a 30pt one are in the one column before the base: the narrow one ends where the wide one does, against the base.
+            var box = await LayoutMath("<math><mmultiscripts><mspace width='50pt' height='20pt'></mspace><none></none><none></none><mprescripts></mprescripts><mspace width='30pt' height='5pt'></mspace><mspace width='60pt' height='5pt'></mspace></mmultiscripts></math>");
+
+            var leaves = Flatten(box).Where(f => f.Box.Children.Count == 0).ToList();
+            var narrow = leaves.Single(f => Math.Abs(f.Box.InlineSize - 30) < 0.5);
+            var wide = leaves.Single(f => Math.Abs(f.Box.InlineSize - 60) < 0.5);
+
+            Assert.Equal(wide.X + wide.Box.InlineSize, narrow.X + narrow.Box.InlineSize, 1);
+        }
+
         [Fact]
         public async Task Superscript_ShiftsUp_SubscriptShiftsDown()
         {

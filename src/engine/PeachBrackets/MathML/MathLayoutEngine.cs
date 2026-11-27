@@ -188,6 +188,10 @@ namespace PeachBrackets.MathML
             if (Declared(element.MaxHeight, includedHeight) is { } maxHeight) height = Math.Min(height, maxHeight);
             if (Declared(element.MinHeight, includedHeight) is { } minHeight) height = Math.Max(height, minHeight);
 
+            // The bar of a fraction takes the whole width of its element's content box, wider than what it holds: the parts stay centered on it.
+            if (node is MathFractionNode && content.PaintKind == MathPaintKind.Rule && width - insetLeft - insetRight > content.InlineSize)
+                content = Widened(content, width - insetLeft - insetRight);
+
             var natural = content.Ascent + content.Descent + insetTop + insetBottom;
             if (marginTop == 0 && marginRight == 0 && marginBottom == 0 && marginLeft == 0 && insetTop == 0 && insetRight == 0 && insetBottom == 0 && insetLeft == 0
                 && width == content.InlineSize && height == natural)
@@ -210,6 +214,33 @@ namespace PeachBrackets.MathML
                 PaintColor = node.PaintColor,
                 Node = node,
                 Margin = (marginTop, marginRight, marginBottom, marginLeft),
+            };
+        }
+
+        // The box made wider, as the box of a fraction is by its element's width: the bar spans it and the parts stay centered.
+        static MathBox Widened(MathBox box, double inlineSize)
+        {
+            var shift = (inlineSize - box.InlineSize) / 2;
+            return new MathBox
+            {
+                InlineSize = inlineSize,
+                Ascent = box.Ascent,
+                Descent = box.Descent,
+                ItalicCorrection = box.ItalicCorrection,
+                Children = [.. box.Children.Select(c => c with { X = c.X + shift })],
+                Node = box.Node,
+                Invisible = box.Invisible,
+                Hidden = box.Hidden,
+                Margin = box.Margin,
+                PaintKind = box.PaintKind,
+                Text = box.Text,
+                Font = box.Font,
+                RuleX = 0,
+                RuleY = box.RuleY,
+                RuleWidth = inlineSize,
+                RuleHeight = box.RuleHeight,
+                Glyphs = box.Glyphs,
+                PaintColor = box.PaintColor,
             };
         }
 
@@ -582,12 +613,11 @@ namespace PeachBrackets.MathML
             var maxSize = props.MaxSize is { } max ? Math.Max(SizeOf(max), minSize) : double.PositiveInfinity;
 
             var total = ascent + descent;
+            // Nothing to cover: the operator is not stretched, and is laid out as it would be without being asked.
             if (total <= 0)
-            {
-                ascent = minSize / 2 + axis;
-                descent = minSize - ascent;
-            }
-            else if (total < minSize)
+                return null;
+
+            if (total < minSize)
             {
                 ascent = Math.Max(0, ascent - axis) * minSize / total + axis;
                 descent = minSize - ascent;
@@ -1061,6 +1091,9 @@ namespace PeachBrackets.MathML
             if (uo.Under is { } plainUnder && !stretchesInline[1]) { firstUnder = LayoutNode(plainUnder, metrics); widest = Math.Max(widest, firstUnder.InlineSize); }
             if (uo.Over is { } plainOver && !stretchesInline[2]) { firstOver = LayoutNode(plainOver, metrics); widest = Math.Max(widest, firstOver.InlineSize); }
 
+            // An embellished operator asked to cover a width by the element around it passes that on to the one it embellishes.
+            if (constraint is { Inline: { } covered }) widest = Math.Max(widest, covered);
+
             var inlineAsked = new StretchConstraint(0, 0, widest);
             var baseBox = firstBase ?? LayoutNode(uo.Base, metrics, inlineAsked);
 
@@ -1179,20 +1212,19 @@ namespace PeachBrackets.MathML
             double ascent = baseBox.Ascent, descent = baseBox.Descent;
             var space = metrics.SpaceAfterScript(sizePt);
 
-            void Place((MathBox? Sub, MathBox? Sup) pair, double italicCorrection)
+            // The scripts before the base are set against it, at the end of their column, as the ones after it are set at the start of theirs.
+            void Place((MathBox? Sub, MathBox? Sup) pair, double italicCorrection, bool againstTheEnd = false)
             {
-                var pairWidth = 0.0;
+                var pairWidth = Math.Max(pair.Sub?.InlineSize ?? 0, pair.Sup is { } width ? italicCorrection + width.InlineSize : 0);
                 if (pair.Sub is { } sub)
                 {
-                    children.Add(new MathPositionedBox(sub, x, subShift));
-                    pairWidth = Math.Max(pairWidth, sub.InlineSize);
+                    children.Add(new MathPositionedBox(sub, againstTheEnd ? x + pairWidth - sub.InlineSize : x, subShift));
                     descent = Math.Max(descent, sub.Descent + subShift);
                 }
 
                 if (pair.Sup is { } sup)
                 {
-                    children.Add(new MathPositionedBox(sup, x + italicCorrection, -supShift));
-                    pairWidth = Math.Max(pairWidth, italicCorrection + sup.InlineSize);
+                    children.Add(new MathPositionedBox(sup, againstTheEnd ? x + pairWidth - sup.InlineSize : x + italicCorrection, -supShift));
                     ascent = Math.Max(ascent, sup.Ascent + supShift);
                 }
 
@@ -1200,7 +1232,7 @@ namespace PeachBrackets.MathML
             }
 
             foreach (var pair in pre)
-                Place(pair, 0);
+                Place(pair, 0, againstTheEnd: true);
 
             children.Add(new MathPositionedBox(baseBox, x, 0));
 
