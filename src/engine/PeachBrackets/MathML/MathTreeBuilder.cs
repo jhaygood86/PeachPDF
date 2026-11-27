@@ -7,9 +7,9 @@
 // Presentation-markup element set: MathML Core's (mi/mn/mo/mtext/ms, mrow, mfrac, msqrt/mroot,
 // mstyle, mspace, mphantom, mpadded, merror, msub/msup/msubsup, munder/mover/munderover,
 // mmultiscripts, mtable/mtr/mlabeledtr/mtd, menclose), plus best-effort handling of the MathML-3-only
-// elements it dropped: mfenced desugars to a row of synthesized mo fence/separator tokens around its
-// children (well-defined, cheap); maction renders only its selected (or first) child, discarding the
-// rest (no interactivity - PDF has no notion of it here); <semantics> renders only its first
+// elements it dropped: maction renders only its first child, discarding the
+// rest (no interactivity - PDF has no notion of it here); mfenced is an unknown element and
+// renders as a plain row of its children, as in every engine that still ships MathML; <semantics> renders only its first
 // (presentation-markup) child, <annotation>/<annotation-xml> are recorded but never laid out/painted.
 // Elementary math (mstack/mlongdiv) is out of scope entirely - see the accepted-gap note filed for it.
 //
@@ -170,7 +170,6 @@ namespace PeachBrackets.MathML
                 "mpadded" => BuildPadded(node, context),
                 "menclose" => BuildEnclose(node, context),
                 "merror" => BuildError(node, context),
-                "mfenced" => BuildFenced(node, context),
                 "maction" => BuildAction(node, context),
                 "semantics" => BuildRowOrSingle(
                     node.Children.FirstOrDefault() is { } first ? [first] : Array.Empty<IMathSourceNode>(), context),
@@ -623,67 +622,6 @@ namespace PeachBrackets.MathML
             PaintColor = ResolveColor(node, context),
             FontSizePt = context.FontSizePt,
             Content = BuildRowOrSingle([.. node.Children], context),
-        };
-
-        /// <summary>Desugars <c>&lt;mfenced&gt;</c> (MathML 3 §3.3.9, dropped by MathML Core) into a
-        /// plain row: an open-fence <c>mo</c>, each child separated by a cyclically-repeated separator
-        /// <c>mo</c> (from the <c>separators</c> attribute, default <c>","</c>), and a close-fence
-        /// <c>mo</c> - the same shape authoring an equivalent <c>&lt;mrow&gt;</c> by hand would produce.
-        /// An empty <c>open</c>/<c>close</c> attribute omits that fence entirely.</summary>
-        static MathNode BuildFenced(IMathSourceNode node, MathBuildContext context)
-        {
-            var open = node.GetAttribute("open") ?? "(";
-            var close = node.GetAttribute("close") ?? ")";
-            var separators = (node.GetAttribute("separators") ?? ",").Where(c => !char.IsWhiteSpace(c)).ToArray();
-
-            var children = node.Children.ToArray();
-            var items = new List<MathNode>();
-            var color = ResolveColor(node, context);
-
-            if (open.Length > 0)
-                items.Add(MakeFenceToken(open, context, color, fence: true, form: "prefix"));
-
-            for (int i = 0; i < children.Length; i++)
-            {
-                if (i > 0 && separators.Length > 0)
-                {
-                    var separator = separators[Math.Min(i - 1, separators.Length - 1)];
-                    items.Add(MakeFenceToken(separator.ToString(), context, color, fence: false, form: "infix", separator: true));
-                }
-
-                items.Add(BuildNode(children[i], context));
-            }
-
-            if (close.Length > 0)
-                items.Add(MakeFenceToken(close, context, color, fence: true, form: "postfix"));
-
-            return new MathRowNode
-            {
-                DisplayStyle = context.DisplayStyle,
-                ScriptLevel = context.ScriptLevel,
-                PaintColor = color,
-                FontSizePt = context.FontSizePt,
-                Children = items,
-            };
-        }
-
-        /// <summary>Builds a synthesized (not backed by any real source element) fence/separator token
-        /// for <see cref="BuildFenced"/> - inherits <paramref name="color"/> from the enclosing
-        /// <c>&lt;mfenced&gt;</c> itself, since a synthesized token has no source node of its own to
-        /// read a cascaded color from.</summary>
-        static MathTokenNode MakeFenceToken(
-            string text, MathBuildContext context, PaintColor color, bool fence, string form, bool separator = false) => new()
-        {
-            DisplayStyle = context.DisplayStyle,
-            ScriptLevel = context.ScriptLevel,
-            PaintColor = color,
-            FontSizePt = context.FontSizePt,
-            Kind = MathTokenKind.Operator,
-            Text = text,
-            Form = form,
-            Fence = fence,
-            Separator = separator,
-            Stretchy = fence ? true : null,
         };
 
         /// <summary>Renders only the selected (or, absent a valid <c>selection</c>, the first) child of

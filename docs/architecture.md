@@ -1038,8 +1038,7 @@ plus a `ResolveFont(sizePt)` delegate the layout engine uses for every distinct 
 a formula needs. `displaystyle`/`scriptlevel` are resolved to concrete values at build time, following
 MathML Core §3.3.4's per-schema inheritance rules (e.g. a fraction's numerator/denominator are always
 laid out one scriptlevel deeper and never in displaystyle, regardless of the fraction's own). MathML
-3-only elements MathML Core dropped get best-effort handling here: `mfenced` desugars into a plain row
-of synthesized fence/separator `mo` tokens, `maction` builds only its selected (or first) child, and
+3-only elements MathML Core dropped get best-effort handling here: `maction` builds only its first child, and
 `<semantics>` builds only its first (presentation-markup) child.
 
 #### Layout phase — `MathLayoutEngine`

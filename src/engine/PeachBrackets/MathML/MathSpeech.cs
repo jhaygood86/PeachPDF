@@ -70,9 +70,6 @@ namespace PeachBrackets.MathML
                 case "maction":
                     return kids.Count > 0 ? Say(kids[0]) : string.Empty;
 
-                case "mfenced":
-                    return Fenced(node, kids);
-
                 case "mfrac" when kids.Count == 2:
                     return IsSimple(kids[0]) && IsSimple(kids[1])
                         ? $"{Say(kids[0])} over {Say(kids[1])}"
@@ -141,15 +138,6 @@ namespace PeachBrackets.MathML
 
         private static bool IsBigOperator(IMathSourceNode node) =>
             node.Name.Equals("mo", StringComparison.OrdinalIgnoreCase) && node.GetTextContent().Trim() is "∑" or "∏" or "∫" or "∬" or "∭" or "∮" or "⋃" or "⋂" or "lim";
-
-        private static string Fenced(IMathSourceNode node, List<IMathSourceNode> kids)
-        {
-            var open = node.GetAttribute("open") ?? "(";
-            var close = node.GetAttribute("close") ?? ")";
-            var separator = (node.GetAttribute("separators") ?? ",").Trim();
-            var say = kids.Select(Say).Where(s => s.Length > 0);
-            return Join([Operator(open), string.Join(separator.Length > 0 ? $" {Operator(separator[0].ToString())} " : " ", say), Operator(close)]);
-        }
 
         private static string Table(List<IMathSourceNode> rows)
         {

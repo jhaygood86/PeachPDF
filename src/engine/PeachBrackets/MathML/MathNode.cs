@@ -3,7 +3,7 @@
 // The MathML presentation-tree scene-graph model, mirroring how SvgElement models the SVG scene
 // graph: a plain, polymorphic data structure built once by MathTreeBuilder and then read by
 // MathLayoutEngine (never a CssBox, never participates in CSS layout). One concrete type per MathML
-// Core layout category (MathML 3 presentation markup elements MathML Core dropped - mfenced,
+// Core layout category (MathML 3 presentation markup elements MathML Core dropped -
 // elementary math, most of maction - are desugared/reduced at build time; see MathTreeBuilder).
 //
 #endregion

@@ -90,8 +90,7 @@ public class AccessibilitySvgMathTests
     [InlineData("<munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><msub><mi>a</mi><mi>i</mi></msub>", "sum from i equals 1 to n a sub i")]
     [InlineData("<munder><mo>∑</mo><mi>S</mi></munder>", "sum from S")]
     [InlineData("<mover><mi>x</mi><mo>¯</mo></mover>", "x with ¯ over it")]
-    [InlineData("<mfenced><mi>a</mi><mi>b</mi></mfenced>", "left parenthesis a comma b right parenthesis")]
-    [InlineData("<mfenced open='[' close=']' separators=';'><mn>1</mn><mn>2</mn></mfenced>", "left bracket 1 semicolon 2 right bracket")]
+    [InlineData("<mfenced open='[' close=']' separators=';'><mn>1</mn><mn>2</mn></mfenced>", "1 2")]
     [InlineData("<mo>(</mo><mi>a</mi><mo>)</mo><mo>!</mo>", "left parenthesis a right parenthesis factorial")]
     [InlineData("<mtext>for all</mtext><mi>x</mi><mo>∈</mo><mi>ℝ</mi>", "for all x is an element of the real numbers")]
     [InlineData("<mtable><mtr><mtd><mi>a</mi></mtd><mtd><mi>b</mi></mtd></mtr><mtr><mtd><mi>c</mi></mtd><mtd><mi>d</mi></mtd></mtr></mtable>",
