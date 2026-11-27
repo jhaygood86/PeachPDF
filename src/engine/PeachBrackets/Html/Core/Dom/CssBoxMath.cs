@@ -137,10 +137,14 @@ namespace PeachBrackets.Html.Dom
             }
         }
 
-        internal override ValueTask MeasureWordsSize(Canvas g)
+        internal override async ValueTask MeasureWordsSize(Canvas g)
         {
             if (!_wordsSizeMeasured)
             {
+                // The HTML the tokens hold is laid out by the box layout, which is asynchronous, so before the formula's own layout, which is not.
+                if (_layout is null && HtmlContainer is { } container)
+                    await MathHtmlTokens.LayOutAsync(g, this, container);
+
                 EnsureLayout(g);
                 MeasureWordSpacing(g);
                 _wordsSizeMeasured = true;
@@ -174,8 +178,6 @@ namespace PeachBrackets.Html.Dom
                 _mathWord.Width = ResolveAxis(new CssLength(Width), naturalWidth, ContainingBlock.Size.Width, pixelsPerPoint);
                 _mathWord.Height = ResolveAxis(new CssLength(Height), naturalHeight, ContainingBlock.Size.Height, pixelsPerPoint);
             }
-
-            return ValueTask.CompletedTask;
         }
 
         static double ResolveAxis(CssLength length, double natural, double containingBlockSize, double pixelsPerPoint)
@@ -334,7 +336,7 @@ namespace PeachBrackets.Html.Dom
                         element.FormulaOwner = this;
                     }
 
-                    if (node is MathTokenNode)
+                    if (node is MathTokenNode { HtmlSize: null })
                         {
                         // What the token's text takes is its content, which a box of its own (a width, a padding) may leave away from the start of the border box.
                         if (box.Margin is not null && box.Children.Count == 1)

@@ -91,5 +91,7 @@ namespace PeachBrackets.MathML
         public double? DeclaredLineHeight => _box.DerivedStyle.HasDeclaredLineHeight ? _box.ActualLineHeight : null;
 
         public CssBox? Box => _box;
+
+        public (double Width, double Height, double Baseline)? HtmlContentSize => _box.MathHtml is { } html ? (html.Width, html.Height, html.Baseline) : null;
     }
 }

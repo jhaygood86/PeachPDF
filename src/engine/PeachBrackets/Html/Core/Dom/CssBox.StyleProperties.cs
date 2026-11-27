@@ -852,6 +852,9 @@ namespace PeachBrackets.Html.Dom
         /// <summary>Whether a declaration set <c>math-depth</c> on this box (not inherited): an author's value outranks the <c>scriptlevel</c> attribute, even when it is the depth the box would have had.</summary>
         internal bool MathDepthDeclared { get; set; }
 
+        /// <summary>For a MathML token that holds HTML: the content laid out by the box layout, which the formula sets as a box of that size (see <see cref="MathHtmlTokens"/>).</summary>
+        internal MathHtmlContent? MathHtml { get; set; }
+
         /// <summary>The formula this box is an element of, when it is one the formula laid out and gave a rectangle (so it is painted as a fragment of its own); null for every other box.</summary>
         internal CssBoxMath? FormulaOwner { get; set; }
 

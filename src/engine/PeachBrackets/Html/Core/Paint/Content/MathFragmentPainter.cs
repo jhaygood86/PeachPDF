@@ -79,6 +79,17 @@ namespace PeachBrackets.Html.Paint.Content
                 var x = fragment.WholeBoxRect.X + content.AnchorX;
                 var y = fragment.WholeBoxRect.Y + content.AnchorY;
                 MathRenderer.RenderOwned(g, content.Box, x, y, other => other.Node?.Origin is { } origin && !ReferenceEquals(origin, element) && math.HasElementRect(origin));
+
+                // The HTML a token holds was laid out by the box layout and frozen into fragments with the corner of its content at the origin; it is drawn where the formula put that corner.
+                if (element.MathHtml is { } html && math.HtmlContainer is { } container)
+                {
+                    g.PushTransform(System.Numerics.Matrix3x2.CreateTranslation((float)x, (float)(y - content.Box.Ascent)));
+                    // In the content's own space, so the clip the canvas holds, which words and boxes off the page are skipped by, agrees with the content.
+                    g.PushClip(new Rect(0, 0, html.Width, html.Height));
+                    new FragmentPainter(container) { SuppressTagging = true }.PaintFragment(g, html.Fragment);
+                    g.PopClip();
+                    g.PopTransform();
+                }
             }
 
             if (phase != FormulaPhase.Both)

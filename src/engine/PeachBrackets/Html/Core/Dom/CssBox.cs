@@ -161,7 +161,7 @@ namespace PeachBrackets.Html.Dom
             // see DomParser.CascadeApplyStyles), so this is a snapshot, not a re-derivable query. `this
             // is CssBoxSvg or CssBoxMath` is safe in a base constructor - the object's runtime type is
             // already fixed by the time a derived constructor reaches this base call.
-            IsWithinForeignContent = parentBox is { IsWithinForeignContent: true } && parentBox.HtmlTag?.Name != "foreignObject" && !IsHtmlIntegrationPoint(parentBox)
+            IsWithinForeignContent = parentBox is { IsWithinForeignContent: true } && parentBox.HtmlTag?.Name != "foreignObject" && !IsHtmlIntegrationPoint(parentBox) && !IsMathTextIntegrationPoint(parentBox, tag)
                 || this is CssBoxSvg or CssBoxMath;
 
             Id = ++IdCounterBox.Value;
@@ -180,6 +180,13 @@ namespace PeachBrackets.Html.Dom
         /// Whether <paramref name="box"/> is a MathML <c>annotation-xml</c> whose <c>encoding</c> says its content is HTML (<c>text/html</c> or <c>application/xhtml+xml</c>, ASCII case-insensitively): an HTML
         /// integration point, whose children are HTML elements and are parsed by the rules for HTML, not those for foreign content.
         /// </summary>
+        /// <summary>
+        /// Whether <paramref name="box"/> is a MathML token (<c>mi</c>, <c>mo</c>, <c>mn</c>, <c>ms</c>, <c>mtext</c>), a MathML text integration point, for a child whose start tag is <paramref name="child"/>: what it holds is HTML,
+        /// except <c>mglyph</c> and <c>malignmark</c>, which stay MathML.
+        /// </summary>
+        internal static bool IsMathTextIntegrationPoint(CssBox box, HtmlTag? child) =>
+            box is { IsWithinForeignContent: true } && IsMathTokenName(box.HtmlTag?.Name) && child?.Name is not ("mglyph" or "malignmark");
+
         internal static bool IsHtmlIntegrationPoint(CssBox box) =>
             box is { IsWithinForeignContent: true, HtmlTag: { Name: "annotation-xml" } tag }
             && tag.TryGetAttribute("encoding")?.Trim() is { } encoding

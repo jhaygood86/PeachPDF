@@ -1630,6 +1630,14 @@ namespace PeachBrackets.Html
         /// <summary>Makes the markup of the live script document the source of this document, so the next load parses what the scripts left.</summary>
         internal void AdoptScriptedSource(string markup)
         {
+            // What the scripts left of an XML document is its serialization as markup, which the HTML parser reads (it knows the foreign elements by name).
+            if (DocumentSyntax == DocumentSyntax.Xml)
+            {
+                DocumentSyntax = DocumentSyntax.Html;
+                // An XML document is never in quirks mode, and markup with no doctype would be.
+                if (!markup.TrimStart().StartsWith("<!doctype", StringComparison.OrdinalIgnoreCase)) markup = "<!DOCTYPE html>" + markup;
+            }
+
             _scriptedSource = markup;
             _lastHtmlSource = markup;
         }

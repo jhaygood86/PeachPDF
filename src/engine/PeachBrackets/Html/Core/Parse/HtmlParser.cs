@@ -348,6 +348,9 @@ namespace PeachBrackets.Html.Parse
                 if (string.IsNullOrEmpty(name)) return MathStep.Continue;
                 if (!MathElementNames.Contains(name)) return MathStep.Abandon;
 
+                // What a token holds is HTML, except for mglyph and malignmark (a MathML text integration point): the ordinary path parses it, as it does the rest of the HTML.
+                if (Current.Tag is { Name: "mi" or "mo" or "mn" or "ms" or "mtext" } && name is not ("mglyph" or "malignmark")) return MathStep.Abandon;
+
                 var isSingle = token.IsEmptyElement;
                 var element = Current.AddElement(new HtmlTag(name, isSingle, attributes));
                 if (!isSingle) Current = element;

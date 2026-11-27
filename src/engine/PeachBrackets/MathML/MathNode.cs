@@ -74,6 +74,9 @@ namespace PeachBrackets.MathML
         public required MathTokenKind Kind { get; init; }
         public required string Text { get; init; }
 
+        /// <summary>When the token holds HTML: the size the box layout gave it and the baseline of its first line (layout units); the formula sets it as one box of that size.</summary>
+        public (double Width, double Height, double Baseline)? HtmlSize { get; init; }
+
         /// <summary><c>mathvariant</c>, e.g. <c>"italic"</c>/<c>"bold"</c>/<c>"double-struck"</c> - the
         /// raw keyword; mapping it to the corresponding Unicode Mathematical Alphanumeric Symbols
         /// codepoints (or a synthesized style) is <c>MathLayoutEngine</c>'s job, not the tree's.</summary>

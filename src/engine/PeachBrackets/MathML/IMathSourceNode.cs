@@ -84,5 +84,8 @@ namespace PeachBrackets.MathML
 
         /// <summary>The CSS box this node was read from, when it was read from one (null for a source element): the layout reports each element's rectangle back onto it.</summary>
         PeachBrackets.Html.Dom.CssBox? Box => null;
+
+        /// <summary>For a token that holds HTML: the size of what the box layout made of it and where its first line's baseline is (layout units), else null.</summary>
+        (double Width, double Height, double Baseline)? HtmlContentSize => null;
     }
 }

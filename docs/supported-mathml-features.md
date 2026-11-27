@@ -46,6 +46,12 @@ holds even for an attribute name that would otherwise be on the HTML Standard's 
 | `mspace` | [mspace](https://developer.mozilla.org/en-US/docs/Web/MathML/Reference/Element/mspace) | `width`/`height`/`depth` — full MathML length grammar, including the named space keywords (`thinmathspace` … `veryverythickmathspace`, and their `negative...` variants) and the [font-relative units](html-css-support.md#font-relative-units) (`em`/`ex`/`ch`/`cap`/`ic`/`lh`, and `rem`/`rex`/`rch`/`rcap`/`ric`/`rlh` against the HTML root element's font), measured from the formula's math font at the element's own (script-level-scaled) size |
 | `mathvariant` | [mathvariant](https://developer.mozilla.org/en-US/docs/Web/MathML/Reference/Global_attributes/mathvariant) | A single-character `mi` is automatically italicized by substituting its Unicode "math italic" codepoint (MathML Core §4.2's `text-transform: math-auto`, Appendix C.1) — e.g. a lone variable `x` renders as the slanted 𝑥, while a multi-character identifier like `exp` does not. `mathvariant="normal"` cancels this. No other `mathvariant` value has any effect, which matches MathML Core itself: it defines no bold/italic/double-struck/etc. mapping at all, and instead expects authors to use the corresponding Unicode Mathematical Alphanumeric Symbols characters directly |
 
+### HTML inside a token
+
+A token (`mi`, `mo`, `mn`, `ms`, `mtext`) may hold HTML elements as well as text, which is how a formula puts a label, a link or a small box in the middle of it. What the token holds is HTML, parsed and styled as any HTML is (only `mglyph` and `malignmark` stay MathML), and the box layout sets it as the content of a block: its children are blockified, as the items of a flex container are, and the block is as wide as its content wants to be, a line of text as wide as the line, an `inline-block` as wide as its `width`. The formula then treats the token as one box of that size, on the baseline of the first line of its content, so the token's own margin, border, padding and `width` apply as they do for any element of a formula and an absolutely positioned token is placed by its offsets. The content is drawn where the formula puts that box.
+
+Limits: the HTML in a token is not selectable or hit-testable as part of the formula, and its links are not recorded as the document's links; an element in the token that has its own MathML meaning (an `mspace` in an `mtext`) is an HTML element there, as the HTML Standard parses it.
+
 ## General Layout Schemata
 
 | Element | MDN Reference | Notes |

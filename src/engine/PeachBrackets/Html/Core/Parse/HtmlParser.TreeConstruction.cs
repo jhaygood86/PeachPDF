@@ -295,6 +295,10 @@ namespace PeachBrackets.Html.Parse
             }
         }
 
+        // A MathML token takes the HTML elements in it as HTML, but not the MathML ones that belong in it (mglyph, malignmark).
+        private static bool IsMathTextIntegrationPoint(CssBox box, StartTag tag) =>
+            box.IsWithinForeignContent && box.HtmlTag?.Name is "mi" or "mo" or "mn" or "mtext" or "ms" && tag.LowerName is not ("mglyph" or "malignmark");
+
         private static bool IsScopeBoundary(CssBox box, Scope scope)
         {
             var name = box.HtmlTag!.Name;
@@ -609,7 +613,7 @@ namespace PeachBrackets.Html.Parse
         // Returns true when the token is to be processed again, which it is after the element that stood in its way has been closed.
         private static bool StartTagInCurrentMode(ParserState state, StartTag tag)
         {
-            if (state.Current.IsWithinForeignContent && !CssBox.IsHtmlIntegrationPoint(state.Current))
+            if (state.Current.IsWithinForeignContent && !CssBox.IsHtmlIntegrationPoint(state.Current) && !IsMathTextIntegrationPoint(state.Current, tag))
                 return ForeignStartTag(state, tag);
 
             if (state.TemplateModes.Count == 0 && state.Phase != DocumentPhase.InBody)

@@ -249,6 +249,7 @@ namespace PeachBrackets.MathML
                 Kind = kind,
                 Text = text,
                 MathVariant = mathVariant,
+                HtmlSize = node.HtmlContentSize,
             };
         }
 
@@ -278,6 +279,7 @@ namespace PeachBrackets.MathML
             FontSizePt = context.FontSizePt,
             Kind = MathTokenKind.Operator,
             Text = node.GetTextContent(),
+            HtmlSize = node.HtmlContentSize,
             MathVariant = node.GetAttribute("mathvariant"),
             Form = MathAttributeParser.TryParseForm(node.GetAttribute("form")),
             Stretchy = MathAttributeParser.TryParseBool(node.GetAttribute("stretchy")),

@@ -2107,7 +2107,8 @@ namespace PeachBrackets.Html.Parse
         {
             if (box.ParentBox is not { } parent) return;
 
-            if (!IsFlexOrGridContainer(parent)) return;
+            // The HTML a MathML token holds is blockified as the items of a flex or grid container are: the token's display is a math one (MathML Core 3.1.3, css-display-3 2.7).
+            if (!IsFlexOrGridContainer(parent) && !CssBox.IsMathTextIntegrationPoint(parent, box.HtmlTag)) return;
 
             if (box.Position.Value is PositionMode.Absolute or PositionMode.Fixed) return;
 
@@ -2196,7 +2197,8 @@ namespace PeachBrackets.Html.Parse
         {
             box.FirstLineInlineStyle = null;
 
-            if (!cssData.HasFirstLineRules || box.ParentBox is not { } parent) return;
+            // A formula is an atomic box: the first line of the block around it is not a line of what it holds.
+            if (!cssData.HasFirstLineRules || box.ParentBox is not { } parent || parent is CssBoxMath) return;
 
             var parentStyle = parent.FirstLineInlineStyle ?? parent.ResolvedFirstLineStyle;
             if (parentStyle is null || box.IsOutOfFlow || box.DerivedStyle.ActualDisplay != Keywords.Inline) return;
@@ -2744,7 +2746,7 @@ namespace PeachBrackets.Html.Parse
         }
 
         private static bool IsFirstLetterScopeBoundary(CssBox box) =>
-            box.DerivedStyle.ActualDisplay is Keywords.Block or Keywords.Table or Keywords.TableRow
+            box is CssBoxMath || box.DerivedStyle.ActualDisplay is Keywords.Block or Keywords.Table or Keywords.TableRow
                 or Keywords.TableRowGroup or Keywords.TableCell or Keywords.ListItem
                 or Keywords.Flex or Keywords.InlineBlock or Keywords.InlineTable
                 or Keywords.InlineFlex or Keywords.Grid or Keywords.InlineGrid;

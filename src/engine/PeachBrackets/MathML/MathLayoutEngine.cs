@@ -417,6 +417,19 @@ namespace PeachBrackets.MathML
         /// </summary>
         static MathBox LayoutToken(MathTokenNode token, MathMetrics metrics, StretchConstraint? constraint = null)
         {
+            // A token that holds HTML is one box of the size the box layout gave that content, on the baseline of its first line.
+            if (token.HtmlSize is { } html)
+            {
+                return new MathBox
+                {
+                    InlineSize = html.Width,
+                    Ascent = html.Baseline,
+                    Descent = Math.Max(0, html.Height - html.Baseline),
+                    Children = [],
+                    PaintColor = token.PaintColor,
+                };
+            }
+
             if (token.Kind == MathTokenKind.Operator && SingleCharacter(token.Text))
             {
                 var props = MathOperators.PropertiesOf(token);

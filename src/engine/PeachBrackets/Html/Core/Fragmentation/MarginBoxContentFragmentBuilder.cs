@@ -96,6 +96,11 @@ namespace PeachBrackets.Html.Fragmentation
         {
             if (box.RectangleCount == 0)
             {
+                // An inline box that holds no words of its own (a span around an inline-block) has no rectangle and no place: a line of no size at the origin would read as outside
+                // every clip, and hide what the box holds. With no line at all it is entered for its children, as the page emitter does.
+                if (box.IsInline && box.Bounds is { Width: 0, Height: 0 })
+                    return [];
+
                 // Mirrors LineFragment's own documented fallback for a block-level box with no line
                 // boxes of its own: one LineFragment covering the border box, with a null Line.
                 return [new LineFragment(box.Bounds, null, new SliceGeometry(box.Bounds, box.Bounds, true, true))];
