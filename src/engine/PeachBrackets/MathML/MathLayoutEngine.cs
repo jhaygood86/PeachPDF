@@ -458,7 +458,9 @@ namespace PeachBrackets.MathML
 
             return new MathBox
             {
-                InlineSize = size.Width,
+                // The token reaches as far right as its ink does when the last glyph hangs past its advance (an italic f), so what is set beside it does not
+                // overlap it: the way Gecko sets a token (its bounding metrics, not its advance).
+                InlineSize = Math.Max(size.Width, TextInkRight(text, font, sizePt, metrics, size.Width) ?? 0),
                 Ascent = inkAscent,
                 Descent = inkDescent,
                 Children = [],
@@ -467,6 +469,45 @@ namespace PeachBrackets.MathML
                 Font = font,
                 PaintColor = token.PaintColor,
             };
+        }
+
+        /// <summary>
+        /// How far right the ink of <paramref name="text"/> reaches from its start, slant of a synthesized oblique included; null when the last glyph has no outline.
+        /// Only the last glyph is asked: the ink of an earlier one is covered by the glyphs after it, and a hang to the left is not widened for.
+        /// </summary>
+        static double? TextInkRight(string text, Font font, double sizePt, MathMetrics metrics, double advance)
+        {
+            if (font.FontUnitsPerEm <= 0 || text.Length == 0 || font.Typeface is not { } typeface)
+                return null;
+
+            var last = text.EnumerateRunes().Last();
+            if (!typeface.TryGetOutline((ushort)font.GetGlyphIndex(last), out var outline) || outline.IsEmpty)
+                return null;
+
+            var scale = sizePt / font.FontUnitsPerEm * metrics.PixelsPerPoint;
+            // The slant the canvases draw a faked italic with: the declared oblique angle's, else their default.
+            var sinus = (font.SyntheticStyle & PeachDrawing.Text.SyntheticStyle.Italic) != 0 ? font.ObliqueSkewSinus ?? TextMeasurement.ItalicSkewAngleSinus : 0;
+            var tan = sinus is > 0 and < 1 ? sinus / Math.Sqrt(1 - (sinus * sinus)) : 0;
+            var lastAdvance = font.GetGlyphAdvanceWidthDesignUnits(font.GetGlyphIndex(last)) * scale;
+            var start = advance - lastAdvance;
+
+            var right = double.MinValue;
+            foreach (var contour in outline.Contours)
+            {
+                void Include(double x, double y) => right = Math.Max(right, x + (Math.Max(0, y) * tan));
+                Include(contour.Start.X, contour.Start.Y);
+                foreach (var segment in contour.Segments)
+                {
+                    Include(segment.End.X, segment.End.Y);
+                    if (segment.IsCubic)
+                    {
+                        Include(segment.Control1.X, segment.Control1.Y);
+                        Include(segment.Control2.X, segment.Control2.Y);
+                    }
+                }
+            }
+
+            return right == double.MinValue ? null : start + (right * scale);
         }
 
         /// <summary>
@@ -510,7 +551,7 @@ namespace PeachBrackets.MathML
         {
             var sizePt = EffectiveSizePt(token, metrics);
             var children = new List<MathPositionedBox>();
-            double x = 0, ascent = 0, descent = 0;
+            double x = 0, ascent = 0, descent = 0, inkRight = 0;
             var anyInk = false;
             foreach (var (runText, runFont) in runs)
             {
@@ -527,6 +568,7 @@ namespace PeachBrackets.MathML
                     Font = runFont,
                     PaintColor = token.PaintColor,
                 }, x, 0));
+                inkRight = Math.Max(inkRight, x + (TextInkRight(runText, runFont, sizePt, metrics, width) ?? 0));
                 x += width;
                 ascent = anyInk ? Math.Max(ascent, runAscent) : runAscent;
                 descent = anyInk ? Math.Max(descent, runDescent) : runDescent;
@@ -535,7 +577,7 @@ namespace PeachBrackets.MathML
 
             return new MathBox
             {
-                InlineSize = x,
+                InlineSize = Math.Max(x, inkRight),
                 Ascent = ascent,
                 Descent = descent,
                 Children = children,
@@ -996,7 +1038,8 @@ namespace PeachBrackets.MathML
                 }
             }
 
-            return ascent == double.MinValue ? null : (Math.Max(0, ascent), Math.Max(0, descent));
+            // The ascent is taken up to a whole pixel, so the ink never starts above the box it is set in whichever way the text is snapped when it is drawn.
+            return ascent == double.MinValue ? null : (Math.Ceiling(Math.Max(0, ascent)), Math.Max(0, descent));
         }
 
         /// <summary>How far one glyph's ink reaches above and below its baseline, in the units the font is scaled to by <paramref name="scale"/>; null when it has no outline.</summary>
