@@ -609,7 +609,7 @@ namespace PeachBrackets.Html.Parse
         // Returns true when the token is to be processed again, which it is after the element that stood in its way has been closed.
         private static bool StartTagInCurrentMode(ParserState state, StartTag tag)
         {
-            if (state.Current.IsWithinForeignContent)
+            if (state.Current.IsWithinForeignContent && !CssBox.IsHtmlIntegrationPoint(state.Current))
                 return ForeignStartTag(state, tag);
 
             if (state.TemplateModes.Count == 0 && state.Phase != DocumentPhase.InBody)

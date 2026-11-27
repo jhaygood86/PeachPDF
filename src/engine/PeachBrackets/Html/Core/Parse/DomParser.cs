@@ -5423,7 +5423,7 @@ namespace PeachBrackets.Html.Parse
             // own. Descending into one of those hoisted its first block-level child out of the box
             // altogether: an `inline-flex` holding two <div> items kept only the second, drew the first
             // above its own top edge and reported the height of what was left (issue #462).
-            if (box is CssBoxImage or CssBoxSvg || IsAtomicInlineLevel(box) && !inspectInlineBlockFormattingContext)
+            if (box is CssBoxImage or CssBoxSvg or CssBoxMath || IsAtomicInlineLevel(box) && !inspectInlineBlockFormattingContext)
             {
                 return true;
             }

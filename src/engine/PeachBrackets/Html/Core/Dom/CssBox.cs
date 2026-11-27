@@ -161,7 +161,7 @@ namespace PeachBrackets.Html.Dom
             // see DomParser.CascadeApplyStyles), so this is a snapshot, not a re-derivable query. `this
             // is CssBoxSvg or CssBoxMath` is safe in a base constructor - the object's runtime type is
             // already fixed by the time a derived constructor reaches this base call.
-            IsWithinForeignContent = parentBox is { IsWithinForeignContent: true } && parentBox.HtmlTag?.Name != "foreignObject"
+            IsWithinForeignContent = parentBox is { IsWithinForeignContent: true } && parentBox.HtmlTag?.Name != "foreignObject" && !IsHtmlIntegrationPoint(parentBox)
                 || this is CssBoxSvg or CssBoxMath;
 
             Id = ++IdCounterBox.Value;
@@ -175,6 +175,15 @@ namespace PeachBrackets.Html.Dom
         /// <see cref="ICssDomNode.GetAttribute"/> otherwise apply. See issue #1384.
         /// </summary>
         internal bool IsWithinForeignContent { get; private set; }
+
+        /// <summary>
+        /// Whether <paramref name="box"/> is a MathML <c>annotation-xml</c> whose <c>encoding</c> says its content is HTML (<c>text/html</c> or <c>application/xhtml+xml</c>, ASCII case-insensitively): an HTML
+        /// integration point, whose children are HTML elements and are parsed by the rules for HTML, not those for foreign content.
+        /// </summary>
+        internal static bool IsHtmlIntegrationPoint(CssBox box) =>
+            box is { IsWithinForeignContent: true, HtmlTag: { Name: "annotation-xml" } tag }
+            && tag.TryGetAttribute("encoding")?.Trim() is { } encoding
+            && (string.Equals(encoding, "text/html", StringComparison.OrdinalIgnoreCase) || string.Equals(encoding, "application/xhtml+xml", StringComparison.OrdinalIgnoreCase));
 
         /// <summary>Makes this box foreign content as <paramref name="source"/> is: a copy of an element is the same kind of element, wherever it is put.</summary>
         internal void TakeForeignStatusOf(CssBox source) => IsWithinForeignContent = source.IsWithinForeignContent;
