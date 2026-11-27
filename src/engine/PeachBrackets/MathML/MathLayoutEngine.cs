@@ -647,7 +647,7 @@ namespace PeachBrackets.MathML
                 Children = [],
                 PaintKind = MathPaintKind.Glyphs,
                 Font = font,
-                Glyphs = PositionStretchedGlyphs(chosen, halfGlyph - center, scale),
+                Glyphs = PositionStretchedGlyphs(chosen, halfGlyph - center, scale, font, center),
                 PaintColor = token.PaintColor,
             };
         }
@@ -677,9 +677,13 @@ namespace PeachBrackets.MathML
                 return null;
 
             var scale = sizePt / font.FontUnitsPerEm * metrics.PixelsPerPoint;
-            var halfGlyph = variant.AdvanceMeasurement * scale / 2;
             var axis = metrics.AxisHeight(sizePt);
             var width = font.GetGlyphAdvanceWidthDesignUnits(variant.GlyphId);
+
+            // The glyph's ink is what is centered on the axis, so it is drawn lower or higher than its own baseline by how far its center is from the axis.
+            var ink = InkExtent(font, variant.GlyphId, scale);
+            var halfGlyph = ink is { } extent ? (extent.Ascent + extent.Descent) / 2 : variant.AdvanceMeasurement * scale / 2;
+            var drop = ink is { } e ? ((e.Ascent - e.Descent) / 2) - axis : 0;
 
             return new MathBox
             {
@@ -689,7 +693,7 @@ namespace PeachBrackets.MathML
                 Children = [],
                 PaintKind = MathPaintKind.Glyphs,
                 Font = font,
-                Glyphs = [new MathPositionedGlyph(variant.GlyphId, 0, 0)],
+                Glyphs = [new MathPositionedGlyph(variant.GlyphId, 0, drop)],
                 PaintColor = token.PaintColor,
             };
         }
@@ -703,10 +707,19 @@ namespace PeachBrackets.MathML
         /// individually meaningful baseline), so its parts - shaped bottom-to-top, each carrying its own
         /// offset along the growth axis from the assembly's own bottom (OpenType MATH's "GlyphAssembly"
         /// part order, MathML Core §5.3.2) - are placed explicitly from the box's bottom upward.</summary>
-        static IReadOnlyList<MathPositionedGlyph> PositionStretchedGlyphs(StretchedGlyphResult chosen, double descent, double scale) =>
-            chosen.IsAssembly
-                ? chosen.Parts.Select(p => new MathPositionedGlyph(p.GlyphId, 0, descent - p.OffsetDesignUnits * scale)).ToArray()
-                : [new MathPositionedGlyph(chosen.Parts[0].GlyphId, 0, 0)];
+        static IReadOnlyList<MathPositionedGlyph> PositionStretchedGlyphs(StretchedGlyphResult chosen, double descent, double scale, Font? font = null, double center = 0)
+        {
+            // With the font, the glyphs are painted where their ink is (the box is the ink's bounding box, as in the other engines), not where their baselines put them:
+            // an assembly stands on the ink of its lowest part, and a single glyph has the center of its ink at the center of the box.
+            if (chosen.IsAssembly)
+            {
+                var lift = font is not null && InkExtent(font, chosen.Parts[0].GlyphId, scale) is { } bottomInk ? bottomInk.Descent : 0;
+                return chosen.Parts.Select(p => new MathPositionedGlyph(p.GlyphId, 0, descent - lift - p.OffsetDesignUnits * scale)).ToArray();
+            }
+
+            var drop = font is not null && InkExtent(font, chosen.Parts[0].GlyphId, scale) is { } ink ? ((ink.Ascent - ink.Descent) / 2) - center : 0;
+            return [new MathPositionedGlyph(chosen.Parts[0].GlyphId, 0, drop)];
+        }
 
         /// <summary>The result of MathML Core's §5.3.2 "shape a stretchy glyph" algorithm for one glyph:
         /// either a single pre-sized <c>MathVariants</c> glyph (<see cref="IsAssembly"/> false, exactly
