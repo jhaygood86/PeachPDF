@@ -35,6 +35,7 @@ namespace PeachBrackets.MathML
         /// <param name="y">where the box's baseline is</param>
         /// <param name="isOtherElement">whether a layout box belongs to an element painted on its own</param>
         /// <param name="checkStart">whether <paramref name="start"/> itself may belong to another element (the formula's root box can be the very box of its only child)</param>
+        /// <param name="snapRules">whether the origin of each line of text and the edges of each rule are put on whole pixels, as the boxes' are</param>
         public static void RenderOwned(Canvas g, MathBox start, double x, double y, System.Func<MathBox, bool> isOtherElement, bool checkStart = false, bool snapRules = false) =>
             RenderBox(g, start, x, y, isOtherElement, isStart: !checkStart, snapRules: snapRules);
 
