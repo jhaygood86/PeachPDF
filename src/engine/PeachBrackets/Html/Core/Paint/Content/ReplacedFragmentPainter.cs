@@ -42,8 +42,11 @@ namespace PeachBrackets.Html.Paint.Content
             // A replaced element is monolithic (css-break-3 §2 - see MonolithicContent.IsReplaced, which
             // layout decides this from): it is never split, so it always paints its whole box with both of
             // its edges.
-            FragmentPainter.PaintBackground(g, box, BoxDecorationGeometry.Unbroken(rect));
-            BordersDrawHandler.DrawBoxBorders(g, box, rect, hasLeftEdge: true, hasRightEdge: true);
+            // With the pixel snapping on, the edges of the background and border land on whole pixels, as the edges of any other box do, so a box laid over another
+            // (a formula with a background on a block with one) does not show its neighbor through the anti-aliased edge.
+            var decorationRect = box.HtmlContainer is { SnapBoxDecorationsToCssPixels: true } ? DecorationPixelSnapping.Snap(g, rect) : rect;
+            FragmentPainter.PaintBackground(g, box, BoxDecorationGeometry.Unbroken(decorationRect));
+            BordersDrawHandler.DrawBoxBorders(g, box, decorationRect, hasLeftEdge: true, hasRightEdge: true);
 
             // A backdrop repaint stops here: what is behind this element's content includes its background and borders, not the content.
             if (!painter.StopsBeforeContent(fragment))
