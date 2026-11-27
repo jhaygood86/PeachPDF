@@ -156,4 +156,37 @@ public class ScreenInputTests
 
         Assert.Contains(document.GetAccessibilityTree().Nodes, n => n.Text.Contains("after") || n.Name.Contains("after"));
     }
+
+    [Fact]
+    public async Task TestRendered_ReachesTheRootElement_OfAnXmlDocument_AndTheElementsItAddsAreInIt()
+    {
+        var context = await TestDocument.NewContextAsync();
+        var options = new HtmlDocumentOptions
+        {
+            MediaType = MediaType.Screen,
+            PageWidthPoints = 400,
+            Syntax = DocumentSyntax.Xml,
+            ScriptHost = new JintScriptHost(new JintScriptOptions { KeepAliveForInput = true }),
+            MeasuringCanvasFactory = () => context.CreateCanvas(1, 1),
+        };
+        using var document = await HtmlDocument.LoadAsync("""
+            <html xmlns="http://www.w3.org/1999/xhtml"><head><script>
+            document.documentElement.addEventListener('TestRendered', function () {
+              document.getElementById('a').appendChild(document.createTextNode('filled'));
+              var b = document.createElementNS('http://www.w3.org/1999/xhtml', 'b');
+              b.appendChild(document.createTextNode('added'));
+              document.getElementById('host').appendChild(b);
+            });
+            </script></head><body><p id="a"></p><div id="host"></div></body></html>
+            """, context, options);
+        using var canvas = context.CreateCanvas(1, 1);
+        await document.LayoutAsync(canvas);
+
+        var result = await document.DispatchScriptInputAsync(null, new ScriptInput("TestRendered"), canvas);
+
+        Assert.True(result.DocumentChanged);
+        var texts = document.GetAccessibilityTree().Nodes.Select(n => n.Text + n.Name).ToList();
+        Assert.Contains(texts, t => t.Contains("filled"));
+        Assert.Contains(texts, t => t.Contains("added"));
+    }
 }

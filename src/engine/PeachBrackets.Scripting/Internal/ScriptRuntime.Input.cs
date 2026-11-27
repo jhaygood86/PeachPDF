@@ -30,9 +30,10 @@ internal sealed partial class ScriptRuntime
     /// <returns>false when a script cancelled the event</returns>
     public bool DispatchInput(ScriptNode? target, ScriptInput input)
     {
-        // The reftest harness's "the page has been rendered" signal, sent to the window: a test that changes the page after its first rendering listens for it.
+        // The reftest harness's "the page has been rendered" signal, sent to the root element and bubbling up to the window: a test that changes the page after its first
+        // rendering listens for it on either.
         if (input.Type == "TestRendered")
-            return DispatchEvent(Window, CreateEvent("TestRendered", bubbles: false, cancelable: false));
+            return DispatchEvent(Wrap(Document.DocumentElement ?? Document.Root), CreateEvent("TestRendered", bubbles: true, cancelable: false));
 
         var node = target ?? Document.Root;
         var allowed = DispatchEvent(Wrap(node), MakeInputEvent(input));
