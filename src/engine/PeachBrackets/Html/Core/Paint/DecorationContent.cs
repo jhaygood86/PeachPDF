@@ -284,14 +284,15 @@ namespace PeachBrackets.Html.Paint
 
             // A replaced element that is not inline - an <svg> or <img> blockified as a flex or grid item - is no atomic inline, but it
             // has no inline content for the decoration to land on either, and its own rectangle is not a line of text (§2.4).
-            if (MonolithicContent.IsReplaced(fragment.Box)) return;
-
+            // An inline one is atomic, and is left out of the line like any other atomic inline.
             if (DomUtils.IsAtomicInline(fragment.Box))
             {
                 // text-decoration-skip: none draws the line through an atomic inline too.
                 if ((_skip & DecorationSkips.Objects) != 0) RecordExclusions(fragment);
                 return;
             }
+
+            if (MonolithicContent.IsReplaced(fragment.Box)) return;
 
             var hosted = false;
 
