@@ -709,12 +709,15 @@ namespace PeachBrackets.MathML
         /// part order, MathML Core §5.3.2) - are placed explicitly from the box's bottom upward.</summary>
         static IReadOnlyList<MathPositionedGlyph> PositionStretchedGlyphs(StretchedGlyphResult chosen, double descent, double scale, Font? font = null, double center = 0)
         {
-            // With the font, the glyphs are painted where their ink is (the box is the ink's bounding box, as in the other engines), not where their baselines put them:
-            // an assembly stands on the ink of its lowest part, and a single glyph has the center of its ink at the center of the box.
+            // With the font, the glyphs are painted where their ink is, not where their baselines put them: each part of an assembly stands, by the bottom of its ink,
+            // at its offset from the bottom of the assembly (which is the bounding box of the shape), and a single glyph has the center of its ink at the center of the box.
             if (chosen.IsAssembly)
             {
-                var lift = font is not null && InkExtent(font, chosen.Parts[0].GlyphId, scale) is { } bottomInk ? bottomInk.Descent : 0;
-                return chosen.Parts.Select(p => new MathPositionedGlyph(p.GlyphId, 0, descent - lift - p.OffsetDesignUnits * scale)).ToArray();
+                return chosen.Parts.Select(p =>
+                {
+                    var lift = font is not null && InkExtent(font, p.GlyphId, scale) is { } partInk ? partInk.Descent : 0;
+                    return new MathPositionedGlyph(p.GlyphId, 0, descent - lift - p.OffsetDesignUnits * scale);
+                }).ToArray();
             }
 
             var drop = font is not null && InkExtent(font, chosen.Parts[0].GlyphId, scale) is { } ink ? ((ink.Ascent - ink.Descent) / 2) - center : 0;
