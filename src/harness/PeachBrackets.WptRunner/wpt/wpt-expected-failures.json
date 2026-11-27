@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "tests": {
     "css/css-text/text-transform/text-transform-upperlower-016.html": "The reference expects the simple uppercase mapping of the Greek Extended letters (U+1F80 gives U+1F88), but css-text-3 section 2.1.1 requires the full case mappings (U+1F80 gives U+1F08 U+0399), which the German sharp s tests need too.",
-    "mathml/presentation-markup/scripts/stretchy-munderover-1e.html": "The test sets lspace=\"0em\" and rspace=\"0em\" on the core operator of the munderover, which MathML Core 3.2.4.2 says an embellished operator reads from its core operator, but the reference (stretchy-munderover-1-ref.html) has the default operator spacing, so the two sit about 7px apart (the page has no spacing, the reference has the dictionary's 0.2778em). Chrome 156 renders the same 7px difference.",
-    "mathml/presentation-markup/scripts/stretchy-munderover-2g.html": "The same as stretchy-munderover-1e.html: lspace=\"0em\" and rspace=\"0em\" on the core operator remove the spacing, but stretchy-munderover-2-ref.html has the default spacing around the munderover, so the two differ by about 7px. Chrome 156 renders the same difference."
+    "mathml/relations/html5-tree/href-click-001.html": "No engine passes it: wpt.fyi on 2026-11-27 (master/stable runs of Chrome 158, Edge 158, Firefox 161, Safari 27.2) has it failing in all four. It dispatches a synthetic click on an <a href> inside a formula and expects the page to scroll to the target, which no browser's headless run does.",
+    "mathml/relations/html5-tree/href-click-002.html": "No engine passes it: wpt.fyi on 2026-11-27 (master/stable runs of Chrome 158, Edge 158, Firefox 161, Safari 27.2) has it failing in all four. It dispatches a synthetic click on an <a href> inside a formula and expects the page to scroll to the target, which no browser's headless run does."
   }
 }
