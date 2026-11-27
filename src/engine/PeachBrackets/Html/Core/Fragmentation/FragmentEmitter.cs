@@ -3032,7 +3032,7 @@ namespace PeachBrackets.Html.Fragmentation
             var lines = LinesOf(draft, bounds);
             var (overflowClip, overflowClipCurve, overflowClipBasis) = ClipOf(draft);
 
-            return new BoxFragment(
+            var made = new BoxFragment(
                 RectOf(draft),
                 draft.Box,
                 draft.Slot.Index,
@@ -3050,6 +3050,12 @@ namespace PeachBrackets.Html.Fragmentation
                 overflowClip,
                 overflowClipCurve,
                 overflowClipBasis);
+
+            // The elements of a formula are fragments of the formula's, nested as the elements are.
+            if (draft.Box is CssBoxMath math && draft.Words.Length > 0 && FormulaFragments.Build(math, made, draft.Words[0].Rect) is { Count: > 0 } elements)
+                made = made with { Children = elements };
+
+            return made;
         }
 
         /// <summary>
@@ -3629,6 +3635,12 @@ namespace PeachBrackets.Html.Fragmentation
                         // rectangle exactly as before this box gained line-based membership.
                         claims = ClaimsWord(Displaced(shiftedRect, shift), slot.Index, region, isFixed);
                     }
+
+                    // A formula holding only elements out of its flow has no size, and a rectangle of none overlaps no band: the point it sits at decides, so that the
+                    // elements drawn where their offsets put them have a fragment to hang from.
+                    if (!claims && !isFixed && capture is null && box is CssBoxMath { HasOutOfFlowElements: true }
+                        && shiftedRect.Height <= BandOverlapEpsilon && shiftedRect.Top + shift >= region.Top - BandOverlapEpsilon && shiftedRect.Top + shift < region.Bottom)
+                        claims = true;
 
                     // Asked only of a word nothing has claimed: it is a pure query, and `|=` ran it for every word of every captured
                     // box - its row scan copies a list of these (large) records per holder, which was a fifth of a multi-column
@@ -4657,7 +4669,9 @@ namespace PeachBrackets.Html.Fragmentation
         /// </summary>
         private static bool IsPrintableContentIn(CssBox box, BoxGeometrySnapshot? snapshot, bool isFixed, Slot slot)
         {
-            if (isFixed || !DomUtils.HasOwnPrintableContent(box)) return false;
+            if (isFixed) return false;
+            if (box is CssBoxMath { HasOutOfFlowElements: true }) return true;
+            if (!DomUtils.HasOwnPrintableContent(box)) return false;
 
             // A box's own Location/ActualBottom only reflect true page-relative geometry for
             // block-level boxes - an inline box's real per-line position lives entirely in its

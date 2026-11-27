@@ -795,6 +795,14 @@ namespace PeachBrackets.Html.Paint
         /// When tagging is disabled this adds one null check and otherwise behaves exactly as calling
         /// <see cref="PaintContent"/> directly would.
         /// </summary>
+        /// <summary>Lets a fragment and everything under it be painted again: the elements of a formula are painted in two sweeps, which the painter's once-only guard would otherwise stop.</summary>
+        internal void ForgetPainted(BoxFragment fragment)
+        {
+            _painted.Remove(fragment);
+            foreach (var child in fragment.Children)
+                ForgetPainted(child);
+        }
+
         private void PaintTagged(Canvas g, BoxFragment fragment)
         {
             // Mirrors PaintBoxContent's own early-out: skip classification/tagging entirely for a
@@ -1026,7 +1034,7 @@ namespace PeachBrackets.Html.Paint
             var collectsOutline = box.OutlineStyle.Value is not (OutlineStyle.None or OutlineStyle.Hidden);
 
             // A text-only pass paints no shadows, backgrounds, borders or outlines.
-            for (var i = 0; !_textOnly && i < lines.Count; i++)
+            for (var i = 0; !_textOnly && FormulaPhase != FormulaPhase.Content && i < lines.Count; i++)
             {
                 var actualRect = lines[i].Rect;
 

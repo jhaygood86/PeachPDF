@@ -849,6 +849,9 @@ namespace PeachBrackets.Html.Dom
         /// <summary>Whether a <c>font-size</c> declaration (a rule, a <c>style</c> attribute or a presentational hint) was applied to this very box, as opposed to the size being inherited.</summary>
         internal bool FontSizeDeclared { get; set; }
 
+        /// <summary>The formula this box is an element of, when it is one the formula laid out and gave a rectangle (so it is painted as a fragment of its own); null for every other box.</summary>
+        internal CssBoxMath? FormulaOwner { get; set; }
+
         /// <summary>
         /// <c>line-height</c>'s hook, run by <c>RegistryEmitter.BuildHtmlAssignment</c> against the raw authored text
         /// (the <c>html.valueComputation</c> "line-height" case). It only notes the declaration: the value cannot be made

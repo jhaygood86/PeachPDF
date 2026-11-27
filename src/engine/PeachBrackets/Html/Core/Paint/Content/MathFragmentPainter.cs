@@ -1,14 +1,14 @@
-using System;
 using PeachDrawing.Core;
 using PeachBrackets.Html.Dom;
-using PeachBrackets.Html.Handlers;
+using PeachBrackets.Html.Fragments;
 using PeachBrackets.MathML;
 
 namespace PeachBrackets.Html.Paint.Content
 {
     /// <summary>
     /// Paints an inline <c>&lt;math&gt;</c> - its presentation tree, laid out once during measurement,
-    /// rendered as real vector PDF content (never rasterized).
+    /// rendered as real vector PDF content (never rasterized). What the formula draws itself is painted here; each element of it is a fragment of its own
+    /// (<see cref="FormulaFragments"/>) and is painted, with its own background, border, effects and content, by <see cref="MathElementFragmentPainter"/>.
     /// </summary>
     internal sealed class MathFragmentPainter : ReplacedFragmentPainter
     {
@@ -16,28 +16,73 @@ namespace PeachBrackets.Html.Paint.Content
 
         protected override void DrawContent(Canvas g, CssBox box, Rect rect)
         {
+            // The formula without its elements' fragments (a box that was not emitted with them): everything is drawn here.
+            if (((CssBoxMath)box).Layout is { } mathBox)
+                MathRenderer.RenderInto(g, mathBox, rect);
+        }
+
+        protected override void DrawContent(FragmentPainter painter, Canvas g, BoxFragment fragment, CssBox box, Rect rect)
+        {
             var math = (CssBoxMath)box;
-
-            // Each element the formula laid out has the box of its own: its background and border are painted at the place it was given, under the text.
-            foreach (var (element, relative) in math.ElementRectsInPaintOrder())
+            if (fragment.Children.Count == 0)
             {
-                if (element.Visibility.Value != PeachBrackets.Css.Visibility.Visible)
-                    continue;
-
-                // Like any box a browser paints, an element's background and border sit on whole device pixels, so neighbors meet without a seam.
-                // On a screen a device pixel is a CSS pixel divided by the magnification the host put on the canvas (a high-density display, a zoom); on a page it is a CSS pixel.
-                var magnification = g.TransformScale.X is > 0 and var scale ? scale : 1.0;
-                var pixel = 0.75 * (box.HtmlContainer?.RenderContext?.LayoutUnitsPerPoint ?? 1.0) / magnification;
-                double Snap(double value) => Math.Round(value / pixel, MidpointRounding.AwayFromZero) * pixel;
-                var left = Snap(rect.X + relative.X);
-                var top = Snap(rect.Y + relative.Y);
-                var elementRect = new Rect(left, top, Snap(rect.X + relative.X + relative.Width) - left, Snap(rect.Y + relative.Y + relative.Height) - top);
-                FragmentPainter.PaintBackground(g, element, BoxDecorationGeometry.Unbroken(elementRect));
-                BordersDrawHandler.DrawBoxBorders(g, element, elementRect, hasLeftEdge: true, hasRightEdge: true);
+                DrawContent(g, box, rect);
+                return;
             }
 
-            if (math.Layout is { } mathBox)
-                MathRenderer.RenderInto(g, mathBox, rect);
+            // The elements are painted in two sweeps, as inline content is: the decoration of every one of them (each under its own transform, clip and opacity), then
+            // what each draws, so the content of an element is over the backgrounds of all of them, whatever order they are in.
+            var before = painter.FormulaPhase;
+            try
+            {
+                painter.FormulaPhase = FormulaPhase.Decoration;
+                foreach (var child in fragment.Children)
+                    painter.PaintFragment(g, child);
+
+                // What the formula itself draws; each element draws the rest, in its own fragment.
+                if (math.Layout is { } mathBox)
+                    MathRenderer.RenderOwned(g, mathBox, rect.X, rect.Y + mathBox.Ascent, other => other.Node?.Origin is { } origin && math.HasElementRect(origin), checkStart: true);
+
+                painter.FormulaPhase = FormulaPhase.Content;
+                foreach (var child in fragment.Children)
+                {
+                    painter.ForgetPainted(child);
+                    painter.PaintFragment(g, child);
+                }
+            }
+            finally
+            {
+                painter.FormulaPhase = before;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Paints one element of a formula, which has a fragment of its own: its decoration (background, border, shadows), its children, then what the formula's
+    /// layout draws for it (its text, a fraction bar, a stretchy glyph). The painter has already applied the element's transform, clip, filter and opacity.
+    /// </summary>
+    internal sealed class MathElementFragmentPainter : IFragmentContentPainter
+    {
+        public void Paint(FragmentPainter painter, Canvas g, BoxFragment fragment)
+        {
+            var element = fragment.Box;
+            var math = element.FormulaOwner!;
+
+            // The decoration sweep paints no content: that is left to the content sweep, in which the generic paint draws no decoration, so what the element draws
+            // itself comes first and its children after it, as the formula's own layout paints a box before what is in it.
+            var phase = painter.FormulaPhase;
+            if (phase == FormulaPhase.Both)
+                painter.PaintBoxContent(g, fragment);
+
+            if (phase != FormulaPhase.Decoration && element.Visibility.Value == PeachBrackets.Css.Visibility.Visible && math.TryGetElementContent(element, out var content) && !content.Invisible)
+            {
+                var x = fragment.WholeBoxRect.X + content.AnchorX;
+                var y = fragment.WholeBoxRect.Y + content.AnchorY;
+                MathRenderer.RenderOwned(g, content.Box, x, y, other => other.Node?.Origin is { } origin && !ReferenceEquals(origin, element) && math.HasElementRect(origin));
+            }
+
+            if (phase != FormulaPhase.Both)
+                painter.PaintBoxContent(g, fragment);
         }
     }
 }

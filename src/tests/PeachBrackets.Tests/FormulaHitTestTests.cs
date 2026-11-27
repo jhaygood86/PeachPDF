@@ -90,4 +90,15 @@ public class FormulaHitTestTests
         var (x, y) = Center(document, "y");
         Assert.True(link.Bounds.Contains(x, y), "the link covers what it holds");
     }
+
+    [Fact]
+    public async Task AnAbsolutelyPositionedElement_IsAFragmentWhereItsOffsetsPutIt()
+    {
+        var (_, document) = await TestDocument.LoadAsync(TestDocument.Wrap("<p style='margin:0'><math><mspace id='m' width='80px' height='60px' style='position: absolute; top: 120px; left: 40px; background: green'/></math></p>"));
+
+        var bounds = document.GetElementBounds("m")!.Value;
+
+        Assert.True(bounds.Y > 80, $"placed by top: {bounds}");
+        Assert.Equal("m", document.GetElementAt(0, bounds.X + 5, bounds.Y + 5)?.Id);
+    }
 }

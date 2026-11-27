@@ -125,6 +125,9 @@ namespace PeachBrackets.Html.Paint
             return geometry with { DecorationRect = rect, ClipRect = rect };
         }
 
+        /// <summary><paramref name="value"/> rounded to the nearest whole CSS pixel, for a caller that has no canvas yet (<paramref name="pixel"/> is a CSS pixel in layout units).</summary>
+        internal static double SnapToPixel(double value, double pixel) => pixel <= 0 ? value : SnapEdge(value, pixel);
+
         /// <summary><paramref name="value"/> rounded to the nearest whole CSS pixel, as an edge of a box is; unchanged under a transform.</summary>
         internal static double SnapCoordinate(Canvas g, double value)
         {

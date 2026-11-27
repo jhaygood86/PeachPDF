@@ -21,6 +21,9 @@ namespace PeachBrackets.Html.Paint
         /// </summary>
         private bool _textOnly;
 
+        /// <summary>Which part of a formula's elements is being painted: the elements are painted in two sweeps, every decoration and then every content, as inline content is.</summary>
+        internal FormulaPhase FormulaPhase { get; set; }
+
         /// <summary>True while a subtree is painted into a bitmap: its structure elements are created by the text pass instead.</summary>
         private bool _taggingSuppressed;
 

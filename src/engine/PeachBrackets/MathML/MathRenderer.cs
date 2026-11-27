@@ -25,8 +25,24 @@ namespace PeachBrackets.MathML
             RenderBox(g, root, destination.X, destination.Y + root.Ascent);
         }
 
-        static void RenderBox(Canvas g, MathBox box, double x, double y)
+        /// <summary>
+        /// Paints what <paramref name="start"/> and what is under it draws, leaving out the parts that are another element's: an element of the formula that is
+        /// painted as a fragment of its own draws its own content there, under its own transform, clip and opacity.
+        /// </summary>
+        /// <param name="g">the canvas to paint on</param>
+        /// <param name="start">the layout box that stands for the element being painted (the root for the formula itself)</param>
+        /// <param name="x">where the box's left edge is</param>
+        /// <param name="y">where the box's baseline is</param>
+        /// <param name="isOtherElement">whether a layout box belongs to an element painted on its own</param>
+        /// <param name="checkStart">whether <paramref name="start"/> itself may belong to another element (the formula's root box can be the very box of its only child)</param>
+        public static void RenderOwned(Canvas g, MathBox start, double x, double y, System.Func<MathBox, bool> isOtherElement, bool checkStart = false) =>
+            RenderBox(g, start, x, y, isOtherElement, isStart: !checkStart);
+
+        static void RenderBox(Canvas g, MathBox box, double x, double y, System.Func<MathBox, bool>? isOtherElement = null, bool isStart = false)
         {
+            if (!isStart && isOtherElement?.Invoke(box) == true)
+                return;
+
             if (box.Invisible)
                 return;
 
@@ -50,7 +66,7 @@ namespace PeachBrackets.MathML
             }
 
             foreach (var child in box.Children)
-                RenderBox(g, child.Box, x + child.X, y + child.Y);
+                RenderBox(g, child.Box, x + child.X, y + child.Y, isOtherElement);
         }
     }
 }

@@ -39,7 +39,7 @@ namespace PeachBrackets.MathML
         public string GetTextContent() => _box.ForeignText ?? TextOf(_box);
 
         private static string TextOf(CssBox box) =>
-            string.Concat(box.Boxes.Where(b => b.HtmlTag is null || (b.DerivedStyle.ActualDisplay != Keywords.None && !b.IsOutOfFlow))
+            string.Concat(box.Boxes.Where(b => b.HtmlTag is null || (!b.IsBrElement && b.DerivedStyle.ActualDisplay != Keywords.None && !b.IsOutOfFlow))
                 .Select(b => b.Boxes.Count > 0 ? TextOf(b) : b.Text ?? string.Empty));
 
         public PaintColor PaintColor => _box.ActualColor;

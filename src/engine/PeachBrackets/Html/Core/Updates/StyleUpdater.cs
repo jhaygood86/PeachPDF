@@ -316,10 +316,6 @@ namespace PeachBrackets.Html.Updates
                 }
             }
 
-            // A formula's elements are not boxes of the tree but have rectangles of their own: the innermost one under the point (the last of those that contain it, parents come first) is hit.
-            if (fragment.Box is CssBoxMath math && fragment.Words.Count > 0 && FormulaHitTest.Find(math, fragment.Words[0].Rect, r => Contains(Shifted(r, container.View.DisplacementOf(fragment.Box)), x, y, frame)) is { } inFormula)
-                return inFormula;
-
             // pointer-events: none lets the point through to whatever is beneath (its children, tried above, still receive it).
             if (fragment.Box.PointerEvents.Value == Css.PointerEvents.None || fragment.Box.IsInert || !Covers(fragment, container.View.DisplacementOf(fragment.Box), x, y, frame))
                 return null;

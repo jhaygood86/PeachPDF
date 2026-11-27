@@ -106,5 +106,18 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Paint
             Assert.True(fill.op.Bounds.X >= math.MathWord.Left - 0.01 && fill.op.Bounds.Right <= math.MathWord.Left + math.MathWord.Width + 0.01);
             Assert.True(math.ElementRectsInPaintOrder().Count(r => r.Element.HtmlTag?.Name == "mo") == 1);
         }
+
+        [Fact]
+        public async Task ABoxedToken_IsDrawnOnce()
+        {
+            var html = Wrap("<math><mtext style=\"color: red\">Hello</mtext></math>");
+
+            var (_, container) = await LayoutHarness.LayoutAsync(html, configureRenderContext: RegisterMathFont);
+            var renderContext = new HtmlRenderContext();
+            var recording = new RecordingGraphics(renderContext);
+            FragmentPaintHarness.PaintPage(container, recording);
+
+            Assert.Single(recording.Log, op => op.Kind == PaintOpKind.DrawString && op.Text == "Hello");
+        }
     }
 }

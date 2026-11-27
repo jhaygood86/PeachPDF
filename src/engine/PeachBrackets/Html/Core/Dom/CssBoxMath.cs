@@ -284,6 +284,20 @@ namespace PeachBrackets.Html.Dom
             }
         }
 
+        /// <summary>What one element of the formula draws itself: the layout box that stands for it, where that box's own origin (its left edge on its baseline) is from the corner of the element's border box, and whether it is under a phantom.</summary>
+        internal readonly record struct ElementContent(MathBox Box, double AnchorX, double AnchorY, bool Invisible);
+
+        private readonly Dictionary<CssBox, ElementContent> _elementContent = new(ReferenceEqualityComparer.Instance as IEqualityComparer<CssBox>);
+
+        /// <summary>What <paramref name="element"/> draws itself, or false when it draws nothing of its own (it only wraps, or holds inline elements).</summary>
+        internal bool TryGetElementContent(CssBox element, out ElementContent content) => _elementContent.TryGetValue(element, out content);
+
+        /// <summary>Whether the formula gave <paramref name="element"/> a rectangle, so that it is painted as a fragment of its own.</summary>
+        internal bool HasElementRect(CssBox element) => _elementRects.ContainsKey(element);
+
+        /// <summary>Whether an element of the formula is out of its flow, so that it is drawn where its offsets put it whatever the formula's own size is.</summary>
+        internal bool HasOutOfFlowElements => _elementRects.Keys.Any(e => e.IsOutOfFlow);
+
         private List<CssBox> _elementBoxes = [];
         private readonly Dictionary<CssBox, (double X, double Y, double Width, double Height)> _elementRects = new(ReferenceEqualityComparer.Instance as IEqualityComparer<CssBox>);
 
@@ -291,8 +305,9 @@ namespace PeachBrackets.Html.Dom
         internal IReadOnlyList<CssBox> ElementBoxes => _elementBoxes;
 
         // Each element's rectangle in layout units (what a MathBox is measured in), relative to the formula's top left: the layout's boxes sit at offsets from the parent's origin on its baseline.
-        private void CollectElementRects(MathBox box, double x, double baselineY, double rootAscent)
+        private void CollectElementRects(MathBox box, double x, double baselineY, double rootAscent, bool invisible = false)
         {
+            invisible |= box.Invisible;
             if (box.Node is { } node && (node.Origin is not null || node.SharedOrigins is not null))
             {
                 // The element's own box is the border box: what the formula laid out around it, less the margin.
@@ -301,7 +316,13 @@ namespace PeachBrackets.Html.Dom
                     box.InlineSize - marginLeft - marginRight, box.Ascent + box.Descent - marginTop - marginBottom);
                 if (node.Origin is { } element && !ReferenceEquals(element, this))
                 {
-                    _elementRects.TryAdd(element, rect);
+                    if (_elementRects.TryAdd(element, rect))
+                    {
+                        // Where what the element draws itself (its text, its rules, its glyphs) is anchored, from the corner of its border box.
+                        _elementContent[element] = new ElementContent(box, x - rect.Item1, baselineY + rootAscent - rect.Item2, invisible);
+                        element.FormulaOwner = this;
+                    }
+
                     if (node is MathTokenNode)
                         {
                         // What the token's text takes is its content, which a box of its own (a width, a padding) may leave away from the start of the border box.
@@ -319,12 +340,15 @@ namespace PeachBrackets.Html.Dom
                 if (node.SharedOrigins is { } shared)
                 {
                     foreach (var other in shared)
-                        _elementRects.TryAdd(other, rect);
+                    {
+                        if (_elementRects.TryAdd(other, rect))
+                            other.FormulaOwner = this;
+                    }
                 }
             }
 
             foreach (var child in box.Children)
-                CollectElementRects(child.Box, x + child.X, baselineY + child.Y, rootAscent);
+                CollectElementRects(child.Box, x + child.X, baselineY + child.Y, rootAscent, invisible);
         }
 
         // The inline elements a token holds (an HTML span inside an mi) are set one after the other along the token's text: each takes the share of its width
@@ -342,7 +366,9 @@ namespace PeachBrackets.Html.Dom
                 {
                     var childX = x + width * offset / total;
                     var childWidth = width * length / total;
-                    _elementRects.TryAdd(child, (childX, y, childWidth, height));
+                    if (_elementRects.TryAdd(child, (childX, y, childWidth, height)))
+                        child.FormulaOwner = this;
+
                     PlaceInlineChildren(child, childX, y, childWidth, height);
                 }
 

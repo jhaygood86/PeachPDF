@@ -2005,7 +2005,7 @@ namespace PeachBrackets.Html
                 foreach (var (element, _) in math.ElementRectsInPaintOrder())
                 {
                     if (element.HtmlTag?.TryGetAttribute("id") is { } id && string.Equals(id, elementId, StringComparison.OrdinalIgnoreCase) && math.TryGetElementRect(element, out var rect))
-                        return rect;
+                        return CssBoxMath.PlaceOutOfFlow(element, rect);
                 }
             }
 
