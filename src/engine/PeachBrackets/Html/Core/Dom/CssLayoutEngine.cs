@@ -6853,6 +6853,9 @@ namespace PeachBrackets.Html.Dom
 
             if (HasBlockLevelDescendant(child) || (CountForcedLineBreaks(child) is > 0 and var forcedBreaks && FitsTheFragmentainer(child, forcedBreaks, blockTop))) return true;
 
+            // Content aligned within the box, or flowing right to left, is placed against the box's own edges, which the lines of its parent do not know.
+            if (child.Boxes.Count > 0 && (AlignsItsOwnLines(child) || child.Boxes.Any(static b => b is CssBoxMath))) return true;
+
             var available = PageAwareWidthBasis(child.ContainingBlock, blockTop);
 
             if (CssValueParser.IsValidLength(child.Width))
@@ -6876,6 +6879,11 @@ namespace PeachBrackets.Html.Dom
             // common `width` set to fit its label - is not pushed onto the atomic path by rounding.
             return await GetMaxContentWidth(g, child) > available + 0.01;
         }
+
+        /// <summary>Whether the inline content of <paramref name="box"/> is aligned within it (<c>text-align</c> other than start in a left-to-right box) or runs right to left, so its lines have to be the box's own.</summary>
+        private static bool AlignsItsOwnLines(CssBox box) =>
+            box.Direction.Value == DirectionMode.Rtl
+            || box.ActualTextAlignAll is HorizontalAlignment.Right or HorizontalAlignment.Center or HorizontalAlignment.Justify or HorizontalAlignment.End;
 
         /// <summary>
         /// How many forced line breaks (<c>&lt;br&gt;</c>, or a newline a <c>white-space</c> value preserves) <paramref name="box"/> holds in its own inline content. Any makes

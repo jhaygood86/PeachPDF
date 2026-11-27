@@ -4,7 +4,7 @@
   "floors": {
     "css-backgrounds": 425,
     "css-color": 231,
-    "css-flexbox": 590,
+    "css-flexbox": 592,
     "css-grid": 923,
     "css-lists": 56,
     "css-multicol": 154,
@@ -14,7 +14,7 @@
     "css-transforms": 540,
     "css-values": 93,
     "css2-floats": 222,
-    "css2-flow": 1853,
+    "css2-flow": 1854,
     "css2-generated": 239,
     "css2-positioning": 501,
     "css2-tables": 177,
