@@ -2462,6 +2462,10 @@ namespace PeachBrackets.Html.Dom
                     var rowColumnCount = b.Boxes.Sum(GetColSpan);
                     _columnCount = Math.Max(_columnCount, rowColumnCount);
                 }
+
+                // Without <col> elements the columns are those a cell starts in (see TableGrid.ComputeColumnPlacements): a colspan reaching past them adds none.
+                if (_columnPlacements is { Count: > 0 })
+                    _columnCount = _columnPlacementsColumnCount;
             }
 
             // Neither branch above can be narrower than every real cell's own rowspan-occupancy-aware
@@ -2552,7 +2556,7 @@ namespace PeachBrackets.Html.Dom
                         // splits the table evenly whatever padding either has.
                         if (!new CssLength(CellInlineSize(cell)).IsPercentage) len += CellInlineSizeExcludes(cell);
 
-                        var colspan = GetColSpan(cell);
+                        var colspan = ColSpanOf(cell);
                         len /= Convert.ToSingle(colspan);
 
                         for (var j = i; j < i + colspan; j++)
@@ -2637,7 +2641,7 @@ namespace PeachBrackets.Html.Dom
                     // A content-box cell's width is its content: the column is that plus the cell's own padding and border.
                     len += cell.ActualBoxSizeIncludedWidth;
 
-                    var colspan = GetColSpan(cell);
+                    var colspan = ColSpanOf(cell);
                     var col = GetCellRealColumnIndex(cell);
                     var share = len / colspan;
 
@@ -3414,7 +3418,7 @@ namespace PeachBrackets.Html.Dom
             {
                 foreach (var cell in row.Boxes)
                 {
-                    var colspan = GetColSpan(cell);
+                    var colspan = ColSpanOf(cell);
                     var col = GetCellRealColumnIndex(cell);
                     var affectColumn = col + colspan - 1;
 
@@ -5451,7 +5455,7 @@ namespace PeachBrackets.Html.Dom
                 {
                     if (cell is CssSpacingBox) continue;
 
-                    cells.Add((cell, GetCellRealColumnIndex(cell), Math.Max(1, GetColSpan(cell))));
+                    cells.Add((cell, GetCellRealColumnIndex(cell), Math.Max(1, ColSpanOf(cell))));
                 }
             }
 
@@ -5761,7 +5765,7 @@ namespace PeachBrackets.Html.Dom
                     if (cell is CssSpacingBox) continue;
 
                     var col = GetCellRealColumnIndex(cell);
-                    var span = GetColSpan(cell);
+                    var span = ColSpanOf(cell);
 
                     if (line == col) return cell.Location.X;
                     if (line == col + span) return cell.ActualRight;
@@ -7087,7 +7091,7 @@ namespace PeachBrackets.Html.Dom
                 if (columnIndex >= _columnWidths!.Length)
                     break;
 
-                var colSpan = GetColSpan(cell);
+                var colSpan = ColSpanOf(cell);
                 var width = GetCellWidth(columnIndex, cell);
                 // A column with `visibility: collapse` is removed from the table (CSS 2.1 §17.5.5): its cells take no room, and they
                 // paint nothing either. A cell does not inherit from its column, so without this the text of a cell that has been
@@ -7906,7 +7910,7 @@ namespace PeachBrackets.Html.Dom
         /// <returns></returns>
         private double GetCellWidth(int column, CssBox b)
         {
-            var colspanInt = GetColSpan(b);
+            var colspanInt = ColSpanOf(b);
             double colspan = Convert.ToSingle(colspanInt);
             double sum = 0f;
 
@@ -7926,6 +7930,13 @@ namespace PeachBrackets.Html.Dom
 
             return sum;
         }
+
+        /// <summary>
+        /// A cell's <c>colspan</c> as the table lays it out: the placement's, which stops at the last column a cell starts in (a colspan reaching past it adds no column, so no spacing and no width -
+        /// <see cref="TableGrid.ComputeColumnPlacements"/>), else the attribute's.
+        /// </summary>
+        private int ColSpanOf(CssBox cell) =>
+            _columnPlacements is not null && _columnPlacements.TryGetValue(cell, out var placement) ? placement.ColSpan : GetColSpan(cell);
 
         /// <summary>
         /// Gets the colspan of the specified box
@@ -8195,7 +8206,7 @@ namespace PeachBrackets.Html.Dom
                 {
                     var cell = row.Boxes[i];
                     var realCol = GetCellRealColumnIndex(cell);
-                    var colSpan = GetColSpan(cell);
+                    var colSpan = ColSpanOf(cell);
 
                     // A cell that lands entirely inside collapsed column(s) is itself invisible (CSS 2.1
                     // §17.6.1), so its content must not push those columns' width up before
@@ -8350,7 +8361,7 @@ namespace PeachBrackets.Html.Dom
 
                     var col = GetCellRealColumnIndex(cell);
                     col = explicitMaxWidths.Length > col ? col : explicitMaxWidths.Length - 1;
-                    var colSpan = GetColSpan(cell);
+                    var colSpan = ColSpanOf(cell);
                     var cellMaxWidth = CssValueParser.ParseLength(cellInlineMaxSize, availCellWidth, cell) / colSpan;
 
                     for (var j = 0; j < colSpan && col + j < explicitMaxWidths.Length; j++)
@@ -8460,7 +8471,7 @@ namespace PeachBrackets.Html.Dom
             {
                 foreach (var cell in row.Boxes)
                 {
-                    var colspan = GetColSpan(cell);
+                    var colspan = ColSpanOf(cell);
                     var col = GetCellRealColumnIndex(cell);
 
                     // See the matching skip in GetColumnsMinMaxWidthByContent (issue #665): a cell
