@@ -498,6 +498,17 @@ namespace PeachBrackets.Html.Utils
                 case not null when LeavesNoVisibleArea(box):
                     return;
 
+                case CssBoxMath mathBox:
+                    // The links of a formula: an a element of it, where the formula put it.
+                    foreach (var (element, _) in mathBox.ElementRectsInPaintOrder())
+                    {
+                        if (element.HtmlTag is { Name: var name } tag && string.Equals(name, "a", StringComparison.OrdinalIgnoreCase)
+                            && tag.TryGetAttribute("href") is { Length: > 0 } href && mathBox.TryGetElementRect(element, out var rect))
+                            linkBoxes.Add((rect, href, mathBox));
+                    }
+
+                    return;
+
                 case CssBoxSvg svgBox:
                     if (svgBox.GetLinkSource() is { } svgSource)
                         CollectSvgLinks(svgSource.Document, svgSource.Rect, svgBox, linkBoxes);

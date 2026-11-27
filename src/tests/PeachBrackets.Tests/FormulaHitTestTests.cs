@@ -78,4 +78,16 @@ public class FormulaHitTestTests
         (x, y) = Center(document, "den");
         Assert.NotEqual(CursorShape.Pointer, document.GetCursorAt(0, x, y).Shape);
     }
+
+    [Fact]
+    public async Task ALinkInsideAFormula_IsALinkOfTheDocument_WhereItIsDrawn()
+    {
+        var (_, document) = await TestDocument.LoadAsync(TestDocument.Wrap("<p>see <math style='font-size: 20px'><mrow><mi>x</mi><a id='l' href='https://example.com/x'><mi id='y'>y</mi></a></mrow></math></p>"));
+
+        var link = Assert.Single(document.Annotations.Links);
+
+        Assert.Equal("https://example.com/x", link.Uri);
+        var (x, y) = Center(document, "y");
+        Assert.True(link.Bounds.Contains(x, y), "the link covers what it holds");
+    }
 }

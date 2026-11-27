@@ -85,6 +85,13 @@ holds even for an attribute name that would otherwise be on the HTML Standard's 
 | `math-depth` | `auto-add`, `add(<integer>)` or an `<integer>`, inherited. An integer sets the script depth, `add()` changes it, and either replaces `scriptlevel` on the element. `auto-add` is what the script and fraction elements already do and changes nothing. A value equal to the one inherited does not apply again |
 | `math-shift` | `normal` or `compact`, inherited. `compact` is the cramped style, in which a superscript rises by `SuperscriptShiftUpCramped` instead of `SuperscriptShiftUp`. What is under a radical's bar, in a denominator and in a subscript is cramped without it |
 
+## On a Screen: Pointer, Hover, Cursors and Links
+
+The elements of a formula take part in what a screen host asks of a document. `GetElementAt` and `GetCursorAt` find the innermost element under a point (a token shows the
+text cursor, and `cursor` and `pointer-events` on a formula element are honored), `GetElementBounds` finds an element of a formula by its `id`, `:hover` and `:focus` rules apply to
+them (a formula whose elements a rule of that kind reaches is restyled by loading the document again rather than in place), and an `a` element with an `href` is a link of the document:
+`Annotations.Links` has a rectangle for it, and a PDF gets a link annotation there. Selecting the text of a formula is not supported: a formula is one unit to the selection.
+
 ## Operator Dictionary
 
 An `<mo>`'s `form`/`stretchy`/`symmetric`/`largeop`/`movablelimits`/`lspace`/`rspace` — whichever the
