@@ -76,7 +76,8 @@ namespace PeachBrackets.Engine.Tests.MathML
                 var mtext = math.Boxes.Single(b => b.HtmlTag?.Name == "mtext");
 
                 Assert.Null(mtext.ForeignText);
-                Assert.Equal(["a", "", "c"], mtext.Boxes.Select(b => b.HtmlTag is null ? b.Text : ""));
+                // The element is a block there, so the text on either side of it is in an anonymous block each, in order.
+                Assert.Equal(["a", "", "c"], mtext.Boxes.Select(b => b.HtmlTag is null ? string.Concat(b.Boxes.Select(c => c.Text)) : ""));
                 Assert.Equal("aboldc", new CssBoxMathSourceNode(mtext).GetTextContent());
             });
         }

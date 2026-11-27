@@ -210,7 +210,8 @@ namespace PeachBrackets.Engine.Tests.MathML
             await WithMathAsync(LayoutHarness.Wrap("<p><math><mi>x</mi><mrow><mtext>a<b>bold</b>c</mtext></mrow><mn>2</mn></math> after</p>"), math =>
             {
                 Assert.Null(math.Source);
-                Assert.Equal("mi=x(),mrow(mtext(\"a\",b(\"bold\"),\"c\")),mn=2()", Dump(math));
+                // The element is a block there: the text beside it is in an anonymous block each (which has no text of its own).
+                Assert.Equal("mi=x(),mrow(mtext(\"\",b(\"bold\"),\"\")),mn=2()", Dump(math));
                 Assert.Equal("p", math.ParentBox!.HtmlTag!.Name);
             });
         }

@@ -344,6 +344,7 @@ namespace PeachBrackets.Html.Parse
             HoistNestedColumnSpanners(root);
 
             CorrectForeignObjectContent(root);
+            CorrectMathTokenContent(root);
 
             // Last, deliberately: a float:footnote box must first ride through every correction pass
             // above as an ordinary tree member - an author can put arbitrary HTML (nested inline markup,
@@ -372,6 +373,33 @@ namespace PeachBrackets.Html.Parse
         /// of each run, standing in for the block container it behaves as. A nested <c>&lt;svg&gt;</c> inside that HTML
         /// is skipped by the passes themselves, as at the document root.
         /// </summary>
+        /// <summary>
+        /// The same box-structure passes, for the HTML held by a token of a formula (<c>mtext</c> with a <c>span</c> in it, or an <c>annotation</c> given a display), which the
+        /// formula lays out with the ordinary box pipeline as <see cref="CorrectForeignObjectContent"/>'s content is: its children are blockified, so text beside an element
+        /// needs the anonymous block that the pipeline expects, or it is not laid out at all. The token is the root of each run, standing in for the block container it behaves as.
+        /// </summary>
+        private static void CorrectMathTokenContent(CssBox box)
+        {
+            foreach (var child in box.Boxes.ToArray())
+            {
+                if (child.IsWithinForeignContent && child.HtmlTag?.Name is "mi" or "mo" or "mn" or "mtext" or "ms" or "annotation" or "annotation-xml"
+                    && child.Boxes.Any(c => c.HtmlTag is not null && !c.IsWithinForeignContent))
+                {
+                    WrapDetailsContents(child);
+                    CorrectReplacedElementBoxes(child);
+                    CorrectLineBreaksBlocks(child);
+                    CorrectInlineBoxesParent(child);
+                    CorrectAbsolutelyPositionedInlineElements(child);
+                    CorrectBlockInsideInline(child);
+                    CorrectInlineBoxesParent(child);
+                    CollapseWhitespaceAcrossInlineBoundaries(child);
+                    CorrectAnonymousTables(child);
+                }
+
+                CorrectMathTokenContent(child);
+            }
+        }
+
         private static void CorrectForeignObjectContent(CssBox box)
         {
             foreach (var child in box.Boxes.ToArray())

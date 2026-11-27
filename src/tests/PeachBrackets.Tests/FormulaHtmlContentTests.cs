@@ -86,3 +86,31 @@ public class FormulaHtmlContentTests
         }
     }
 }
+
+/// <summary>Text beside an element in a token is set with it, and an operator that holds elements has the default operator properties, not a dictionary entry.</summary>
+public class FormulaMixedTokenContentTests
+{
+    private static async Task<double> WidthAsync(string token)
+    {
+        var (_, document) = await TestDocument.LoadAsync(TestDocument.Wrap($"<p><math id='m' style='font-size: 40px'><mn>p</mn>{token}<mn>p</mn></math></p>"));
+        return document.GetElementBounds("m")!.Value.Width;
+    }
+
+    [Theory]
+    [InlineData("<mtext>X<span></span></mtext>", "<mtext>X</mtext>")]
+    [InlineData("<mtext><span></span>X</mtext>", "<mtext>X</mtext>")]
+    public async Task TextBesideAnElementIsLaidOut(string mixed, string plain)
+    {
+        Assert.Equal(await WidthAsync(plain), await WidthAsync(mixed), 1);
+    }
+
+    [Fact]
+    public async Task AnOperatorThatHoldsAnElementHasTheDefaultSpacing_NotTheDictionarysForItsText()
+    {
+        // "(" is a prefix operator with no space around it in the dictionary; with an element in it the default space (5/18 em each side) applies.
+        var withDictionary = await WidthAsync("<mo>(</mo>");
+        var withElement = await WidthAsync("<mo><span>(</span></mo>");
+
+        Assert.True(withElement > withDictionary + 10, $"{withElement} against {withDictionary}");
+    }
+}

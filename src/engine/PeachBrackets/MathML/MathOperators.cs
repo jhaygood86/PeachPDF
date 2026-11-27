@@ -202,13 +202,16 @@ namespace PeachBrackets.MathML
         {
             var form = FormOf(core);
             var explicitForm = core.Form?.Trim().ToLowerInvariant() is "prefix" or "infix" or "postfix";
-            var entry = MathOperatorDictionary.Classify(core.Text, form);
-            if (!explicitForm && !MathOperatorDictionary.TryClassify(core.Text, form, out _))
+
+            // An operator that holds elements as well as text has no dictionary entry: its content is not a string of characters (MathML Core 3.2.4.2), so the default properties apply.
+            var key = core.HtmlSize is not null ? string.Empty : core.Text;
+            var entry = MathOperatorDictionary.Classify(key, form);
+            if (!explicitForm && !MathOperatorDictionary.TryClassify(key, form, out _))
             {
                 // A form that came from position and found nothing: the standard tries infix, then postfix, then prefix.
                 foreach (var alternative in new[] { "infix", "postfix", "prefix" })
                 {
-                    if (MathOperatorDictionary.TryClassify(core.Text, alternative, out var found))
+                    if (MathOperatorDictionary.TryClassify(key, alternative, out var found))
                     {
                         entry = found;
                         break;
