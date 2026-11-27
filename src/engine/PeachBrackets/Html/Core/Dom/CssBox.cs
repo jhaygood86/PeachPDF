@@ -9098,6 +9098,29 @@ namespace PeachBrackets.Html.Dom
         }
 
         /// <summary>
+        /// The kerning between the end of the word at <paramref name="index"/> and the start of the one after it, when nothing but a place a line may end lies between them
+        /// (<c>annotation-</c> and <c>xml</c>): the words are measured one by one, which leaves out what the font does to the pair, and a browser shapes the run whole. It is
+        /// added to the first word's width, so the second starts where the whole run would put it. Zero for anything else - a space between them (which a font does not kern
+        /// across), another font or shaping, letter spacing, or script whose characters break everywhere (CJK), where a measurement per pair would cost a lot and kern nothing.
+        /// </summary>
+        private double KerningWithNextWord(Canvas g, int index, CssRect word, Font font)
+        {
+            if (index + 1 >= Words.Count || word is not CssRectWord current || Words[index + 1] is not CssRectWord next
+                || current.HasSpaceAfter || next.HasSpaceBefore || ActualLetterSpacing != 0
+                || string.IsNullOrEmpty(current.Text) || string.IsNullOrEmpty(next.Text)
+                || current.Text.IndexOfAny(['\n', '\t']) >= 0 || next.Text.IndexOfAny(['\n', '\t']) >= 0
+                || current.Text[^1] >= '\u2E80' || next.Text[0] >= '\u2E80' || char.IsSurrogate(current.Text[^1]) || char.IsSurrogate(next.Text[0]))
+                return 0;
+
+            var features = ResolveWordShapingFeatures(current);
+            if (!ReferenceEquals(ResolveWordFont(next, this), font) && ResolveWordFont(next, this).FaceKey != font.FaceKey) return 0;
+
+            var together = g.MeasureString(current.Text + next.Text, font, features).Width;
+            var apart = current.Width + g.MeasureString(next.Text, font, features).Width;
+            return together - apart;
+        }
+
+        /// <summary>
         /// Assigns words its width and height
         /// </summary>
         /// <param name="g"></param>
@@ -9144,8 +9167,11 @@ namespace PeachBrackets.Html.Dom
                 var lineX = 0d;
                 var tabSize = ResolvedTabSize;
 
+                var wordIndex = -1;
                 foreach (var boxWord in Words)
                 {
+                    wordIndex++;
+
                     // Already reset (Width/Height) by the unconditional pre-guard loop above, on every
                     // call including this one - nothing left to do here but skip the text-measurement
                     // path below.
@@ -9176,6 +9202,7 @@ namespace PeachBrackets.Html.Dom
                     else
                     {
                         boxWord.Width = g.MeasureString(boxWord.Text!, font, ResolveWordShapingFeatures(boxWord)).Width;
+                        boxWord.Width += KerningWithNextWord(g, wordIndex, boxWord, font);
                         lineX += boxWord.Width;
                     }
 
