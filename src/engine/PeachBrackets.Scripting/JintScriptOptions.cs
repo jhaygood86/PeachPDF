@@ -29,6 +29,9 @@ public sealed class JintScriptOptions
     /// <summary>The most timer and animation-frame callbacks one document runs while it settles, so a timer that sets itself again does not keep it from finishing. The default is 10,000.</summary>
     public int MaxCallbacks { get; set; } = 10_000;
 
+    /// <summary>Keeps the document's scripts live after they have run, so a screen can deliver clicks and keys to them (<c>HtmlDocument.DispatchScriptInputAsync</c>). Off for a page that is only printed.</summary>
+    public bool KeepAliveForInput { get; set; }
+
     /// <summary>Whether <c>&lt;script src&gt;</c> is fetched and run. When false only inline scripts run. The default is true; the fetch goes through the same loader as the document's images and style sheets.</summary>
     public bool LoadExternalScripts { get; set; } = true;
 

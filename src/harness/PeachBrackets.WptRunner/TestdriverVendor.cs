@@ -64,12 +64,11 @@ internal static class TestdriverVendor
                 var coords = { clientX: 0, clientY: 0, button: 0 };
                 fire(element, 'pointerdown', coords); fire(element, 'mousedown', coords);
                 fire(element, 'pointerup', coords); fire(element, 'mouseup', coords);
-                // The default action of a click on a link whose address is a script: it runs.
+                // A click on a link is followed by the engine itself; what is left here is the frame a target names.
                 if (fire(element, 'click', coords)) {
                     for (var link = element; link && link.nodeType === 1; link = link.parentNode) {
                         if (link.localName === 'a' && link.hasAttribute('href')) {
                             var href = link.getAttribute('href');
-                            if (/^\s*javascript:/i.test(href)) { try { (0, eval)(decodeURIComponent(href.replace(/^\s*javascript:/i, ''))); } catch (e) {} }
                             // A link whose target names a frame navigates that frame (an empty target falls back to the <base>'s).
                             var base = document.querySelector('base[target]');
                             var targetName = link.getAttribute('target') || (base && base.getAttribute('target')) || '';

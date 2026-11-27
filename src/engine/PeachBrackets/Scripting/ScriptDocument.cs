@@ -291,6 +291,13 @@ public sealed class ScriptDocument
     /// <summary>Whatever the host wants to keep for this document between its calls (the host's script engine, say). The engine never reads it.</summary>
     public object? HostState { get; set; }
 
+    /// <summary>Raised when a click on a link was not cancelled and the link is not a script: the document asks to go to <see cref="ScriptNavigation.Url"/>.</summary>
+    public event Action<ScriptNavigation>? NavigationRequested;
+
+    /// <summary>Asks to go somewhere (a script host calls this for a link a click followed); raises <see cref="NavigationRequested"/>.</summary>
+    /// <param name="navigation">where to go</param>
+    public void RequestNavigation(ScriptNavigation navigation) => NavigationRequested?.Invoke(navigation);
+
     /// <summary>How many changes have been made to the tree so far. A host compares it to find out whether anything changed.</summary>
     public int Version { get; private set; }
 

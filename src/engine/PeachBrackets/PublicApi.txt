@@ -576,6 +576,7 @@ PeachBrackets.HtmlDocument : sealed class
   method ValueTask<AnimationFrame> AdvanceAnimationsAsync(TimeSpan now, Canvas measuringCanvas)
   method ValueTask<FocusMoveResult> MoveFocusAsync(Boolean forward, Canvas measuringCanvas)
   method ValueTask<IReadOnlyList<PageDisclosure>> GetDisclosuresAsync(Canvas measuringCanvas)
+  method ValueTask<ScriptInputResult> DispatchScriptInputAsync(DocumentElement target, ScriptInput input, Canvas measuringCanvas)
   method ValueTask<TextEditResult> DeleteTextAsync(TextPosition from, TextPosition to, Canvas measuringCanvas)
   method ValueTask<TextEditResult> InsertTextAsync(DocumentElement element, String text, Canvas measuringCanvas)
   method ValueTask<TextEditResult> InsertTextAsync(TextPosition at, String text, Canvas measuringCanvas)
@@ -616,6 +617,7 @@ PeachBrackets.HtmlDocument : sealed class
   method static ValueTask<HtmlDocument> LoadAsync(String html, RenderContext renderContext, HtmlDocumentOptions options = null)
   method virtual Void Dispose()
   property AccessibilityNode FocusedNode { get; }
+  property Boolean AcceptsScriptInput { get; }
   property Boolean ContentVisibilityNeedsUpdate { get; }
   property Boolean HasRunningAnimations { get; }
   property Boolean HasViewportBackgrounds { get; }
@@ -792,6 +794,7 @@ PeachBrackets.ScriptHosting.IScriptHost : interface
   method abstract ValueTask RunAsync(ScriptDocument document, CancellationToken cancellationToken = null)
   method virtual String EvaluateFunction(ScriptDocument document, String name, IReadOnlyList<String> arguments)
   method virtual ValueTask LayoutFinishedAsync(ScriptDocument document, ScriptLayout layout, CancellationToken cancellationToken = null)
+  method virtual ValueTask<Boolean> DispatchInputAsync(ScriptDocument document, ScriptNode target, ScriptInput input, CancellationToken cancellationToken = null)
   method virtual ValueTask<Boolean> LayoutCompletedAsync(ScriptDocument document, ScriptLayout layout, CancellationToken cancellationToken = null)
   method virtual Void DocumentClosed(ScriptDocument document)
 PeachBrackets.ScriptHosting.IScriptNetwork : interface
@@ -870,6 +873,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   method ValueTask<ScriptImageInfo> LoadImageAsync(String address)
   method ValueTask<ScriptNetworkResponse> SendAsync(ScriptNetworkRequest request, CancellationToken cancellationToken = null)
   method ValueTask<String> LoadTextAsync(String address)
+  method Void RequestNavigation(ScriptNavigation navigation)
   method Void SetCanvasPainting(ScriptNode canvas, ScriptCanvasPainting painting)
   method static Boolean TryTransformMathAuto(String text, out String mapped)
   property Boolean CanMeasure { get; }
@@ -902,6 +906,31 @@ PeachBrackets.ScriptHosting.ScriptImageInfo : sealed class
   property Double Height { get; init; }
   property Double Width { get; init; }
   property String Address { get; init; }
+PeachBrackets.ScriptHosting.ScriptInput : sealed class
+  ctor(String Type, String Key = null, String Code = null, Int32 KeyCode = 0, Int32 Button = 0, Double ClientX = 0, Double ClientY = 0)
+  method ScriptInput <Clone>$()
+  method Void Deconstruct(out String Type, out String Key, out String Code, out Int32 KeyCode, out Int32 Button, out Double ClientX, out Double ClientY)
+  method virtual Boolean Equals(Object obj)
+  method virtual Boolean Equals(ScriptInput other)
+  method virtual Int32 GetHashCode()
+  method virtual String ToString()
+  property Double ClientX { get; init; }
+  property Double ClientY { get; init; }
+  property Int32 Button { get; init; }
+  property Int32 KeyCode { get; init; }
+  property String Code { get; init; }
+  property String Key { get; init; }
+  property String Type { get; init; }
+PeachBrackets.ScriptHosting.ScriptInputResult : struct
+  ctor(Boolean DefaultAllowed, Boolean DocumentChanged, IReadOnlyList<ScriptNavigation> Navigations)
+  method Void Deconstruct(out Boolean DefaultAllowed, out Boolean DocumentChanged, out IReadOnlyList<ScriptNavigation> Navigations)
+  method virtual Boolean Equals(Object obj)
+  method virtual Boolean Equals(ScriptInputResult other)
+  method virtual Int32 GetHashCode()
+  method virtual String ToString()
+  property Boolean DefaultAllowed { get; init; }
+  property Boolean DocumentChanged { get; init; }
+  property IReadOnlyList<ScriptNavigation> Navigations { get; init; }
 PeachBrackets.ScriptHosting.ScriptLayout : sealed class
   method IReadOnlyList<BoxReport> GetBoxes(ScriptNode element)
   property IReadOnlyList<BoxReport> Pages { get; }
@@ -927,6 +956,18 @@ PeachBrackets.ScriptHosting.ScriptMutationKind : enum Int32
   Attributes = 1
   CharacterData = 2
   ChildList = 0
+PeachBrackets.ScriptHosting.ScriptNavigation : sealed class
+  ctor(String Url, String Target, String Rel, ScriptNode Source)
+  method ScriptNavigation <Clone>$()
+  method Void Deconstruct(out String Url, out String Target, out String Rel, out ScriptNode Source)
+  method virtual Boolean Equals(Object obj)
+  method virtual Boolean Equals(ScriptNavigation other)
+  method virtual Int32 GetHashCode()
+  method virtual String ToString()
+  property ScriptNode Source { get; init; }
+  property String Rel { get; init; }
+  property String Target { get; init; }
+  property String Url { get; init; }
 PeachBrackets.ScriptHosting.ScriptNetworkRequest : sealed class
   ctor(String Method, Uri Url, IReadOnlyList<KeyValuePair<String, String>> Headers, Byte[] Body, Boolean FollowRedirects = True, String Referrer = null, String ReferrerPolicy = )
   method ScriptNetworkRequest <Clone>$()

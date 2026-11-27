@@ -24,8 +24,10 @@ namespace PeachBrackets.Html.Paint.Content
                 if (element.Visibility.Value != PeachBrackets.Css.Visibility.Visible)
                     continue;
 
-                // Like any box a browser paints, an element's background and border sit on whole CSS pixels, so neighbors meet without a seam.
-                var pixel = 0.75 * (box.HtmlContainer?.RenderContext?.LayoutUnitsPerPoint ?? 1.0);
+                // Like any box a browser paints, an element's background and border sit on whole device pixels, so neighbors meet without a seam.
+                // On a screen a device pixel is a CSS pixel divided by the magnification the host put on the canvas (a high-density display, a zoom); on a page it is a CSS pixel.
+                var magnification = g.TransformScale.X is > 0 and var scale ? scale : 1.0;
+                var pixel = 0.75 * (box.HtmlContainer?.RenderContext?.LayoutUnitsPerPoint ?? 1.0) / magnification;
                 double Snap(double value) => Math.Round(value / pixel, MidpointRounding.AwayFromZero) * pixel;
                 var left = Snap(rect.X + relative.X);
                 var top = Snap(rect.Y + relative.Y);

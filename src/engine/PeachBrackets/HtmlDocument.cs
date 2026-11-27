@@ -425,6 +425,61 @@ public sealed partial class HtmlDocument : IDisposable
         await host.LayoutFinishedAsync(live, final, token);
         foreach (var api in live.Apis)
             api.NoteLayoutFinished(final);
+
+        await SyncScriptFocusAsync(live, measuringCanvas);
+    }
+
+    /// <summary>Whether the document's scripts are live, so <see cref="DispatchScriptInputAsync"/> can deliver a click or a key to them (a script host that keeps the document alive was set).</summary>
+    public bool AcceptsScriptInput => _container.ScriptHost is not null && _container.LiveScriptDocument is not null;
+
+    // The element a script focused has the focus of the document, so the rules of the :focus family paint on it.
+    private async ValueTask SyncScriptFocusAsync(PeachBrackets.ScriptHosting.ScriptDocument live, Canvas measuringCanvas)
+    {
+        var ordinal = live.FocusedElement is { IsConnected: true } focused ? live.OrdinalOf(focused) : -1;
+        if (ordinal != _focused)
+            await ApplyStateAsync(_pointerChain, _pressed, ordinal, _focusVisible, measuringCanvas);
+    }
+
+    /// <summary>
+    /// Delivers input a user made (a click, a key) to the scripts of the document as the event it is, then, when a script changed the document, loads and lays it
+    /// out again. Needs a document loaded with a script host that keeps it live (<c>JintScriptOptions.KeepAliveForInput</c>).
+    /// </summary>
+    /// <param name="target">the element the input is for, or null for the document</param>
+    /// <param name="input">the input</param>
+    /// <param name="measuringCanvas">a canvas to measure text on</param>
+    /// <returns>whether a script cancelled the event, and whether the document changed</returns>
+    /// <exception cref="InvalidOperationException">the document has not been laid out, or has no live script host</exception>
+    public async ValueTask<PeachBrackets.ScriptHosting.ScriptInputResult> DispatchScriptInputAsync(DocumentElement? target, PeachBrackets.ScriptHosting.ScriptInput input, Canvas measuringCanvas)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(measuringCanvas);
+        _ = Pages;
+        if (_container.ScriptHost is not { } host || _container.LiveScriptDocument is not { } live || _options is null)
+            throw new InvalidOperationException("The document has no live script host. Load it with a script host that keeps the document alive.");
+
+        var node = target is { Box.HtmlTag.SourceOrdinal: var ordinal and >= 0 } && ordinal < live.ElementsInOrder().Count ? live.ElementsInOrder()[ordinal] : null;
+        var version = live.Version;
+        var navigations = new List<PeachBrackets.ScriptHosting.ScriptNavigation>();
+        live.NavigationRequested += navigations.Add;
+        bool allowed;
+        try
+        {
+            allowed = await host.DispatchInputAsync(live, node, input, _container.ScriptCancellation);
+        }
+        finally
+        {
+            live.NavigationRequested -= navigations.Add;
+        }
+
+        var changed = live.Version != version;
+        if (changed)
+        {
+            _container.AdoptScriptedSource(live.Serialize());
+            await ReloadAsync(measuringCanvas);
+        }
+
+        await SyncScriptFocusAsync(live, measuringCanvas);
+        return new PeachBrackets.ScriptHosting.ScriptInputResult(allowed, changed, navigations);
     }
 
     /// <summary>

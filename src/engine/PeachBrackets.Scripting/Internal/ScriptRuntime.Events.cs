@@ -336,6 +336,10 @@ internal sealed partial class ScriptRuntime
             }
         }
 
+        // The activation behavior of a link: a click that no script cancelled on (or in) it follows it.
+        if (activation is { Node: var link } && !ev.DefaultPrevented && IsLink(link))
+            ActivateLink(link);
+
         return !ev.DefaultPrevented;
     }
 

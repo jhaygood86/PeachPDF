@@ -118,8 +118,18 @@ A script reads and assigns the properties, calls the methods, and listens to eve
 | `RunAuthorScripts` | true | Run the document's own `<script>` elements. Set it to false to run only `UserScripts`. |
 | `UserScripts` | empty | Scripts (`UserScript(name, code)`) the host supplies; they run in order before the document's own scripts, whether or not those run. |
 | `PrinceCompatibility` | true | Also offer the `Log` object (below) that other print engines give their scripts. |
+| `KeepAliveForInput` | false | Keep the scripts live after they have run, so a screen can deliver clicks and keys to them (see [On a screen](#on-a-screen)). |
 
 A script that fails is logged and skipped; the document still loads with whatever the scripts did before.
+
+## On a screen
+
+A document that is shown rather than printed (an `HtmlView`, or any host built on `HtmlDocument`) can send what the user does to its scripts. Set `KeepAliveForInput` and call
+`HtmlDocument.DispatchScriptInputAsync(element, input, canvas)` for a click or a key (`ScriptInput`): the scripts get the event (trusted, bubbling and cancelable), and when none
+cancels it the document does what a browser does with it. A click on a link whose address is a script runs the script; a click on any other link, or Enter on a focused link, comes back in
+the result's `Navigations` (address, `target`, `rel`) for the host to follow, open in another view, or ignore. When the scripts changed the document it is loaded and laid out again, and
+`DocumentChanged` says so; the view then repaints. An element a script focuses with `focus()` has the document's focus, so its `:focus` rules paint. `HtmlDocument.AcceptsScriptInput` says
+whether a document can take input this way. `PeachBrackets.Avalonia`'s `HtmlView` delivers clicks this way; keys, and the other views, do not yet.
 
 ## Logging
 
