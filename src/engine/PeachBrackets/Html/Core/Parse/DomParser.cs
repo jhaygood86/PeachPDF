@@ -59,6 +59,11 @@ namespace PeachBrackets.Html.Parse
             if (box.HtmlTag is { } tag)
                 tag.SourceOrdinal = next[0]++;
 
+            // A formula that holds its elements as source (not as boxes) numbers them too, in document order, so a state that is kept by ordinal reaches them
+            // and the ordinals a script counts are the ones the engine does.
+            if (box is CssBoxMath math)
+                math.NumberSourceElements(next);
+
             foreach (var child in box.Boxes)
                 NumberElements(child, next);
         }

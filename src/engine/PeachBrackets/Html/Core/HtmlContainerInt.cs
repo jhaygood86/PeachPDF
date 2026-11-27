@@ -1984,7 +1984,7 @@ namespace PeachBrackets.Html
             ArgChecker.AssertArgNotNullOrEmpty(elementId, "elementId");
 
             var box = DomUtils.GetBoxById(Root, elementId.ToLower());
-            if (box is null) return null;
+            if (box is null) return FormulaElementRectangle(Root, elementId);
 
             box = DomUtils.ResolveGeometryBox(box);
             var rect = CommonUtils.GetFirstValueOrDefault(box.Rectangles, box.Bounds);
@@ -1992,6 +1992,30 @@ namespace PeachBrackets.Html
             // Where it is drawn: the viewport may have moved a fixed or stuck box.
             var (dx, dy) = View.DisplacementOf(box);
             return dx == 0 && dy == 0 ? rect : new Rect(rect.X + dx, rect.Y + dy, rect.Width, rect.Height);
+        }
+
+        // An element of a formula is not a box of the tree: the formula that laid it out knows where it is.
+        private static Rect? FormulaElementRectangle(CssBox? root, string elementId)
+        {
+            if (root is null)
+                return null;
+
+            if (root is CssBoxMath math)
+            {
+                foreach (var (element, _) in math.ElementRectsInPaintOrder())
+                {
+                    if (element.HtmlTag?.TryGetAttribute("id") is { } id && string.Equals(id, elementId, StringComparison.OrdinalIgnoreCase) && math.TryGetElementRect(element, out var rect))
+                        return rect;
+                }
+            }
+
+            foreach (var child in root.Boxes)
+            {
+                if (FormulaElementRectangle(child, elementId) is { } found)
+                    return found;
+            }
+
+            return null;
         }
 
         /// <summary>

@@ -124,6 +124,15 @@ namespace PeachBrackets.Html.Updates
 
             var shift = container.View.DisplacementOf(fragment.Box);
 
+            // A formula's elements have rectangles of their own; the innermost under the point is the one the pointer is over.
+            if (fragment.Box is CssBoxMath math && fragment.Words.Count > 0 && (!skipInert || !fragment.Box.IsInert)
+                && FormulaHitTest.Find(math, fragment.Words[0].Rect, r => Contains(Shifted(r, shift), x, y, frame)) is { } inFormula)
+            {
+                box = inFormula;
+                overText = FormulaHitTest.IsToken(inFormula);
+                return true;
+            }
+
             box = null;
             overText = false;
             if (fragment.Box.PointerEvents.Value == PointerEvents.None || (skipInert && fragment.Box.IsInert))

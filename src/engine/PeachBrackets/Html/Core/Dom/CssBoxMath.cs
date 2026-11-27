@@ -265,6 +265,25 @@ namespace PeachBrackets.Html.Dom
                 LayOutOutOfFlow(child, formula, g);
         }
 
+        /// <summary>Gives the elements the formula holds as source the next ordinals, in document order (see <c>DomParser.NumberElements</c>).</summary>
+        internal void NumberSourceElements(int[] next)
+        {
+            if (_source is { } source)
+                NumberSource(source, next);
+        }
+
+        private static void NumberSource(MathSourceElement parent, int[] next)
+        {
+            foreach (var child in parent.ChildNodes)
+            {
+                if (child.Tag is { } tag)
+                {
+                    tag.SourceOrdinal = next[0]++;
+                    NumberSource(child, next);
+                }
+            }
+        }
+
         private List<CssBox> _elementBoxes = [];
         private readonly Dictionary<CssBox, (double X, double Y, double Width, double Height)> _elementRects = new(ReferenceEqualityComparer.Instance as IEqualityComparer<CssBox>);
 

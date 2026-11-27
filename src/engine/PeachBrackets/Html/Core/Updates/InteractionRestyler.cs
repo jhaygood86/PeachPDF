@@ -114,6 +114,28 @@ namespace PeachBrackets.Html.Updates
             }
         }
 
+        private static bool ChangedInsideAFormula(CssBox box, HashSet<int> changed)
+        {
+            if (box is CssBoxMath math)
+            {
+                foreach (var (element, _) in math.ElementRectsInPaintOrder())
+                {
+                    if (element.HtmlTag is { SourceOrdinal: >= 0 } tag && changed.Contains(tag.SourceOrdinal))
+                        return true;
+                }
+
+                return false;
+            }
+
+            foreach (var child in box.Boxes)
+            {
+                if (ChangedInsideAFormula(child, changed))
+                    return true;
+            }
+
+            return false;
+        }
+
         private static Outcome Restyle(HtmlContainerInt container, InteractionState before, InteractionState after, HashSet<int> changed,
             IReadOnlyList<FragmentainerFragment> fragmentainers)
         {
@@ -129,6 +151,10 @@ namespace PeachBrackets.Html.Updates
             var mediaType = string.IsNullOrEmpty(container.Media) ? "print" : container.Media;
             var media = MediaQueryContext.FromContainer(container, mediaType);
             var sizes = container.PreviousPassContainerSizes;
+
+            // The elements of a formula are held by it and not by the tree this walks, so a state that changed on one of them is left to a full load.
+            if (ChangedInsideAFormula(root, changed))
+                return Fail("The state changed on an element of a formula, which the restyle in place does not reach.");
 
             // The boxes that match different rules under the new state.
             var stateful = new List<CssBox>();
