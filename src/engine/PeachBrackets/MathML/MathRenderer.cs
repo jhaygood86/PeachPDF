@@ -20,9 +20,9 @@ namespace PeachBrackets.MathML
         /// baseline lands at <c>destination.Y + root.Ascent</c>, matching how
         /// <see cref="Html.Dom.CssBoxMath"/> sized the phantom word this rect comes from (its
         /// height is exactly <c>root.Ascent + root.Descent</c>).</summary>
-        public static void RenderInto(Canvas g, MathBox root, Rect destination)
+        public static void RenderInto(Canvas g, MathBox root, Rect destination, bool snapRules = false)
         {
-            RenderBox(g, root, destination.X, destination.Y + root.Ascent);
+            RenderBox(g, root, destination.X, destination.Y + root.Ascent, snapRules: snapRules);
         }
 
         /// <summary>
@@ -35,10 +35,10 @@ namespace PeachBrackets.MathML
         /// <param name="y">where the box's baseline is</param>
         /// <param name="isOtherElement">whether a layout box belongs to an element painted on its own</param>
         /// <param name="checkStart">whether <paramref name="start"/> itself may belong to another element (the formula's root box can be the very box of its only child)</param>
-        public static void RenderOwned(Canvas g, MathBox start, double x, double y, System.Func<MathBox, bool> isOtherElement, bool checkStart = false) =>
-            RenderBox(g, start, x, y, isOtherElement, isStart: !checkStart);
+        public static void RenderOwned(Canvas g, MathBox start, double x, double y, System.Func<MathBox, bool> isOtherElement, bool checkStart = false, bool snapRules = false) =>
+            RenderBox(g, start, x, y, isOtherElement, isStart: !checkStart, snapRules: snapRules);
 
-        static void RenderBox(Canvas g, MathBox box, double x, double y, System.Func<MathBox, bool>? isOtherElement = null, bool isStart = false)
+        static void RenderBox(Canvas g, MathBox box, double x, double y, System.Func<MathBox, bool>? isOtherElement = null, bool isStart = false, bool snapRules = false)
         {
             if (!isStart && isOtherElement?.Invoke(box) == true)
                 return;
@@ -49,12 +49,30 @@ namespace PeachBrackets.MathML
             switch (box.Hidden ? MathPaintKind.None : box.PaintKind)
             {
                 case MathPaintKind.Text when !string.IsNullOrEmpty(box.Text):
-                    g.DrawString(box.Text!, box.Font!, box.PaintColor, new PaintPoint(x, y - box.Font!.Ascent),
+                    // A line of text starts on a whole device pixel, as a browser sets it, wherever the layout around it (a centered fraction's half pixel) left it.
+                    var textX = snapRules ? PeachBrackets.Html.Paint.DecorationPixelSnapping.SnapCoordinate(g, x) : x;
+                    g.DrawString(box.Text!, box.Font!, box.PaintColor, new PaintPoint(textX, y - box.Font!.Ascent),
                         new Size(box.InlineSize, box.Ascent + box.Descent));
                     break;
 
                 case MathPaintKind.Rule when box.RuleWidth > 0 && box.RuleHeight > 0:
-                    g.DrawRectangle(g.GetSolidBrush(box.PaintColor), x + box.RuleX, y + box.RuleY, box.RuleWidth, box.RuleHeight);
+                    var ruleLeft = x + box.RuleX;
+                    var ruleTop = y + box.RuleY;
+                    var ruleWidth = box.RuleWidth;
+                    var ruleHeight = box.RuleHeight;
+
+                    // The edges of a rule on whole pixels, as the edges of a box are, so a bar does not start a pixel from the text beside it.
+                    if (snapRules)
+                    {
+                        var right = PeachBrackets.Html.Paint.DecorationPixelSnapping.SnapCoordinate(g, ruleLeft + ruleWidth);
+                        var bottom = PeachBrackets.Html.Paint.DecorationPixelSnapping.SnapCoordinate(g, ruleTop + ruleHeight);
+                        ruleLeft = PeachBrackets.Html.Paint.DecorationPixelSnapping.SnapCoordinate(g, ruleLeft);
+                        ruleTop = PeachBrackets.Html.Paint.DecorationPixelSnapping.SnapCoordinate(g, ruleTop);
+                        ruleWidth = right - ruleLeft;
+                        ruleHeight = bottom - ruleTop;
+                    }
+
+                    g.DrawRectangle(g.GetSolidBrush(box.PaintColor), ruleLeft, ruleTop, ruleWidth, ruleHeight);
                     break;
 
                 case MathPaintKind.Glyphs when box.Glyphs is { Count: > 0 }:
@@ -66,7 +84,7 @@ namespace PeachBrackets.MathML
             }
 
             foreach (var child in box.Children)
-                RenderBox(g, child.Box, x + child.X, y + child.Y, isOtherElement);
+                RenderBox(g, child.Box, x + child.X, y + child.Y, isOtherElement, snapRules: snapRules);
         }
     }
 }

@@ -20,8 +20,10 @@ namespace PeachBrackets.Html.Paint.Content
             rect = TopOfContent((CssBoxMath)box, rect);
             // The formula without its elements' fragments (a box that was not emitted with them): everything is drawn here.
             if (((CssBoxMath)box).Layout is { } mathBox)
-                MathRenderer.RenderInto(g, mathBox, new Rect(rect.X + ((CssBoxMath)box).ContentOffsetX, rect.Y, rect.Width, rect.Height));
+                MathRenderer.RenderInto(g, mathBox, new Rect(rect.X + ((CssBoxMath)box).ContentOffsetX, rect.Y, rect.Width, rect.Height), SnapsBoxes(box));
         }
+
+        private static bool SnapsBoxes(CssBox box) => box.HtmlContainer is { SnapBoxDecorationsToCssPixels: true };
 
         // The content rectangle the base paint gives starts below the border and padding, as an inline formula's word does; a block formula's word is already there.
         private static Rect TopOfContent(CssBoxMath math, Rect rect)
@@ -66,7 +68,7 @@ namespace PeachBrackets.Html.Paint.Content
 
                 // What the formula itself draws; each element draws the rest, in its own fragment.
                 if (math.Layout is { } mathBox)
-                    MathRenderer.RenderOwned(g, mathBox, rect.X + math.ContentOffsetX, rect.Y + mathBox.Ascent, other => other.Node?.Origin is { } origin && math.HasElementRect(origin), checkStart: true);
+                    MathRenderer.RenderOwned(g, mathBox, rect.X + math.ContentOffsetX, rect.Y + mathBox.Ascent, other => other.Node?.Origin is { } origin && math.HasElementRect(origin), checkStart: true, snapRules: SnapsBoxes(math));
 
                 painter.FormulaPhase = FormulaPhase.Content;
                 foreach (var child in fragment.Children)
@@ -106,12 +108,14 @@ namespace PeachBrackets.Html.Paint.Content
             {
                 var x = fragment.WholeBoxRect.X + content.AnchorX;
                 var y = fragment.WholeBoxRect.Y + content.AnchorY;
-                MathRenderer.RenderOwned(g, content.Box, x, y, other => other.Node?.Origin is { } origin && !ReferenceEquals(origin, element) && math.HasElementRect(origin));
+                MathRenderer.RenderOwned(g, content.Box, x, y, other => other.Node?.Origin is { } origin && !ReferenceEquals(origin, element) && math.HasElementRect(origin), snapRules: math.HtmlContainer is { SnapBoxDecorationsToCssPixels: true });
 
                 // The HTML a token holds was laid out by the box layout and frozen into fragments with the corner of its content at the origin; it is drawn where the formula put that corner.
                 if (element.MathHtml is { } html && math.HtmlContainer is { } container)
                 {
-                    g.PushTransform(System.Numerics.Matrix3x2.CreateTranslation((float)x, (float)(y - content.Box.Ascent)));
+                    // On a whole pixel when the boxes are, so the edges of what it holds fall where those of the boxes under it do.
+                    var htmlX = container.SnapBoxDecorationsToCssPixels ? DecorationPixelSnapping.SnapCoordinate(g, x) : x;
+                    g.PushTransform(System.Numerics.Matrix3x2.CreateTranslation((float)htmlX, (float)(y - content.Box.Ascent)));
                     // In the content's own space, so the clip the canvas holds, which words and boxes off the page are skipped by, agrees with the content.
                     g.PushClip(new Rect(0, 0, html.Width, html.Height));
                     new FragmentPainter(container) { SuppressTagging = true }.PaintFragment(g, html.Fragment);

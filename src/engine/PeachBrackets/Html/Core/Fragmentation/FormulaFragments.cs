@@ -20,7 +20,10 @@ namespace PeachBrackets.Html.Fragments
             // Where the formula's content is drawn, as the formula draws it: the word's corner on whole units, below the formula's own border and padding.
             var cssPixel = 0.75 * (math.HtmlContainer?.RenderContext?.LayoutUnitsPerPoint ?? 1.0);
             double Origin(double value) => math.HtmlContainer is { SnapBoxDecorationsToCssPixels: true } ? Paint.DecorationPixelSnapping.SnapToPixel(value, cssPixel) : Math.Floor(value);
-            word = new Rect(Origin(word.X), Origin(word.Y + math.ContentTopBelowWord), word.Width, word.Height);
+            // With the pixel snapping on, the text and rules of the formula are put on whole pixels where they are drawn (MathRenderer), from the unrounded corner, as text is in
+            // a block; rounding the corner here as well moved a formula half a pixel from the text beside it.
+            var snapsBoxes = math.HtmlContainer is { SnapBoxDecorationsToCssPixels: true };
+            word = new Rect(snapsBoxes ? word.X : Math.Floor(word.X), Origin(word.Y + math.ContentTopBelowWord), word.Width, word.Height);
 
             var nested = new Dictionary<CssBox, List<BoxFragment>>(ReferenceEqualityComparer.Instance as IEqualityComparer<CssBox>);
             var order = new List<(CssBox Element, Rect Rect)>();
