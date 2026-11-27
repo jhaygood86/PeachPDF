@@ -1,6 +1,7 @@
 using PeachDrawing.Core;
 using PeachBrackets.Html.Dom;
 using PeachBrackets.Html.Fragments;
+using PeachBrackets.Html.Utils;
 using PeachBrackets.MathML;
 
 namespace PeachBrackets.Html.Paint.Content
@@ -16,9 +17,17 @@ namespace PeachBrackets.Html.Paint.Content
 
         protected override void DrawContent(Canvas g, CssBox box, Rect rect)
         {
+            rect = TopOfContent((CssBoxMath)box, rect);
             // The formula without its elements' fragments (a box that was not emitted with them): everything is drawn here.
             if (((CssBoxMath)box).Layout is { } mathBox)
-                MathRenderer.RenderInto(g, mathBox, rect);
+                MathRenderer.RenderInto(g, mathBox, new Rect(rect.X + ((CssBoxMath)box).ContentOffsetX, rect.Y, rect.Width, rect.Height));
+        }
+
+        // The content rectangle the base paint gives starts below the border and padding, as an inline formula's word does; a block formula's word is already there.
+        private static Rect TopOfContent(CssBoxMath math, Rect rect)
+        {
+            var above = math.ActualBorderTopWidth + math.ActualPaddingTop - math.ContentTopBelowWord;
+            return above == 0 ? rect : new Rect(rect.X, rect.Y - above, rect.Width, rect.Height + above);
         }
 
         protected override void DrawContent(FragmentPainter painter, Canvas g, BoxFragment fragment, CssBox box, Rect rect)
@@ -28,6 +37,22 @@ namespace PeachBrackets.Html.Paint.Content
             {
                 DrawContent(g, box, rect);
                 return;
+            }
+
+            rect = TopOfContent(math, rect);
+
+            // A formula whose overflow clips (a block formula with a width of its own) holds what is in it to its padding edge, as any block container does.
+            var clipsPushed = 0;
+            var clipRecorded = false;
+            if (DomUtils.ClipsItsOverflow(math))
+            {
+                var (clip, radii, _) = RenderUtils.OverflowClipGeometryOf(math, fragment.WholeBoxRect);
+                if (math.HtmlContainer is { SnapBoxDecorationsToCssPixels: true })
+                    clip = DecorationPixelSnapping.SnapPaddingBox(g, fragment.WholeBoxRect, clip).Padding;
+
+                var curve = radii is { } corners ? new OverflowClipCurve(clip, corners) : null;
+                clipsPushed = RenderUtils.ClipGraphicsByOverflow(g, clip, curve, true);
+                clipRecorded = painter.PushOverflowClip(clip, curve);
             }
 
             // The elements are painted in two sweeps, as inline content is: the decoration of every one of them (each under its own transform, clip and opacity), then
@@ -41,7 +66,7 @@ namespace PeachBrackets.Html.Paint.Content
 
                 // What the formula itself draws; each element draws the rest, in its own fragment.
                 if (math.Layout is { } mathBox)
-                    MathRenderer.RenderOwned(g, mathBox, rect.X, rect.Y + mathBox.Ascent, other => other.Node?.Origin is { } origin && math.HasElementRect(origin), checkStart: true);
+                    MathRenderer.RenderOwned(g, mathBox, rect.X + math.ContentOffsetX, rect.Y + mathBox.Ascent, other => other.Node?.Origin is { } origin && math.HasElementRect(origin), checkStart: true);
 
                 painter.FormulaPhase = FormulaPhase.Content;
                 foreach (var child in fragment.Children)
@@ -53,6 +78,9 @@ namespace PeachBrackets.Html.Paint.Content
             finally
             {
                 painter.FormulaPhase = before;
+                painter.PopOverflowClip(clipRecorded);
+                for (var i = 0; i < clipsPushed; i++)
+                    g.PopClip();
             }
         }
     }

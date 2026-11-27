@@ -199,8 +199,41 @@ namespace PeachBrackets.Html.Dom
         /// </summary>
         internal CssRectMath MathWord => _mathWord;
 
+        /// <summary>
+        /// How far below the word's top the formula's content starts: the border and padding above it for an inline formula, whose word sits at the top of its border box; none for a
+        /// block formula, whose word is already at the top of its content (a block's line starts there).
+        /// </summary>
+        internal double ContentTopBelowWord => DerivedStyle.ActualDisplay == Keywords.Block ? 0 : ActualBorderTopWidth + ActualPaddingTop;
+
         /// <summary>The laid-out formula. Null only if <see cref="EnsureLayout"/> has not run yet.</summary>
         internal MathBox? Layout => _layout;
+
+        /// <summary>
+        /// How far from the content box's start the formula is drawn when the box is a block (MathML Core 3.1, <c>display: block math</c>): centered when it fits, "safely" - when it
+        /// does not, it is held to the start edge so that all of it can be reached by scrolling: the left under left-to-right, the right (the formula overflowing to the left)
+        /// under right-to-left. Zero for an inline formula, which is as wide as its content.
+        /// </summary>
+        internal double ContentOffsetX
+        {
+            get
+            {
+                if (_layout is not { } layout || DerivedStyle.ActualDisplay != Keywords.Block)
+                    return 0;
+
+                var available = Size.Width;
+                var free = available - layout.InlineSize;
+                var offset = free >= 0 ? free / 2 : Direction.Value == DirectionMode.Rtl ? free : 0;
+
+                // On a whole CSS pixel when the boxes are, as the corner of the formula's content is.
+                if (HtmlContainer is { SnapBoxDecorationsToCssPixels: true })
+                {
+                    var pixel = 0.75 * (HtmlContainer.RenderContext?.LayoutUnitsPerPoint ?? 1.0);
+                    offset = System.Math.Round(offset / pixel, System.MidpointRounding.AwayFromZero) * pixel;
+                }
+
+                return offset;
+            }
+        }
 
         /// <summary>
         /// The original <c>&lt;math&gt;</c> markup, re-serialized (see <see cref="MathMlSerializer"/>)
@@ -395,8 +428,9 @@ namespace PeachBrackets.Html.Dom
         /// </summary>
         internal IEnumerable<(CssBox Element, Rect Rectangle)> ElementRectsInPaintOrder()
         {
+            var offset = ContentOffsetX;
             foreach (var (element, r) in _elementRects)
-                yield return (element, new Rect(r.X, r.Y, r.Width, r.Height));
+                yield return (element, new Rect(r.X + offset, r.Y, r.Width, r.Height));
         }
 
         /// <summary>Where <paramref name="element"/> (a MathML element inside this formula) ended up, in layout units; false when the formula did not lay it out.</summary>
@@ -408,7 +442,7 @@ namespace PeachBrackets.Html.Dom
                 return false;
             }
 
-            rect = new Rect(_mathWord.Left + r.X, _mathWord.Top + r.Y, r.Width, r.Height);
+            rect = new Rect(_mathWord.Left + ContentOffsetX + r.X, _mathWord.Top + r.Y, r.Width, r.Height);
             return true;
         }
 
