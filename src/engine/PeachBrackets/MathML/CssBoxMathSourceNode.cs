@@ -71,6 +71,10 @@ namespace PeachBrackets.MathML
             {
                 var depth = _box.MathDepth;
                 if (string.IsNullOrWhiteSpace(depth)) return null;
+
+                // A declaration of the author's, even for the depth the element would have had anyway.
+                if (_box.MathDepthDeclared) return depth;
+
                 var parent = Name == "math" ? "0" : _box.ParentBox?.MathDepth ?? "0";
                 return string.Equals(depth.Trim(), parent.Trim(), StringComparison.OrdinalIgnoreCase) ? null : depth;
             }

@@ -1305,7 +1305,8 @@
       "html": {
         "propertyPath": "MathDepth",
         "csharpDataType": "string",
-        "area": "TextArea"
+        "area": "TextArea",
+        "customSetter": "{box}.MathDepth = {value}; {box}.MathDepthDeclared = true;"
       }
     },
     {
