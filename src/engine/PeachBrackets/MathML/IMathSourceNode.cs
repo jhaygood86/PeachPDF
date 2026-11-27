@@ -87,5 +87,11 @@ namespace PeachBrackets.MathML
 
         /// <summary>For a token that holds HTML: the size of what the box layout made of it and where its first line's baseline is (layout units), else null.</summary>
         (double Width, double Height, double Baseline)? HtmlContentSize => null;
+
+        /// <summary>Whether that content is text and inline elements alone, so the token is as tall as the ink of its text, as a token without elements is.</summary>
+        bool HtmlContentIsInline => false;
+
+        /// <summary>Whether that content is text in the token's own style alone, so the token is drawn as its text.</summary>
+        bool HtmlContentIsUniformText => false;
     }
 }

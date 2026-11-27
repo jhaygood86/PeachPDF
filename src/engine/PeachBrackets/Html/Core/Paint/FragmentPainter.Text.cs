@@ -132,7 +132,7 @@ namespace PeachBrackets.Html.Paint
                 }
                 else
                 {
-                    DrawWordGlyphs(g, box, word, wordFragment.Rect, text, new Size(word.Width, word.Height), logicalText: logicalText,
+                    DrawWordGlyphs(g, box, word, wordFragment.Rect, text, new Size(word.Width, word.Height), snapsThroughTranslation: SnapsThroughTranslation, logicalText: logicalText,
                         precededBySeparator: word.PrecededByWordSeparator, separatorEdge: separatorEdge);
                 }
                 RememberPaintedWord(g, word, wordFragment.Rect);
@@ -311,7 +311,10 @@ namespace PeachBrackets.Html.Paint
         /// (<see cref="PrecedingWordEdge"/>), where the separator is anchored; null to anchor it against
         /// this word instead
         /// </param>
-        private static void DrawWordGlyphs(Canvas g, CssBox box, CssRect word, Rect rect, string text, Size textSize, Font? fontOverride = null, string? logicalText = null, bool precededBySeparator = false, SeparatorAnchor? separatorEdge = null, PaintColor? colorOverride = null, CssBox? effectsStyle = null)
+        /// <param name="snapsThroughTranslation">
+        /// whether the translation the canvas is under only puts the page where it sits (<see cref="SnapsThroughTranslation"/>), so the baseline is snapped to the device's pixels through it
+        /// </param>
+        private static void DrawWordGlyphs(Canvas g, CssBox box, CssRect word, Rect rect, string text, Size textSize, Font? fontOverride = null, string? logicalText = null, bool precededBySeparator = false, SeparatorAnchor? separatorEdge = null, PaintColor? colorOverride = null, CssBox? effectsStyle = null, bool snapsThroughTranslation = false)
         {
             // A word on the target's first formatted line, under a ::first-line rule, uses that
             // resolved shadow box's font/color/letter-spacing instead of the box's own - it was
@@ -384,7 +387,7 @@ namespace PeachBrackets.Html.Paint
                 // A browser puts a line of text on a whole device pixel vertically, so the same text reads alike wherever the layout above it left it
                 // (a flex item centered at a half pixel, a box after a fractional line height). Opt-in with the rest of the pixel snapping.
                 if (box.HtmlContainer is { SnapBoxDecorationsToCssPixels: true })
-                    wordTop = DecorationPixelSnapping.SnapBaseline(g, wordTop, font.Ascent);
+                    wordTop = snapsThroughTranslation ? DecorationPixelSnapping.SnapBaselineUnderTranslation(g, wordTop, font.Ascent) : DecorationPixelSnapping.SnapBaseline(g, wordTop, font.Ascent);
                 var wordPoint = new PaintPoint(rect.X, wordTop);
                 PaintTextShadows(g, effectsStyle ?? styleSource, font, text, wordPoint, textSize, wordFeatures, logicalText);
                 g.DrawString(text, font, colorOverride ?? styleSource.ActualTextFillColor, wordPoint, textSize, styleSource.ActualLetterSpacing, styleSource.ActualFontPalette, wordFeatures, logicalText);

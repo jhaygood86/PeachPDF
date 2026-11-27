@@ -24,3 +24,26 @@ public class FormulaAnnotationParsingTests
         Assert.True(document.GetElementBounds("a") is not null, "the formula has its own content");
     }
 }
+
+/// <summary>An annotation is not drawn (the user agent's <c>display</c> for it is <c>none</c>) unless the author gives it a display, and then it is set with the formula.</summary>
+public class FormulaAnnotationDisplayTests
+{
+    private static async Task<double> FormulaWidthAsync(string css)
+    {
+        var (_, document) = await TestDocument.LoadAsync(TestDocument.Wrap(
+            $"<style>{css}</style><p><math id='m'><semantics><mtext></mtext><annotation>annotation text</annotation></semantics></math></p>"));
+        return document.GetElementBounds("m")!.Value.Width;
+    }
+
+    [Fact]
+    public async Task AnAnnotationWithoutADisplayIsNotDrawn()
+    {
+        Assert.True(await FormulaWidthAsync("") < 1);
+    }
+
+    [Fact]
+    public async Task AnAnnotationGivenADisplayIsSetAsTextAfterTheFirstChild()
+    {
+        Assert.True(await FormulaWidthAsync("annotation { display: initial }") > 20);
+    }
+}

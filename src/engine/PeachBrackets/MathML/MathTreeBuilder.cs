@@ -145,7 +145,9 @@ namespace PeachBrackets.MathML
                 _ => false,
             };
 
-            var built = invalid ? BuildRow(node, context) : node.Name switch
+            // An element whose content was laid out as boxes of its own (an annotation with a display) is one box of the formula, as a token with HTML in it is.
+            var built = node.HtmlContentSize is not null && node.Name is not ("mi" or "mo" or "mn" or "mtext" or "ms") ? BuildIsland(node, context)
+                : invalid ? BuildRow(node, context) : node.Name switch
             {
                 "mrow" => BuildRow(node, context),
                 "mi" => BuildToken(node, context, MathTokenKind.Identifier),
@@ -171,8 +173,9 @@ namespace PeachBrackets.MathML
                 "menclose" => BuildEnclose(node, context),
                 "merror" => BuildError(node, context),
                 "maction" => BuildAction(node, context),
+                // The first child, and any annotation that has a display of its own (the others are not drawn).
                 "semantics" => BuildRowOrSingle(
-                    node.Children.FirstOrDefault() is { } first ? [first] : Array.Empty<IMathSourceNode>(), context),
+                    [.. node.Children.Take(1), .. node.Children.Skip(1).Where(c => c.HtmlContentSize is not null)], context),
                 _ => BuildRow(node, context), // unknown element: degrade to an anonymous row of its children
             };
 
@@ -233,6 +236,20 @@ namespace PeachBrackets.MathML
             Children = [.. node.Children.Select(c => BuildNode(c, context))],
         };
 
+        /// <summary>An element whose content the box layout has set (<see cref="IMathSourceNode.HtmlContentSize"/>): a leaf of the formula of that size.</summary>
+        static MathTokenNode BuildIsland(IMathSourceNode node, MathBuildContext context) => new()
+        {
+            DisplayStyle = context.DisplayStyle,
+            ScriptLevel = context.ScriptLevel,
+            PaintColor = ResolveColor(node, context),
+            FontSizePt = context.FontSizePt,
+            Kind = MathTokenKind.Text,
+            Text = node.GetTextContent(),
+            HtmlSize = node.HtmlContentSize,
+                HtmlInline = node.HtmlContentIsInline,
+                HtmlUniform = node.HtmlContentIsUniformText,
+        };
+
         static MathTokenNode BuildToken(IMathSourceNode node, MathBuildContext context, MathTokenKind kind)
         {
             var mathVariant = node.GetAttribute("mathvariant");
@@ -250,6 +267,8 @@ namespace PeachBrackets.MathML
                 Text = text,
                 MathVariant = mathVariant,
                 HtmlSize = node.HtmlContentSize,
+                HtmlInline = node.HtmlContentIsInline,
+                HtmlUniform = node.HtmlContentIsUniformText,
             };
         }
 
@@ -280,6 +299,8 @@ namespace PeachBrackets.MathML
             Kind = MathTokenKind.Operator,
             Text = node.GetTextContent(),
             HtmlSize = node.HtmlContentSize,
+                HtmlInline = node.HtmlContentIsInline,
+                HtmlUniform = node.HtmlContentIsUniformText,
             MathVariant = node.GetAttribute("mathvariant"),
             Form = MathAttributeParser.TryParseForm(node.GetAttribute("form")),
             Stretchy = MathAttributeParser.TryParseBool(node.GetAttribute("stretchy")),

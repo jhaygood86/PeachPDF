@@ -30,6 +30,9 @@ namespace PeachBrackets.Html.Paint
         /// <summary>Set for a painter whose output lands inside another painter's artwork (an SVG <c>foreignObject</c>), where it must not add structure elements.</summary>
         internal bool SuppressTagging { init => _taggingSuppressed = value; }
 
+        /// <summary>Whether the translation the canvas is under only puts this painter's page where it sits (the HTML held by a token of a formula), so text snaps to the device's pixels through it.</summary>
+        internal bool SnapsThroughTranslation { get; init; }
+
         /// <summary>
         /// Paints a fragment - and, via <see cref="PaintTagged"/>, its whole subtree - into a bitmap, runs the
         /// element's <c>filter</c> list over it, and draws the result into <paramref name="g"/>. This is how the

@@ -16,7 +16,9 @@ namespace PeachBrackets.Html.Dom
     /// <param name="Height">the token's border box height, in layout units</param>
     /// <param name="Baseline">the first line's baseline, from the top of the token's border box (the bottom when the content has no line)</param>
     /// <param name="Fragment">the token's laid-out box and what is inside it, with the border box at the origin</param>
-    internal sealed record MathHtmlContent(double Width, double Height, double Baseline, BoxFragment Fragment);
+    /// <param name="UniformText">whether the content is text alone in the token's own style (inline elements that add nothing to it): the token is then its text, drawn as a run of it</param>
+    /// <param name="InlineOnly">whether the content is text and inline elements alone: nothing that makes a line taller than its text (an inline-block, an image, a block)</param>
+    internal sealed record MathHtmlContent(double Width, double Height, double Baseline, BoxFragment Fragment, bool InlineOnly, bool UniformText);
 
     /// <summary>Lays out the HTML that the tokens of a formula hold, before the formula is: the formula's own layout is synchronous, and the box layout of the HTML is not.</summary>
     internal static class MathHtmlTokens
@@ -26,9 +28,18 @@ namespace PeachBrackets.Html.Dom
 
         private static bool IsToken(CssBox box) => box.IsWithinForeignContent && box.HtmlTag?.Name is "mi" or "mo" or "mn" or "mtext" or "ms";
 
+        /// <summary>
+        /// Whether <paramref name="box"/> is an element of the formula, other than a token, that is laid out as boxes of its own: an <c>annotation</c> that has been given a display
+        /// (the user agent's is <c>none</c>) - what is in it is then ordinary content, not the formula's.
+        /// </summary>
+        private static bool IsIsland(CssBox box) =>
+            box.IsWithinForeignContent && box.HtmlTag is { Name: "annotation" or "annotation-xml" } && box is not CssBoxMath && box.DerivedStyle.ActualDisplay != Keywords.None;
+
         /// <summary>Whether <paramref name="token"/> holds an element of HTML (text alone is the formula's own business).</summary>
         internal static bool HasHtmlContent(CssBox token)
         {
+            if (IsIsland(token)) return true;
+
             if (!IsToken(token)) return false;
 
             foreach (var child in token.Boxes)
@@ -48,6 +59,46 @@ namespace PeachBrackets.Html.Dom
 
             foreach (var token in tokens)
                 await LayOutAsync(g, token, container);
+        }
+
+        /// <summary>Whether everything under <paramref name="box"/> is text or an inline box - nothing that is its own box in a line, and so can make the line taller than its text.</summary>
+        private static bool IsInlineOnly(CssBox box)
+        {
+            foreach (var child in box.Boxes)
+            {
+                if (child.HtmlTag is { Name: "br" or "img" or "svg" or "math" or "canvas" or "video" or "object" or "iframe" } || child.DerivedStyle.ActualDisplay != Keywords.Inline || !IsInlineOnly(child))
+                    return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Whether everything under <paramref name="box"/> sets its text as <paramref name="token"/> would: the same font, color and spacing, no decoration, and no box of its own
+        /// (background, border, padding, margin, offset) around any of it - so drawing the token's text as one run is the same as drawing what the boxes hold.
+        /// </summary>
+        private static bool IsUniformText(CssBox box, CssBox token)
+        {
+            foreach (var child in box.Boxes)
+            {
+                if (child.HtmlTag is not null
+                    && (child.ActualBackgroundColor.A != 0
+                        || child.ActualBorderTopWidth != 0 || child.ActualBorderRightWidth != 0 || child.ActualBorderBottomWidth != 0 || child.ActualBorderLeftWidth != 0
+                        || child.ActualPaddingTop != 0 || child.ActualPaddingRight != 0 || child.ActualPaddingBottom != 0 || child.ActualPaddingLeft != 0
+                        || child.ActualMarginTop != 0 || child.ActualMarginRight != 0 || child.ActualMarginBottom != 0 || child.ActualMarginLeft != 0
+                        || child.Position.Value != PeachBrackets.Css.PositionMode.Static
+                        || child.VerticalAlign.Value is not { IsValue: false, Keyword: PeachBrackets.Css.VerticalAlignment.Baseline }))
+                    return false;
+
+                if (child.ActualFont.FaceKey != token.ActualFont.FaceKey || child.ActualFont.Size != token.ActualFont.Size
+                    || !child.ActualTextFillColor.Equals(token.ActualTextFillColor)
+                    || child.ActualLetterSpacing != 0
+                    || (!string.IsNullOrEmpty(child.TextDecorationLine) && child.TextDecorationLine != Keywords.None)
+                    || !IsUniformText(child, token))
+                    return false;
+            }
+
+            return true;
         }
 
         private static void Collect(CssBox box, List<CssBox> tokens)
@@ -82,7 +133,7 @@ namespace PeachBrackets.Html.Dom
                 var height = System.Math.Max(0, holder.ActualBottom - top);
                 var baseline = CssLayoutEngine.FirstOwnLineBaselineOf(holder) is { } line ? System.Math.Clamp(line - top, 0, height) : height;
 
-                token.MathHtml = new MathHtmlContent(holder.Size.Width, height, baseline, MarginBoxContentFragmentBuilder.Build(holder));
+                token.MathHtml = new MathHtmlContent(holder.Size.Width, height, baseline, MarginBoxContentFragmentBuilder.Build(holder), IsInlineOnly(holder), IsInlineOnly(holder) && IsUniformText(holder, token));
             }
             finally
             {

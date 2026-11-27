@@ -108,6 +108,7 @@ namespace PeachBrackets.Html
             math[display="block" i] { math-style: normal; display: block; text-align: center }
             math[display="inline" i] { math-style: compact }
             mphantom        { visibility: hidden }
+            annotation, annotation-xml { display: none }
             mi              { text-transform: math-auto }
             mtd             { padding: 0.5ex 0.4em; text-align: center }
             merror          { border: 1px solid red; background-color: lightyellow }

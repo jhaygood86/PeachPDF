@@ -30,9 +30,10 @@ namespace PeachBrackets.MathML
             _box.HtmlTag?.Attributes ?? Enumerable.Empty<KeyValuePair<string, string>>();
 
         // Only the children in the flow: an element that is not displayed, floated or positioned has no part in the formula's layout (MathML Core 3.1.3), so it
-        // is not a child of it - not for spacing, nor for deciding which operator is the embellished one.
+        // is not a child of it - not for spacing, nor for deciding which operator is the embellished one. The annotations of a semantics are its children whatever their
+        // display (the user agent's is none): they are what a reading of it is taken from, and are drawn only when they are given a display.
         public IEnumerable<IMathSourceNode> Children =>
-            _box.Boxes.Where(b => b.HtmlTag is not null && b.DerivedStyle.ActualDisplay is not (Keywords.None or Keywords.Contents) && !b.IsOutOfFlow)
+            _box.Boxes.Where(b => b.HtmlTag is not null && (b.DerivedStyle.ActualDisplay is not (Keywords.None or Keywords.Contents) || b.HtmlTag.Name is "annotation" or "annotation-xml") && !b.IsOutOfFlow)
                 .Select(b => (IMathSourceNode)new CssBoxMathSourceNode(b));
 
         // A box that is out of the flow has its text wrapped in an anonymous box when it is made a block, and a token may hold inline elements, so the text is gathered through them.
@@ -93,5 +94,9 @@ namespace PeachBrackets.MathML
         public CssBox? Box => _box;
 
         public (double Width, double Height, double Baseline)? HtmlContentSize => _box.MathHtml is { } html ? (html.Width, html.Height, html.Baseline) : null;
+
+        public bool HtmlContentIsInline => _box.MathHtml is { InlineOnly: true };
+
+        public bool HtmlContentIsUniformText => _box.MathHtml is { UniformText: true };
     }
 }

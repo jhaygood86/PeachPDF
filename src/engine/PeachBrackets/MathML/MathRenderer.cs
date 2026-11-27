@@ -52,7 +52,11 @@ namespace PeachBrackets.MathML
                 case MathPaintKind.Text when !string.IsNullOrEmpty(box.Text):
                     // A line of text starts on a whole device pixel, as a browser sets it, wherever the layout around it (a centered fraction's half pixel) left it.
                     var textX = snapRules ? PeachBrackets.Html.Paint.DecorationPixelSnapping.SnapCoordinate(g, x) : x;
-                    g.DrawString(box.Text!, box.Font!, box.PaintColor, new PaintPoint(textX, y - box.Font!.Ascent),
+                    var textTop = y - box.Font!.Ascent;
+                    if (snapRules)
+                        textTop = PeachBrackets.Html.Paint.DecorationPixelSnapping.SnapBaseline(g, textTop, box.Font.Ascent);
+
+                    g.DrawString(box.Text!, box.Font!, box.PaintColor, new PaintPoint(textX, textTop),
                         new Size(box.InlineSize, box.Ascent + box.Descent));
                     break;
 

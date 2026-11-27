@@ -149,6 +149,20 @@ namespace PeachBrackets.Html.Paint
             return pixel <= 0 ? top : SnapEdge(top + ascent, pixel) - ascent;
         }
 
+        /// <summary>
+        /// <see cref="SnapBaseline"/> for content painted under a plain translation that only moves it to where it sits (the HTML a formula's token holds): the baseline is put on a
+        /// whole pixel of the device, the translation counted. Any other transform leaves <paramref name="top"/> as it is.
+        /// </summary>
+        internal static double SnapBaselineUnderTranslation(Canvas g, double top, double ascent)
+        {
+            var m = g.CurrentTransform;
+            if (m.IsIdentity) return SnapBaseline(g, top, ascent);
+            if (m.M11 != 1 || m.M22 != 1 || m.M12 != 0 || m.M21 != 0) return top;
+
+            var pixel = Length.PointsPerPx * g.PixelsPerPoint;
+            return pixel <= 0 ? top : SnapEdge(top + ascent + m.M32, pixel) - m.M32 - ascent;
+        }
+
         // Rounds half up, with a bias far above float noise (~1e-13) and far below anything layout can mean:
         // two edges that are the same line computed two ways (left + width, a running sum) sit on the same
         // side of a half-pixel boundary instead of splitting into a 1px gap or a doubled border.

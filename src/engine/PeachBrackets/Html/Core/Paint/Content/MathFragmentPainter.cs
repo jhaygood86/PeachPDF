@@ -111,14 +111,17 @@ namespace PeachBrackets.Html.Paint.Content
                 MathRenderer.RenderOwned(g, content.Box, x, y, other => other.Node?.Origin is { } origin && !ReferenceEquals(origin, element) && math.HasElementRect(origin), snapRules: math.HtmlContainer is { SnapBoxDecorationsToCssPixels: true });
 
                 // The HTML a token holds was laid out by the box layout and frozen into fragments with the corner of its content at the origin; it is drawn where the formula put that corner.
-                if (element.MathHtml is { } html && math.HtmlContainer is { } container)
+                if (element.MathHtml is { UniformText: false } html && math.HtmlContainer is { } container)
                 {
                     // On a whole pixel when the boxes are, so the edges of what it holds fall where those of the boxes under it do.
                     var htmlX = container.SnapBoxDecorationsToCssPixels ? DecorationPixelSnapping.SnapCoordinate(g, x) : x;
-                    g.PushTransform(System.Numerics.Matrix3x2.CreateTranslation((float)htmlX, (float)(y - content.Box.Ascent)));
+                    // The baseline too, as the text of a block is: the content's own baseline is where its first line was laid out, so moving its top moves it.
+                    var htmlY = container.SnapBoxDecorationsToCssPixels ? DecorationPixelSnapping.SnapCoordinate(g, y) - html.Baseline : y - html.Baseline;
+                    g.PushTransform(System.Numerics.Matrix3x2.CreateTranslation((float)htmlX, (float)htmlY));
                     // In the content's own space, so the clip the canvas holds, which words and boxes off the page are skipped by, agrees with the content.
-                    g.PushClip(new Rect(0, 0, html.Width, html.Height));
-                    new FragmentPainter(container) { SuppressTagging = true }.PaintFragment(g, html.Fragment);
+                    // Text alone gets a pixel more at the end than its box: the edge of a glyph's anti-aliasing is outside the box the layout measured. What has boxes of its own is held to its box.
+                    g.PushClip(new Rect(0, 0, html.Width + (html.InlineOnly ? 1 : 0), html.Height));
+                    new FragmentPainter(container) { SuppressTagging = true, SnapsThroughTranslation = true }.PaintFragment(g, html.Fragment);
                     g.PopClip();
                     g.PopTransform();
                 }
