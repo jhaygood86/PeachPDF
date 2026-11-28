@@ -249,8 +249,43 @@ internal sealed partial class ScriptRuntime
 
             return Js.Str(Convert.ToBase64String(Encoding.Latin1.GetBytes(text)));
         });
-        foreach (var no in new[] { "alert", "focus", "blur", "scrollTo", "scrollBy", "scroll", "print", "close", "stop" })
+        foreach (var no in new[] { "alert", "focus", "blur", "print", "close", "stop" })
             Js.Method(Engine, global, no, 0, (_, _) => JsValue.Undefined);
+
+        // The page is scrolled by the host, which is told where a script asked for (ScriptDocument.RequestScroll); window.scrollX and scrollY read back what was asked for.
+        double scrollX = 0, scrollY = 0;
+        (double? Left, double? Top) ScrollArguments(JsValue[] args)
+        {
+            double? Number(JsValue value) => value.IsUndefined() ? null : double.IsFinite(value.AsNumber()) ? value.AsNumber() : 0;
+            if (args.Length > 0 && args[0].IsObject())
+            {
+                var options = args[0].AsObject();
+                return (Number(options.Get("left")), Number(options.Get("top")));
+            }
+
+            return (Number(Js.Arg(args, 0)), Number(Js.Arg(args, 1)));
+        }
+
+        foreach (var name in new[] { "scrollTo", "scroll" })
+        {
+            Js.Method(Engine, global, name, 0, (_, args) =>
+            {
+                var (left, top) = ScrollArguments(args);
+                scrollX = Math.Max(0, left ?? scrollX);
+                scrollY = Math.Max(0, top ?? scrollY);
+                if (!_dispatchingInput) Document.RequestScroll(scrollX, scrollY);
+                return JsValue.Undefined;
+            });
+        }
+
+        Js.Method(Engine, global, "scrollBy", 0, (_, args) =>
+        {
+            var (left, top) = ScrollArguments(args);
+            scrollX = Math.Max(0, scrollX + (left ?? 0));
+            scrollY = Math.Max(0, scrollY + (top ?? 0));
+            if (!_dispatchingInput) Document.RequestScroll(scrollX, scrollY);
+            return JsValue.Undefined;
+        });
 
         // window.open: an address that is not a URL is a SyntaxError; otherwise a window the page cannot see (there are no other windows) that can be closed.
         Js.Method(Engine, global, "open", 0, (_, args) =>
@@ -272,10 +307,10 @@ internal sealed partial class ScriptRuntime
         Define("outerWidth", Js.Num(800));
         Define("outerHeight", Js.Num(600));
         Define("devicePixelRatio", Js.Num(1));
-        Define("scrollX", Js.Num(0));
-        Define("scrollY", Js.Num(0));
-        Define("pageXOffset", Js.Num(0));
-        Define("pageYOffset", Js.Num(0));
+        foreach (var name in new[] { "scrollX", "pageXOffset" })
+            Js.Accessor(Engine, global, name, _ => Js.Num(scrollX));
+        foreach (var name in new[] { "scrollY", "pageYOffset" })
+            Js.Accessor(Engine, global, name, _ => Js.Num(scrollY));
         Define("screenX", Js.Num(0));
         Define("screenY", Js.Num(0));
         Define("isSecureContext", JsBoolean.False);

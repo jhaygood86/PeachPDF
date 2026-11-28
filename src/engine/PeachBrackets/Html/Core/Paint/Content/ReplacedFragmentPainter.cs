@@ -76,7 +76,7 @@ namespace PeachBrackets.Html.Paint.Content
 
             r.Height -= box.ActualBorderTopWidth + box.ActualBorderBottomWidth + box.ActualPaddingTop + box.ActualPaddingBottom;
             r.Y += box.ActualBorderTopWidth + box.ActualPaddingTop;
-            if (box.HtmlContainer is { SnapBoxDecorationsToCssPixels: true } && g.CurrentTransform.IsIdentity)
+            if (box.HtmlContainer is { SnapBoxDecorationsToCssPixels: true } && DecorationPixelSnapping.OnThePixelGrid(g))
             {
                 // Rounded to the pixel like the box's own edges, so a picture sits where a block of its size would.
                 r.X = DecorationPixelSnapping.SnapCoordinate(g, r.X);

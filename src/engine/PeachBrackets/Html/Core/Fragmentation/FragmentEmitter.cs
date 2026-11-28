@@ -4888,7 +4888,10 @@ namespace PeachBrackets.Html.Fragmentation
                     Localize(strip, originY),
                     FragmentRectOf(rect),
                     HasLeftEdge: Math.Abs(rect.Left - strip.Left) <= EdgeEpsilon,
-                    HasRightEdge: Math.Abs(rect.Right - strip.Right) <= EdgeEpsilon);
+                    HasRightEdge: Math.Abs(rect.Right - strip.Right) <= EdgeEpsilon,
+                    // The end of a line is a cut that nothing abuts (the next piece is on another line), so it is put on a pixel as any edge of a painted rectangle is;
+                    // left where layout put it, it is anti-aliased, and the pieces' overlap shows as bands of different strength along it.
+                    SnapsEveryEdge: true);
 
                 preceding += rect.Width;
             }

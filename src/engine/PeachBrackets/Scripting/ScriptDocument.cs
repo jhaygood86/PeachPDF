@@ -52,6 +52,14 @@ public sealed class ScriptDocument
 
     internal CssBox RootBox { get; }
 
+    /// <summary>
+    /// Tells the document where a script asked the page to be scrolled to (<c>window.scrollTo</c>, <c>scrollBy</c>). A script runs before the document is laid out, so there is nothing yet to scroll:
+    /// the request is kept for the host to carry out (<see cref="HtmlDocument.RequestedScroll"/>).
+    /// </summary>
+    /// <param name="x">how far from the left of the page, in CSS pixels</param>
+    /// <param name="y">how far from the top of the page, in CSS pixels</param>
+    public void RequestScroll(double x, double y) => _container.ScriptScroll = (x, y);
+
     /// <summary>Whether the document is an HTML document: element names are matched without regard to case and made in lower case.</summary>
     public bool IsHtml { get; }
 

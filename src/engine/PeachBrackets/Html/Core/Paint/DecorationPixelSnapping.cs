@@ -1,4 +1,5 @@
 using PeachDrawing.Core;
+using System;
 using PeachBrackets.Css;
 
 namespace PeachBrackets.Html.Paint
@@ -30,7 +31,7 @@ namespace PeachBrackets.Html.Paint
         internal static Rect Snap(Canvas g, Rect rect,
             bool left = true, bool top = true, bool right = true, bool bottom = true)
         {
-            if (!g.CurrentTransform.IsIdentity) return rect;
+            if (!OnThePixelGrid(g)) return rect;
 
             var pixel = Length.PointsPerPx * g.PixelsPerPoint;
             if (pixel <= 0) return rect;
@@ -113,8 +114,9 @@ namespace PeachBrackets.Html.Paint
                 return geometry with
                 {
                     DecorationRect = Snap(g, geometry.DecorationRect),
-                    ClipRect = Snap(g, geometry.ClipRect,
-                        geometry.HasLeftEdge, geometry.HasTopEdge, geometry.HasRightEdge, geometry.HasBottomEdge),
+                    ClipRect = geometry.SnapsEveryEdge
+                        ? Snap(g, geometry.ClipRect)
+                        : Snap(g, geometry.ClipRect, geometry.HasLeftEdge, geometry.HasTopEdge, geometry.HasRightEdge, geometry.HasBottomEdge),
                 };
             }
 
@@ -131,10 +133,24 @@ namespace PeachBrackets.Html.Paint
         /// <summary><paramref name="value"/> rounded to the nearest whole CSS pixel, as an edge of a box is; unchanged under a transform.</summary>
         internal static double SnapCoordinate(Canvas g, double value)
         {
-            if (!g.CurrentTransform.IsIdentity) return value;
+            if (!OnThePixelGrid(g)) return value;
 
             var pixel = Length.PointsPerPx * g.PixelsPerPoint;
             return pixel <= 0 ? value : SnapEdge(value, pixel);
+        }
+
+        /// <summary>
+        /// Whether what is drawn lands on the device's pixels where it does in layout space: the canvas is not transformed, or only moved by whole pixels (a host that scrolls the page by
+        /// drawing it under a translation). Snapping is then the same in either space; under any other transform it is not, and nothing is snapped.
+        /// </summary>
+        internal static bool OnThePixelGrid(Canvas g)
+        {
+            var m = g.CurrentTransform;
+            if (m.IsIdentity) return true;
+            if (m.M11 != 1 || m.M22 != 1 || m.M12 != 0 || m.M21 != 0) return false;
+
+            var pixel = Length.PointsPerPx * g.PixelsPerPoint;
+            return pixel > 0 && Math.Abs((m.M31 / pixel) - Math.Round(m.M31 / pixel)) < 1e-4 && Math.Abs((m.M32 / pixel) - Math.Round(m.M32 / pixel)) < 1e-4;
         }
 
         /// <summary>
@@ -143,7 +159,7 @@ namespace PeachBrackets.Html.Paint
         /// </summary>
         internal static double SnapBaseline(Canvas g, double top, double ascent)
         {
-            if (!g.CurrentTransform.IsIdentity) return top;
+            if (!OnThePixelGrid(g)) return top;
 
             var pixel = Length.PointsPerPx * g.PixelsPerPoint;
             return pixel <= 0 ? top : SnapEdge(top + ascent, pixel) - ascent;

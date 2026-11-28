@@ -999,6 +999,9 @@ namespace PeachBrackets.Html
         /// </summary>
         internal bool HasStackingHoistCandidates { get; private set; }
 
+        /// <summary>Where a script asked the page to be scrolled to, in CSS pixels (<c>window.scrollTo</c>), for the host to carry out; null when it has not asked.</summary>
+        internal (double X, double Y)? ScriptScroll { get; set; }
+
         /// <summary>Works <see cref="HasStackingHoistCandidates"/> out again, after a restyle changed which boxes form a stacking context without laying out.</summary>
         internal void RefreshStackingHoistCandidates()
         {

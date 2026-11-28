@@ -907,6 +907,23 @@ public sealed partial class HtmlDocument : IDisposable
     public Rect Viewport => _viewport ?? new Rect(0, 0, ContentArea.Width, _options?.ViewportHeightPoints ?? 0);
 
     /// <summary>
+    /// Where a script asked the page to be scrolled to (<c>window.scrollTo(x, y)</c>, <c>scrollBy</c>), as a corner of the viewport in points from the top left of the page, kept within the content; null when none has.
+    /// The page is scrolled by the host, which shows it through <see cref="Viewport"/>: it reports the corner with <see cref="SetViewport"/> and draws the page moved by it.
+    /// </summary>
+    public (double X, double Y)? RequestedScroll
+    {
+        get
+        {
+            if (_container.ScriptScroll is not { } scroll)
+                return null;
+
+            // A page cannot be scrolled past its end: the corner is kept within the content, as a browser keeps it.
+            var farthest = Math.Max(0, GetContentHeight(0) - Viewport.Height);
+            return (scroll.X * 0.75, Math.Min(scroll.Y * 0.75, farthest));
+        }
+    }
+
+    /// <summary>
     /// Tells a <see cref="MediaType.Screen"/> document where the host is showing it, so fixed and sticky boxes and fixed background images are
     /// where that puts them when it is next painted and queried (text, links, form controls, accessibility bounds).
     /// </summary>

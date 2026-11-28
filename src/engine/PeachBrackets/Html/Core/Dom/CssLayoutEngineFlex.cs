@@ -412,6 +412,12 @@ namespace PeachBrackets.Html.Dom
                 foreach (var line in lines)
                 {
                     double natural = ComputeLineCrossSize(line);
+
+                    // A single line is clamped to the container's own min and max cross size (CSS Flexbox 1 section 9.4 step 8): an auto-height row with a max-height is as tall
+                    // as that, and its stretched items with it, not as tall as the tallest of them.
+                    if (lines.Count == 1 && containerCrossSize <= 0)
+                        natural = ClampToContainerCrossBounds(natural);
+
                     line.CrossSize = (lines.Count == 1 && containerCrossSize > 0)
                         // A single-line (nowrap) container is as tall as the line: its inner cross size, whatever the items need (CSS Flexbox 1 section
                         // 9.4 step 8), so an item taller than the container overflows it and is centred on the container, not on a line as tall as it
@@ -1480,6 +1486,29 @@ namespace PeachBrackets.Html.Dom
         }
 
         // ─── Phase 5: cross sizes ─────────────────────────────────────────────────
+
+        /// <summary>
+        /// <paramref name="size"/> held between the container's <c>min</c> and <c>max</c> cross size (height for a row, width for a column), as an inner size. A percentage has nothing to
+        /// resolve against while the container's own cross size is not known, so it is not applied.
+        /// </summary>
+        private double ClampToContainerCrossBounds(double size)
+        {
+            var max = _mainAxisIsPhysicalX ? _flexBox.MaxHeight : _flexBox.MaxWidth;
+            var min = _mainAxisIsPhysicalX ? _flexBox.MinHeight : _flexBox.MinWidth;
+            var edges = _mainAxisIsPhysicalX
+                ? _flexBox.ActualPaddingTop + _flexBox.ActualPaddingBottom + _flexBox.ActualBorderTopWidth + _flexBox.ActualBorderBottomWidth
+                : _flexBox.ActualPaddingLeft + _flexBox.ActualPaddingRight + _flexBox.ActualBorderLeftWidth + _flexBox.ActualBorderRightWidth;
+            var includedByBoxSizing = _mainAxisIsPhysicalX ? _flexBox.ActualBoxSizeIncludedHeight : _flexBox.ActualBoxSizeIncludedWidth;
+
+            double Inner(string value) => CssValueParser.ParseLength(value, 0, _flexBox) + includedByBoxSizing - edges;
+
+            if (CssValueParser.IsValidLength(max) && !CssValueParser.DependsOnPercentage(max))
+                size = Math.Min(size, Inner(max));
+            if (CssValueParser.IsValidLength(min) && !CssValueParser.DependsOnPercentage(min))
+                size = Math.Max(size, Inner(min));
+
+            return Math.Max(0, size);
+        }
 
         private double ComputeLineCrossSize(FlexLine line)
         {

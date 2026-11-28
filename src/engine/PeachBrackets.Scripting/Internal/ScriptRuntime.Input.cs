@@ -30,6 +30,22 @@ internal sealed partial class ScriptRuntime
     /// <returns>false when a script cancelled the event</returns>
     public bool DispatchInput(ScriptNode? target, ScriptInput input)
     {
+        _dispatchingInput = true;
+        try
+        {
+            return DispatchInputCore(target, input);
+        }
+        finally
+        {
+            _dispatchingInput = false;
+        }
+    }
+
+    // Set while an input event is being delivered: a scroll a script asks for then is not reported to the host (see ScriptDocument.RequestScroll).
+    private bool _dispatchingInput;
+
+    private bool DispatchInputCore(ScriptNode? target, ScriptInput input)
+    {
         // The reftest harness's "the page has been rendered" signal, sent to the root element and bubbling up to the window: a test that changes the page after its first
         // rendering listens for it on either.
         if (input.Type == "TestRendered")

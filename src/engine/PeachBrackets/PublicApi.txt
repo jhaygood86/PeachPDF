@@ -639,6 +639,7 @@ PeachBrackets.HtmlDocument : sealed class
   property Size ContentArea { get; }
   property Size ContentExtent { get; }
   property String Language { get; }
+  property ValueTuple<Double, Double>? RequestedScroll { get; }
 PeachBrackets.HtmlDocumentMetadata : sealed class
   ctor(String Title, String Author, String Subject, String Keywords, DateTime? Date, String Generator)
   method HtmlDocumentMetadata <Clone>$()
@@ -874,6 +875,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   method ValueTask<ScriptNetworkResponse> SendAsync(ScriptNetworkRequest request, CancellationToken cancellationToken = null)
   method ValueTask<String> LoadTextAsync(String address)
   method Void RequestNavigation(ScriptNavigation navigation)
+  method Void RequestScroll(Double x, Double y)
   method Void SetCanvasPainting(ScriptNode canvas, ScriptCanvasPainting painting)
   method static Boolean TryTransformMathAuto(String text, out String mapped)
   property Boolean CanMeasure { get; }

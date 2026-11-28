@@ -131,6 +131,11 @@ the result's `Navigations` (address, `target`, `rel`) for the host to follow, op
 `DocumentChanged` says so; the view then repaints. An element a script focuses with `focus()` has the document's focus, so its `:focus` rules paint. `HtmlDocument.AcceptsScriptInput` says
 whether a document can take input this way. `PeachBrackets.Avalonia`'s `HtmlView` delivers clicks this way; keys, and the other views, do not yet.
 
+A script that scrolls the page (`window.scrollTo`, `scroll` and `scrollBy`, with a pair of numbers or an options object; `scrollX`, `scrollY`, `pageXOffset` and `pageYOffset` read back what it asked for) does not scroll
+anything itself, because the page is scrolled by the host that shows it. The request is kept: `HtmlDocument.RequestedScroll` is the corner it asked for, in points, and a host carries it out by
+reporting that corner with `SetViewport` and drawing the page moved by it. The request is made while the scripts run, before layout, and is read after it; a script that scrolls after the page
+has loaded is not yet reported.
+
 ## Logging
 
 All script output goes to `JintScriptOptions.Logger`; with none set it is discarded. `console.log` and `console.info` are logged at `Information`, `console.warn` at `Warning`, `console.error` and a failed `console.assert` at `Error`, and `console.debug` and `console.trace` at `Debug`. A script that throws, fails to parse, hits a limit or cannot be fetched is logged at `Error` under `ScriptLogEvents.ScriptFailed` or `ScriptLoadFailed`. When the scripts stop, `ScriptLogEvents.PendingWork` says what the page was left waiting for: timers past the virtual time limit, requests and images not answered, and the last events delivered (information level when work is left, debug otherwise). The `Log` object offers `Log.debug`, `Log.info`, `Log.warning` and `Log.error` at the matching levels, and `Log.data(name, value)`, which passes a named value to the process that runs the document: it is an `Information` entry under `ScriptLogEvents.Data` whose state is a `ScriptDataEntry` (a list of the `name` and `value` pairs a structured logger records).
