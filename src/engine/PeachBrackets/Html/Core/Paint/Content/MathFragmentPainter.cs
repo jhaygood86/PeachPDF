@@ -120,8 +120,8 @@ namespace PeachBrackets.Html.Paint.Content
                     g.PushTransform(System.Numerics.Matrix3x2.CreateTranslation((float)htmlX, (float)htmlY));
                     // In the content's own space, so the clip the canvas holds, which words and boxes off the page are skipped by, agrees with the content.
                     // Text alone gets a pixel more at the end than its box: the edge of a glyph's anti-aliasing is outside the box the layout measured. What has boxes of its own is held to its box.
-                    g.PushClip(new Rect(0, 0, html.Width + (html.InlineOnly ? 1 : 0), html.Height));
-                    new FragmentPainter(container) { SuppressTagging = true, SnapsThroughTranslation = true }.PaintFragment(g, html.Fragment);
+                    g.PushClip(new Rect(0, 0, html.Width + (html.InlineOnly ? 1 : 0), html.ExtentHeight));
+                    new FragmentPainter(container) { SuppressTagging = true, SnapsThroughTranslation = true }.PaintDetached(g, html.Fragment);
                     g.PopClip();
                     g.PopTransform();
                 }

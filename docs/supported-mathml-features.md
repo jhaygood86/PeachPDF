@@ -52,6 +52,8 @@ A token (`mi`, `mo`, `mn`, `ms`, `mtext`) may hold HTML elements as well as text
 
 Text beside an element in a token is laid out with it (the element is a block, so the text on either side is in an anonymous block each). An `mo` that holds elements has the default operator properties (spacing of 5/18 em either side, not stretchy), not the dictionary entry for its text.
 
+An element of a formula that an author gives a display of CSS's own (`block`, `inline-block`, `flex`, `grid`, `flow-root`) is laid out as a box, with what is in it set as ordinary content: floats in it float and are drawn, whole. The user agent's `float: none` stays for every other element (a MathML element has a math display, for which a float computes to `none`).
+
 The children of a `semantics` or a `maction` after the first are not displayed (the user agent's `display` for them is `none`, MathML Core's user agent sheet; the `actiontype` and `selection` attributes change nothing), and the formula lays out the children that are displayed, as an `mrow` does: an author's `display` shows another child (`display: math`, or `inline` for an `annotation`, whose content is then set as boxes in the way above) or hides the first. `display: math` is the value that gives a MathML element its own layout back.
 
 Limits: the HTML in a token is not selectable or hit-testable as part of the formula, and its links are not recorded as the document's links; an element in the token that has its own MathML meaning (an `mspace` in an `mtext`) is an HTML element there, as the HTML Standard parses it.

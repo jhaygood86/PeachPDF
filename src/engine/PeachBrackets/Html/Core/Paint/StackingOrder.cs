@@ -90,7 +90,8 @@ namespace PeachBrackets.Html.Paint
             // A detached root (a footnote body, a margin box's content) is painted on its own, outside any page tree, so
             // nothing above it can claim its descendants: it is an ordering scope itself (css-page-3 3.1 for a margin box).
             if (!isDetachedRoot && !IsLocalOrderingScope(box)) yield break;
-            if (!(box.HtmlContainer?.HasStackingHoistCandidates ?? true)) yield break;
+            // The flag is read off the document's own tree. A detached tree is not in it (a footnote body is added to it by hand, the content a formula's token holds is not), so it has no say.
+            if (!isDetachedRoot && !(box.HtmlContainer?.HasStackingHoistCandidates ?? true)) yield break;
 
             foreach (var participant in SearchForHoistableDescendants(fragment, []))
             {

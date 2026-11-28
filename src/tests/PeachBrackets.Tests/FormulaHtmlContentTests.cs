@@ -114,3 +114,40 @@ public class FormulaMixedTokenContentTests
         Assert.True(withElement > withDictionary + 10, $"{withElement} against {withDictionary}");
     }
 }
+
+/// <summary>An element of a formula that an author made a block is laid out as a box, with the elements in it: a float in it floats and is drawn, whole.</summary>
+public class FormulaBlockElementTests
+{
+    [Fact]
+    public async Task AFloatInABlockElementOfAFormulaIsDrawn_AndBesideWhatFollowsIt()
+    {
+        var options = new HtmlDocumentOptions { MediaType = MediaType.Screen, PageWidthPoints = 300, ViewportHeightPoints = 200 };
+        options.SetMargins(0);
+        var (context, document) = await TestDocument.LoadAsync(TestDocument.Wrap(
+            "<style>body { margin: 0; background: #fff } mspace { background: #00f }</style><math><mrow style='display: block'>" +
+            "<mspace style='display: inline-block; width: 20px; height: 20px; background: #f0f'></mspace>" +
+            "<mspace style='float: left; display: inline-block; width: 40px; height: 40px'></mspace></mrow></math>"), options);
+        var canvas = await TestDocument.PaintAsync(context, document);
+
+        Assert.Equal((0, 0, 255), Rgb(canvas, 5, 5));
+        Assert.Equal((0, 0, 255), Rgb(canvas, 5, 25));
+        Assert.Equal((255, 0, 255), Rgb(canvas, 35, 5));
+    }
+
+    private static (int R, int G, int B) Rgb(PeachDrawing.RasterCanvas canvas, int x, int y)
+    {
+        var (r, g, b, _) = TestDocument.Pixel(canvas, x, y);
+        return (r, g, b);
+    }
+
+    [Fact]
+    public async Task AFloatOnAnElementWithAMathDisplayStaysNone()
+    {
+        var (context, document) = await TestDocument.LoadAsync(TestDocument.Wrap(
+            "<style>body { margin: 0; background: #fff }</style><math><mspace id='s' style='float: left; width: 30px; height: 30px; background: #00f'></mspace><mspace id='t' width='30px' height='30px'/></math>"));
+
+        var first = document.GetElementBounds("s")!.Value;
+        var second = document.GetElementBounds("t")!.Value;
+        Assert.True(second.X >= first.X + first.Width - 0.5, "the second follows the first in the row; the float took no part");
+    }
+}

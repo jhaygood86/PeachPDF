@@ -277,6 +277,8 @@ namespace PeachBrackets.Html.Parse
             using (EngineTelemetry.Source.StartActivity("css.cascade"))
                 CascadeApplyStyles(cssValueParser, root, cssData, media, containerSizes, htmlContainer.DisplayContentsShells);
 
+            ResetFloatsInFormulas(root, inFormula: false, inBoxLayout: false);
+
             // vi/vb unit resolution (CssBox.GetViewportUnitBasis) needs the root element's own resolved
             // writing-mode (CSS Values and Units 4 §6.2) - read now, only once per document, reusing the
             // same htmlBox lookup DocumentLanguage above already did, rather than re-walking the DOM on
@@ -378,13 +380,45 @@ namespace PeachBrackets.Html.Parse
         /// formula lays out with the ordinary box pipeline as <see cref="CorrectForeignObjectContent"/>'s content is: its children are blockified, so text beside an element
         /// needs the anonymous block that the pipeline expects, or it is not laid out at all. The token is the root of each run, standing in for the block container it behaves as.
         /// </summary>
-        private static void CorrectMathTokenContent(CssBox box)
+        /// <summary>
+        /// A float does not apply to an element of a formula that has a math display (MathML Core 4.1: the computed value is <c>none</c>), which is the user agent's <c>display</c> for them
+        /// all. An element an author gave a display of CSS's own (<c>block</c>, <c>inline-block</c>, <c>flex</c>...) is laid out as a box, and so are the elements in it, whose floats stay.
+        /// The user agent's <c>float: none</c> is not <c>!important</c>, so an author's float is there to be undone for the rest.
+        /// </summary>
+        private static void ResetFloatsInFormulas(CssBox box, bool inFormula, bool inBoxLayout)
+        {
+            foreach (var child in box.Boxes.ToArray())
+            {
+                if (child is CssBoxMath)
+                {
+                    ResetFloatsInFormulas(child, inFormula: true, inBoxLayout: false);
+                    continue;
+                }
+
+                if (inFormula && !inBoxLayout && child.IsWithinForeignContent)
+                {
+                    if ((child.Display.Value is DisplayMode.Block or DisplayMode.InlineBlock or DisplayMode.FlowRoot or DisplayMode.Flex or DisplayMode.InlineFlex or DisplayMode.Grid) && child.Position.Value == PeachBrackets.Css.PositionMode.Static)
+                    {
+                        ResetFloatsInFormulas(child, inFormula: true, inBoxLayout: true);
+                        continue;
+                    }
+
+                    if (child.Float.Value != Floating.None)
+                        child.Float = CssProperty<Floating>.FromValue(Keywords.None, Floating.None);
+                }
+
+                ResetFloatsInFormulas(child, inFormula, inBoxLayout);
+            }
+        }
+
+        private static void CorrectMathTokenContent(CssBox box, bool inMath = false)
         {
             foreach (var child in box.Boxes.ToArray())
             {
                 if (child.IsWithinForeignContent
                     && ((child.HtmlTag?.Name is "mi" or "mo" or "mn" or "mtext" or "ms" or "annotation" or "annotation-xml" && child.Boxes.Any(c => c.HtmlTag is not null && !c.IsWithinForeignContent))
-                        || (child.HtmlTag?.Name is "annotation" or "annotation-xml" && child.DerivedStyle.ActualDisplay != Keywords.None && child.Boxes.Any(c => c.HtmlTag is not null))))
+                        || (child.HtmlTag?.Name is "annotation" or "annotation-xml" && child.DerivedStyle.ActualDisplay != Keywords.None && child.Boxes.Any(c => c.HtmlTag is not null))
+                        || (inMath && (child.Display.Value is DisplayMode.Block or DisplayMode.InlineBlock or DisplayMode.FlowRoot or DisplayMode.Flex or DisplayMode.InlineFlex or DisplayMode.Grid) && child.Position.Value == PeachBrackets.Css.PositionMode.Static && child.Boxes.Any(c => c.HtmlTag is not null))))
                 {
                     WrapDetailsContents(child);
                     CorrectReplacedElementBoxes(child);
@@ -397,7 +431,7 @@ namespace PeachBrackets.Html.Parse
                     CorrectAnonymousTables(child);
                 }
 
-                CorrectMathTokenContent(child);
+                CorrectMathTokenContent(child, inMath || child is CssBoxMath);
             }
         }
 

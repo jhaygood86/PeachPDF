@@ -118,7 +118,7 @@ namespace PeachBrackets.Html
             math[displaystyle="false" i] { math-style: compact }
             /* MathML Core 3.1.3: a formula is laid out in the horizontal-tb writing mode whatever its elements ask for, and its elements do not float. */
             math, math *    { writing-mode: horizontal-tb !important }
-            math *          { float: none !important }
+            math *          { float: none }
             pre             { white-space: pre }
             button, textarea,
             input, select   { display: inline-block; line-height: normal }
