@@ -382,8 +382,9 @@ namespace PeachBrackets.Html.Parse
         {
             foreach (var child in box.Boxes.ToArray())
             {
-                if (child.IsWithinForeignContent && child.HtmlTag?.Name is "mi" or "mo" or "mn" or "mtext" or "ms" or "annotation" or "annotation-xml"
-                    && child.Boxes.Any(c => c.HtmlTag is not null && !c.IsWithinForeignContent))
+                if (child.IsWithinForeignContent
+                    && ((child.HtmlTag?.Name is "mi" or "mo" or "mn" or "mtext" or "ms" or "annotation" or "annotation-xml" && child.Boxes.Any(c => c.HtmlTag is not null && !c.IsWithinForeignContent))
+                        || (child.HtmlTag?.Name is "annotation" or "annotation-xml" && child.DerivedStyle.ActualDisplay != Keywords.None && child.Boxes.Any(c => c.HtmlTag is not null))))
                 {
                     WrapDetailsContents(child);
                     CorrectReplacedElementBoxes(child);

@@ -107,10 +107,11 @@ namespace PeachBrackets.Html
         /// </summary>
         private sealed class RuleSharing
         {
-            internal static readonly RuleSharing Plain = new(stable: true, null, usesInteractionState: false, stateOnSubjectOnly: false);
+            internal static readonly RuleSharing Plain = new(stable: true, null, usesInteractionState: false, stateOnSubjectOnly: false, mathScoped: false);
 
-            private RuleSharing(bool stable, CompoundSelector[]? boxCreatingSubjects, bool usesInteractionState, bool stateOnSubjectOnly)
+            private RuleSharing(bool stable, CompoundSelector[]? boxCreatingSubjects, bool usesInteractionState, bool stateOnSubjectOnly, bool mathScoped)
             {
+                MathScoped = mathScoped;
                 Stable = stable;
                 BoxCreatingSubjects = boxCreatingSubjects;
                 UsesInteractionState = usesInteractionState;
@@ -129,6 +130,12 @@ namespace PeachBrackets.Html
             /// document has such state two otherwise identical siblings do not take the same style from such a rule.
             /// </summary>
             internal bool UsesInteractionState { get; }
+
+            /// <summary>
+            /// Whether its selector can match only inside a formula: it starts with the <c>math</c> element and a descendant combinator (the user-agent sheet's rules for
+            /// <c>semantics</c> and <c>maction</c>). An element that is not in a formula is not a candidate for it, so it does not keep that element from sharing a style.
+            /// </summary>
+            internal bool MathScoped { get; }
 
             /// <summary>Whether its selector matches every sibling of the same tag and attributes alike (<see cref="SelectorSiblingStability"/>).</summary>
             internal bool Stable { get; }
@@ -149,7 +156,9 @@ namespace PeachBrackets.Html
 
                 var subjectOnly = stateful && text.AsSpan().IndexOfAny(" \t\r\n>+~()&[],") < 0;
 
-                return stable && subjects.Count == 0 && !stateful ? Plain : new RuleSharing(stable, subjects.Count > 0 ? [.. subjects] : null, stateful, subjectOnly);
+                var mathScoped = text.StartsWith("math ", StringComparison.OrdinalIgnoreCase);
+
+                return stable && subjects.Count == 0 && !stateful ? Plain : new RuleSharing(stable, subjects.Count > 0 ? [.. subjects] : null, stateful, subjectOnly, mathScoped);
             }
         }
 
@@ -1088,6 +1097,10 @@ namespace PeachBrackets.Html
             if (indexed.QuirksOnly && box.HtmlContainer?.DocumentMode != DocumentMode.Quirks) return true;
 
             var sharing = indexed.Sharing;
+
+            // A rule that is for formulas alone is no rule at all for an element that is not in one.
+            if (sharing.MathScoped && !box.IsWithinForeignContent) return true;
+
             if (sharing.UsesInteractionState) box.NoteStatefulCandidate(sharing.StateOnSubjectOnly);
             if (!sharing.Stable) return false;
 

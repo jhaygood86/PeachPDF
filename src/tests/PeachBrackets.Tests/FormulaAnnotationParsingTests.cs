@@ -47,3 +47,41 @@ public class FormulaAnnotationDisplayTests
         Assert.True(await FormulaWidthAsync("annotation { display: initial }") > 20);
     }
 }
+
+/// <summary>The children of <c>semantics</c> and <c>maction</c> after the first are not displayed (MathML Core's user agent sheet), until an author's display says otherwise.</summary>
+public class FormulaLegacyGroupingDisplayTests
+{
+    private static async Task<double> WidthAsync(string inner, string element, string css = "")
+    {
+        var (_, document) = await TestDocument.LoadAsync(TestDocument.Wrap(
+            $"<style>{css}</style><p><math id='m'><{element}>{inner}</{element}></math></p>"));
+        return document.GetElementBounds("m")!.Value.Width;
+    }
+
+    private const string Two = "<mspace width='40px' height='10px'/><mspace width='60px' height='10px'/>";
+
+    [Theory]
+    [InlineData("semantics")]
+    [InlineData("maction")]
+    public async Task OnlyTheFirstChildIsDisplayed(string element)
+    {
+        Assert.Equal(30, await WidthAsync(Two, element), 1);
+    }
+
+    [Theory]
+    [InlineData("semantics")]
+    [InlineData("maction")]
+    public async Task AnAuthorsDisplayShowsAnotherChild_AndHidesTheFirst(string element)
+    {
+        // 60px is 45pt.
+        Assert.Equal(45, await WidthAsync(Two, element, "mspace:first-child { display: none } mspace:last-child { display: math }"), 1);
+    }
+
+    [Fact]
+    public async Task TheRulesAreForFormulasAlone_AnHtmlElementWithTheNameIsUntouched()
+    {
+        var (_, document) = await TestDocument.LoadAsync(TestDocument.Wrap("<semantics id='s'><span>a</span><span id='b'>b</span></semantics>"));
+
+        Assert.True(document.GetElementBounds("b")!.Value.Width > 0);
+    }
+}

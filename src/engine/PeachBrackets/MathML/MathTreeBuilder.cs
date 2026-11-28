@@ -173,9 +173,8 @@ namespace PeachBrackets.MathML
                 "menclose" => BuildEnclose(node, context),
                 "merror" => BuildError(node, context),
                 "maction" => BuildAction(node, context),
-                // The first child, and any annotation that has a display of its own (the others are not drawn).
-                "semantics" => BuildRowOrSingle(
-                    [.. node.Children.Take(1), .. node.Children.Skip(1).Where(c => c.HtmlContentSize is not null)], context),
+                // The children that are displayed: all but the first are not, until an author's display says otherwise (MathML Core 3.8; the user agent's rule is in CssDefaults).
+                "semantics" => BuildRowOrSingle(DisplayedChildren(node), context),
                 _ => BuildRow(node, context), // unknown element: degrade to an anonymous row of its children
             };
 
@@ -244,7 +243,8 @@ namespace PeachBrackets.MathML
             PaintColor = ResolveColor(node, context),
             FontSizePt = context.FontSizePt,
             Kind = MathTokenKind.Text,
-            Text = node.GetTextContent(),
+            // As the text of a token is: white space at its ends dropped and inside it collapsed.
+            Text = string.Join(' ', node.GetTextContent().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)),
             HtmlSize = node.HtmlContentSize,
                 HtmlInline = node.HtmlContentIsInline,
                 HtmlUniform = node.HtmlContentIsUniformText,
@@ -656,13 +656,17 @@ namespace PeachBrackets.MathML
         /// An <c>&lt;maction&gt;</c> with no children renders as an empty row.</summary>
         static MathNode BuildAction(IMathSourceNode node, MathBuildContext context)
         {
-            var children = node.Children.ToArray();
-            if (children.Length == 0)
-                return EmptyRow(context);
+            // MathML Core 3.7: the layout is an mrow's of the children that are displayed - the first, unless an author's display says otherwise (the user agent hides the others);
+            // the actiontype and selection attributes of MathML 3 are not used.
+            var children = DisplayedChildren(node);
+            return children.Count == 0 ? EmptyRow(context) : BuildRowOrSingle(children, context);
+        }
 
-            // MathML Core 3.6: only the first child is displayed; the actiontype and selection attributes of MathML 3 are not used.
-            const int index = 0;
-            return BuildNode(children[index], context);
+        /// <summary>The children of a <c>semantics</c> or <c>maction</c> that are displayed. An element with a box says so by its computed <c>display</c>; one without (the formula read straight from the source) shows its first child only.</summary>
+        static IReadOnlyList<IMathSourceNode> DisplayedChildren(IMathSourceNode node)
+        {
+            var all = node.Children.ToArray();
+            return [.. all.Where((child, index) => child.Box is { } box ? box.DerivedStyle.ActualDisplay != PeachBrackets.Css.Keywords.None : index == 0)];
         }
 
         static MathRowNode EmptyRow(MathBuildContext context) => new()
