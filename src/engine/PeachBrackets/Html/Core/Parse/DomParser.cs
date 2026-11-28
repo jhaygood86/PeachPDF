@@ -3519,9 +3519,8 @@ namespace PeachBrackets.Html.Parse
             var cyclic = new HashSet<string>();
 
             var registered = box.HtmlContainer?.RegisteredProperties;
-            var context = registered is { Count: > 0 }
-                ? new CssVarResolver.VarContext(registered, valueParser)
-                : null;
+            // Also made when nothing is registered: attr() reads an attribute as a type, which takes the value parser.
+            var context = new CssVarResolver.VarContext(registered ?? (IReadOnlyDictionary<string, RegisteredProperty>)new Dictionary<string, RegisteredProperty>(), valueParser);
 
             // In the order the declarations were written, so a later one wins as it does in the cascade.
             var entries = (only is null ? pendingVarProperties.ToList() : [.. pendingVarProperties.Where(entry => only(entry.Key))])

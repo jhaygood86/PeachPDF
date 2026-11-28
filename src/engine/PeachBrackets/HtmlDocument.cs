@@ -172,6 +172,7 @@ public sealed partial class HtmlDocument : IDisposable
                     : await PeachBrackets.Html.CssData.Parse(renderContext, userCss, combineWithDefault: true));
 
             document._source = tree is null ? html : null;
+            document._hasReloadSource = true;
             document._options = options;
             container.AttributeOverrides = attributeOverrides;
             if (tree is not null)
@@ -1481,7 +1482,9 @@ public sealed partial class HtmlDocument : IDisposable
         _container.SelectionModel = _selectedRanges.Count == 0 ? null : SelectionModel.Build(runs, _selectedRanges);
     }
 
+    // The document can be loaded again from what it was loaded from: markup, or the tree a script host left (which a layout probe is loaded from).
     private string? _source;
+    private bool _hasReloadSource;
     private HtmlDocumentOptions? _options;
     private bool _textEdited;
     private HashSet<int> _pointerChain = [];
@@ -1838,7 +1841,7 @@ public sealed partial class HtmlDocument : IDisposable
         if (next.SameAs(_interaction))
             return UpdateResult.NotApplied("The state is already in force.");
 
-        if (_source is null || _options is null)
+        if (!_hasReloadSource || _options is null)
             return UpdateResult.NotApplied("Only a document loaded from HTML can be restyled for a change of state.");
 
         // Only a kind of state some rule reads is worth a reload: pointer state for :hover/:active, focus for the :focus family.

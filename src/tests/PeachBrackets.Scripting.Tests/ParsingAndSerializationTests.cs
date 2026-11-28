@@ -218,6 +218,24 @@ public class ParsingAndSerializationTests
     }
 
     [Fact]
+    public async Task AFocusedElement_MatchesFocusInTheStyleAScriptReads_ForHtmlAndMathMl()
+    {
+        var log = await LogAsync("""
+            var t = document.getElementById('t');
+            t.innerHTML = '<style>.e { background-color: rgb(0, 0, 255) } .e:focus { background-color: rgb(0, 255, 0) }</style><div id="d" class="e" tabindex="1">d</div><math><mi id="m" class="e" tabindex="1">x</mi></math>';
+            for (var id of ['d', 'm']) {
+                var el = document.getElementById(id);
+                el.focus();
+                Log.info(id + ':' + (document.activeElement === el) + ':' + getComputedStyle(el).backgroundColor);
+                el.blur();
+                Log.info(id + ':' + getComputedStyle(el).backgroundColor);
+            }
+            """);
+
+        Assert.Equal(["d:true:rgb(0, 255, 0)", "d:rgb(0, 0, 255)", "m:true:rgb(0, 255, 0)", "m:rgb(0, 0, 255)"], log);
+    }
+
+    [Fact]
     public async Task MathMLElements_TakeTheirCssWidthHeightMinAndMax()
     {
         var log = await LogAsync("""

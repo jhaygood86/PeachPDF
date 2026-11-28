@@ -153,6 +153,10 @@ namespace PeachBrackets.Html
             return null;
         }
 
+        /// <summary>Whether <paramref name="value"/> matches a <c>syntax</c> string (<c>&lt;color&gt;</c>, <c>&lt;length&gt; | auto</c>...), as at computed-value time.</summary>
+        internal static bool MatchesSyntax(string syntax, string value, CssValueParser valueParser) =>
+            SyntaxMatches(syntax, value, valueParser, forInitialValue: false);
+
         private static bool SyntaxMatches(string syntax, string value, CssValueParser valueParser, bool forInitialValue)
         {
             if (syntax == "*") return true;
