@@ -1554,11 +1554,18 @@ namespace PeachBrackets.Html
         /// <summary>Parses and cascades the same source again, now that <see cref="Interaction"/> has changed.</summary>
         internal async ValueTask ReparseAsync()
         {
-            if (_lastHtmlSource is null)
+            if (_lastHtmlSource is null && _treeSnapshot is null)
                 return;
 
-            await SetHtml(_lastHtmlSource, _lastBaseCssData, PreviousPassContainerSizes);
+            await ReloadSourceAsync(PreviousPassContainerSizes);
         }
+
+        // Loads the document again from what it was last loaded from: the tree the scripts left when they changed the page (a copy of it, since the
+        // pipeline rebuilds the tree it is given), otherwise the markup.
+        private ValueTask ReloadSourceAsync(ContainerQuerySizes? containerSizes) =>
+            _treeSnapshot is not null && _lastHtmlSource is null
+                ? LoadTreeAsync(_lastBaseCssData, containerSizes)
+                : SetHtml(_lastHtmlSource!, _lastBaseCssData, containerSizes);
 
         /// <summary>
         /// Init with optional document and stylesheet.
@@ -1581,19 +1588,19 @@ namespace PeachBrackets.Html
 
             // The scripts run once for a source. What they left is the document from then on, so the loads that follow (a restyle that has to parse
             // again, a container query's next pass) start from that and not from the page the author wrote.
-            if (ScriptHost is { } scriptHost && !string.Equals(htmlSource, _scriptedSource, StringComparison.Ordinal))
+            if (ScriptHost is { } scriptHost && !string.Equals(htmlSource, _scriptedFrom, StringComparison.Ordinal))
             {
-                var written = htmlSource;
-                htmlSource = await RunScriptsAsync(scriptHost, htmlSource);
-                // What the scripts left of an XML document is its serialization as markup, which the HTML parser reads (it knows the foreign elements by name).
-                if (DocumentSyntax == DocumentSyntax.Xml && !string.Equals(written, htmlSource, StringComparison.Ordinal))
-                {
-                    DocumentSyntax = DocumentSyntax.Html;
-                    // An XML document is never in quirks mode, and markup with no doctype would be.
-                    if (!htmlSource.TrimStart().StartsWith("<!doctype", StringComparison.OrdinalIgnoreCase)) htmlSource = "<!DOCTYPE html>" + htmlSource;
-                }
-                _scriptedSource = htmlSource;
-                _lastHtmlSource = htmlSource;
+                ReleaseTreeSnapshot();
+                _scriptedFrom = htmlSource;
+                await RunScriptsAsync(scriptHost, htmlSource);
+            }
+
+            if (_treeSnapshot is not null)
+            {
+                // Scripts changed the page: what they left is the document, so it is styled from a copy of that tree and not from the markup it came from.
+                _lastHtmlSource = null;
+                await LoadTreeAsync(baseCssData, containerSizes);
+                return;
             }
 
             CssData = baseCssData ?? await DefaultCssDataCache.GetAsync(RenderContext);
@@ -1602,14 +1609,54 @@ namespace PeachBrackets.Html
             (Root, CssData, DocumentMetadata) = await parser.GenerateCssTree(htmlSource, this, CssData, containerSizes);
         }
 
+        /// <summary>
+        /// Makes a document of a tree that already exists, as <see cref="SetHtml"/> does of markup: <paramref name="source"/> is copied (it stays the
+        /// caller's, and a later load of this container copies the same snapshot again), so nothing the pipeline rebuilds is ever the caller's tree.
+        /// </summary>
+        /// <param name="source">the root of the tree: a block box over the document's elements</param>
+        /// <param name="baseCssData">optional: the stylesheet to init with, init default if not given</param>
+        /// <param name="containerSizes">see <see cref="SetHtml"/></param>
+        internal ValueTask SetTree(CssBox source, CssData? baseCssData = null, ContainerQuerySizes? containerSizes = null)
+        {
+            ReleaseTreeSnapshot();
+            _treeSnapshot = ScriptHosting.PipelineClone.Clone(source);
+            _treeMode = ScriptHosting.PipelineClone.ModeOf(source);
+            _lastHtmlSource = null;
+            return LoadTreeAsync(baseCssData, containerSizes);
+        }
+
+        private async ValueTask LoadTreeAsync(CssData? baseCssData, ContainerQuerySizes? containerSizes)
+        {
+            _imagesPrefetched = false;
+            _lastBaseCssData = baseCssData;
+            PreviousPassContainerSizes = containerSizes;
+
+            Clear();
+
+            CssData = baseCssData ?? await DefaultCssDataCache.GetAsync(RenderContext);
+
+            DomParser parser = new(CssParser);
+            (Root, CssData, DocumentMetadata) = await parser.GenerateCssTreeFromRoot(ScriptHosting.PipelineClone.Clone(_treeSnapshot!), _treeMode, this, CssData, containerSizes);
+        }
+
+        // The tree the pipeline is styled from when the document is not what its markup says: a pristine copy, never handed to the pipeline itself.
+        private CssBox? _treeSnapshot;
+        private DocumentMode _treeMode;
+
+        private void ReleaseTreeSnapshot()
+        {
+            _treeSnapshot?.Dispose();
+            _treeSnapshot = null;
+        }
+
         /// <summary>Loads and lays out a copy of the document as it is, for the layout a script reads; null when the host gave no way to measure.</summary>
-        internal Func<string, int, ValueTask<HtmlDocument>>? ScriptProbe { get; set; }
+        internal Func<CssBox, int, ValueTask<HtmlDocument>>? ScriptProbe { get; set; }
 
         /// <summary>The host that runs the document's scripts, or null when scripting is off.</summary>
         internal IScriptHost? ScriptHost { get; set; }
 
-        // The markup the scripts left, once they have run: SetHtml recognizes it and does not run them again.
-        private string? _scriptedSource;
+        // The markup the scripts ran for: SetHtml recognizes it and does not run them again.
+        private string? _scriptedFrom;
 
         /// <summary>The global objects the host of the document added to its scripts.</summary>
         internal IReadOnlyList<ScriptApi> ScriptApis { get; set; } = [];
@@ -1630,19 +1677,19 @@ namespace PeachBrackets.Html
 
         private CssBox? _liveScriptRoot;
 
-        /// <summary>Makes the markup of the live script document the source of this document, so the next load parses what the scripts left.</summary>
-        internal void AdoptScriptedSource(string markup)
-        {
-            // What the scripts left of an XML document is its serialization as markup, which the HTML parser reads (it knows the foreign elements by name).
-            if (DocumentSyntax == DocumentSyntax.Xml)
-            {
-                DocumentSyntax = DocumentSyntax.Html;
-                // An XML document is never in quirks mode, and markup with no doctype would be.
-                if (!markup.TrimStart().StartsWith("<!doctype", StringComparison.OrdinalIgnoreCase)) markup = "<!DOCTYPE html>" + markup;
-            }
+        /// <summary>Makes the tree of the live script document the source of this document, so the next load styles what the scripts left.</summary>
+        internal void AdoptScriptedTree(ScriptDocument live) => AdoptTree(live.RootBox);
 
-            _scriptedSource = markup;
-            _lastHtmlSource = markup;
+        private void AdoptTree(CssBox liveRoot)
+        {
+            // What the scripts left of an XML document is a tree of elements the HTML parser made, which is read as HTML from then on.
+            if (DocumentSyntax == DocumentSyntax.Xml)
+                DocumentSyntax = DocumentSyntax.Html;
+
+            ReleaseTreeSnapshot();
+            _treeSnapshot = ScriptHosting.PipelineClone.Clone(liveRoot);
+            _treeMode = ScriptHosting.PipelineClone.ModeOf(liveRoot);
+            _lastHtmlSource = null;
         }
 
         /// <summary>Ends the live script document: tells the host and releases its tree.</summary>
@@ -1682,7 +1729,7 @@ namespace PeachBrackets.Html
         /// <summary>How many layouts a script host may ask for; 0 for no limit.</summary>
         internal int MaxLayoutPasses { get; set; } = 16;
 
-        private async ValueTask<string> RunScriptsAsync(IScriptHost host, string htmlSource)
+        private async ValueTask RunScriptsAsync(IScriptHost host, string htmlSource)
         {
             var root = HtmlParser.ParseDocument(htmlSource, out var mode, document: true, scripting: true);
             var document = new ScriptDocument(this, root, DocumentModeOverride ?? mode);
@@ -1704,11 +1751,11 @@ namespace PeachBrackets.Html
 
                 document.PublishCanvasPaintings(CanvasPaintings);
 
-                // A page the scripts left as it was keeps its own source: writing the tree back out is not exact for every construct (foreign content),
-                // and a page that changed nothing gains nothing from it.
-                var markup = document.Version == 0 ? htmlSource : document.Serialize();
+                // A page the scripts left as it was keeps its own source: copying the tree is not exact for every construct, and a page that
+                // changed nothing gains nothing from it.
+                if (document.Version != 0)
+                    AdoptTree(root);
                 keep = document.KeepAlive || ScriptApis.Any(api => api.ObservesLayout);
-                return markup;
             }
             finally
             {
@@ -2272,9 +2319,9 @@ namespace PeachBrackets.Html
             const int maxRefinementPasses = 3;
             for (var pass = 0; pass < maxRefinementPasses; pass++)
             {
-                if (_lastHtmlSource is null) break; // SetHtml was never actually called with real content
+                if (_lastHtmlSource is null && _treeSnapshot is null) break; // SetHtml was never actually called with real content
 
-                await SetHtml(_lastHtmlSource, _lastBaseCssData, previous);
+                await ReloadSourceAsync(previous);
                 await PerformLayoutOnePass(g);
 
                 var current = BuildContainerQuerySizes();
@@ -6332,6 +6379,7 @@ namespace PeachBrackets.Html
             try
             {
                 EndScriptSession();
+                ReleaseTreeSnapshot();
                 AnimationClock?.Dispose();
                 AnimationClock = null;
                 _shadowLayers?.Dispose();

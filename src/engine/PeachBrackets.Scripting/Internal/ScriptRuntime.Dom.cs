@@ -82,6 +82,8 @@ internal sealed partial class ScriptRuntime
             prototype = new JsObject(Engine) { Prototype = ElementPrototype };
             _interfacePrototypes[name] = prototype;
             InstallReflected(prototype, ReflectedFor(name));
+            if (name == "HTMLSlotElement")
+                InstallSlotElement(prototype);
         }
 
         return prototype;
@@ -195,6 +197,8 @@ internal sealed partial class ScriptRuntime
         TokenListPrototype = new JsObject(Engine);
         TokenListPrototype.Prototype = objectPrototype;
         InstallTokenList();
+
+        InstallShadowDom();
 
         InstallEventConstructors();
     }

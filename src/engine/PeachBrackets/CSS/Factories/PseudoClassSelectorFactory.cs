@@ -30,6 +30,7 @@ namespace PeachBrackets.Css
                     PseudoClassNames.QuirkNoSubstantialPrevious,
                     PseudoClassNames.QuirkNoSubstantialFollowing,
                     PseudoClassNames.QuirkBlank,
+                    PseudoClassNames.ShadowSlot,
                 }
                 .Union(UnmatchableSelectors.PseudoClasses, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(x => x, PseudoClassSelector.Create, StringComparer.OrdinalIgnoreCase);

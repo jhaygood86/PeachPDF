@@ -53,6 +53,9 @@ namespace PeachBrackets.Html.Parse
             /// <summary>Where a document is, from before its <c>html</c> element to after its end; <see cref="DocumentPhase.InBody"/> from the start for a fragment.</summary>
             public DocumentPhase Phase { get; set; } = DocumentPhase.InBody;
 
+            /// <summary>Whether a <c>template</c> with a <c>shadowrootmode</c> attribute was inserted: the declarative shadow roots are made once the tree is complete.</summary>
+            public bool SawShadowRootTemplate { get; set; }
+
             /// <summary>The stack of template insertion modes: one for each open <c>template</c>, the innermost last.</summary>
             public List<Mode> TemplateModes { get; } = [];
 
@@ -449,6 +452,9 @@ namespace PeachBrackets.Html.Parse
             var box = CssBox.CreateBox(new HtmlTag(tag.Name, tag.IsSingle, tag.Attributes), place.Parent);
             if (place.Before is not null) box.SetBeforeBox(place.Before);
 
+            if (tag.LowerName == "template" && !box.IsWithinForeignContent && tag.Attributes is { } templateAttributes && templateAttributes.ContainsKey("shadowrootmode"))
+                state.SawShadowRootTemplate = true;
+
             if (!tag.IsSingle)
             {
                 state.Stack.Add(box);
@@ -460,6 +466,41 @@ namespace PeachBrackets.Html.Parse
 
             return box;
         }
+
+        // A template element with a shadowrootmode attribute, whose parent can host a shadow root and has none, is that host's shadow root: its content is
+        // the tree, and the element itself is not part of the document (HTML Standard 13.2.6.4.4, "a start tag whose tag name is template"). Done on the
+        // finished tree, in tree order, so the first of two for one host wins as it does for a parser that does it as it reads them; one that cannot be
+        // a shadow root stays the template element it is.
+        private static void AttachDeclarativeShadowRoots(CssBox box)
+        {
+            foreach (var child in box.Boxes.ToArray())
+            {
+                if (child.HtmlTag is { } tag && !child.IsWithinForeignContent && tag.Name.Equals("template", StringComparison.OrdinalIgnoreCase)
+                    && DeclaredShadowRootMode(tag) is { } mode && ShadowRootInfo.CanHost(box) && box.ShadowRoot is null)
+                {
+                    var info = box.AttachShadowRoot(mode);
+                    info.DelegatesFocus = tag.TryGetAttribute("shadowrootdelegatesfocus") is not null;
+                    info.Clonable = tag.TryGetAttribute("shadowrootclonable") is not null;
+                    info.Serializable = tag.TryGetAttribute("shadowrootserializable") is not null;
+                    info.ManualSlotAssignment = string.Equals(tag.TryGetAttribute("shadowrootslotassignment"), "manual", StringComparison.OrdinalIgnoreCase);
+                    info.Root.SetAllBoxes(child);
+                    child.ParentBox = null;
+                    child.Dispose();
+
+                    AttachDeclarativeShadowRoots(info.Root);
+                    continue;
+                }
+
+                AttachDeclarativeShadowRoots(child);
+            }
+        }
+
+        private static ShadowRootMode? DeclaredShadowRootMode(HtmlTag tag) => tag.TryGetAttribute("shadowrootmode")?.ToLowerInvariant() switch
+        {
+            "open" => ShadowRootMode.Open,
+            "closed" => ShadowRootMode.Closed,
+            _ => null,
+        };
 
         private static CssBox InsertImplied(ParserState state, string name) =>
             InsertElement(state, new StartTag(name, name, null, false));
@@ -887,12 +928,18 @@ namespace PeachBrackets.Html.Parse
             if (token is not HtmlDocTypeToken doctype)
                 return DocumentMode.Quirks;
 
-            if (doctype.ForceQuirksMode || !string.Equals(doctype.Name, "html", StringComparison.OrdinalIgnoreCase))
+            return doctype.ForceQuirksMode ? DocumentMode.Quirks : ModeOfDocumentType(doctype.Name, doctype.PublicIdentifier, doctype.SystemIdentifier);
+        }
+
+        /// <summary>The mode a DOCTYPE with this name and identifiers (null for one it does not have) puts a document in.</summary>
+        internal static DocumentMode ModeOfDocumentType(string? name, string? publicIdentifier, string? systemIdentifier)
+        {
+            if (!string.Equals(name, "html", StringComparison.OrdinalIgnoreCase))
                 return DocumentMode.Quirks;
 
             // The identifiers compare ASCII case-insensitively; a missing one (null) is not an empty one.
-            var publicId = doctype.PublicIdentifier?.ToLowerInvariant();
-            var systemId = doctype.SystemIdentifier?.ToLowerInvariant();
+            var publicId = publicIdentifier?.ToLowerInvariant();
+            var systemId = systemIdentifier?.ToLowerInvariant();
 
             if (systemId == "http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd")
                 return DocumentMode.Quirks;
@@ -1652,7 +1699,10 @@ namespace PeachBrackets.Html.Parse
             if (top != Mode.InTemplate)
                 return EndTagInMode(state, top, name);
 
-            if (name == "template") BodyEndTag(state, name);
+            if (name == "template")
+                BodyEndTag(state, name);
+            else if (IsAmong(state.Current, RawTextNames) && IsNamed(state.Current, name))
+                Pop(state); // the end tag of a raw text element ends it: the standard's "text" insertion mode does, which this parser has no separate mode for
             return false;
         }
 

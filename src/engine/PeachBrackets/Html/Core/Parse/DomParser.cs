@@ -64,8 +64,27 @@ namespace PeachBrackets.Html.Parse
             if (box is CssBoxMath math)
                 math.NumberSourceElements(next);
 
+            // The order is the DOM's, shadow trees included: an element, then its shadow tree, then its light children. The numbering runs before the
+            // flat tree is made, which leaves the light children no slot takes out of it, so they keep their numbers only by being numbered here.
+            if (box.ShadowRoot is { } shadow)
+            {
+                foreach (var child in shadow.Root.Boxes)
+                    NumberElements(child, next);
+            }
+
             foreach (var child in box.Boxes)
                 NumberElements(child, next);
+        }
+
+        // The registry the document built, with the entries of another that it lacks.
+        private static Dictionary<TKey, TValue> MergeRegistry<TKey, TValue>(IReadOnlyDictionary<TKey, TValue> document, IReadOnlyDictionary<TKey, TValue> other)
+            where TKey : notnull
+        {
+            var merged = new Dictionary<TKey, TValue>(document);
+            foreach (var (key, value) in other)
+                merged.TryAdd(key, value);
+
+            return merged;
         }
 
         // A text area's text is its value: the control holds it the way an input holds its value attribute, so it is read and edited the same way
@@ -135,12 +154,38 @@ namespace PeachBrackets.Html.Parse
                     : HtmlParser.ParseDocument(html, out mode, document: true, scripting: htmlContainer.ScriptHost is not null);
             }
 
+            return await GenerateCssTreeFromRoot(root, mode, htmlContainer, cssData, containerSizes);
+        }
+
+        /// <summary>
+        /// Styles and corrects a document tree that already exists, the way <see cref="GenerateCssTree"/> does one it has just parsed: the tree
+        /// is the document, so nothing here reads markup. The passes below rebuild and re-parent boxes, give them anonymous wrappers,
+        /// generated boxes and display: contents splicing, and write resolved state back onto their tags, so the tree is changed for good:
+        /// a caller that keeps its own live tree passes a clone of it.
+        /// </summary>
+        /// <param name="root">the root of the tree (a block box over the document's elements); it is the tree the container ends up holding</param>
+        /// <param name="mode">the document's mode, as the parser would have reported it</param>
+        /// <param name="htmlContainer">the html container to use for reference resolve</param>
+        /// <param name="cssData">the css data to use</param>
+        /// <param name="containerSizes">see <see cref="GenerateCssTree"/></param>
+        /// <returns>the root of the generated tree</returns>
+        public async ValueTask<(CssBox cssBox, CssData cssData, HtmlDocumentMetadata metadata)> GenerateCssTreeFromRoot(CssBox root, DocumentMode mode, HtmlContainerInt htmlContainer, CssData cssData, ContainerQuerySizes? containerSizes = null)
+        {
             // Before anything reads it: the style sheets' @media block for quirks mode, selector matching and layout all go by it.
             htmlContainer.DocumentMode = htmlContainer.DocumentModeOverride ?? mode;
 
             NumberElements(root, new int[1]);
             SeedTextAreaValues(root);
             ApplyAttributeOverrides(root, htmlContainer.AttributeOverrides);
+            var hasShadowTrees = ShadowTrees.Contains(root);
+            if (hasShadowTrees)
+            {
+                foreach (var shadow in ShadowTrees.Roots(root))
+                {
+                    SeedTextAreaValues(shadow.Root);
+                    ApplyAttributeOverrides(shadow.Root, htmlContainer.AttributeOverrides);
+                }
+            }
             root.IsRoot = true;
             root.HtmlContainer = htmlContainer;
 
@@ -155,6 +200,12 @@ namespace PeachBrackets.Html.Parse
             var metadata = ExtractMetadata(root);
 
             const bool cssDataChanged = false;
+
+            // What a shadow tree's own style sheets are added to: the user agent's and the host's, not the document's author sheets, which do not reach into it.
+            var scopeBaseData = cssData;
+            var shadowRoots = hasShadowTrees ? ShadowTrees.Roots(root) : [];
+            foreach (var shadowRoot in shadowRoots)
+                shadowRoot.StyleData = scopeBaseData;
 
             htmlContainer.StylePolicy = FindContentSecurityPolicy(root);
 
@@ -172,6 +223,10 @@ namespace PeachBrackets.Html.Parse
                     using (EngineTelemetry.Source.StartActivity("css.collect"))
                         await PrefetchStylesheetsAsync(root, htmlContainer);
                     (cssData, _) = await CascadeParseStyles(root, htmlContainer, cssData, cssDataChanged);
+
+                    // Each shadow tree's own <style> and <link> elements are its style sheets, collected from the tree as the DOM has it.
+                    foreach (var shadowRoot in shadowRoots)
+                        (shadowRoot.StyleData, _) = await CascadeParseStyles(shadowRoot.Root, htmlContainer, scopeBaseData, cssDataChanged: false);
                 }
                 finally
                 {
@@ -199,6 +254,8 @@ namespace PeachBrackets.Html.Parse
             }
 
             CollectSelectors(cssData.EnumerateRulesRecursive());
+            foreach (var shadowData in shadowRoots.Select(shadow => shadow.StyleData!).Where(data => !ReferenceEquals(data, scopeBaseData)).Distinct())
+                CollectSelectors(shadowData.EnumerateRulesRecursive());
             htmlContainer.PointerPseudoClassesInUse = selectors.Any(text =>
                 text.Contains(":hover", StringComparison.OrdinalIgnoreCase) || text.Contains(":active", StringComparison.OrdinalIgnoreCase));
             htmlContainer.FocusPseudoClassesInUse = selectors.Any(text => text.Contains(":focus", StringComparison.OrdinalIgnoreCase));
@@ -224,7 +281,13 @@ namespace PeachBrackets.Html.Parse
             }
 
             using (EngineTelemetry.Source.StartActivity("fonts"))
+            {
                 await CascadeApplyStyleFonts(cssData, htmlContainer.RenderContext, htmlContainer.SynchronousOnly, documentBaseUri);
+
+                // A face a shadow tree's sheet declares is the document's: font families are not scoped.
+                foreach (var shadowData in shadowRoots.Select(shadow => shadow.StyleData!).Where(data => !ReferenceEquals(data, scopeBaseData)).Distinct())
+                    await CascadeApplyStyleFonts(shadowData, htmlContainer.RenderContext, htmlContainer.SynchronousOnly, documentBaseUri);
+            }
 
             // Screen media has no pages: @page (size, margins, borders, named pages, margin boxes) only describes a page box, which a
             // continuous surface does not have, and browsers ignore it there. The container keeps no page rules, so every page
@@ -255,6 +318,24 @@ namespace PeachBrackets.Html.Parse
             // Collect @font-feature-values registrations (consulted when resolving font-variant-alternates
             // functions like styleset(<ident>)).
             htmlContainer.FontFeatureValues = RegisteredFontFeatureValues.BuildRegistry(cssData);
+
+            // What a shadow tree's sheets register is the document's: @property, @keyframes and the like are not scoped. A name the document registers keeps its
+            // own definition. (@counter-style is not merged: see the accepted gap.)
+            foreach (var shadowData in shadowRoots.Select(shadow => shadow.StyleData!).Where(data => !ReferenceEquals(data, scopeBaseData)).Distinct())
+            {
+                htmlContainer.RegisteredProperties = MergeRegistry(htmlContainer.RegisteredProperties, RegisteredProperty.BuildRegistry(shadowData, cssValueParser));
+                htmlContainer.FontPaletteValues = MergeRegistry(htmlContainer.FontPaletteValues, RegisteredFontPalette.BuildRegistry(shadowData, cssValueParser));
+                htmlContainer.FontFeatureValues = MergeRegistry(htmlContainer.FontFeatureValues, RegisteredFontFeatureValues.BuildRegistry(shadowData));
+                if (htmlContainer.AnimationProgress is not null || htmlContainer.AnimationsEnabled)
+                    htmlContainer.Keyframes = MergeRegistry(htmlContainer.Keyframes, RegisteredKeyframes.BuildRegistry(shadowData, media));
+            }
+
+            htmlContainer.KeyframesUseRevert = htmlContainer.Keyframes.Values.Any(set => set.UsesRevert);
+
+            // The style sheets are collected from the tree as the DOM has it; from here on the tree is the one layout builds boxes from, which has the
+            // shadow trees in the places of their hosts' children.
+            if (hasShadowTrees)
+                ShadowTrees.Flatten(root);
 
             // Must run before CascadeApplyStyles: it resolves dir="auto" (and <bdi>'s implicit auto
             // default) to a literal ltr/rtl value written back onto the element's own attribute set, so
@@ -1430,7 +1511,9 @@ namespace PeachBrackets.Html.Parse
         /// spliced - <see cref="ResolveDisplayContents"/> computes such a box's <c>contents</c> to <c>inline</c>.</param>
         /// <param name="siblings">The styles the box's earlier siblings were given, which it may share when it is the same element as
         /// one of them (see <see cref="SiblingStyles"/>); null for a box cascaded on its own.</param>
-        private static void CascadeApplyStyles(CssValueParser valueParser, CssBox box, CssData cssData, MediaQueryContext media, ContainerQuerySizes? containerSizes = null, List<CssBox>? displayContentsShells = null, SiblingStyles? siblings = null)
+        /// <param name="documentData">The style sheets of the document's own tree, which a box not in a shadow tree is styled by when it is under one that is;
+        /// null on the call from the root, where <paramref name="cssData"/> is them.</param>
+        private static void CascadeApplyStyles(CssValueParser valueParser, CssBox box, CssData cssData, MediaQueryContext media, ContainerQuerySizes? containerSizes = null, List<CssBox>? displayContentsShells = null, SiblingStyles? siblings = null, CssData? documentData = null)
         {
             PeachBrackets.Utilities.StackGuard.Ensure();
 
@@ -1860,7 +1943,10 @@ namespace PeachBrackets.Html.Parse
             var childSiblings = box.Boxes.Count > 1 ? new SiblingStyles() : null;
             foreach (var childBox in box.Boxes)
             {
-                CascadeApplyStyles(valueParser, childBox, cssData, media, containerSizes, childShells, childSiblings);
+                // A box is styled by the sheets of the tree it is in: the document's, or those of the shadow tree (see ShadowRootInfo.StyleData). The
+                // document's are the ones this was called with from the root.
+                documentData ??= cssData;
+                CascadeApplyStyles(valueParser, childBox, childBox.TreeScope?.StyleData ?? documentData, media, containerSizes, childShells, childSiblings, documentData);
             }
         }
 

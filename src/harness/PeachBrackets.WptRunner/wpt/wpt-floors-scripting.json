@@ -9,7 +9,7 @@
     "css-lists": 90,
     "css-multicol": 199,
     "css-position": 144,
-    "css-shadow": 5,
+    "css-shadow": 39,
     "css-tables": 115,
     "css-text": 990,
     "css-transforms": 609,
@@ -19,7 +19,7 @@
     "css2-generated": 260,
     "css2-positioning": 515,
     "css2-tables": 189,
-    "mathml": 274
+    "mathml": 275
   },
   "margins": {}
 }

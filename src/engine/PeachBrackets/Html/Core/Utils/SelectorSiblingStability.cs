@@ -57,7 +57,8 @@ namespace PeachBrackets.Html.Utils
                     return pseudoClass.Class != PseudoClassNames.Empty && pseudoClass.Class != PseudoClassNames.PlaceholderShown
                         && pseudoClass.Class != PseudoClassNames.QuirkNoSubstantialPrevious
                         && pseudoClass.Class != PseudoClassNames.QuirkNoSubstantialFollowing
-                        && pseudoClass.Class != PseudoClassNames.QuirkBlank;
+                        && pseudoClass.Class != PseudoClassNames.QuirkBlank
+                        && pseudoClass.Class != PseudoClassNames.ShadowSlot;
 
                 case NotSelector not:
                     return IsStable(not.Inner);

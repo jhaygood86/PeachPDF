@@ -82,6 +82,8 @@ namespace PeachBrackets.Css
         public static readonly string QuirkNoSubstantialFollowing = "-peachpdf-no-substantial-following";
         /// <summary>Internal: an element that contains no substantial node (HTML Standard 15.3.9's "blank").</summary>
         public static readonly string QuirkBlank = "-peachpdf-blank";
+        /// <summary>Internal: a <c>slot</c> element of a shadow tree that is attached to a host, which the user agent style sheet gives <c>display: contents</c>.</summary>
+        public static readonly string ShadowSlot = "-peachpdf-shadow-slot";
         public static readonly string Separator = ":";
     }
 }

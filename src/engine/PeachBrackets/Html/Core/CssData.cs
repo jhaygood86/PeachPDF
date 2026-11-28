@@ -2139,6 +2139,10 @@ namespace PeachBrackets.Html
             if (name == PseudoClassNames.QuirkBlank)
                 return node is CssBox { HtmlTag: not null } blankBox && QuirkSiblings.IsBlank(blankBox);
 
+            // A slot of a shadow tree that is attached to a host (ShadowTrees.Flatten marks it); one anywhere else is an element like any other.
+            if (name == PseudoClassNames.ShadowSlot)
+                return node is CssBox { IsShadowSlot: true };
+
             // :placeholder-shown is the one form-control state a generated PDF can answer: it is
             // fixed by the source attributes at generation time. It deliberately does not try to
             // model the live state after a reader edits the AcroForm field; PDF has no selector or

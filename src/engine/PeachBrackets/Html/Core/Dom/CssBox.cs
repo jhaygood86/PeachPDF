@@ -3043,6 +3043,8 @@ namespace PeachBrackets.Html.Dom
             {
                 childBox.Dispose();
             }
+
+            DisposeShadowTreeState();
         }
 
 
@@ -9452,14 +9454,14 @@ namespace PeachBrackets.Html.Dom
         {
             get
             {
-                var parent = ParentBox;
+                var parent = DomParentOverride ?? ParentBox;
                 while (parent is not null && parent.IsAnonymousWrapper) parent = parent.ParentBox;
                 return parent;
             }
         }
 
         /// <summary>An anonymous box layout generated to hold content: no element, not a generated pseudo-element, not a text run, and holding boxes.</summary>
-        internal bool IsAnonymousWrapper => IsAnonymousBox && Boxes.Count > 0;
+        internal bool IsAnonymousWrapper => IsAnonymousBox && Boxes.Count > 0 && OwnedShadowRoot is null;
 
         /// <summary>A box with no element of its own, that is not a generated pseudo-element or a text run: what layout wraps content in, whether or not it holds any yet.</summary>
         internal bool IsAnonymousBox => HtmlTag is null && !IsPseudoElement && Text is null;
@@ -9470,7 +9472,7 @@ namespace PeachBrackets.Html.Dom
         /// The children a selector sees. The boxes, except for an inline <c>&lt;math&gt;</c> still holding its markup as
         /// <see cref="MathML.MathSourceElement"/>s, which answers those.
         /// </summary>
-        internal virtual IReadOnlyList<ICssDomNode> SelectorChildren => SelectorChildrenView.For(Boxes);
+        internal virtual IReadOnlyList<ICssDomNode> SelectorChildren => SelectorChildrenView.For(DomChildrenOrBoxes);
 
         bool ICssDomNode.IsRoot => IsRoot;
 
@@ -9501,7 +9503,7 @@ namespace PeachBrackets.Html.Dom
             // A MathML token's text is held on its element, where it is the one text child it stands for.
             if (box.ForeignText is { } foreignText && !HtmlUtils.IsNullOrCollapsibleWhitespace(foreignText)) return false;
 
-            foreach (var child in box.Boxes)
+            foreach (var child in box.DomChildrenOrBoxes)
             {
                 if (child.IsBeforePseudoElement || child.IsAfterPseudoElement || child.IsMarkerPseudoElement)
                     continue;

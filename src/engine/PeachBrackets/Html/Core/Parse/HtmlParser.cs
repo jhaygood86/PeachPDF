@@ -51,7 +51,8 @@ namespace PeachBrackets.Html.Parse
         /// rather than a fragment whose elements go in as they come</param>
         /// <param name="scripting">whether scripting is enabled for the document: <c>&lt;noscript&gt;</c> content is then raw text and the text of a
         /// <c>&lt;script&gt;</c> element is kept as the element's child instead of being dropped</param>
-        public static CssBox ParseDocument(string source, out DocumentMode mode, CssBox? root = null, bool document = false, bool scripting = false)
+        /// <param name="allowDeclarativeShadowRoots">whether a <c>&lt;template shadowrootmode&gt;</c> makes a shadow root of its parent (a document's parse does; the parse of <c>innerHTML</c> does not)</param>
+        public static CssBox ParseDocument(string source, out DocumentMode mode, CssBox? root = null, bool document = false, bool scripting = false, bool allowDeclarativeShadowRoots = true)
         {
             root ??= CssBox.CreateBlock();
 
@@ -144,6 +145,7 @@ namespace PeachBrackets.Html.Parse
             }
 
             if (document) FinishDocument(state);
+            if (allowDeclarativeShadowRoots && state.SawShadowRootTemplate) AttachDeclarativeShadowRoots(root);
 
             // A source that ends before it has said anything has no DOCTYPE either (13.2.6.4.1, "initial": an end of file is quirks mode).
             mode = document && !state.QuirksDecided ? DocumentMode.Quirks : state.Mode;

@@ -25,10 +25,10 @@ internal sealed partial class ScriptRuntime
                 switch (position)
                 {
                     case "append":
-                        target.AppendChild(target.OwnerDocument.CreateFragment(html));
+                        target.AppendChild(target.OwnerDocument.CreateFragment(html, declarativeShadowRoots: true));
                         break;
                     case "prepend":
-                        target.InsertBefore(target.OwnerDocument.CreateFragment(html), target.FirstChild);
+                        target.InsertBefore(target.OwnerDocument.CreateFragment(html, declarativeShadowRoots: true), target.FirstChild);
                         break;
                     default:
                         var parent = target.Parent;
@@ -36,7 +36,7 @@ internal sealed partial class ScriptRuntime
                             break;
                         if (parent.Kind == ScriptNodeKind.Document)
                             throw DomError("NoModificationAllowedError", "The parent of the node is a document.");
-                        var fragment = target.OwnerDocument.CreateFragment(html);
+                        var fragment = target.OwnerDocument.CreateFragment(html, declarativeShadowRoots: true);
                         if (position == "before")
                             parent.InsertBefore(fragment, target);
                         else if (position == "after")
@@ -80,7 +80,7 @@ internal sealed partial class ScriptRuntime
 
         Js.Method(Engine, ElementPrototype, "setHTMLUnsafe", 1, (self, args) =>
         {
-            Sn(self).InnerHtml = Js.AsText(Js.Arg(args, 0));
+            Sn(self).SetHtmlUnsafe(Js.AsText(Js.Arg(args, 0)));
             return JsValue.Undefined;
         });
 

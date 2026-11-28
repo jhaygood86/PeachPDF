@@ -130,7 +130,7 @@ internal sealed partial class ScriptRuntime
             ("EventTarget", EventTargetPrototype), ("Node", NodePrototype), ("Element", ElementPrototype), ("HTMLElement", ElementPrototype),
             ("Text", TextPrototype), ("CDATASection", CDataPrototype), ("CharacterData", CharacterDataPrototype), ("Comment", CommentPrototype),
             ("ProcessingInstruction", ProcessingInstructionPrototype), ("DocumentType", DocumentTypePrototype), ("Document", DocumentPrototype), ("XMLDocument", XmlDocumentPrototype), ("HTMLDocument", DocumentPrototype),
-            ("DocumentFragment", FragmentPrototype), ("CSSStyleDeclaration", StylePrototype), ("DOMTokenList", TokenListPrototype),
+            ("DocumentFragment", FragmentPrototype), ("ShadowRoot", ShadowRootPrototype), ("CSSStyleDeclaration", StylePrototype), ("DOMTokenList", TokenListPrototype),
         };
 
         foreach (var (name, prototype) in constructors)

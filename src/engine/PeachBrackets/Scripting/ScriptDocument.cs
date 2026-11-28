@@ -123,6 +123,9 @@ public sealed class ScriptDocument
 
             foreach (var child in box.Boxes.ToArray())
                 Move(child);
+
+            if (box.ShadowRoot is { } shadow)
+                Move(shadow.Root);
         }
 
         Move(node.Box);
@@ -140,7 +143,7 @@ public sealed class ScriptDocument
         return node;
     }
 
-    internal Func<string, int, ValueTask<HtmlDocument>>? Probe { get; set; }
+    internal Func<CssBox, int, ValueTask<HtmlDocument>>? Probe { get; set; }
 
     private ScriptNode? _focused;
 
@@ -175,7 +178,7 @@ public sealed class ScriptDocument
             {
                 // The scripts run inside a load that is already asynchronous; the probe's own load is of an in-memory string.
                 var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
-                _probe = Probe(Serialize(), _focused is { IsConnected: true } focused ? OrdinalOf(focused) : -1).AsTask().GetAwaiter().GetResult();
+                _probe = Probe(RootBox, _focused is { IsConnected: true } focused ? OrdinalOf(focused) : -1).AsTask().GetAwaiter().GetResult();
                 EngineWorkBytes += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
             }
             catch (HtmlRenderException)
@@ -469,11 +472,17 @@ public sealed class ScriptDocument
     /// </summary>
     /// <param name="html">the markup</param>
     /// <returns>the holder</returns>
-    public ScriptNode CreateFragment(string html)
+    public ScriptNode CreateFragment(string html) => CreateFragment(html, declarativeShadowRoots: false);
+
+    /// <summary>As <see cref="CreateFragment(string)"/>, with a choice of whether a <c>template</c> with a <c>shadowrootmode</c> attribute makes a shadow root of its parent.</summary>
+    /// <param name="html">the markup</param>
+    /// <param name="declarativeShadowRoots">whether such a template is a shadow root (the HTML*Unsafe methods) or stays a template (<c>innerHTML</c>)</param>
+    /// <returns>the holder</returns>
+    public ScriptNode CreateFragment(string html, bool declarativeShadowRoots)
     {
         ArgumentNullException.ThrowIfNull(html);
 
-        var holder = Html.Parse.HtmlParser.ParseDocument(html, out _, null, document: false, scripting: true);
+        var holder = Html.Parse.HtmlParser.ParseDocument(html, out _, null, document: false, scripting: true, allowDeclarativeShadowRoots: declarativeShadowRoots);
         return Wrap(holder);
     }
 
@@ -481,13 +490,20 @@ public sealed class ScriptDocument
     /// <param name="html">the markup</param>
     /// <param name="context">the element the markup goes into: in MathML, an element that closes itself (<c>&lt;mspace/&gt;</c>) is closed</param>
     /// <returns>the holder</returns>
-    public ScriptNode CreateFragment(string html, ScriptNode context)
+    public ScriptNode CreateFragment(string html, ScriptNode context) => CreateFragment(html, context, declarativeShadowRoots: false);
+
+    /// <summary>As <see cref="CreateFragment(string, ScriptNode)"/>, with a choice of whether a <c>template</c> with a <c>shadowrootmode</c> attribute makes a shadow root of its parent.</summary>
+    /// <param name="html">the markup</param>
+    /// <param name="context">the element the markup goes into</param>
+    /// <param name="declarativeShadowRoots">whether such a template is a shadow root (the HTML*Unsafe methods) or stays a template (<c>innerHTML</c>)</param>
+    /// <returns>the holder</returns>
+    public ScriptNode CreateFragment(string html, ScriptNode context, bool declarativeShadowRoots)
     {
         ArgumentNullException.ThrowIfNull(html);
         ArgumentNullException.ThrowIfNull(context);
         // The markup was parsed inside the element it goes into; what it made is taken out of that into a holder of its own.
         var holder = new CssBox(null, null);
-        foreach (var child in context.ParseFragmentInContext(html).Boxes.ToArray())
+        foreach (var child in context.ParseFragmentInContext(html, declarativeShadowRoots).Boxes.ToArray())
             child.ParentBox = holder;
 
         return Wrap(holder);
@@ -735,7 +751,7 @@ public sealed class ScriptDocument
         ArgumentNullException.ThrowIfNull(element);
 
         var index = 0;
-        foreach (var candidate in Descendants(Root))
+        foreach (var candidate in DescendantsInShadowIncludingOrder(Root))
         {
             if (ReferenceEquals(candidate, element))
                 return index;
@@ -747,7 +763,24 @@ public sealed class ScriptDocument
     }
 
     /// <summary>The elements of the document in source order, the position of each being its <see cref="OrdinalOf"/>.</summary>
-    internal List<ScriptNode> ElementsInOrder() => [.. Descendants(Root)];
+    internal List<ScriptNode> ElementsInOrder() => [.. DescendantsInShadowIncludingOrder(Root)];
+
+    // The order the engine numbers elements in (DomParser.NumberElements): an element, then the elements of its shadow tree, then its light children.
+    private IEnumerable<ScriptNode> DescendantsInShadowIncludingOrder(ScriptNode node)
+    {
+        var children = node.Box.ShadowRoot is { } shadow ? shadow.Root.Boxes.Concat(node.Box.Boxes).ToArray() : node.Box.Boxes.ToArray();
+        foreach (var child in children)
+        {
+            if (child.HtmlTag is null)
+                continue;
+
+            var wrapped = Wrap(child);
+            yield return wrapped;
+
+            foreach (var inner in DescendantsInShadowIncludingOrder(wrapped))
+                yield return inner;
+        }
+    }
 
     private IEnumerable<ScriptNode> Descendants(ScriptNode node)
     {

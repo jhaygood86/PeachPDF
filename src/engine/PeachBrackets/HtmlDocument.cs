@@ -87,8 +87,9 @@ public sealed partial class HtmlDocument : IDisposable
     public static ValueTask<HtmlDocument> LoadAsync(string html, RenderContext renderContext, HtmlDocumentOptions? options = null) =>
         LoadWithOverridesAsync(html, renderContext, options, attributeOverrides: null);
 
+    // A tree is the document when one is given (a copy of it is what is styled; see HtmlContainerInt.SetTree): html is then not read.
     private static async ValueTask<HtmlDocument> LoadWithOverridesAsync(
-        string html, RenderContext renderContext, HtmlDocumentOptions? options, IReadOnlyDictionary<int, Dictionary<string, string?>>? attributeOverrides)
+        string html, RenderContext renderContext, HtmlDocumentOptions? options, IReadOnlyDictionary<int, Dictionary<string, string?>>? attributeOverrides, CssBox? tree = null)
     {
         ArgumentNullException.ThrowIfNull(html);
         ArgumentNullException.ThrowIfNull(renderContext);
@@ -138,9 +139,9 @@ public sealed partial class HtmlDocument : IDisposable
             {
                 // What a script's layout reads are answered from: the document as it is then, loaded and laid out once more without the scripts.
                 var probeOptions = options.CloneWithoutScripts();
-                container.ScriptProbe = async (markup, focusedOrdinal) =>
+                container.ScriptProbe = async (tree, focusedOrdinal) =>
                 {
-                    var probe = await LoadAsync(markup, renderContext, probeOptions);
+                    var probe = await LoadWithOverridesAsync(string.Empty, renderContext, probeOptions, attributeOverrides: null, tree);
                     using var canvas = canvasFactory();
                     await probe.LayoutAsync(canvas);
 
@@ -169,10 +170,13 @@ public sealed partial class HtmlDocument : IDisposable
                     ? null
                     : await PeachBrackets.Html.CssData.Parse(renderContext, userCss, combineWithDefault: true));
 
-            document._source = html;
+            document._source = tree is null ? html : null;
             document._options = options;
             container.AttributeOverrides = attributeOverrides;
-            await container.SetHtml(html, userStyles);
+            if (tree is not null)
+                await container.SetTree(tree, userStyles);
+            else
+                await container.SetHtml(html, userStyles);
 
             // An @page { size } rule in the document replaces the configured sheet; the content area is what is left inside the margins.
             var resolvedSheet = container.CssPageSize ?? sheet;
@@ -416,7 +420,7 @@ public sealed partial class HtmlDocument : IDisposable
 
             if (changed)
             {
-                _container.AdoptScriptedSource(live.Serialize());
+                _container.AdoptScriptedTree(live);
                 await ReloadAsync(measuringCanvas);
             }
         }
@@ -474,7 +478,7 @@ public sealed partial class HtmlDocument : IDisposable
         var changed = live.Version != version;
         if (changed)
         {
-            _container.AdoptScriptedSource(live.Serialize());
+            _container.AdoptScriptedTree(live);
             await ReloadAsync(measuringCanvas);
         }
 

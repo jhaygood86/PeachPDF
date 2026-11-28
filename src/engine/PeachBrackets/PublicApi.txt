@@ -863,7 +863,9 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   method ScriptNode CreateElement(String tagName)
   method ScriptNode CreateEmptyFragment()
   method ScriptNode CreateFragment(String html)
+  method ScriptNode CreateFragment(String html, Boolean declarativeShadowRoots)
   method ScriptNode CreateFragment(String html, ScriptNode context)
+  method ScriptNode CreateFragment(String html, ScriptNode context, Boolean declarativeShadowRoots)
   method ScriptNode CreateProcessingInstruction(String target, String data)
   method ScriptNode CreateTextNode(String text)
   method ScriptNode GetElementById(String id)
@@ -1004,8 +1006,10 @@ PeachBrackets.ScriptHosting.ScriptNode : sealed class
   method Boolean RemoveAttribute(String name)
   method IReadOnlyList<ScriptNode> QuerySelectorAll(String selector)
   method ScriptNode AppendChild(ScriptNode child)
+  method ScriptNode AttachShadow(ScriptShadowRootOptions options)
   method ScriptNode CloneNode(Boolean deep)
   method ScriptNode Closest(String selector)
+  method ScriptNode GetRootNode(Boolean composed)
   method ScriptNode InsertBefore(ScriptNode child, ScriptNode reference)
   method ScriptNode QuerySelector(String selector)
   method ScriptNode RemoveChild(ScriptNode child)
@@ -1013,23 +1017,29 @@ PeachBrackets.ScriptHosting.ScriptNode : sealed class
   method String GetAttribute(String name)
   method Void Remove()
   method Void SetAttribute(String name, String value)
+  method Void SetHtmlUnsafe(String markup)
   method virtual String ToString()
   property Boolean IsCDataSection { get; }
   property Boolean IsConnected { get; }
   property Boolean IsLeaf { get; }
   property Boolean IsPopoverOpen { get; set; }
   property Boolean ScriptAlreadyStarted { get; set; }
+  property IReadOnlyList<ScriptNode> AssignedNodes { get; }
   property IReadOnlyList<ScriptNode> ChildElements { get; }
   property IReadOnlyList<ScriptNode> Children { get; }
   property IReadOnlyList<String> AttributeNames { get; }
   property IReadOnlyList<String> ClassNames { get; }
   property ScriptDocument OwnerDocument { get; }
+  property ScriptNode AssignedSlot { get; }
   property ScriptNode FirstChild { get; }
+  property ScriptNode Host { get; }
   property ScriptNode LastChild { get; }
   property ScriptNode NextSibling { get; }
   property ScriptNode Parent { get; }
   property ScriptNode PreviousSibling { get; }
+  property ScriptNode ShadowRoot { get; }
   property ScriptNodeKind Kind { get; }
+  property ScriptShadowRootOptions? ShadowRootOptions { get; }
   property String Data { get; set; }
   property String ForeignNamespace { get; }
   property String Id { get; }
@@ -1047,7 +1057,20 @@ PeachBrackets.ScriptHosting.ScriptNodeKind : enum Int32
   Element = 1
   Fragment = 3
   ProcessingInstruction = 5
+  ShadowRoot = 7
   Text = 2
+PeachBrackets.ScriptHosting.ScriptShadowRootOptions : struct
+  ctor(Boolean Closed = False, Boolean DelegatesFocus = False, Boolean Clonable = False, Boolean Serializable = False, Boolean ManualSlotAssignment = False)
+  method Void Deconstruct(out Boolean Closed, out Boolean DelegatesFocus, out Boolean Clonable, out Boolean Serializable, out Boolean ManualSlotAssignment)
+  method virtual Boolean Equals(Object obj)
+  method virtual Boolean Equals(ScriptShadowRootOptions other)
+  method virtual Int32 GetHashCode()
+  method virtual String ToString()
+  property Boolean Clonable { get; init; }
+  property Boolean Closed { get; init; }
+  property Boolean DelegatesFocus { get; init; }
+  property Boolean ManualSlotAssignment { get; init; }
+  property Boolean Serializable { get; init; }
 PeachBrackets.ScriptHosting.ScriptValue : struct
   method Boolean AsBoolean()
   method Double AsNumber()

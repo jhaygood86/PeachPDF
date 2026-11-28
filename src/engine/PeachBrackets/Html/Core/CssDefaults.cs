@@ -109,6 +109,7 @@ namespace PeachBrackets.Html
             math[display="inline" i] { math-style: compact }
             mphantom        { visibility: hidden }
             math semantics > :not(:first-child), math maction > :not(:first-child) { display: none }
+            slot:-peachpdf-shadow-slot { display: contents }
             mi              { text-transform: math-auto }
             mtd             { padding: 0.5ex 0.4em; text-align: center }
             merror          { border: 1px solid red; background-color: lightyellow }

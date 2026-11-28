@@ -66,6 +66,7 @@ internal sealed partial class ScriptRuntime
             ScriptNodeKind.Comment => CommentPrototype,
             ScriptNodeKind.ProcessingInstruction => ProcessingInstructionPrototype,
             ScriptNodeKind.DocumentType => DocumentTypePrototype,
+            ScriptNodeKind.ShadowRoot => ShadowRootPrototype,
             _ => FragmentPrototype,
         };
 
