@@ -978,6 +978,52 @@ const string pointerHtml = """
         """, scriptingConfig);
 }
 
+// --- Shadow DOM ---
+
+{
+    var shadowConfig = new PdfGenerateConfig { ScriptHost = new PeachBrackets.Scripting.JintScriptHost() };
+    await SaveShowcaseAsync("shadow_dom", "Layout", "Shadow DOM: Scoped Styles, Slots and Parts",
+        "Declarative shadow roots (template shadowrootmode) and one a script attaches: each tree is styled by its own sheet (the page's p rule does not reach inside), slotted text takes the host's color from the document, :host styles the host from inside, ::slotted() and ::part() reach across the boundary, and named and default slots place the host's children.",
+        """
+        <!DOCTYPE html><html><head><style>
+          @page { size: a4; margin: 15mm }
+          body { font: 10pt Arial, sans-serif; margin: 0 }
+          h1 { font-size: 14pt; margin: 0 0 6pt }
+          p { color: #b23b3b; font-weight: bold }          /* does not reach into a shadow tree */
+          fancy-card::part(title) { color: #fff; background: #2e7d32; padding: 2pt 6pt }
+          fancy-card { margin: 0 0 8pt }
+          .doc-note { color: #1f4e79 }                       /* styles the slotted light children */
+        </style></head><body>
+        <h1>Shadow DOM</h1>
+        <p>This paragraph is the document's: red and bold.</p>
+
+        <fancy-card>
+          <template shadowrootmode="open">
+            <style>
+              :host { display: block; border: 1px solid #5b7fa8; border-radius: 4pt; padding: 6pt; background: #f2f6fb }
+              p { color: #555; font-weight: normal; margin: 4pt 0 }
+              ::slotted(em) { background: #fdf3c8 }
+              .footer { font-size: 8pt; border-top: 1px dashed #889; margin-top: 6pt }
+            </style>
+            <div part="title">Card title (a part the document styles)</div>
+            <p>This paragraph is inside the shadow tree: gray, not bold.</p>
+            <slot name="body">fallback body</slot>
+            <div class="footer"><slot>fallback footer</slot></div>
+          </template>
+          <span slot="body" class="doc-note">The body is a light child, styled by the document.</span>
+          <em>Default-slot footer, an element the card's ::slotted(em) highlights.</em>
+        </fancy-card>
+
+        <div id="scripted"><span>Light child of a script-made shadow root.</span></div>
+        <script>
+          var root = document.getElementById('scripted').attachShadow({ mode: 'open' });
+          root.innerHTML = '<style>:host { display: block; border-left: 4pt solid #c58a00; padding: 4pt 8pt; background: #fdf3c8 } ::slotted(span) { font-style: italic }</style>'
+            + '<b>Attached by a script: </b><slot></slot>';
+        </script>
+        </body></html>
+        """, shadowConfig);
+}
+
 {
     var canvasConfig = new PdfGenerateConfig { ScriptHost = new PeachBrackets.Scripting.JintScriptHost() };
     await SaveShowcaseAsync("canvas_2d", "Layout", "Canvas 2D drawn by JavaScript",

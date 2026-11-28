@@ -25,19 +25,13 @@ internal class TargetObject : ObjectInstance
 
     /// <summary>The <c>on&lt;type&gt;</c> handlers a script assigned, by event type.</summary>
     public Dictionary<string, JsValue> Handlers { get; } = [];
-
-    /// <summary>The next target an event goes to on its way out, or null.</summary>
-    public virtual TargetObject? ParentTarget => null;
 }
 
 /// <summary>A node of the document, as a script sees it.</summary>
 internal sealed class NodeObject : TargetObject
 {
-    private readonly ScriptRuntime _runtime;
-
     public NodeObject(ScriptRuntime runtime, ScriptNode node, ObjectInstance prototype) : base(runtime.Engine, prototype)
     {
-        _runtime = runtime;
         Node = node;
     }
 
@@ -69,9 +63,6 @@ internal sealed class NodeObject : TargetObject
 
     /// <summary>The functions the element's <c>on&lt;type&gt;</c> attributes compiled to, by event type and the code they came from.</summary>
     public Dictionary<string, (string Code, JsValue Function)> AttributeHandlers { get; } = [];
-
-    public override TargetObject? ParentTarget =>
-        Node.Kind == ScriptNodeKind.Document ? _runtime.Window : Node.Parent is { } parent ? _runtime.Wrap(parent) : null;
 }
 
 /// <summary>One stop on an event's path (DOM Standard "event path" struct).</summary>

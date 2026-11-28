@@ -369,7 +369,7 @@ container.Html(
     });
 ```
 
-`onSlot` fires once per `<slot>` element in the fragment (in document order, regardless of name), with a
+A `<slot>` inside a `<template shadowrootmode>` of the fragment is not a hole of this kind but a real slot of that [shadow tree](html-css-support.md#shadow-dom), taking the children of its host. `onSlot` fires once per other `<slot>` element in the fragment (in document order, regardless of name), with a
 `SlotContext` (its `Name` and `Attributes`) and an `IContainer` positioned to replace it - populate it the same
 way any other container is populated. A slot the callback leaves untouched (including when `onSlot` is `null`
 altogether) keeps its own fallback content - whatever markup it contained - exactly as authored.

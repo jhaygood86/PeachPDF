@@ -575,19 +575,20 @@ namespace PeachBrackets.Html.Utils
         {
             if (box == null || string.IsNullOrEmpty(id)) return null;
 
-            return FindBoxById(box, id) ?? FindDisplayContentsShellById(box, id);
+            // An id is looked up in one tree: the elements of a shadow tree are not found by the document's id, nor the document's by a shadow tree's.
+            return FindBoxById(box, id, box.TreeScope) ?? FindDisplayContentsShellById(box, id, box.TreeScope);
         }
 
-        private static CssBox? FindBoxById(CssBox box, string id)
+        private static CssBox? FindBoxById(CssBox box, string id, ShadowRootInfo? scope)
         {
-            if (box.HtmlTag != null && id.Equals(box.HtmlTag.TryGetAttribute("id"), StringComparison.OrdinalIgnoreCase))
+            if (box.HtmlTag != null && ReferenceEquals(box.TreeScope, scope) && id.Equals(box.HtmlTag.TryGetAttribute("id"), StringComparison.OrdinalIgnoreCase))
             {
                 return box;
             }
 
             foreach (var childBox in box.Boxes)
             {
-                var foundBox = FindBoxById(childBox, id);
+                var foundBox = FindBoxById(childBox, id, scope);
                 if (foundBox != null)
                     return foundBox;
             }
@@ -600,13 +601,13 @@ namespace PeachBrackets.Html.Utils
         /// find it; the document's flat shell list (<see cref="HtmlContainerInt.DisplayContentsShells"/>)
         /// can. Only asked after the walk found nothing, so a duplicate id resolves to the real box.
         /// </summary>
-        private static CssBox? FindDisplayContentsShellById(CssBox box, string id)
+        private static CssBox? FindDisplayContentsShellById(CssBox box, string id, ShadowRootInfo? scope)
         {
             if (box.HtmlContainer is not { DisplayContentsShells.Count: > 0 } container) return null;
 
             foreach (var shell in container.DisplayContentsShells)
             {
-                if (id.Equals(shell.HtmlTag?.TryGetAttribute("id"), StringComparison.OrdinalIgnoreCase))
+                if (ReferenceEquals(shell.TreeScope, scope) && id.Equals(shell.HtmlTag?.TryGetAttribute("id"), StringComparison.OrdinalIgnoreCase))
                     return shell;
             }
 
@@ -736,7 +737,7 @@ namespace PeachBrackets.Html.Utils
         internal static Dictionary<string, CssBox> BuildIdIndex(CssBox root)
         {
             var index = new Dictionary<string, CssBox>(StringComparer.OrdinalIgnoreCase);
-            CollectIds(root, index);
+            CollectIds(root, index, root.TreeScope);
 
             // The elements the walk above cannot reach (display: contents), after it so a duplicate id
             // still resolves to the real box, as GetBoxById's own lookup does.
@@ -744,7 +745,7 @@ namespace PeachBrackets.Html.Utils
             {
                 foreach (var shell in container.DisplayContentsShells)
                 {
-                    if (shell.HtmlTag?.TryGetAttribute("id") is { Length: > 0 } shellId)
+                    if (ReferenceEquals(shell.TreeScope, root.TreeScope) && shell.HtmlTag?.TryGetAttribute("id") is { Length: > 0 } shellId)
                         index.TryAdd(shellId, shell);
                 }
             }
@@ -752,17 +753,17 @@ namespace PeachBrackets.Html.Utils
             return index;
         }
 
-        private static void CollectIds(CssBox box, Dictionary<string, CssBox> index)
+        private static void CollectIds(CssBox box, Dictionary<string, CssBox> index, ShadowRootInfo? scope)
         {
             var id = box.HtmlTag?.TryGetAttribute("id");
-            if (!string.IsNullOrEmpty(id))
+            if (!string.IsNullOrEmpty(id) && ReferenceEquals(box.TreeScope, scope))
             {
                 index.TryAdd(id, box);
             }
 
             foreach (var childBox in box.Boxes)
             {
-                CollectIds(childBox, index);
+                CollectIds(childBox, index, scope);
             }
         }
 

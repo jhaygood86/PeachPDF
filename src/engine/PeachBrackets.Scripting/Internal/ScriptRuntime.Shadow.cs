@@ -44,7 +44,7 @@ internal sealed partial class ScriptRuntime
         // Element
         var element = ElementPrototype;
         Js.Method(Engine, element, "getHTML", 0, (self, args) => Js.Str(GetHtmlOf(Sn(self), Js.Arg(args, 0))));
-        Js.Method(Engine, element, "attachShadow", 1, (self, args) => AttachShadow(Sn(self), Js.Arg(args, 0)));
+        Js.Method(Engine, element, "attachShadow", 1, (self, args) => AttachShadow(Node(self), Js.Arg(args, 0)));
         Js.Accessor(Engine, element, "shadowRoot", self => Sn(self).ShadowRoot is { ShadowRootOptions: { Closed: false } } root ? Wrap(root) : JsValue.Null);
         Js.Accessor(Engine, element, "slot", self => Js.Str(Sn(self).GetAttribute("slot") ?? string.Empty), (self, value) => Sn(self).SetAttribute("slot", Js.AsText(value)));
 
@@ -94,8 +94,14 @@ internal sealed partial class ScriptRuntime
         }
     }
 
-    private JsValue AttachShadow(ScriptNode host, JsValue init)
+    private JsValue AttachShadow(NodeObject hostObject, JsValue init)
     {
+        var host = hostObject.Node;
+
+        // Only an element in the HTML namespace can have a shadow root.
+        if (hostObject.NamespaceInfo is { Namespace: { } ns } && ns != HtmlNamespace || host.ForeignNamespace is not null)
+            throw DomError("NotSupportedError", "Only an HTML element can have a shadow root.");
+
         if (init is not ObjectInstance options)
             throw TypeError("Failed to execute 'attachShadow' on 'Element': The provided value is not of type 'ShadowRootInit'.");
 

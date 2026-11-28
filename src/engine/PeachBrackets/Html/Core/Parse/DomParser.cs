@@ -763,9 +763,19 @@ namespace PeachBrackets.Html.Parse
             var root = HtmlParser.ParseDocument(html);
             var cssValueParser = new CssValueParser(renderContext);
 
+            // A shadow tree in the fragment is styled by its own sheets and the base ones, not by the fragment's.
+            var scopeBaseData = cssData;
+            var shadowRoots = ShadowTrees.Roots(root);
+
             (cssData, _) = await CascadeParseStyles(root, htmlContainer: null, cssData, cssDataChanged: false);
+            foreach (var shadowRoot in shadowRoots)
+                (shadowRoot.StyleData, _) = await CascadeParseStyles(shadowRoot.Root, htmlContainer: null, scopeBaseData, cssDataChanged: false);
 
             await CascadeApplyStyleFonts(cssData, renderContext);
+            foreach (var shadowData in shadowRoots.Select(shadow => shadow.StyleData!).Where(data => !ReferenceEquals(data, scopeBaseData)).Distinct())
+                await CascadeApplyStyleFonts(shadowData, renderContext);
+
+            ShadowTrees.Flatten(root);
 
             // No page context exists at splice time, so there is no real viewport/page-box geometry to
             // evaluate @media width/height/orientation features against - the same "no HtmlContainerInt"

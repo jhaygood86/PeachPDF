@@ -29,7 +29,9 @@ The command-line tool has the same switch: `peachpdf --enable-scripting page.htm
 
 Scripts run **while the document loads**: after the HTML is parsed and before any style sheet is applied. They run in document order (`defer` and
 `async` external scripts after the rest), then `DOMContentLoaded` and `load` are fired. What the scripts leave in the document is what is styled,
-laid out and painted; a page whose scripts change nothing is loaded from its own source.
+laid out and painted; a page whose scripts change nothing is loaded from its own source. A page they changed is styled from a copy of the tree
+they left (the DOM they built, not that tree written out as markup and parsed again), so a script-built tree keeps what HTML markup could not say,
+such as a shadow root.
 
 A document has no wall clock, so timers and animation frames run on a **virtual clock**: `setTimeout`, `setInterval` and `requestAnimationFrame`
 callbacks are played in order of their time, as fast as they run, until none is left. A page that fills itself in from a `setTimeout`, or a
@@ -163,7 +165,34 @@ All script output goes to `JintScriptOptions.Logger`; with none set it is discar
 - **`MutationObserver`**: `childList`, `attributes` (with `attributeFilter` and old values), `characterData` and `subtree`, delivered on a microtask, with the transient observers that keep a removed subtree watched until then.
 - **`Range` and `Selection`**: live ranges that follow insertions, removals and text changes, `extractContents`, `cloneContents`, `deleteContents`, `insertNode`, `surroundContents`, the comparison methods, and one document selection.
 - **Events**: `addEventListener`/`removeEventListener`/`dispatchEvent` with capture, bubble, `once` and `handleEvent`; the `on<type>` properties; handler
-  attributes (`onclick="..."`, and the body's `onload`); `Event`, `CustomEvent` and the other event constructors; `DOMContentLoaded` and `load`.
+  attributes (`onclick="..."`, and the body's `onload`); `Event`, `CustomEvent` and the other event constructors; `DOMContentLoaded` and `load`. At the
+  target the capture listeners run before the others, and an event goes through [shadow trees](#shadow-dom) as the DOM Standard says.
+- **Shadow DOM**: see [below](#shadow-dom).
+
+### Shadow DOM
+
+`element.attachShadow({ mode, delegatesFocus, slotAssignment, clonable, serializable })` gives an element (an HTML element a shadow root can be attached
+to: `div`, `span`, `p`, `section`, the headings and the like, or an autonomous custom element name) a **shadow tree**. The tree is what is laid out and
+painted in place of the host's children, and the host's own children (its *light* children) go where a `<slot>` of the tree takes them.
+
+- **`ShadowRoot`** (`mode`, `host`, `delegatesFocus`, `slotAssignment`, `clonable`, `serializable`, `innerHTML`, `setHTMLUnsafe`, `getHTML`, `getElementById`,
+  `querySelector(All)` and the other parent operations) and `element.shadowRoot` (`null` for a closed one). `<template shadowrootmode="open|closed">` in the
+  page, or in markup given to `setHTMLUnsafe`/`parseHTMLUnsafe` (not `innerHTML`), makes a declarative shadow root; `attachShadow` on its host takes it over
+  emptied. `getHTML({ serializableShadowRoots, shadowRoots })` writes shadow trees back as declarative templates.
+- **Slots**: `slot.assignedNodes({ flatten })`, `assignedElements`, `node.assignedSlot` and the `slot` attribute; a node goes to the first slot of the tree
+  named by its `slot` attribute (text goes to the unnamed one), a slot with nothing assigned shows its fallback content, and a light child no slot takes is
+  not shown. A slot is `display: contents`. Manual slot assignment (`slot.assign()`) and `slotchange` events are not provided.
+- **Tree algorithms**: `getRootNode({ composed })`, a shadow-including `isConnected`, `contains` (which does not cross into a shadow tree) and the
+  host-including ancestor checks of `appendChild` and the like. Query methods and `getElementById` of the document do not see into a shadow tree.
+- **Events**: an event is dispatched along the *event path* through slots and out of a shadow tree to its host if it is `composed`, with `target` and
+  `relatedTarget` retargeted for each listener, `composedPath()` hiding the inside of a closed tree, and `eventPhase` AT_TARGET on the host and on the
+  inner target. User input (clicks, keys) is composed.
+- **Style**: each shadow tree has its own style sheets, the `<style>` and `<link rel=stylesheet>` it contains, which style that tree and no other; the
+  document's sheets do not reach into it. Inherited properties and custom properties cross the boundary. `:host`, `:host(<selector>)` and
+  `:host-context(<selector>)` select the host from a sheet of its own tree, `::slotted(<selector>)` the nodes assigned to a slot, and `::part(<names>)`
+  an element of a shadow tree that names the parts (with `exportparts`) from a sheet of the tree the host is in. Where the two trees disagree the outer
+  context wins for normal declarations and the inner one for `!important`. `@font-face`, `@keyframes` and `@property` in a shadow tree's sheet are the
+  document's.
 
 ## The network scripts see
 
@@ -195,11 +224,12 @@ Not provided yet: `putImageData` does not replace pixels (it draws them over), `
 
 - A page's scripts run once at load. Nothing replays input into the document afterwards, so there is no pointer or keyboard event unless a script
   dispatches one itself.
-- A document with scripts that changed it is written back out as HTML and loaded again; constructs the HTML parser cannot round-trip exactly (some
-  foreign content in `<svg>` and `<math>`) may differ. A page the scripts did not change keeps its own source.
+- A document with scripts that changed it is styled from the tree they left. The HTML parser's repairs (an implied `<tbody>`, a `<p>` closed by a `<div>`)
+  are not made again on a tree a script built, as in a browser. A page the scripts did not change keeps its own source.
 - `<script type="module">` has no `import`; Web APIs outside the DOM (`Worker`, Web Animations, custom elements,
-  shadow DOM) are not provided; `document.cookie` and `location` are inert.
-- Shadow DOM, custom elements, `StaticRange` and `moveBefore` are not provided. Namespaces are tracked per element and attribute on the script side, so a script's namespaced markup keeps its names but an XML document is written back as HTML when it is the page's own. A document made by a script is never styled or laid out (`getComputedStyle` and `getBoundingClientRect` read the page only), has no `window` unless it is an iframe's, and fires no load events.
+  `adoptedStyleSheets`) are not provided; `document.cookie` and `location` are inert.
+- Custom elements, `StaticRange` and `moveBefore` are not provided. Shadow DOM has no `adoptedStyleSheets`, `slotchange`, manual slot assignment or focus
+  delegation, and `elementFromPoint` and `document.activeElement` do not look into a shadow tree. Namespaces are tracked per element and attribute on the script side, so a script's namespaced markup keeps its names but an XML document is written back as HTML when it is the page's own. A document made by a script is never styled or laid out (`getComputedStyle` and `getBoundingClientRect` read the page only), has no `window` unless it is an iframe's, and fires no load events.
 
 ## Testing
 

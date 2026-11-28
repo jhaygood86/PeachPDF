@@ -266,7 +266,7 @@ document follows them for formatting elements, paragraphs, lists, headings and b
   after it stays where it was rather than being reparented.
 - **Table parts are implied and kept in place.** `<table><tr>` gets a `<tbody>`, a `<td>` outside a row gets a `<tr>`, a `<col>` a `<colgroup>`, so `table > tbody > tr` matches; a `<td>`, `<tr>` or `<caption>` outside a table is dropped. Text and elements a table cannot hold (`<table>x<tr>…`, `<table><div>`) are moved in front of it (*foster parenting*). In a `<select>`, options close each other and anything but options, option groups and text is dropped.
 - **The document skeleton is supplied.** The `<html>`, `<head>` and `<body>` elements the source leaves out exist, `<title>`, `<meta>`, `<link>`, `<style>` and `<script>` before the body go into the head, a repeated `<html>` or `<body>` only adds its missing attributes, and text or elements after `</body>` or `</html>` still go into the body.
-- **`<template>` contents are parsed by their first tag** (a `<tr>` as a row, a `<td>` as a cell) and are not rendered.
+- **`<template>` contents are parsed by their first tag** (a `<tr>` as a row, a `<td>` as a cell) and are not rendered; a `<style>` in one is not a style sheet of the document. A `<template shadowrootmode="open|closed">` whose parent can have a shadow root is that element's [shadow tree](#shadow-dom) instead.
 - **`<svg>` and `<math>` end at an HTML element that cannot be inside them** (`<svg><p>` ends the `<svg>`), and SVG element names are given their mixed case (`<clippath>` is `clipPath`).
 - **A line feed that starts a `<pre>`, `<listing>` or `<textarea>` is dropped**, and `<image>` is an `<img>`.
 - **A second `<form>` inside a `<form>` is ignored**, and `</form>` ends the form without closing what is open inside it.
@@ -1438,12 +1438,27 @@ PeachPDF evaluates a subset of CSS selectors. Selectors that are parsed but not 
 
 CSS comments (`/* ... */`) are supported anywhere in a stylesheet, including between selectors and declarations, and are stripped before parsing.
 
+### Shadow DOM
+
+A `<template shadowrootmode="open|closed">` (with `shadowrootdelegatesfocus`, `shadowrootclonable`, `shadowrootserializable` and `shadowrootslotassignment`) whose parent is an element a shadow root can be attached to (`article`, `aside`, `blockquote`, `body`, `div`, `footer`, `h1`-`h6`, `header`, `main`, `nav`, `p`, `section`, `span`, or a custom element name) is that element's **shadow tree**; a script can attach one too (see [the scripting guide](peachbrackets-scripting.md#shadow-dom)). The tree is laid out and painted in place of the host's children, and `<slot>` elements of the tree take the host's children: a child goes to the slot named by its `slot` attribute (the unnamed slot for the rest, and for text), a slot nothing is assigned to shows its fallback content, and a child no slot takes is not shown. A `<slot>` in a shadow tree is `display: contents`. A `<slot>` anywhere else is an ordinary unknown element (or, in a fragment given to [`Html()`](declarative-api.md#html-fragments-and-slots), a hole the caller fills).
+
+Each shadow tree is styled by its own style sheets and the user agent's: the `<style>` and `<link rel="stylesheet">` elements it contains, which style that tree only; the document's sheets do not reach into it, and inherited properties and custom properties cross the boundary. These selectors cross it:
+
+| Selector | Matches |
+|---|---|
+| `:host`, `:host(<compound>)` | the shadow host, from a sheet of its own tree (a document's own `:host` matches nothing) |
+| `:host-context(<selector>)` | the shadow host when it or an ancestor matches the selector |
+| `::slotted(<compound>)` | an element assigned to a slot, from a sheet of the tree the slot is in |
+| `::part(<name>...)` | an element of a shadow tree whose `part` attribute names all of them, from a sheet of the tree the host is in; a host's `exportparts` passes parts on to the tree outside it |
+
+Where two trees' declarations meet, the context decides before specificity does (CSS Scoping 1): the **outer** tree wins for normal declarations and the **inner** one for `!important`. `@font-face`, `@keyframes`, `@property` and `@font-palette-values` in a shadow tree's sheets apply to the whole document (`@counter-style` does not). Ids are looked up in one tree: a `#fragment` link, `target-counter()` and the document's `getElementById` do not find an element inside a shadow tree.
+
 ### Recognized but unmatchable selectors
 
 A selector list is only as valid as its least-understood member: per [CSS Selectors 3 §4](https://www.w3.org/TR/selectors-3/#Conformance), an unknown pseudo-class or pseudo-element invalidates the **whole** list it appears in, discarding the declarations for the selectors alongside it too. PeachPDF therefore **recognizes** the selectors it can never match, rather than treating them as unknown — they parse, they select nothing, and the rest of their list still applies:
 
 ```css
-/* The :root half applies; :host selects nothing. Both declarations survive. */
+/* The :root half applies; :host selects nothing in a document's own sheet. Both declarations survive. */
 :root, :host { --brand: #2563eb; --spacing: .25rem; }
 ```
 
