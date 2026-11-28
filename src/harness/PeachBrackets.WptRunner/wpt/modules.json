@@ -8,6 +8,7 @@
     { "id": "css-flexbox", "dirs": ["css/css-flexbox"] },
     { "id": "css-grid", "dirs": ["css/css-grid"] },
     { "id": "css-tables", "dirs": ["css/css-tables"] },
+    { "id": "css-shadow", "dirs": ["css/css-shadow"] },
     { "id": "css-position", "dirs": ["css/css-position"] },
     { "id": "css-backgrounds", "dirs": ["css/css-backgrounds"] },
     { "id": "css-color", "dirs": ["css/css-color"] },
