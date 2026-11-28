@@ -77,6 +77,7 @@ internal static class CliProgram
                                      run). Default: animations are not applied.
               --no-default-style     Ignore the default (user-agent) style sheet.
               --no-author-style      Ignore the document's own style sheets.
+              --tex-math             Turn LaTeX math (\(...\), \[...\], $$...$$, $...$ and class="math" elements) into MathML.
               --enable-scripting     Run the document's JavaScript while it loads (off by default).
               --max-passes=N         How many times a script may change the laid-out document
                                      and have it laid out again (default 16; 0 = no limit).

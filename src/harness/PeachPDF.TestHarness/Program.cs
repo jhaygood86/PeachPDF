@@ -978,6 +978,30 @@ const string pointerHtml = """
         """, scriptingConfig);
 }
 
+// --- LaTeX math ---
+
+{
+    var texConfig = new PdfGenerateConfig { EnableTexMath = true };
+    await SaveShowcaseAsync("tex_math", "Layout", "LaTeX Math",
+        "LaTeX in running text (\\( \\), $ $), in display form (\\[ \\], $$ $$) and in the span and div class=\"math\" elements Markdown processors write, converted to MathML: scripts, fractions, roots, large operators with limits, stretchy delimiters, matrices, cases, font commands, accents and text. An unknown command shows as an error.",
+        """
+        <!DOCTYPE html><html><head><style>
+          @page { size: a4; margin: 15mm }
+          body { font: 11pt Arial, sans-serif; margin: 0; line-height: 1.5 }
+          h1 { font-size: 14pt; margin: 0 0 6pt }
+        </style></head><body>
+        <h1>LaTeX math</h1>
+        <p>Inline: the roots of \(ax^2+bx+c=0\) are $x=\frac{-b\pm\sqrt{b^2-4ac}}{2a}$, and a price like $5 stays a price. Greek and relations: \(\alpha\le\beta\ne\gamma\), \(\mathbb{R}\subset\mathbb{C}\), \(\vec{v}\cdot\hat{n}\), \(\mathbf{x}_i'\).</p>
+        <p>A Markdown span: <span class="math">\(\sum_{i=1}^{n} i = \frac{n(n+1)}{2}\)</span>.</p>
+        <p>Display math:</p>
+        \[ \int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2} \]
+        $$ \lim_{n\to\infty}\left(1+\frac{1}{n}\right)^n = e \qquad \prod_{k=1}^{m}\left(1-\frac{1}{k^2}\right) $$
+        <div class="math">\[ A = \begin{pmatrix} a & b \\ c & d \end{pmatrix},\quad f(x)=\begin{cases} x^2 & x\ge 0 \\ -x & \text{otherwise} \end{cases} \]</div>
+        <p>An unknown command: \(a \unknowncommand b\). Code is untouched: <code>$x^2$</code>.</p>
+        </body></html>
+        """, texConfig);
+}
+
 // --- Shadow DOM ---
 
 {

@@ -101,6 +101,7 @@ A long option takes its value as `--option=VALUE` or as the next argument (`--op
 | `-s`, `--style=FILE` | Apply a user style sheet. Repeatable; later sheets win. |
 | `--no-default-style` | Ignore the default (user-agent) style sheet. |
 | `--no-author-style` | Ignore the document's own `<style>`/`<link>` style sheets. |
+| `--tex-math` | Turn LaTeX math (`\(…\)`, `\[…\]`, `$$…$$`, `$…$` and `class="math"` elements) into MathML; see [LaTeX math](supported-mathml-features.md#latex-math). |
 | `--enable-scripting` | Run the document's JavaScript while it loads, with the Jint interpreter. Off by default: scripts are ignored. See [PeachBrackets.Scripting](peachbrackets-scripting.md). |
 | `--max-passes=N` | How many times a script may change the laid-out document and have it laid out again (with `Prince.registerPostLayoutFunc`). Default 16; 0 means no limit. See [PeachBrackets.Scripting](peachbrackets-scripting.md#after-layout). |
 | `--script=FILE` | Run a JavaScript file in the document before its own scripts (repeatable). It runs even without `--enable-scripting`; used alone, the document's own scripts stay off. `console` and `Log` output goes to the log: standard error with `--verbose`/`--debug` (warnings and errors always) and the `--log` file. |

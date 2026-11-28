@@ -120,6 +120,7 @@ public sealed partial class HtmlDocument : IDisposable
             container.Input = options.Input ?? InputCapabilities.None;
             container.Preferences = options.Preferences ?? UserPreferences.Default;
             container.IgnoreAuthorStyleSheets = options.IgnoreAuthorStyleSheets;
+            container.EnableTexMath = options.EnableTexMath;
             container.SnapBoxDecorationsToCssPixels = options.SnapBoxDecorationsToCssPixels;
             container.SnapBorderWidthsToCssPixels = options.SnapBorderWidthsToCssPixels;
             container.PageNumberOffset = options.PageNumberOffset;

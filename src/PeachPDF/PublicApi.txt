@@ -542,6 +542,7 @@ PeachPDF.PdfGenerateConfig : sealed class
   property Boolean EnableInteractivePdfDetails { get; set; }
   property Boolean EnableInteractivePdfForms { get; set; }
   property Boolean EnableTaggedPdf { get; set; }
+  property Boolean EnableTexMath { get; set; }
   property Boolean EnableXmpMetadata { get; set; }
   property Boolean IgnoreAuthorStyleSheets { get; set; }
   property Boolean JxlPassthrough { get; set; }

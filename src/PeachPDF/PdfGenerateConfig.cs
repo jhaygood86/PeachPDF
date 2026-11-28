@@ -139,6 +139,12 @@ namespace PeachPDF
         public bool IgnoreAuthorStyleSheets { get; set; }
 
         /// <summary>
+        /// When set to <c>true</c>, LaTeX math in the document is turned into MathML: the <c>span</c> and <c>div</c> elements with class <c>math</c> that Markdown
+        /// processors write, and the <c>\(…\)</c>, <c>\[…\]</c>, <c>$$…$$</c> and <c>$…$</c> in running text. Defaults to <c>false</c>.
+        /// </summary>
+        public bool EnableTexMath { get; set; }
+
+        /// <summary>
         /// Optional overrides for the generated PDF's document-information metadata (title, author,
         /// subject, keywords, creator). When non-null, each non-null field overrides the corresponding
         /// value extracted from the HTML source; when null (the default) all metadata comes from the HTML.

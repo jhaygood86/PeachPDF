@@ -1207,8 +1207,8 @@ namespace PeachBrackets.MathML
                     overShift = Math.Max(metrics.StretchStackTopShiftUp(sizePt), metrics.StretchStackGapAboveMin(sizePt) + overBox.Descent);
                 else
                 {
-                    overShift = !accentOver ? metrics.OverbarVerticalGap(sizePt)
-                        : Math.Max(0, metrics.AccentBaseHeight(sizePt) - baseBox.Ascent);
+                    overShift = (!accentOver ? metrics.OverbarVerticalGap(sizePt)
+                        : Math.Max(0, metrics.AccentBaseHeight(sizePt) - baseBox.Ascent)) + overBox.Descent;
                     overExtraAscender = metrics.OverbarExtraAscender(sizePt);
                 }
 
@@ -1227,7 +1227,7 @@ namespace PeachBrackets.MathML
                     underShift = Math.Max(metrics.StretchStackBottomShiftDown(sizePt), metrics.StretchStackGapBelowMin(sizePt) + underBox.Ascent);
                 else
                 {
-                    underShift = accentUnder ? 0 : metrics.UnderbarVerticalGap(sizePt);
+                    underShift = (accentUnder ? 0 : metrics.UnderbarVerticalGap(sizePt)) + underBox.Ascent;
                     underExtraDescender = metrics.UnderbarExtraDescender(sizePt);
                 }
 

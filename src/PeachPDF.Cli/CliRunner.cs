@@ -130,6 +130,7 @@ internal static class CliRunner
             SnapBorderWidthsToCssPixels = options.SnapBorderWidthsToCssPixels,
             EnableInteractivePdfForms = options.InteractivePdfForms,
             IgnoreAuthorStyleSheets = options.NoAuthorStyle,
+            EnableTexMath = options.TexMath,
             DocumentMode = options.DocumentMode,
             ScriptHost = BuildScriptHost(options, logger),
             MaxLayoutPasses = options.MaxPasses ?? new PdfGenerateConfig().MaxLayoutPasses,

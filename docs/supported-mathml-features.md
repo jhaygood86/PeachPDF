@@ -163,6 +163,17 @@ require an entirely separate semantic-to-visual layout layer.
 
 ---
 
+## LaTeX Math
+
+LaTeX is not read unless asked for: set `HtmlDocumentOptions.EnableTexMath` (`PdfGenerateConfig.EnableTexMath`, the CLI's `--tex-math`). The document is then searched, before it is styled, for
+
+- `span` and `div` elements with class `math`, as Markdown processors write them (`<span class="math">\(x^2\)</span>`, `<div class="math">\[x^2\]</div>`; a `div` or a `\[…\]`/`$$…$$` formula is display math);
+- `\(…\)`, `\[…\]`, `$$…$$` and `$…$` in running text. A `$` opens a formula only when what follows is not a space and not an amount of money (`$5 or`), and one closes it only when it does not follow a space or come before a digit; write `\$` for a dollar sign. Text inside `code`, `pre`, `kbd`, `samp`, `script`, `style`, `textarea`, `template`, `svg` and `math` is left alone.
+
+Each formula becomes a `<math>` element (`display="block"` for display math) holding the converted MathML and an `<annotation encoding="application/x-tex">` with the source, so the [MathML engine](#token-elements) lays it out and the PDF carries it as a tagged formula like any other.
+
+The converter reads a core subset of TeX math: scripts (`^`, `_`, `'`) and the limits of large operators (`\sum`, `\prod`, `\bigcup`, `\lim`, `\max`... above and below in display style, beside it for `\int`); `\frac`, `\dfrac`, `\tfrac`, `\binom`, `\sqrt` with an index; `\left…\right` stretchy delimiters; Greek letters and the common symbol, relation, operator and arrow commands; named functions (`\sin`, `\log`, `\operatorname{…}`); accents and over/underlines and braces (`\hat`, `\vec`, `\overline`, `\underbrace`…); `\text` and the font commands (`\mathrm`, `\mathbf`, `\mathbb`, `\mathcal`, `\mathfrak`, `\mathsf`, `\mathtt`); spaces (`\,`, `\;`, `\quad`…); `\displaystyle` and its relatives; `\boxed`, `\cancel`, `\phantom`; and the `matrix`, `pmatrix`, `bmatrix`, `Bmatrix`, `vmatrix`, `Vmatrix`, `cases`, `aligned` and `array` environments. A command or environment it does not know is drawn as an `<merror>` naming it, so a document shows where a formula went wrong; macros (`\newcommand`), packages and the rest of LaTeX are not read.
+
 ## Accessibility
 
 A `<math>` element is one `Math` node in the [accessibility tree](accessibility.md#svg-and-mathml). It is named by `aria-labelledby`, `aria-label`,

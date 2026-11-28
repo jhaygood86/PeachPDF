@@ -125,6 +125,12 @@ public sealed class HtmlDocumentOptions
     /// </summary>
     public bool IgnoreAuthorStyleSheets { get; set; }
 
+    /// <summary>
+    /// Whether LaTeX math in the document is turned into MathML: the <c>span</c> and <c>div</c> elements with class <c>math</c> that Markdown processors write, and
+    /// the <c>\(…\)</c>, <c>\[…\]</c>, <c>$$…$$</c> and <c>$…$</c> in running text (not in code, <c>pre</c>, <c>script</c>, <c>style</c> or a form control). Off by default.
+    /// </summary>
+    public bool EnableTexMath { get; set; }
+
     /// <summary>CSS added to the built-in defaults and applied before the document's own style sheets, or null for none.</summary>
     public string? UserStyleSheet { get; set; }
 

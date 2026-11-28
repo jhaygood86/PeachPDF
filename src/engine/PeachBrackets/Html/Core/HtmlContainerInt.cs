@@ -1459,6 +1459,9 @@ namespace PeachBrackets.Html
         /// </summary>
         internal bool IgnoreAuthorStyleSheets { get; set; }
 
+        /// <summary>Whether LaTeX math in the document is turned into MathML as it is parsed (see <c>HtmlDocumentOptions.EnableTexMath</c>).</summary>
+        internal bool EnableTexMath { get; set; }
+
         /// <summary>
         /// When true, <c>FragmentPainter</c> snaps the rectangle a box's decorations are painted on to whole CSS
         /// pixels (see <c>PdfGenerateConfig.SnapBoxDecorationsToCssPixels</c>). Set by
@@ -1732,6 +1735,8 @@ namespace PeachBrackets.Html
         private async ValueTask RunScriptsAsync(IScriptHost host, string htmlSource)
         {
             var root = HtmlParser.ParseDocument(htmlSource, out var mode, document: true, scripting: true);
+            if (EnableTexMath)
+                Parse.TexMathRewriter.Rewrite(root, forScripts: true);
             Parse.ShadowTrees.DetachTemplateContents(root);
             var document = new ScriptDocument(this, root, DocumentModeOverride ?? mode);
             document.Probe = ScriptProbe;

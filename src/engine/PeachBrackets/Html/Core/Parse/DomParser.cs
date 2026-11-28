@@ -154,6 +154,10 @@ namespace PeachBrackets.Html.Parse
                     : HtmlParser.ParseDocument(html, out mode, document: true, scripting: htmlContainer.ScriptHost is not null);
             }
 
+            // LaTeX in the document becomes MathML before anything reads the tree (a page the scripts changed was rewritten before they ran).
+            if (htmlContainer.EnableTexMath)
+                TexMathRewriter.Rewrite(root, htmlContainer.ScriptHost is not null);
+
             return await GenerateCssTreeFromRoot(root, mode, htmlContainer, cssData, containerSizes);
         }
 
