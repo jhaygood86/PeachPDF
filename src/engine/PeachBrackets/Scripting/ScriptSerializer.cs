@@ -3,9 +3,15 @@ using PeachBrackets.Html.Dom;
 using PeachBrackets.Html.Utils;
 using System;
 using System.Collections.Frozen;
+using System.Collections.Generic;
 using System.Text;
 
 namespace PeachBrackets.ScriptHosting;
+
+/// <summary>Which shadow trees <see cref="ScriptSerializer"/> writes: the serializable ones, and the roots it was told to write whatever they are.</summary>
+/// <param name="Serializable">whether a shadow root that is serializable is written</param>
+/// <param name="Explicit">the root boxes of shadow trees to write whether or not they are serializable</param>
+internal sealed record ShadowSerialization(bool Serializable, HashSet<CssBox>? Explicit);
 
 /// <summary>Writes the box tree the HTML parser makes back as HTML, so a document a script changed can be parsed again and give the same tree.</summary>
 internal static class ScriptSerializer
@@ -22,27 +28,45 @@ internal static class ScriptSerializer
         _ => string.Empty,
     };
 
-    public static string SerializeChildren(CssBox box)
+    public static string SerializeChildren(CssBox box, ShadowSerialization? shadow = null)
     {
         var text = new StringBuilder();
-        WriteChildren(box, text);
+        WriteContent(box, text, shadow);
         return text.ToString();
+    }
+
+    // What is inside an element: its shadow tree as a template when it is one that is written, then its children.
+    private static void WriteContent(CssBox box, StringBuilder text, ShadowSerialization? shadow)
+    {
+        if (shadow is not null && box.ShadowRoot is { } shadowRoot && (shadow.Serializable && shadowRoot.Serializable || shadow.Explicit?.Contains(shadowRoot.Root) == true))
+        {
+            text.Append("<template shadowrootmode=\"").Append(shadowRoot.Mode == ShadowRootMode.Open ? "open" : "closed").Append('"');
+            if (shadowRoot.DelegatesFocus) text.Append(" shadowrootdelegatesfocus=\"\"");
+            if (shadowRoot.Serializable) text.Append(" shadowrootserializable=\"\"");
+            if (shadowRoot.Clonable) text.Append(" shadowrootclonable=\"\"");
+            if (shadowRoot.ManualSlotAssignment) text.Append(" shadowrootslotassignment=\"manual\"");
+            text.Append('>');
+            WriteChildren(shadowRoot.Root, text, shadow);
+            text.Append("</template>");
+        }
+
+        WriteChildren(box, text, shadow);
     }
 
     public static string SerializeNode(CssBox box)
     {
         var text = new StringBuilder();
-        Write(box, text, box.ParentBox);
+        Write(box, text, box.ParentBox, null);
         return text.ToString();
     }
 
-    private static void WriteChildren(CssBox box, StringBuilder text)
+    private static void WriteChildren(CssBox box, StringBuilder text, ShadowSerialization? shadow)
     {
         foreach (var child in box.Boxes)
-            Write(child, text, box);
+            Write(child, text, box, shadow);
     }
 
-    private static void Write(CssBox box, StringBuilder text, CssBox? parent)
+    private static void Write(CssBox box, StringBuilder text, CssBox? parent, ShadowSerialization? shadow)
     {
         if (box.HtmlTag is not { } tag)
         {
@@ -102,7 +126,9 @@ internal static class ScriptSerializer
             && box.Boxes[0] is { HtmlTag: null, Text: { } first } && first.StartsWith('\n'))
             text.Append('\n');
 
-        WriteChildren(box, text);
+        // A shadow tree is written as a template in front of the light children, for the ones asked for (HTML Standard "serialize a node", for an element with a
+        // shadow root).
+        WriteContent(box, text, shadow);
         text.Append("</").Append(tag.Name).Append('>');
     }
 

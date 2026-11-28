@@ -256,10 +256,26 @@ public sealed class ScriptNode
     {
         if (Kind != ScriptNodeKind.Element || !ShadowRootInfo.CanHost(Box))
             throw new NotSupportedException("This element cannot have a shadow root.");
-        if (Box.ShadowRoot is not null)
-            throw new InvalidOperationException("The element already has a shadow root.");
+        var mode = options.Closed ? ShadowRootMode.Closed : ShadowRootMode.Open;
+        if (Box.ShadowRoot is { } existing)
+        {
+            // A declarative shadow root that no script has taken yet is given to the first attachShadow of the same mode, emptied.
+            if (!existing.Declarative || existing.Mode != mode)
+                throw new InvalidOperationException("The element already has a shadow root.");
 
-        var shadow = Box.AttachShadowRoot(options.Closed ? ShadowRootMode.Closed : ShadowRootMode.Open);
+            foreach (var child in existing.Root.Boxes.ToArray())
+                child.ParentBox = null;
+
+            existing.Declarative = false;
+            existing.DelegatesFocus = options.DelegatesFocus;
+            existing.Clonable = options.Clonable;
+            existing.Serializable = options.Serializable;
+            existing.ManualSlotAssignment = options.ManualSlotAssignment;
+            OwnerDocument.NoteChanged();
+            return OwnerDocument.Wrap(existing.Root);
+        }
+
+        var shadow = Box.AttachShadowRoot(mode);
         shadow.DelegatesFocus = options.DelegatesFocus;
         shadow.Clonable = options.Clonable;
         shadow.Serializable = options.Serializable;
@@ -711,6 +727,19 @@ public sealed class ScriptNode
 
     /// <summary>The HTML of the node itself and its children.</summary>
     public string OuterHtml => ScriptSerializer.SerializeNode(Box);
+
+    /// <summary>
+    /// The HTML of the node's children, with the shadow trees of its descendants written as declarative shadow roots (<c>&lt;template shadowrootmode&gt;</c>):
+    /// those that are serializable when <paramref name="serializableShadowRoots"/> is set, and those <paramref name="shadowRoots"/> lists whatever they are.
+    /// </summary>
+    /// <param name="serializableShadowRoots">whether the shadow trees that say they are serializable are written</param>
+    /// <param name="shadowRoots">shadow roots to write whether or not they are serializable</param>
+    /// <returns>the markup</returns>
+    public string GetHtml(bool serializableShadowRoots, IReadOnlyList<ScriptNode>? shadowRoots = null)
+    {
+        var explicitRoots = shadowRoots is { Count: > 0 } ? new HashSet<CssBox>(shadowRoots.Select(root => root.Box), ReferenceEqualityComparer.Instance as IEqualityComparer<CssBox>) : null;
+        return ScriptSerializer.SerializeChildren(Box, new ShadowSerialization(serializableShadowRoots, explicitRoots));
+    }
 
     /// <summary>The first element at or below this node that the CSS selector matches, or null.</summary>
     /// <param name="selector">a selector list</param>

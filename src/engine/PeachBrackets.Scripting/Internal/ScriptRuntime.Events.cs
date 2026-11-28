@@ -129,6 +129,7 @@ internal sealed partial class ScriptRuntime
         Js.Accessor(Engine, EventPrototype, "currentTarget", self => Expose(Ev(self).CurrentTarget));
         Js.Accessor(Engine, EventPrototype, "eventPhase", self => Js.Num(Ev(self).Phase));
         Js.Accessor(Engine, EventPrototype, "bubbles", self => Js.Bool(Ev(self).Bubbles));
+        Js.Accessor(Engine, EventPrototype, "composed", self => Js.Bool(Ev(self).Composed));
         Js.Accessor(Engine, EventPrototype, "cancelable", self => Js.Bool(Ev(self).Cancelable));
         Js.Accessor(Engine, EventPrototype, "defaultPrevented", self => Js.Bool(Ev(self).DefaultPrevented));
         Js.Accessor(Engine, EventPrototype, "isTrusted", self => Js.Bool(Ev(self).IsTrusted));
@@ -149,8 +150,7 @@ internal sealed partial class ScriptRuntime
             Ev(self).ImmediatePropagationStopped = true;
             return JsValue.Undefined;
         });
-        Js.Method(Engine, EventPrototype, "composedPath", 0, (self, _) =>
-            Js.Array(Engine, [.. PathOf(Ev(self).Target ?? Window).Select(Expose)]));
+        Js.Method(Engine, EventPrototype, "composedPath", 0, (self, _) => Js.Array(Engine, [.. ComposedPath(Ev(self)).Select(Expose)]));
     }
 
     private bool IsDefaultPassiveTarget(TargetObject target) =>
@@ -183,19 +183,21 @@ internal sealed partial class ScriptRuntime
                 var init = Js.Arg(args, 1);
                 var bubbles = false;
                 var cancelable = false;
+                var composed = false;
                 if (init.IsObject())
                 {
                     bubbles = Jint.Runtime.TypeConverter.ToBoolean(init.AsObject().Get("bubbles"));
                     cancelable = Jint.Runtime.TypeConverter.ToBoolean(init.AsObject().Get("cancelable"));
+                    composed = Jint.Runtime.TypeConverter.ToBoolean(init.AsObject().Get("composed"));
                 }
 
-                var ev = new EventObject(Engine, (self as ObjectInstance)?.Prototype ?? prototype, type, bubbles, cancelable) { TimeStamp = NowMs };
+                var ev = new EventObject(Engine, (self as ObjectInstance)?.Prototype ?? prototype, type, bubbles, cancelable) { TimeStamp = NowMs, Composed = composed };
                 var handled = ApplyEventMembers(ev, captured, init.IsObject() ? init.AsObject() : null);
                 if (init.IsObject())
                 {
                     foreach (var key in init.AsObject().GetOwnPropertyKeys())
                     {
-                        if (key.IsString() && key.AsString() is var member && member is not ("bubbles" or "cancelable") && !handled.Contains(member))
+                        if (key.IsString() && key.AsString() is var member && member is not ("bubbles" or "cancelable" or "composed") && !handled.Contains(member))
                             ev.FastSetProperty(member, new PropertyDescriptor(init.AsObject().Get(key), PropertyFlag.ConfigurableEnumerableWritable));
                     }
                 }
@@ -256,14 +258,160 @@ internal sealed partial class ScriptRuntime
         return handled;
     }
 
-    /// <summary>The targets an event aimed at <paramref name="target"/> passes through, from the target outwards.</summary>
-    private static List<TargetObject> PathOf(TargetObject target)
+    // Whether an ancestor is the node or above it, going from a shadow root to its host (DOM Standard "shadow-including inclusive ancestor").
+    private static bool IsShadowIncludingInclusiveAncestor(ScriptNode ancestor, ScriptNode node)
     {
-        var path = new List<TargetObject>();
-        for (var current = target; current is not null && path.Count < 10_000; current = current.ParentTarget)
-            path.Add(current);
+        for (var current = node; current is not null; current = current.Parent ?? current.Host)
+        {
+            if (ReferenceEquals(current, ancestor))
+                return true;
+        }
+
+        return false;
+    }
+
+    // DOM Standard "retarget": a node in a shadow tree that the other is not in is seen as the host of that tree.
+    private TargetObject? Retarget(TargetObject? a, TargetObject? b)
+    {
+        while (a is NodeObject nodeA)
+        {
+            var root = nodeA.Node.GetRootNode(composed: false);
+            if (root.Kind != ScriptNodeKind.ShadowRoot)
+                return a;
+            if (b is NodeObject nodeB && IsShadowIncludingInclusiveAncestor(root, nodeB.Node))
+                return a;
+
+            a = Wrap(root.Host!);
+        }
+
+        return a;
+    }
+
+    // "get the parent" of an event path stop: the slot a node is assigned to, else its parent; a shadow root's is its host, unless the event does not leave the tree; the window is the document's.
+    private TargetObject? ParentOf(TargetObject target, EventObject ev, List<EventPathItem> path)
+    {
+        if (target is not NodeObject { Node: var node })
+            return null;
+
+        switch (node.Kind)
+        {
+            case ScriptNodeKind.Document:
+                return ev.EventType == "load" ? null : Window;
+            case ScriptNodeKind.ShadowRoot:
+                return !ev.Composed && path.Count > 0 && path[0].Target is NodeObject first && ReferenceEquals(first.Node.GetRootNode(composed: false), node)
+                    ? null
+                    : WrapOrNullTarget(node.Host);
+            default:
+                return WrapOrNullTarget(node.AssignedSlot ?? node.Parent);
+        }
+    }
+
+    private TargetObject? WrapOrNullTarget(ScriptNode? node) => node is null ? null : Wrap(node);
+
+    private static ScriptNode? AssignedSlotOf(TargetObject target) => target is NodeObject { Node: var node } ? node.AssignedSlot : null;
+
+    // DOM Standard "dispatch", the part that finds the event path: each stop the event goes through from the target out, with what the shadow trees it comes out of make of it.
+    private List<EventPathItem> BuildPath(EventObject ev, TargetObject target)
+    {
+        var path = new List<EventPathItem>();
+        var eventRelated = ev.GetOwnProperty("relatedTarget")?.Value is TargetObject given ? given : null;
+        var related = Retarget(eventRelated, target);
+        if (!ReferenceEquals(target, related) || ReferenceEquals(target, eventRelated))
+        {
+            bool IsClosedRoot(TargetObject t) => t is NodeObject { Node: { Kind: ScriptNodeKind.ShadowRoot, ShadowRootOptions.Closed: true } };
+
+            path.Add(new EventPathItem(target, target, related, false, IsClosedRoot(target)));
+            var slottable = AssignedSlotOf(target) is not null ? target : null;
+            var slotInClosedTree = false;
+            var current = target;
+            var parent = ParentOf(target, ev, path);
+            while (parent is not null)
+            {
+                if (slottable is not null)
+                {
+                    slottable = null;
+                    if (parent is NodeObject { Node: var slot } && slot.GetRootNode(composed: false) is { Kind: ScriptNodeKind.ShadowRoot, ShadowRootOptions.Closed: true })
+                        slotInClosedTree = true;
+                }
+
+                if (AssignedSlotOf(parent) is not null)
+                    slottable = parent;
+
+                related = Retarget(eventRelated, parent);
+                var currentRoot = current is NodeObject { Node: var currentNode } ? currentNode.GetRootNode(composed: false) : null;
+                if (parent is WindowObject || parent is NodeObject { Node: var parentNode } && currentRoot is not null && IsShadowIncludingInclusiveAncestor(currentRoot, parentNode))
+                {
+                    path.Add(new EventPathItem(parent, null, related, slotInClosedTree, IsClosedRoot(parent)));
+                }
+                else if (ReferenceEquals(parent, related))
+                {
+                    break;
+                }
+                else
+                {
+                    current = parent;
+                    path.Add(new EventPathItem(parent, current, related, slotInClosedTree, IsClosedRoot(parent)));
+                }
+
+                parent = ParentOf(parent, ev, path);
+                slotInClosedTree = false;
+                if (path.Count > 10_000)
+                    break;
+            }
+        }
 
         return path;
+    }
+
+    // DOM Standard "composedPath": the path as the current target may see it: nothing inside a closed shadow tree it is not in.
+    private static List<TargetObject> ComposedPath(EventObject ev)
+    {
+        var composed = new List<TargetObject>();
+        if (ev.Path is not { Count: > 0 } path || ev.CurrentTarget is not { } currentTarget)
+            return composed;
+
+        composed.Add(currentTarget);
+        var currentTargetIndex = 0;
+        var currentTargetHiddenSubtreeLevel = 0;
+        for (var index = path.Count - 1; index >= 0; index--)
+        {
+            if (path[index].RootOfClosedTree) currentTargetHiddenSubtreeLevel++;
+            if (ReferenceEquals(path[index].Target, currentTarget))
+            {
+                currentTargetIndex = index;
+                break;
+            }
+
+            if (path[index].SlotInClosedTree) currentTargetHiddenSubtreeLevel--;
+        }
+
+        var currentHiddenLevel = currentTargetHiddenSubtreeLevel;
+        var maxHiddenLevel = currentTargetHiddenSubtreeLevel;
+        for (var index = currentTargetIndex - 1; index >= 0; index--)
+        {
+            if (path[index].RootOfClosedTree) currentHiddenLevel++;
+            if (currentHiddenLevel <= maxHiddenLevel) composed.Insert(0, path[index].Target);
+            if (path[index].SlotInClosedTree)
+            {
+                currentHiddenLevel--;
+                if (currentHiddenLevel < maxHiddenLevel) maxHiddenLevel = currentHiddenLevel;
+            }
+        }
+
+        currentHiddenLevel = currentTargetHiddenSubtreeLevel;
+        maxHiddenLevel = currentTargetHiddenSubtreeLevel;
+        for (var index = currentTargetIndex + 1; index < path.Count; index++)
+        {
+            if (path[index].SlotInClosedTree) currentHiddenLevel++;
+            if (currentHiddenLevel <= maxHiddenLevel) composed.Add(path[index].Target);
+            if (path[index].RootOfClosedTree)
+            {
+                currentHiddenLevel--;
+                if (currentHiddenLevel < maxHiddenLevel) maxHiddenLevel = currentHiddenLevel;
+            }
+        }
+
+        return composed;
     }
 
     public void FireEvent(TargetObject target, string type, bool bubbles, bool cancelable) => DispatchEvent(target, CreateEvent(type, bubbles, cancelable));
@@ -289,7 +437,9 @@ internal sealed partial class ScriptRuntime
 
         ev.Target = target;
         ev.Dispatching = true;
-        var path = PathOf(target);
+        var eventPath = BuildPath(ev, target);
+        ev.Path = eventPath;
+        var path = eventPath.Select(item => item.Target).ToList();
 
         // A click on (or, when it bubbles, inside) a checkbox is its activation: the box is toggled before the listeners run and put back if one cancels it.
         var activation = ev.EventType == "click" && IsMouseEvent(ev) ? ActivationTarget(path, ev.Bubbles) : null;
@@ -302,26 +452,42 @@ internal sealed partial class ScriptRuntime
             else activation!.Node.SetAttribute("checked", string.Empty);
         }
 
-        ev.Phase = 1;
-        for (var i = path.Count - 1; i >= 1 && !ev.PropagationStopped; i--)
-            Invoke(path[i], ev, capturing: true);
-
-        if (!ev.PropagationStopped)
+        // The capturing pass runs the capture listeners from the outermost stop in, the bubbling pass the others from the target out; a stop that is the target
+        // (or a retargeting of it for the shadow tree it is in) is AT_TARGET in both.
+        for (var i = eventPath.Count - 1; i >= 0 && !ev.PropagationStopped; i--)
         {
-            ev.Phase = 2;
-            Invoke(path[0], ev, capturing: null);
+            ev.Phase = eventPath[i].ShadowAdjustedTarget is not null ? 2 : 1;
+            InvokeStop(eventPath, i, ev, capturing: true);
         }
 
-        if (ev.Bubbles)
+        for (var i = 0; i < eventPath.Count && !ev.PropagationStopped; i++)
         {
-            ev.Phase = 3;
-            for (var i = 1; i < path.Count && !ev.PropagationStopped; i++)
-                Invoke(path[i], ev, capturing: false);
+            if (eventPath[i].ShadowAdjustedTarget is not null)
+                ev.Phase = 2;
+            else if (!ev.Bubbles)
+                continue;
+            else
+                ev.Phase = 3;
+
+            InvokeStop(eventPath, i, ev, capturing: false);
         }
 
+        // What the page sees of an event that has been through a shadow tree is the host, not the inside, and nothing of it afterwards.
+        var lastAdjusted = eventPath.LastOrDefault(item => item.ShadowAdjustedTarget is not null);
+        var clearTargets = lastAdjusted is not null
+            && (lastAdjusted.ShadowAdjustedTarget is NodeObject { Node: var adjustedNode } && adjustedNode.GetRootNode(composed: false).Kind == ScriptNodeKind.ShadowRoot
+                || lastAdjusted.RelatedTarget is NodeObject { Node: var relatedNode } && relatedNode.GetRootNode(composed: false).Kind == ScriptNodeKind.ShadowRoot);
         ev.Phase = 0;
         ev.Dispatching = false;
         ev.CurrentTarget = null;
+        ev.Path = null;
+        if (clearTargets)
+        {
+            ev.Target = null;
+            if (ev.GetOwnProperty("relatedTarget") is not null)
+                ev.FastSetProperty("relatedTarget", new PropertyDescriptor(JsValue.Null, PropertyFlag.ConfigurableEnumerableWritable));
+        }
+
         if (toggled)
         {
             if (ev.DefaultPrevented)
@@ -374,7 +540,26 @@ internal sealed partial class ScriptRuntime
         return null;
     }
 
-    // capturing: true runs the capture listeners, false the others, null (at the target) all of them.
+    // One stop of the path: event.target is what the shadow trees the stop is outside of make of the target, relatedTarget what they make of it.
+    private void InvokeStop(List<EventPathItem> path, int index, EventObject ev, bool capturing)
+    {
+        var item = path[index];
+        for (var i = index; i >= 0; i--)
+        {
+            if (path[i].ShadowAdjustedTarget is { } adjusted)
+            {
+                ev.Target = adjusted;
+                break;
+            }
+        }
+
+        if (ev.GetOwnProperty("relatedTarget") is not null)
+            ev.FastSetProperty("relatedTarget", new PropertyDescriptor(item.RelatedTarget is null ? JsValue.Null : Expose(item.RelatedTarget), PropertyFlag.ConfigurableEnumerableWritable));
+
+        Invoke(item.Target, ev, capturing);
+    }
+
+    // capturing: true runs the capture listeners, false the others, null all of them.
     private void Invoke(TargetObject target, EventObject ev, bool? capturing)
     {
         ev.CurrentTarget = target;

@@ -1015,6 +1015,7 @@ PeachBrackets.ScriptHosting.ScriptNode : sealed class
   method ScriptNode RemoveChild(ScriptNode child)
   method ScriptNode ReplaceChild(ScriptNode child, ScriptNode existing)
   method String GetAttribute(String name)
+  method String GetHtml(Boolean serializableShadowRoots, IReadOnlyList<ScriptNode> shadowRoots = null)
   method Void Remove()
   method Void SetAttribute(String name, String value)
   method Void SetHtmlUnsafe(String markup)

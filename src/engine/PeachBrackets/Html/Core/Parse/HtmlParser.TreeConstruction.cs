@@ -479,6 +479,7 @@ namespace PeachBrackets.Html.Parse
                     && DeclaredShadowRootMode(tag) is { } mode && ShadowRootInfo.CanHost(box) && box.ShadowRoot is null)
                 {
                     var info = box.AttachShadowRoot(mode);
+                    info.Declarative = true;
                     info.DelegatesFocus = tag.TryGetAttribute("shadowrootdelegatesfocus") is not null;
                     info.Clonable = tag.TryGetAttribute("shadowrootclonable") is not null;
                     info.Serializable = tag.TryGetAttribute("shadowrootserializable") is not null;

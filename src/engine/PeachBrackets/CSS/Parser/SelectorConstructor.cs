@@ -651,14 +651,12 @@ namespace PeachBrackets.Css
         {
             using var function = PseudoElementFunctions[arguments.Data.ToString()](this);
             _ready = false;
-            if (arguments.Arguments.Any(token => function.Finished(token)))
-            {
-                var sel = function.Produce();
-                _ready = true;
-                return sel;
-            }
 
-            return null;
+            // The end of the selector closes a function that is still open (CSS Syntax 3 §5.4.9: `::slotted(foo` is `::slotted(foo)`).
+            _ = arguments.Arguments.Any(token => function.Finished(token));
+            var sel = function.Produce();
+            _ready = true;
+            return sel;
         }
 
         private ISelector GetPseudoFunction(Token arguments)

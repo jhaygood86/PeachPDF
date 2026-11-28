@@ -219,4 +219,97 @@ public class ShadowDomTests
 
         Assert.Equal(["30|10|30|40"], log);
     }
+
+    [Fact]
+    public async Task AnEventThatIsNotComposed_StaysInItsShadowTree_AndOneThatIs_IsRetargetedToTheHost()
+    {
+        var log = await LogAsync("""
+            <div id=h></div>
+            <script>
+            var h = document.getElementById('h');
+            var root = h.attachShadow({ mode: 'open' });
+            root.innerHTML = '<p id=inner></p>';
+            var inner = root.getElementById('inner');
+            function name(n) { return n === document ? 'document' : n === root ? 'root' : n.id || n.nodeName; }
+            ['inner', 'root', 'h', 'document'].forEach(function (id) {
+                var node = { inner: inner, root: root, h: h, document: document }[id];
+                node.addEventListener('ping', function (e) { Log.info(id + ' sees ' + name(e.target) + ' at phase ' + e.eventPhase); });
+            });
+            inner.dispatchEvent(new Event('ping', { bubbles: true }));
+            Log.info('--');
+            inner.dispatchEvent(new Event('ping', { bubbles: true, composed: true }));
+            </script>
+            """);
+
+        Assert.Equal(
+        [
+            "inner sees inner at phase 2", "root sees inner at phase 3", "--",
+            "inner sees inner at phase 2", "root sees inner at phase 3", "h sees h at phase 2", "document sees h at phase 3",
+        ],
+            log);
+    }
+
+    [Fact]
+    public async Task ComposedPath_ShowsOpenTrees_AndHidesTheInsideOfClosedOnes()
+    {
+        var log = await LogAsync("""
+            <div id=open></div><div id=closed></div>
+            <script>
+            function make(id, mode) {
+                var host = document.getElementById(id);
+                var root = host.attachShadow({ mode: mode });
+                root.innerHTML = '<b id=in></b>';
+                return { host: host, root: root, inner: root.getElementById('in') };
+            }
+            function label(n) { return n === document ? 'document' : n === window ? 'window' : n.nodeType === 11 ? 'root' : n.id || n.nodeName; }
+            var o = make('open', 'open'), c = make('closed', 'closed');
+            var seen;
+            document.addEventListener('x', function (e) { seen = e.composedPath().map(label).join(','); });
+            o.inner.dispatchEvent(new Event('x', { bubbles: true, composed: true }));
+            Log.info(seen);
+            c.inner.dispatchEvent(new Event('x', { bubbles: true, composed: true }));
+            Log.info(seen);
+            var e = new Event('y');
+            Log.info(e.composedPath().length);
+            </script>
+            """);
+
+        Assert.Equal(["in,root,open,BODY,HTML,document,window", "closed,BODY,HTML,document,window", "0"], log);
+    }
+
+    [Fact]
+    public async Task ANodeAssignedToASlot_GetsTheEvent_ThroughItsSlotAndTheShadowTree()
+    {
+        var log = await LogAsync("""
+            <div id=h><i id=light></i></div>
+            <script>
+            var h = document.getElementById('h');
+            var root = h.attachShadow({ mode: 'open' });
+            root.innerHTML = '<p id=p><slot id=s></slot></p>';
+            function label(n) { return n === document ? 'document' : n === window ? 'window' : n.nodeType === 11 ? 'root' : n.id || n.nodeName; }
+            var path;
+            h.addEventListener('click', function (e) { path = e.composedPath().map(label).join(','); });
+            document.getElementById('light').dispatchEvent(new Event('click', { bubbles: true }));
+            Log.info(path);
+            </script>
+            """);
+
+        Assert.Equal(["light,s,p,root,h,BODY,HTML,document,window"], log);
+    }
+
+    [Fact]
+    public async Task AtTheTarget_CaptureListenersRunBeforeTheOthers()
+    {
+        var log = await LogAsync("""
+            <div id=t></div>
+            <script>
+            var t = document.getElementById('t');
+            t.addEventListener('e', function () { Log.info('bubble'); });
+            t.addEventListener('e', function () { Log.info('capture'); }, true);
+            t.dispatchEvent(new Event('e'));
+            </script>
+            """);
+
+        Assert.Equal(["capture", "bubble"], log);
+    }
 }

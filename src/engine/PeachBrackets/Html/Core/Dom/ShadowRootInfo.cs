@@ -62,6 +62,9 @@ namespace PeachBrackets.Html.Dom
         /// <summary>The style sheets that style the boxes of this tree: the user agent's, and the <c>style</c> and <c>link</c> elements the tree holds. Set while the document is styled.</summary>
         internal CssData? StyleData { get; set; }
 
+        /// <summary>Whether the parser made the root from a <c>template</c> and a script has not taken it since: <c>attachShadow</c> on its host then gives it back (emptied) instead of failing.</summary>
+        internal bool Declarative { get; set; }
+
         /// <summary>Whether the tree has been made part of the flat tree (see <c>ShadowTrees.Flatten</c>): its top-level boxes are then the host's boxes, and the root box only lists them.</summary>
         internal bool Flattened { get; set; }
 

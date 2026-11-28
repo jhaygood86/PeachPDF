@@ -32,6 +32,7 @@ internal sealed partial class ScriptRuntime
             return JsValue.Undefined;
         });
         Js.Accessor(Engine, p, "activeElement", _ => JsValue.Null);
+        Js.Method(Engine, p, "getHTML", 0, (self, args) => Js.Str(GetHtmlOf(Sn(self), Js.Arg(args, 0))));
 
         // NonElementParentNode: a fragment and a shadow root find an element by id among their descendants.
         Js.Method(Engine, FragmentPrototype, "getElementById", 1, (self, args) =>
@@ -42,6 +43,7 @@ internal sealed partial class ScriptRuntime
 
         // Element
         var element = ElementPrototype;
+        Js.Method(Engine, element, "getHTML", 0, (self, args) => Js.Str(GetHtmlOf(Sn(self), Js.Arg(args, 0))));
         Js.Method(Engine, element, "attachShadow", 1, (self, args) => AttachShadow(Sn(self), Js.Arg(args, 0)));
         Js.Accessor(Engine, element, "shadowRoot", self => Sn(self).ShadowRoot is { ShadowRootOptions: { Closed: false } } root ? Wrap(root) : JsValue.Null);
         Js.Accessor(Engine, element, "slot", self => Js.Str(Sn(self).GetAttribute("slot") ?? string.Empty), (self, value) => Sn(self).SetAttribute("slot", Js.AsText(value)));
@@ -57,6 +59,29 @@ internal sealed partial class ScriptRuntime
             var composed = Js.Arg(args, 0) is ObjectInstance options && TypeConverter.ToBoolean(options.Get("composed"));
             return Wrap(Sn(self).GetRootNode(composed));
         });
+    }
+
+    // getHTML({ serializableShadowRoots, shadowRoots }): the node's inner HTML with shadow trees written as declarative templates.
+    private static string GetHtmlOf(ScriptNode node, JsValue options)
+    {
+        var serializable = false;
+        List<ScriptNode>? roots = null;
+        if (options is ObjectInstance dictionary)
+        {
+            serializable = TypeConverter.ToBoolean(dictionary.Get("serializableShadowRoots"));
+            if (dictionary.Get("shadowRoots") is ObjectInstance list && list.Get("length") is { } length)
+            {
+                roots = [];
+                var count = (int)TypeConverter.ToNumber(length);
+                for (var i = 0; i < count; i++)
+                {
+                    if (list.Get(i.ToString(System.Globalization.CultureInfo.InvariantCulture)) is NodeObject root && root.Node.Kind == ScriptNodeKind.ShadowRoot)
+                        roots.Add(root.Node);
+                }
+            }
+        }
+
+        return node.GetHtml(serializable, roots);
     }
 
     private static IEnumerable<ScriptNode> DescendantElements(ScriptNode node)
