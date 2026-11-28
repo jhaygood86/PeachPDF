@@ -186,6 +186,14 @@ namespace PeachBrackets.Html
         private Dictionary<string, List<IndexedRule>>? _idIndex;
         private List<IndexedRule>? _universalRules;
 
+        // The rules whose subject is :host, ::slotted() or ::part() (also in the buckets above, where they match nothing): what styles across a shadow tree's boundary.
+        private List<IndexedRule>? _hostRules;
+        private List<IndexedRule>? _slottedRules;
+        private List<IndexedRule>? _partRules;
+        private List<IndexedRule>? _indexHostRules;
+        private List<IndexedRule>? _indexSlottedRules;
+        private List<IndexedRule>? _indexPartRules;
+
         // The rules of the indexes above that declare a property other than the purely visual ones (see AnyConsequentialRuleMatches),
         // which are few: a stylesheet's rules mostly set sizes, fonts and spacing.
         private Dictionary<string, List<ConsequentialRule>>? _consequentialTagIndex;
@@ -283,6 +291,9 @@ namespace PeachBrackets.Html
             var layerRegistry = new LayerRegistry();
             var order = 0;
             var hasFirstLineRules = false;
+            _indexHostRules = [];
+            _indexSlottedRules = [];
+            _indexPartRules = [];
             _indexSawSelectionRule = false;
             _indexSawStatefulSpecialPseudo = false;
             _indexSawStartingStyle = false;
@@ -302,6 +313,9 @@ namespace PeachBrackets.Html
             _tagIndex = tagIndex;
             _classIndex = classIndex;
             _idIndex = idIndex;
+            _hostRules = _indexHostRules;
+            _slottedRules = _indexSlottedRules;
+            _partRules = _indexPartRules;
             _universalRules = universal;
         }
 
@@ -436,6 +450,14 @@ namespace PeachBrackets.Html
 
                         if (!_indexSawStatefulSpecialPseudo && indexedRule.Sharing.UsesInteractionState && TargetsPseudoElementOtherThanGeneratedContent(styleRule.Selector.Text))
                             _indexSawStatefulSpecialPseudo = true;
+
+                        var shadowKinds = ShadowStyleMatching.SubjectKindsOf(styleRule.Selector);
+                        if (shadowKinds != ShadowStyleMatching.SubjectKinds.None)
+                        {
+                            if (shadowKinds.HasFlag(ShadowStyleMatching.SubjectKinds.Host)) _indexHostRules!.Add(indexedRule);
+                            if (shadowKinds.HasFlag(ShadowStyleMatching.SubjectKinds.Slotted)) _indexSlottedRules!.Add(indexedRule);
+                            if (shadowKinds.HasFlag(ShadowStyleMatching.SubjectKinds.Part)) _indexPartRules!.Add(indexedRule);
+                        }
 
                         keys.Clear();
                         CollectIndexKeys(styleRule.Selector, keys);
@@ -939,6 +961,69 @@ namespace PeachBrackets.Html
         /// orderings can share one matching pass (see <see cref="GetAuthorStyleRulesForCascade"/>).
         /// </summary>
         private List<IndexedRule> GatherMatchedRules(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes = null, string pseudoName = PseudoElementNames.FirstLine, int statefulMode = 0)
+        {
+            // A box in a shadow tree is matched by that tree's rules, which is what :host means in them (a rule of this tree can name the host as an ancestor).
+            if (node is CssBox { TreeScope: { } treeScope })
+            {
+                var saved = ShadowStyleMatching.State;
+                ShadowStyleMatching.State = new ShadowMatchState { RuleScope = treeScope };
+                try
+                {
+                    return GatherMatchedRulesCore(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode);
+                }
+                finally
+                {
+                    ShadowStyleMatching.State = saved;
+                }
+            }
+
+            return GatherMatchedRulesCore(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode);
+        }
+
+        /// <summary>
+        /// The rules of this style sheet that style <paramref name="subject"/> across a shadow tree's boundary, for the cascade of its own tree: the rules
+        /// of a shadow tree's sheet whose subject is <c>:host</c> (the subject is the host), whose subject is <c>::slotted()</c> (the subject is the
+        /// slot, and <paramref name="state"/> says which node is the one styled) or the rules of the sheet of the tree a host is in whose subject is
+        /// <c>::part()</c> (the subject is the host).
+        /// </summary>
+        internal (List<LayeredStyleRule> Normal, List<LayeredStyleRule> Important) GetShadowRulesForCascade(
+            MediaQueryContext media, CssBox subject, ShadowStyleMatching.SubjectKinds kind, ShadowMatchState state, ContainerQuerySizes? containerSizes = null)
+        {
+            EnsureIndex();
+            var candidates = kind switch
+            {
+                ShadowStyleMatching.SubjectKinds.Host => _hostRules!,
+                ShadowStyleMatching.SubjectKinds.Slotted => _slottedRules!,
+                _ => _partRules!,
+            };
+
+            if (candidates.Count == 0)
+                return ([], []);
+
+            var matched = new List<IndexedRule>();
+            var saved = ShadowStyleMatching.State;
+            ShadowStyleMatching.State = state;
+            try
+            {
+                foreach (var indexed in candidates)
+                {
+                    if (indexed.IsUserAgent || (indexed.IsStartingStyle && !_startingStylePass)) continue;
+                    if (!MediaQueryMatcher.Matches(indexed.EnclosingMedia, media)) continue;
+                    if (indexed.EnclosingContainers is not null && !ContainerQueryMatcher.Matches(indexed.EnclosingContainers, subject, containerSizes)) continue;
+                    if (DoesRuleSelectorMatch(indexed.Rule.Selector, subject))
+                        matched.Add(indexed);
+                }
+            }
+            finally
+            {
+                ShadowStyleMatching.State = saved;
+            }
+
+            var normal = SortForCascade(matched, importantOrder: false, subject);
+            return (normal, HasCascadeLayers ? SortForCascade(matched, importantOrder: true, subject) : normal);
+        }
+
+        private List<IndexedRule> GatherMatchedRulesCore(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes, string pseudoName, int statefulMode)
         {
             EnsureIndex();
 
@@ -1488,6 +1573,7 @@ namespace PeachBrackets.Html
                 MatchesSelector matchesSelector => DoesSelectorMatch(matchesSelector, node),
                 HasSelector hasSelector => DoesSelectorMatch(hasSelector, node),
                 LangSelector langSelector => DoesSelectorMatch(langSelector, node),
+                ShadowSelector shadowSelector => ShadowStyleMatching.Matches(shadowSelector, node, DoesSelectorMatch),
                 _ => false
             };
         }

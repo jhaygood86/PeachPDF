@@ -1494,6 +1494,48 @@ namespace PeachBrackets.Html.Parse
             internal bool? WasBlockLevel { get; set; }
         }
 
+        // The cross-boundary rules for a box, in the lists the cascade applies in ascending precedence. CSS Scoping 1 / Cascade 5 §6.4.1 order by context, not
+        // by specificity: for normal declarations the outer context wins, for !important the inner one does. The shadow tree's own rules (:host, ::slotted()) are
+        // the inner context to the tree of the box they style; the rules a ::part() is in are the outer one to the box.
+        private static (List<CssData.LayeredStyleRule> Normal, List<CssData.LayeredStyleRule> Important) AddShadowRules(
+            MediaQueryContext media, CssBox box, CssData documentData, ContainerQuerySizes? containerSizes,
+            List<CssData.LayeredStyleRule> normal, List<CssData.LayeredStyleRule> important)
+        {
+            if (box.ShadowRoot is { StyleData: { } hostData } shadow)
+            {
+                var (hostNormal, hostImportant) = hostData.GetShadowRulesForCascade(media, box, ShadowStyleMatching.SubjectKinds.Host, new ShadowMatchState { RuleScope = shadow }, containerSizes);
+                if (hostNormal.Count > 0) normal = [.. hostNormal, .. normal];
+                if (hostImportant.Count > 0) important = [.. important, .. hostImportant];
+            }
+
+            if (box.AssignedSlot is { TreeScope: { StyleData: { } slotData } slotScope } slot)
+            {
+                var (slottedNormal, slottedImportant) = slotData.GetShadowRulesForCascade(media, slot, ShadowStyleMatching.SubjectKinds.Slotted, new ShadowMatchState { RuleScope = slotScope, Slotted = box }, containerSizes);
+                if (slottedNormal.Count > 0) normal = [.. slottedNormal, .. normal];
+                if (slottedImportant.Count > 0) important = [.. important, .. slottedImportant];
+            }
+
+            if (box.TreeScope is { } scope && box.HtmlTag?.HasAttribute("part") == true)
+            {
+                var names = ShadowStyleMatching.PartNamesOf(box);
+                while (scope is not null && names.Count > 0)
+                {
+                    var host = scope.Host;
+                    var outer = host.TreeScope;
+                    var outerData = outer?.StyleData ?? documentData;
+                    var (partNormal, partImportant) = outerData.GetShadowRulesForCascade(media, host, ShadowStyleMatching.SubjectKinds.Part, new ShadowMatchState { RuleScope = outer, PartTarget = box, PartNames = names }, containerSizes);
+                    if (partNormal.Count > 0) normal = [.. normal, .. partNormal];
+                    if (partImportant.Count > 0) important = [.. partImportant, .. important];
+
+                    // A host in a shadow tree passes some of the names on through exportparts, for the tree it is in to style by.
+                    names = ShadowStyleMatching.ExportedNames(host, names);
+                    scope = outer;
+                }
+            }
+
+            return (normal, important);
+        }
+
         /// <summary>
         /// Applies style to all boxes in the tree.<br/>
         /// If the html tag has style defined for each apply that style to the css box of the tag.<br/>
@@ -1550,6 +1592,7 @@ namespace PeachBrackets.Html.Parse
             var shellsBefore = 0;
             var firstLetterBefore = false;
             if (!inheritedOnly && siblings is not null && box.HtmlTag is { } elementTag && !box.IsWithinForeignContent
+                && box.ShadowRoot is null && box.AssignedSlot is null && !box.IsShadowSlot && !elementTag.HasAttribute("part")
                 && !DisableSiblingStyleSharing.Value
                 && box.ParentBox is { } elementParent && elementParent.ComputedStyle.CustomProperties is not { Count: > 0 }
                 && box.HtmlContainer?.AnimationProgress is null && box.HtmlContainer?.LiveOverridesActive != true)
@@ -1707,6 +1750,11 @@ namespace PeachBrackets.Html.Parse
             // order (CSS Cascade 5 §6.4.2), matched once; each rule carries its @layer rank so the
             // author passes below can band rules by layer for revert-layer.
             var (authorNormal, authorImportant) = cssData.GetAuthorStyleRulesForCascade(media, box, containerSizes);
+
+            // The rules that reach across a shadow tree's boundary: its host's :host rules, the ::slotted() rules of the slot it is assigned to, and the
+            // ::part() rules of the trees outside the one it is in.
+            if (box.HtmlTag is not null && (box.ShadowRoot is not null || box.AssignedSlot is not null || box.TreeScope is not null))
+                (authorNormal, authorImportant) = AddShadowRules(media, box, documentData ?? cssData, containerSizes, authorNormal, authorImportant);
 
             // Inline style is parsed up front - parsing is pure text -> rule with no cascade side
             // effects, so hoisting it here (ahead of TranslateAttributes, which still runs at its

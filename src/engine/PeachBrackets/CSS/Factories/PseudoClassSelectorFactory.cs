@@ -56,6 +56,9 @@ namespace PeachBrackets.Css
             selectors.Add(PseudoClassNames.OnlyChild, new OnlyChildSelector());
             selectors.Add(PseudoClassNames.OnlyType, new OnlyOfTypeSelector());
 
+            // :host with no argument is the shadow host itself (a document's own :host matches nothing; see CssData.DoesSelectorMatch).
+            selectors[PseudoClassNames.Host] = ShadowSelector.Host(null);
+
             return selectors;
         }
 

@@ -64,11 +64,20 @@ namespace PeachBrackets.Css
                 {PseudoClassNames.Is, ctx => new MatchesFunctionState(ctx, PseudoClassNames.Is)},
                 {PseudoClassNames.Where, ctx => new MatchesFunctionState(ctx, PseudoClassNames.Where)},
                 {PseudoClassNames.HostContext, ctx => new HostContextFunctionState(ctx)},
+                {PseudoClassNames.Host, ctx => new HostFunctionState(ctx)},
                 // `:-webkit-any()`/`:-moz-any()` are the legacy vendor spellings of `:is()` and behave
                 // identically, so they get the real matcher rather than the never-matching vendor path
                 // UnmatchableSelectors would otherwise route them down.
                 {PseudoClassNames.WebkitAny, ctx => new MatchesFunctionState(ctx, PseudoClassNames.WebkitAny)},
                 {PseudoClassNames.MozAny, ctx => new MatchesFunctionState(ctx, PseudoClassNames.MozAny)}
+            }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+
+        // The pseudo-elements that take an argument and have a matcher of their own (CSS Shadow Parts, CSS Scoping 1).
+        private static readonly FrozenDictionary<string, Func<SelectorConstructor, FunctionState>> PseudoElementFunctions =
+            new Dictionary<string, Func<SelectorConstructor, FunctionState>>(StringComparer.OrdinalIgnoreCase)
+            {
+                {PseudoElementNames.Slotted, ctx => new SlottedFunctionState(ctx)},
+                {PseudoElementNames.Part, _ => new PartFunctionState()},
             }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
         public bool IsValid => _valid && _ready;
@@ -451,6 +460,7 @@ namespace PeachBrackets.Css
 
             var sel = token.Type switch
             {
+                TokenType.Function when PseudoElementFunctions.ContainsKey(token.Data.ToString()) => GetPseudoElementFunction(token),
                 TokenType.Ident => _pseudoElementSelector.Create(token.Data.ToString()),
                 // A functional pseudo-element PeachPDF recognizes but can never match (`::part()`,
                 // `::slotted()`, `::highlight()`, `::view-transition-*()`, any vendor extension). The
@@ -635,6 +645,20 @@ namespace PeachBrackets.Css
                     _valid = false;
                     break;
             }
+        }
+
+        private ISelector GetPseudoElementFunction(Token arguments)
+        {
+            using var function = PseudoElementFunctions[arguments.Data.ToString()](this);
+            _ready = false;
+            if (arguments.Arguments.Any(token => function.Finished(token)))
+            {
+                var sel = function.Produce();
+                _ready = true;
+                return sel;
+            }
+
+            return null;
         }
 
         private ISelector GetPseudoFunction(Token arguments)
@@ -934,9 +958,7 @@ namespace PeachBrackets.Css
                     return null;
                 }
 
-                var code = PseudoClassNames.HostContext.StylesheetFunction(sel.Text);
-                return PseudoClassSelector.Create(code);
-
+                return ShadowSelector.HostContext(sel);
             }
 
             public override void Dispose()
@@ -944,6 +966,100 @@ namespace PeachBrackets.Css
                 base.Dispose();
                 _selector.ToPool();
             }
+        }
+
+        // :host(S): the host, when it matches the compound selector S.
+        private sealed class HostFunctionState : FunctionState
+        {
+            private readonly SelectorConstructor _selector;
+
+            public HostFunctionState(SelectorConstructor parent)
+            {
+                _selector = parent.CreateChild();
+            }
+
+            protected override bool OnToken(Token token)
+            {
+                if (token.Type == TokenType.RoundBracketClose && _selector._state == State.Data)
+                {
+                    return true;
+                }
+                _selector.Apply(token);
+                return false;
+            }
+
+            public override ISelector Produce()
+            {
+                var valid = _selector.IsValid;
+                var sel = _selector.GetResult();
+                return valid ? ShadowSelector.Host(sel) : null;
+            }
+
+            public override void Dispose()
+            {
+                base.Dispose();
+                _selector.ToPool();
+            }
+        }
+
+        // ::slotted(S): an element assigned to a slot, when it matches the compound selector S.
+        private sealed class SlottedFunctionState : FunctionState
+        {
+            private readonly SelectorConstructor _selector;
+
+            public SlottedFunctionState(SelectorConstructor parent)
+            {
+                _selector = parent.CreateChild();
+            }
+
+            protected override bool OnToken(Token token)
+            {
+                if (token.Type == TokenType.RoundBracketClose && _selector._state == State.Data)
+                {
+                    return true;
+                }
+                _selector.Apply(token);
+                return false;
+            }
+
+            public override ISelector Produce()
+            {
+                var valid = _selector.IsValid;
+                var sel = _selector.GetResult();
+                return valid ? ShadowSelector.Slotted(sel) : null;
+            }
+
+            public override void Dispose()
+            {
+                base.Dispose();
+                _selector.ToPool();
+            }
+        }
+
+        // ::part(name...): one or more identifiers, the names an element gives itself in its part attribute.
+        private sealed class PartFunctionState : FunctionState
+        {
+            private readonly List<string> _names = [];
+            private bool _valid = true;
+
+            protected override bool OnToken(Token token)
+            {
+                if (token.Type == TokenType.Ident)
+                {
+                    _names.Add(token.Data.ToString());
+                }
+                else if (token.Type == TokenType.RoundBracketClose)
+                {
+                    return true;
+                }
+                else if (token.Type != TokenType.Whitespace)
+                {
+                    _valid = false;
+                }
+                return false;
+            }
+
+            public override ISelector Produce() => _valid && _names.Count > 0 ? ShadowSelector.Part(_names) : null;
         }
 
         private sealed class ChildFunctionState<T> : FunctionState
