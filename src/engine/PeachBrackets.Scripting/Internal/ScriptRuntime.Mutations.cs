@@ -167,6 +167,8 @@ internal sealed partial class ScriptRuntime
     // A change was made: queue a record for each observer watching the node or an ancestor that watches its subtree.
     private void OnMutated(ScriptMutation mutation)
     {
+        NoteSlotMutation(mutation);
+
         if (mutation.Kind == ScriptMutationKind.Attributes && string.Equals(mutation.AttributeName, "id", StringComparison.OrdinalIgnoreCase) && ReferenceEquals(mutation.Target.OwnerDocument, Document))
             NameElement(mutation.Target);
 

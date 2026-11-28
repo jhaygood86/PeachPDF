@@ -36,4 +36,4 @@ registries; `@counter-style` is not (accepted gap). The selectors that cross the
 **Measured.** `shadow-dom` testharness 938 -> 9188 subtests of 10706 (most of it `getHTML`), `css-shadow` reftests 1 -> 23 (and 5 -> 76 with scripting), MathML scripting 274 -> 275
 (`shadow-dom-mozilla-1066554`). No floor dropped in any module in any of the three modes.
 
-**Not done**, see the accepted gaps: `slotchange`, manual slot assignment, focus delegation, `adoptedStyleSheets`, retargeting of hit tests and `activeElement`, custom elements.
+**Not done**, see the accepted gaps: focus delegation, hit-test retargeting, `ShadowRoot.styleSheets`, reference targets, custom elements.

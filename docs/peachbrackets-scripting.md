@@ -181,7 +181,13 @@ painted in place of the host's children, and the host's own children (its *light
   emptied. `getHTML({ serializableShadowRoots, shadowRoots })` writes shadow trees back as declarative templates.
 - **Slots**: `slot.assignedNodes({ flatten })`, `assignedElements`, `node.assignedSlot` and the `slot` attribute; a node goes to the first slot of the tree
   named by its `slot` attribute (text goes to the unnamed one), a slot with nothing assigned shows its fallback content, and a light child no slot takes is
-  not shown. A slot is `display: contents`. Manual slot assignment (`slot.assign()`) and `slotchange` events are not provided.
+  not shown. A slot is `display: contents`. `slotAssignment: 'manual'` with `slot.assign()` works, and a slot whose assigned nodes change gets a `slotchange`
+  event (bubbling, not composed) on a microtask after the change.
+- **Templates and cloning**: `template.content` is a fragment (a template has no children; `innerHTML` sets the content). `cloneNode` of a host clones a clonable shadow
+  root with it; a shadow root itself cannot be cloned, imported or adopted. `compareDocumentPosition` puts a shadow tree before its host's light children.
+- **Focus**: `document.activeElement` is the host of a focused element inside a shadow tree, and `shadowRoot.activeElement` the element itself.
+- **`adoptedStyleSheets`**: `new CSSStyleSheet()` (`replaceSync`, `replace`, `insertRule`, `deleteRule`, `cssRules`) on a document or a shadow root, applied after the
+  sheets the tree holds. Media, `disabled` and `@import` in a constructed sheet are ignored.
 - **Tree algorithms**: `getRootNode({ composed })`, a shadow-including `isConnected`, `contains` (which does not cross into a shadow tree) and the
   host-including ancestor checks of `appendChild` and the like. Query methods and `getElementById` of the document do not see into a shadow tree.
 - **Events**: an event is dispatched along the *event path* through slots and out of a shadow tree to its host if it is `composed`, with `target` and
@@ -227,9 +233,9 @@ Not provided yet: `putImageData` does not replace pixels (it draws them over), `
 - A document with scripts that changed it is styled from the tree they left. The HTML parser's repairs (an implied `<tbody>`, a `<p>` closed by a `<div>`)
   are not made again on a tree a script built, as in a browser. A page the scripts did not change keeps its own source.
 - `<script type="module">` has no `import`; Web APIs outside the DOM (`Worker`, Web Animations, custom elements,
-  `adoptedStyleSheets`) are not provided; `document.cookie` and `location` are inert.
-- Custom elements, `StaticRange` and `moveBefore` are not provided. Shadow DOM has no `adoptedStyleSheets`, `slotchange`, manual slot assignment or focus
-  delegation, and `elementFromPoint` and `document.activeElement` do not look into a shadow tree. Namespaces are tracked per element and attribute on the script side, so a script's namespaced markup keeps its names but an XML document is written back as HTML when it is the page's own. A document made by a script is never styled or laid out (`getComputedStyle` and `getBoundingClientRect` read the page only), has no `window` unless it is an iframe's, and fires no load events.
+  constructed-sheet media) are not provided; `document.cookie` and `location` are inert.
+- Custom elements, `StaticRange` and `moveBefore` are not provided. Shadow DOM has no focus delegation (`delegatesFocus` is kept, not acted on), `ShadowRoot.styleSheets`,
+  or `elementFromPoint` into a shadow tree, and a `Range` whose boundary is in a shadow tree is not shadow-aware. Namespaces are tracked per element and attribute on the script side, so a script's namespaced markup keeps its names but an XML document is written back as HTML when it is the page's own. A document made by a script is never styled or laid out (`getComputedStyle` and `getBoundingClientRect` read the page only), has no `window` unless it is an iframe's, and fires no load events.
 
 ## Testing
 

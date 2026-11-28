@@ -1016,7 +1016,9 @@ PeachBrackets.ScriptHosting.ScriptNode : sealed class
   method ScriptNode ReplaceChild(ScriptNode child, ScriptNode existing)
   method String GetAttribute(String name)
   method String GetHtml(Boolean serializableShadowRoots, IReadOnlyList<ScriptNode> shadowRoots = null)
+  method Void AssignSlottables(IReadOnlyList<ScriptNode> nodes)
   method Void Remove()
+  method Void SetAdoptedStyleSheets(IReadOnlyList<String> sheets)
   method Void SetAttribute(String name, String value)
   method Void SetHtmlUnsafe(String markup)
   method virtual String ToString()
@@ -1039,6 +1041,7 @@ PeachBrackets.ScriptHosting.ScriptNode : sealed class
   property ScriptNode Parent { get; }
   property ScriptNode PreviousSibling { get; }
   property ScriptNode ShadowRoot { get; }
+  property ScriptNode TemplateContent { get; }
   property ScriptNodeKind Kind { get; }
   property ScriptShadowRootOptions? ShadowRootOptions { get; }
   property String Data { get; set; }

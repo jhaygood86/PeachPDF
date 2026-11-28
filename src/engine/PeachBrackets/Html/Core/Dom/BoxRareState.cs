@@ -89,6 +89,8 @@ namespace PeachBrackets.Html.Dom
         internal CssBox? DomParentOverride;
         internal CssBox? AssignedSlot;
         internal bool IsShadowSlot;
+        internal CssBox? TemplateContent;
+        internal List<string>? AdoptedCss;
         internal UseCategory[]? UseCategories;
         internal KhmerCategory[]? KhmerCategories;
         internal List<(CssBox Owner, int Index, CssRect Word)>? LineClampPoppedWords;

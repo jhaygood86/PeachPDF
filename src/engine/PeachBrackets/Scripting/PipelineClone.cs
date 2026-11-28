@@ -45,8 +45,37 @@ internal static class PipelineClone
     public static CssBox Clone(CssBox liveRoot)
     {
         var root = CssBox.CreateBlock();
+        root.AdoptedCss = liveRoot.AdoptedCss is { } adopted ? [.. adopted] : null;
         CopyChildren(liveRoot, root);
         return root;
+    }
+
+    // Which copy of a node a slot of the copy was given: the one at the same place among the host's children.
+    private static void CopyManualAssignments(ShadowRootInfo from, ShadowRootInfo to, CssBox sourceHost, CssBox copyHost)
+    {
+        if (!from.ManualSlotAssignment || from.ManualAssignments.Count == 0)
+            return;
+
+        var slotsFrom = new List<CssBox>();
+        var slotsTo = new List<CssBox>();
+        ShadowTrees.CollectSlotsOf(from.Root, slotsFrom);
+        ShadowTrees.CollectSlotsOf(to.Root, slotsTo);
+        foreach (var (slot, nodes) in from.ManualAssignments)
+        {
+            var slotAt = slotsFrom.IndexOf(slot);
+            if (slotAt < 0 || slotAt >= slotsTo.Count)
+                continue;
+
+            var copies = new List<CssBox>();
+            foreach (var node in nodes)
+            {
+                var at = sourceHost.Boxes.IndexOf(node);
+                if (at >= 0 && at < copyHost.Boxes.Count)
+                    copies.Add(copyHost.Boxes[at]);
+            }
+
+            to.ManualAssignments[slotsTo[slotAt]] = copies;
+        }
     }
 
     private static void CopyChildren(CssBox source, CssBox target)
@@ -72,7 +101,9 @@ internal static class PipelineClone
                     shadowCopy.Clonable = shadow.Clonable;
                     shadowCopy.Serializable = shadow.Serializable;
                     shadowCopy.ManualSlotAssignment = shadow.ManualSlotAssignment;
+                    shadowCopy.Root.AdoptedCss = shadow.Root.AdoptedCss is { } shadowAdopted ? [.. shadowAdopted] : null;
                     CopyChildren(shadow.Root, shadowCopy.Root);
+                    CopyManualAssignments(shadow, shadowCopy, child, copy);
                 }
 
                 previousText = null;

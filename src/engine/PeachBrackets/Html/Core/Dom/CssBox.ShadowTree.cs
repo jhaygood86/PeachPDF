@@ -28,6 +28,12 @@ namespace PeachBrackets.Html.Dom
         /// </summary>
         internal CssBox? DomParentOverride { get => _rare?.DomParentOverride; set { if (_rare is null) { if (value is null) return; _rare = new BoxRareState(); } _rare.DomParentOverride = value; } }
 
+        /// <summary>The contents of a <c>template</c> element, held beside it as a holder of their own (the DOM's "template contents"), once a script host has set them apart; null otherwise.</summary>
+        internal CssBox? TemplateContent { get => _rare?.TemplateContent; set { if (_rare is null) { if (value is null) return; _rare = new BoxRareState(); } _rare.TemplateContent = value; } }
+
+        /// <summary>The CSS text of the constructed style sheets a script adopted onto this box (a document's root box or a shadow root's), in order; null when none.</summary>
+        internal List<string>? AdoptedCss { get => _rare?.AdoptedCss; set { if (_rare is null) { if (value is null) return; _rare = new BoxRareState(); } _rare.AdoptedCss = value; } }
+
         /// <summary>The slot this node is assigned to (a node a host has as a light child), or null.</summary>
         internal CssBox? AssignedSlot { get => _rare?.AssignedSlot; set { if (_rare is null) { if (value is null) return; _rare = new BoxRareState(); } _rare.AssignedSlot = value; } }
 
@@ -80,6 +86,8 @@ namespace PeachBrackets.Html.Dom
 
             if (_rare?.DomChildren is { } dom)
                 DisposeUnparented(dom);
+
+            _rare?.TemplateContent?.Dispose();
         }
 
         private static void DisposeUnparented(List<CssBox> boxes)

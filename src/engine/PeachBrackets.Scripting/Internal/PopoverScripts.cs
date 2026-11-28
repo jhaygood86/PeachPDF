@@ -69,7 +69,19 @@ internal static class PopoverScripts
                 native.setFocused(null);
                 fire(this, "blur", null, false); fire(this, "focusout", null, true);
             }, writable: true, configurable: true, enumerable: true });
-            Object.defineProperty(Object.getPrototypeOf(doc), "activeElement", { get: function () { return current() || this.body; }, enumerable: true, configurable: true });
+            // The focused element as a tree sees it: one inside a shadow tree is its host to everything outside (DOM Standard "retargeting").
+            function activeIn(scope) {
+                var c = current();
+                while (c) {
+                    var root = c.getRootNode();
+                    if (root === scope) return c;
+                    if (!root.host) return null;
+                    c = root.host;
+                }
+                return null;
+            }
+            Object.defineProperty(Object.getPrototypeOf(doc), "activeElement", { get: function () { return activeIn(this) || this.body; }, enumerable: true, configurable: true });
+            Object.defineProperty(global.ShadowRoot.prototype, "activeElement", { get: function () { return activeIn(this); }, enumerable: true, configurable: true });
             global.__peachFocusable = focusable;
             // Autofocus: once the document is parsed, the first element with the attribute that can be focused takes the focus, if nothing has it.
             doc.addEventListener("DOMContentLoaded", function () {

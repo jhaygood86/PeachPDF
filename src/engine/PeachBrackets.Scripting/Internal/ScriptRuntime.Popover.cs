@@ -21,6 +21,20 @@ internal sealed partial class ScriptRuntime
         });
         Engine.Invoke(Engine.Evaluate(PopoverScripts.Focus), JsValue.Undefined, [Engine.Global, native]);
         Engine.Invoke(Engine.Evaluate(PopoverScripts.Dataset), JsValue.Undefined, [Engine.Global]);
+        Js.Method(Engine, native, "setAdopted", 2, (_, args) =>
+        {
+            var texts = new System.Collections.Generic.List<string>();
+            if (Js.Arg(args, 1) is Jint.Native.Object.ObjectInstance list)
+            {
+                var count = (int)Jint.Runtime.TypeConverter.ToNumber(list.Get("length"));
+                for (var i = 0; i < count; i++)
+                    texts.Add(Js.AsText(list.Get(i.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+            }
+
+            Sn(Js.Arg(args, 0)).SetAdoptedStyleSheets(texts);
+            return JsValue.Undefined;
+        });
+        Engine.Invoke(Engine.Evaluate(AdoptedSheetScripts.Source), JsValue.Undefined, [Engine.Global, native]);
         Engine.Invoke(Engine.Evaluate(FormScripts.Source), JsValue.Undefined, [native, Engine.Global]);
         Js.Method(Engine, native, "fire", 4, (_, args) =>
         {

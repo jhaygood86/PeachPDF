@@ -5,7 +5,7 @@
 (see [docs/peachbrackets-scripting.md](../../docs/peachbrackets-scripting.md)). What the `dom/` web-platform-tests still fail on, by cause:
 
 - **custom elements**: no `customElements` registry, no upgrade of an element. (Shadow DOM is built: see
-  [the shadow DOM gap](shadow-dom-slotchange-manual-assignment-focus-and-adopted-style-sheets.md) for what it still lacks.)
+  [the shadow DOM gap](shadow-dom-focus-delegation-hit-tests-and-reference-target.md) for what it still lacks.)
 - **`Observable`** (`dom/observable`, about 220 subtests), **`StaticRange`**, **`moveBefore`**, `createValueRange`/`OpaqueRange`, `Element.animate`.
 - **`ProcessingInstruction` pseudo-attributes** (`dom/nodes/processing-instruction-attributes*`) and the `DOMTokenList` iteration helpers.
 - **Event dispatch details**: `passive` listeners and the default-passive touch/wheel events (`dom/events/passive-by-default.html`).

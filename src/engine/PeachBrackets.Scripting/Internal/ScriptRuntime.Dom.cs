@@ -84,6 +84,8 @@ internal sealed partial class ScriptRuntime
             InstallReflected(prototype, ReflectedFor(name));
             if (name == "HTMLSlotElement")
                 InstallSlotElement(prototype);
+            if (name == "HTMLTemplateElement")
+                Js.Accessor(Engine, prototype, "content", self => WrapOrNull(Sn(self).TemplateContent));
         }
 
         return prototype;
@@ -115,8 +117,8 @@ internal sealed partial class ScriptRuntime
 
     private JsValue ImportNode(ScriptDocument into, ScriptNode node, bool deep)
     {
-        if (node.Kind == ScriptNodeKind.Document)
-            throw DomError("NotSupportedError", "A document cannot be imported.");
+        if (node.Kind is ScriptNodeKind.Document or ScriptNodeKind.ShadowRoot)
+            throw DomError("NotSupportedError", "This node cannot be imported.");
 
         var copy = node.CloneNode(deep);
         into.AdoptNode(copy);
@@ -128,6 +130,8 @@ internal sealed partial class ScriptRuntime
     {
         if (node.Kind == ScriptNodeKind.Document)
             throw DomError("NotSupportedError", "A document cannot be adopted.");
+        if (node.Kind == ScriptNodeKind.ShadowRoot)
+            throw DomError("HierarchyRequestError", "A shadow root cannot be adopted.");
 
         into.AdoptNode(node);
         return Wrap(node);
@@ -255,6 +259,8 @@ internal sealed partial class ScriptRuntime
         Js.Method(Engine, p, "replaceChild", 2, (self, args) => Wrap(Guard(() => Sn(self).ReplaceChild(NodeArg(args, 0), NodeArg(args, 1)))));
         Js.Method(Engine, p, "cloneNode", 0, (self, args) =>
         {
+            if (Sn(self).Kind == ScriptNodeKind.ShadowRoot)
+                throw DomError("NotSupportedError", "A shadow root cannot be cloned.");
             var copy = Sn(self).CloneNode(TypeConverter.ToBoolean(Js.Arg(args, 0)));
             CopyNamespaces(Sn(self), copy, TypeConverter.ToBoolean(Js.Arg(args, 0)));
             return Wrap(copy);

@@ -50,7 +50,7 @@ internal static class ScriptSerializer
             text.Append("</template>");
         }
 
-        WriteChildren(box, text, shadow);
+        WriteChildren(box.TemplateContent ?? box, text, shadow);
     }
 
     public static string SerializeNode(CssBox box)

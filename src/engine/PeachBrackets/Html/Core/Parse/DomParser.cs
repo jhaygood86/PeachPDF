@@ -227,6 +227,26 @@ namespace PeachBrackets.Html.Parse
                     // Each shadow tree's own <style> and <link> elements are its style sheets, collected from the tree as the DOM has it.
                     foreach (var shadowRoot in shadowRoots)
                         (shadowRoot.StyleData, _) = await CascadeParseStyles(shadowRoot.Root, htmlContainer, scopeBaseData, cssDataChanged: false);
+
+                    // Constructed style sheets a script adopted come after the ones the tree holds.
+                    if (root.AdoptedCss is { Count: > 0 } adoptedDocument)
+                    {
+                        cssData = cssData.Clone();
+                        foreach (var text in adoptedDocument)
+                            await _cssParser.ParseStyleSheet(cssData, text);
+                    }
+
+                    foreach (var shadowRoot in shadowRoots)
+                    {
+                        if (shadowRoot.Root.AdoptedCss is not { Count: > 0 } adopted)
+                            continue;
+
+                        var data = shadowRoot.StyleData!.Clone();
+                        foreach (var text in adopted)
+                            await _cssParser.ParseStyleSheet(data, text);
+
+                        shadowRoot.StyleData = data;
+                    }
                 }
                 finally
                 {

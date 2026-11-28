@@ -126,6 +126,9 @@ public sealed class ScriptDocument
 
             if (box.ShadowRoot is { } shadow)
                 Move(shadow.Root);
+
+            if (box.TemplateContent is { } content)
+                Move(content);
         }
 
         Move(node.Box);
@@ -139,6 +142,9 @@ public sealed class ScriptDocument
     public ScriptNode AdoptNode(ScriptNode node)
     {
         ArgumentNullException.ThrowIfNull(node);
+        if (node.Kind == ScriptNodeKind.ShadowRoot)
+            throw new InvalidOperationException("A shadow root cannot be adopted.");
+
         Adopt(node);
         return node;
     }

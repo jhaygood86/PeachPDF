@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Frozen;
+using System.Collections.Generic;
 
 namespace PeachBrackets.Html.Dom
 {
@@ -61,6 +62,9 @@ namespace PeachBrackets.Html.Dom
 
         /// <summary>The style sheets that style the boxes of this tree: the user agent's, and the <c>style</c> and <c>link</c> elements the tree holds. Set while the document is styled.</summary>
         internal CssData? StyleData { get; set; }
+
+        /// <summary>For manual slot assignment: the nodes each slot was given by <c>slot.assign()</c>, in the order given.</summary>
+        internal Dictionary<CssBox, List<CssBox>> ManualAssignments { get; } = new(ReferenceEqualityComparer.Instance);
 
         /// <summary>Whether the parser made the root from a <c>template</c> and a script has not taken it since: <c>attachShadow</c> on its host then gives it back (emptied) instead of failing.</summary>
         internal bool Declarative { get; set; }

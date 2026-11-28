@@ -34,6 +34,30 @@ namespace PeachBrackets.Html.Parse
             return false;
         }
 
+        /// <summary>
+        /// Moves what each <c>template</c> element holds into a holder of its own, as the DOM keeps template contents: a template has no children, and its
+        /// <c>content</c> is a fragment. Done for the tree a script host works on; the style and layout of a document never look inside a template.
+        /// </summary>
+        internal static void DetachTemplateContents(CssBox box)
+        {
+            PeachBrackets.Utilities.StackGuard.Ensure();
+
+            if (box.HtmlTag is { } tag && !box.IsWithinForeignContent && tag.Name.Equals("template", StringComparison.OrdinalIgnoreCase) && box.TemplateContent is null)
+            {
+                var content = new CssBox(null, null);
+                content.SetAllBoxes(box);
+                box.TemplateContent = content;
+                DetachTemplateContents(content);
+                return;
+            }
+
+            foreach (var child in box.Boxes.ToArray())
+                DetachTemplateContents(child);
+
+            if (box.ShadowRoot is { } shadow)
+                DetachTemplateContents(shadow.Root);
+        }
+
         /// <summary>Every shadow root in the tree, hosts before the hosts inside their trees, in document order.</summary>
         internal static List<ShadowRootInfo> Roots(CssBox root)
         {
@@ -101,24 +125,16 @@ namespace PeachBrackets.Html.Parse
             CollectSlots(shadow.Root, slots);
 
             Dictionary<CssBox, List<CssBox>> assigned = new(ReferenceEqualityComparer.Instance);
-            if (!shadow.ManualSlotAssignment)
+            foreach (var node in light)
             {
-                foreach (var node in light)
-                {
-                    if (node.HtmlTag is null && node.Text is null)
-                        continue;
+                if (SlotIn(shadow, node, slots) is not { } slot)
+                    continue;
 
-                    var name = node.HtmlTag?.TryGetAttribute("slot") ?? string.Empty;
-                    var slot = slots.FirstOrDefault(s => string.Equals(SlotName(s), name, StringComparison.Ordinal));
-                    if (slot is null)
-                        continue;
+                if (!assigned.TryGetValue(slot, out var nodes))
+                    assigned[slot] = nodes = [];
 
-                    if (!assigned.TryGetValue(slot, out var nodes))
-                        assigned[slot] = nodes = [];
-
-                    nodes.Add(node);
-                    node.AssignedSlot = slot;
-                }
+                nodes.Add(node);
+                node.AssignedSlot = slot;
             }
 
             foreach (var slot in slots)
@@ -158,14 +174,33 @@ namespace PeachBrackets.Html.Parse
         /// </summary>
         internal static CssBox? SlotFor(ShadowRootInfo shadow, CssBox node)
         {
-            if (shadow.ManualSlotAssignment || (node.HtmlTag is null && node.Text is null))
-                return null;
-
             var slots = new List<CssBox>();
             CollectSlots(shadow.Root, slots);
+            return SlotIn(shadow, node, slots);
+        }
+
+        private static CssBox? SlotIn(ShadowRootInfo shadow, CssBox node, List<CssBox> slots)
+        {
+            if (node.HtmlTag is null && node.Text is null)
+                return null;
+
+            if (shadow.ManualSlotAssignment)
+            {
+                foreach (var (slot, given) in shadow.ManualAssignments)
+                {
+                    if (given.Contains(node) && slots.Contains(slot))
+                        return slot;
+                }
+
+                return null;
+            }
+
             var name = node.HtmlTag?.TryGetAttribute("slot") ?? string.Empty;
             return slots.FirstOrDefault(slot => string.Equals(SlotName(slot), name, StringComparison.Ordinal));
         }
+
+        /// <summary>The slot elements of a tree, in tree order (not crossing into shadow trees inside it).</summary>
+        internal static void CollectSlotsOf(CssBox root, List<CssBox> slots) => CollectSlots(root, slots);
 
         private static string SlotName(CssBox slot) => slot.HtmlTag?.TryGetAttribute("name") ?? string.Empty;
 

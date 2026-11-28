@@ -1732,6 +1732,7 @@ namespace PeachBrackets.Html
         private async ValueTask RunScriptsAsync(IScriptHost host, string htmlSource)
         {
             var root = HtmlParser.ParseDocument(htmlSource, out var mode, document: true, scripting: true);
+            Parse.ShadowTrees.DetachTemplateContents(root);
             var document = new ScriptDocument(this, root, DocumentModeOverride ?? mode);
             document.Probe = ScriptProbe;
             document.Apis = ScriptApis;

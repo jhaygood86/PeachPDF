@@ -312,4 +312,127 @@ public class ShadowDomTests
 
         Assert.Equal(["capture", "bubble"], log);
     }
+
+    [Fact]
+    public async Task ATemplate_HasNoChildren_AndItsContentIsAFragment()
+    {
+        var log = await LogAsync("""
+            <template id=t><p id=in>x</p><style>p { color: red }</style></template>
+            <script>
+            var t = document.getElementById('t');
+            Log.info([t.childNodes.length, t.content instanceof DocumentFragment, t.content.childNodes.length, t.content.getElementById('in').localName, document.getElementById('in')].join('|'));
+            t.innerHTML = '<b>y</b>';
+            Log.info([t.content.firstChild.localName, t.innerHTML, document.createElement('template').content.childNodes.length].join('|'));
+            Log.info(t.cloneNode(true).content.firstChild.localName);
+            </script>
+            """);
+
+        Assert.Equal(["0|true|2|p|", "b|<b>y</b>|0", "b"], log);
+    }
+
+    [Fact]
+    public async Task AShadowRoot_CannotBeClonedImportedOrAdopted_ButAClonableOneIsClonedWithItsHost()
+    {
+        var log = await LogAsync("""
+            <div id=h></div><div id=c></div>
+            <script>
+            function name(f) { try { f(); return 'ok'; } catch (e) { return e.name; } }
+            var root = document.getElementById('h').attachShadow({ mode: 'open' });
+            Log.info([name(function () { root.cloneNode(); }), name(function () { document.importNode(root); }), name(function () { document.adoptNode(root); })].join('|'));
+            var c = document.getElementById('c');
+            var cr = c.attachShadow({ mode: 'open', clonable: true });
+            cr.innerHTML = '<i>s</i>';
+            var copy = c.cloneNode(false);
+            Log.info([copy.shadowRoot && copy.shadowRoot.innerHTML, copy.shadowRoot.clonable, document.getElementById('h').cloneNode().shadowRoot].join('|'));
+            </script>
+            """);
+
+        Assert.Equal(["NotSupportedError|NotSupportedError|HierarchyRequestError", "<i>s</i>|true|"], log);
+    }
+
+    [Fact]
+    public async Task Slotchange_FiresWhenAssignedNodesChange_AndManualAssignmentUsesAssign()
+    {
+        var log = await LogAsync("""
+            <div id=h><i id=a slot=x></i></div><div id=m><b id=b></b></div>
+            <script>
+            var root = document.getElementById('h').attachShadow({ mode: 'open' });
+            root.innerHTML = '<slot id=s name=x></slot>';
+            var s = root.getElementById('s');
+            s.addEventListener('slotchange', function (e) { Log.info('slotchange ' + e.bubbles + ' ' + e.composed + ' ' + s.assignedNodes().length); });
+            var h = document.getElementById('h');
+            var j = document.createElement('i'); j.slot = 'x'; h.appendChild(j);
+            var manual = document.getElementById('m').attachShadow({ mode: 'open', slotAssignment: 'manual' });
+            manual.innerHTML = '<slot id=ms></slot>';
+            var ms = manual.getElementById('ms');
+            Promise.resolve().then(function () {
+                Log.info('manual before ' + ms.assignedNodes().length);
+                ms.assign(document.getElementById('b'));
+                Log.info('manual after ' + ms.assignedNodes().length + ' ' + (document.getElementById('b').assignedSlot === ms));
+            });
+            </script>
+            """);
+
+        Assert.Equal(["slotchange true false 2", "manual before 0", "manual after 1 true"], log);
+    }
+
+    [Fact]
+    public async Task ActiveElement_IsRetargetedToTheHost_ForTheDocument()
+    {
+        var log = await LogAsync("""
+            <div id=h></div>
+            <script>
+            var root = document.getElementById('h').attachShadow({ mode: 'open' });
+            root.innerHTML = '<input id=i>';
+            var input = root.getElementById('i');
+            input.focus();
+            Log.info([document.activeElement.id, root.activeElement === input, document.activeElement === document.getElementById('h')].join('|'));
+            </script>
+            """);
+
+        Assert.Equal(["h|true|true"], log);
+    }
+
+    [Fact]
+    public async Task AdoptedStyleSheets_StyleTheDocumentAndAShadowRoot_AfterTheirOwnSheets()
+    {
+        var (adopted, _) = await LoadAsync("""
+            <div id=h></div><p style="margin:0">outside</p>
+            <script>
+            var root = document.getElementById('h').attachShadow({ mode: 'open' });
+            root.innerHTML = '<p style="margin:0">inside</p>';
+            var inner = new CSSStyleSheet(); inner.replaceSync('p { color: rgb(255, 0, 0) }');
+            root.adoptedStyleSheets = [inner];
+            var outer = new CSSStyleSheet(); outer.replaceSync('p { color: rgb(0, 0, 255) }');
+            document.adoptedStyleSheets = [outer];
+            </script>
+            """);
+        var (written, _) = await LoadAsync("""
+            <div id=h><template shadowrootmode=open><p style="margin:0;color: rgb(255, 0, 0)">inside</p></template></div><p style="margin:0;color: rgb(0, 0, 255)">outside</p>
+            """);
+        using (adopted)
+        using (written)
+        {
+            var context = await TestDocument.NewContextAsync();
+            var a = await TestDocument.PaintAsync(context, adopted);
+            var b = await TestDocument.PaintAsync(context, written);
+            Assert.True(a.ToPixelBuffer().PremultipliedRgba.Span.SequenceEqual(b.ToPixelBuffer().PremultipliedRgba.Span));
+        }
+    }
+
+    [Fact]
+    public async Task CompareDocumentPosition_PutsAShadowTreeBeforeTheHostsLightChildren()
+    {
+        var log = await LogAsync("""
+            <div id=h><b id=light></b></div>
+            <script>
+            var root = document.getElementById('h').attachShadow({ mode: 'open' });
+            root.innerHTML = '<i id=in></i>';
+            var inner = root.getElementById('in'), light = document.getElementById('light');
+            Log.info([light.compareDocumentPosition(inner) & 2, inner.compareDocumentPosition(light) & 4, (document.getElementById('h').compareDocumentPosition(inner) & 20) === 20].join('|'));
+            </script>
+            """);
+
+        Assert.Equal(["2|4|true"], log);
+    }
 }

@@ -288,6 +288,45 @@ public sealed class ScriptNode
     public ScriptNode? AssignedSlot =>
         Box.ParentBox is { ShadowRoot: { } shadow } && Box.OwnedShadowRoot is null && ShadowTrees.SlotFor(shadow, Box) is { } slot ? OwnerDocument.Wrap(slot) : null;
 
+    /// <summary>Assigns nodes to this slot (<c>slot.assign()</c>) when its shadow root has manual slot assignment; a node that is not a child of the host is ignored, and one given before goes to this slot instead.</summary>
+    /// <param name="nodes">the nodes</param>
+    public void AssignSlottables(IReadOnlyList<ScriptNode> nodes)
+    {
+        var root = Box;
+        while (root.ParentBox is { } parent)
+            root = parent;
+
+        if (Box.HtmlTag is null || root.OwnedShadowRoot is not { ManualSlotAssignment: true } shadow)
+            return;
+
+        var given = new List<CssBox>();
+        foreach (var node in nodes)
+        {
+            if (!ReferenceEquals(node.Box.ParentBox, shadow.Host) || (node.Box.HtmlTag is null && node.Box.Text is null))
+                continue;
+
+            foreach (var list in shadow.ManualAssignments.Values)
+                list.Remove(node.Box);
+
+            given.Add(node.Box);
+        }
+
+        shadow.ManualAssignments[Box] = given;
+        OwnerDocument.NoteChanged();
+        OwnerDocument.RaiseMutation(new ScriptMutation(ScriptMutationKind.Attributes, this, AttributeName: "slot-assignment"));
+    }
+
+    /// <summary>Gives the CSS text of the constructed style sheets adopted onto the document or a shadow root, which style it after its own style sheets.</summary>
+    /// <param name="sheets">the text of each sheet, in order</param>
+    public void SetAdoptedStyleSheets(IReadOnlyList<string> sheets)
+    {
+        if (Kind is not (ScriptNodeKind.Document or ScriptNodeKind.ShadowRoot))
+            return;
+
+        Box.AdoptedCss = sheets.Count == 0 ? null : [.. sheets];
+        OwnerDocument.NoteChanged();
+    }
+
     /// <summary>The nodes assigned to a slot (the nodes of its host that name it), in tree order; empty for a node that is not a slot of a shadow tree.</summary>
     public IReadOnlyList<ScriptNode> AssignedNodes
     {
@@ -303,7 +342,11 @@ public sealed class ScriptNode
             if (root.OwnedShadowRoot is not { } shadow)
                 return [];
 
-            return [.. shadow.Host.Boxes.Where(node => ReferenceEquals(ShadowTrees.SlotFor(shadow, node), Box)).Select(OwnerDocument.Wrap)];
+            var assigned = shadow.Host.Boxes.Where(node => ReferenceEquals(ShadowTrees.SlotFor(shadow, node), Box)).ToList();
+            if (shadow.ManualSlotAssignment && shadow.ManualAssignments.TryGetValue(Box, out var order))
+                assigned = [.. order.Where(assigned.Contains)];
+
+            return [.. assigned.Select(OwnerDocument.Wrap)];
         }
     }
 
@@ -534,7 +577,27 @@ public sealed class ScriptNode
     /// <summary>Makes a copy of the node that is not in the tree.</summary>
     /// <param name="deep">whether to copy the node's descendants too</param>
     /// <returns>the copy</returns>
-    public ScriptNode CloneNode(bool deep) => OwnerDocument.Wrap(Clone(Box, deep));
+    /// <exception cref="NotSupportedException">the node is a shadow root</exception>
+    public ScriptNode CloneNode(bool deep)
+    {
+        if (Kind == ScriptNodeKind.ShadowRoot)
+            throw new NotSupportedException("A shadow root cannot be cloned.");
+
+        return OwnerDocument.Wrap(Clone(Box, deep));
+    }
+
+    /// <summary>The contents of a <c>template</c> element as a fragment (the element has no children of its own); null for any other node.</summary>
+    public ScriptNode? TemplateContent
+    {
+        get
+        {
+            if (Kind != ScriptNodeKind.Element || Box.IsWithinForeignContent || !string.Equals(TagName, "template", StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            Box.TemplateContent ??= new CssBox(null, null);
+            return OwnerDocument.Wrap(Box.TemplateContent);
+        }
+    }
 
     private static CssBox Clone(CssBox source, bool deep)
     {
@@ -548,6 +611,24 @@ public sealed class ScriptNode
             {
                 foreach (var child in source.Boxes.Where(IsPartOfSource))
                     Clone(child, true).ParentBox = copy;
+
+                if (source.TemplateContent is { } templateContent)
+                {
+                    var contentCopy = Clone(templateContent, true);
+                    copy.TemplateContent = contentCopy;
+                }
+            }
+
+            // A clonable shadow root is cloned with its host (DOM Standard "clone a node"), whatever the depth.
+            if (source.ShadowRoot is { Clonable: true } shadow)
+            {
+                var shadowCopy = copy.AttachShadowRoot(shadow.Mode);
+                shadowCopy.DelegatesFocus = shadow.DelegatesFocus;
+                shadowCopy.Clonable = true;
+                shadowCopy.Serializable = shadow.Serializable;
+                shadowCopy.ManualSlotAssignment = shadow.ManualSlotAssignment;
+                foreach (var child in shadow.Root.Boxes.Where(IsPartOfSource))
+                    Clone(child, true).ParentBox = shadowCopy.Root;
             }
         }
         else if (SpecialNode.Of(source) is { } special)
@@ -640,12 +721,13 @@ public sealed class ScriptNode
             throw new InvalidOperationException("A node of this kind has no markup.");
 
         var removed = Children;
-        foreach (var child in Box.Boxes.ToArray())
+        var target = Box.TemplateContent ?? Box;
+        foreach (var child in target.Boxes.ToArray())
             child.ParentBox = null;
 
         var holder = ParseInContext(value, declarativeShadowRoots);
         foreach (var child in holder.Boxes.ToArray())
-            child.ParentBox = Box;
+            child.ParentBox = target;
 
         OwnerDocument.NoteChanged();
         var added = Children;
