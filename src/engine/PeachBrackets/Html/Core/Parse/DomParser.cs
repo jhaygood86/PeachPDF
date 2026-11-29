@@ -2081,10 +2081,13 @@ namespace PeachBrackets.Html.Parse
             }
             else if (matchedEligible && matchedEntry is null && box.Boxes.Count == matchedBoxes
                 && (displayContentsShells?.Count ?? 0) == matchedShells && box.MatchesFirstLetterSelector == matchedFirstLetter
-                && box.CustomProperties is not { Count: > 0 } && !box.HasLogicalProperties && box.Position.Value != PositionMode.Fixed)
+                && box.CustomProperties is not { Count: > 0 } && !box.HasLogicalProperties && box.Position.Value != PositionMode.Fixed
+                && !box.UsesSiblingPosition)
             {
                 // Not kept for a box whose result is not all in its style: custom properties (a copy of the dictionary per box), a logical longhand
-                // (turned physical after the cascade), a fixed box (whose containing block is an ancestor's containment, NormalizeFixedInContainment).
+                // (turned physical after the cascade), a fixed box (whose containing block is an ancestor's containment, NormalizeFixedInContainment),
+                // or a declaration that read the element's place among its siblings (sibling-index(), sibling-count()): the rules that matched say
+                // nothing of that, so two elements the same rules matched get different values from the same declarations.
                 valueParser.MatchedProperties.Add(matchedHash, box.HtmlTag!, box.GetType(), matchedBefore!, matchedParentIsItemContainer, uaRules, authorNormal, box.ComputedStyle, box.WasBlockLevelBeforeBlockification);
             }
 

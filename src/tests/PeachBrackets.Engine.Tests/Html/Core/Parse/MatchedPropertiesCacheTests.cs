@@ -75,6 +75,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
         [InlineData("<div><p style='color: red'>1</p></div><div><p style='color: red'>2</p></div><div><p style='color: red'>3</p></div>")]
         [InlineData("<table><tr><td>a</td><td>a</td></tr></table><table><tr><td>a</td><td>a</td></tr></table>")]
         [InlineData("<style>:root { --c: red } p { color: var(--c) }</style><div style='--x: 1'><p>1</p></div><div style='--x: 1'><p>2</p></div>")]
+        [InlineData("<style>li { margin-left: calc(sibling-index() * 4pt); width: calc(sibling-count() * 3pt) }</style><ul><li>1</li><li>2</li><li>3</li></ul><ul><li>1</li><li>2</li><li>3</li></ul>")]
         public async Task AnElementWhoseStyleHasMoreToItThanTheKey_NeverTakesOneFromTheCache(string body)
         {
             var (check, _) = await RenderVerifiedAsync(body);
@@ -83,6 +84,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
             Assert.DoesNotContain("p", check.MatchedTags);
             Assert.DoesNotContain("td", check.MatchedTags);
             Assert.DoesNotContain("table", check.MatchedTags);
+            Assert.DoesNotContain("li", check.MatchedTags);
         }
 
         [Theory]
