@@ -57,6 +57,9 @@ namespace PeachBrackets.Html.Dom
         /// </summary>
         public int SourceOrdinal { get; internal set; } = -1;
 
+        /// <summary>The element of the DOM this tag stands for, when the box tree was made from one (a box made by anything else has none).</summary>
+        internal PeachBrackets.Dom.Element? Node { get; set; }
+
         /// <summary>
         /// Gets if the tag is single placed; in other words it doesn't have a separate closing tag; <br/>
         /// e.g. &lt;br&gt;

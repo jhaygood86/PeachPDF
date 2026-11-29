@@ -153,9 +153,21 @@ namespace PeachBrackets.Html.Parse
                 CssBox.CanvasSubtreesWanted = htmlContainer.LayoutCanvasSubtrees;
                 try
                 {
-                    root = htmlContainer.DocumentSyntax == DocumentSyntax.Xml
-                        ? XhtmlParser.ParseDocument(html, out mode)
-                        : HtmlParser.ParseDocument(html, out mode, document: true, scripting: htmlContainer.ScriptHost is not null);
+                    if (htmlContainer.DocumentSyntax == DocumentSyntax.Xml)
+                    {
+                        root = XhtmlParser.ParseDocument(html, out mode);
+                    }
+                    else if (htmlContainer.ScriptHost is not null)
+                    {
+                        root = HtmlParser.ParseDocument(html, out mode, document: true, scripting: true);
+                    }
+                    else
+                    {
+                        // The markup becomes a DOM, and the layout tree is made from that.
+                        var document = HtmlDomParser.ParseDocument(html);
+                        mode = document.Mode;
+                        root = LayoutTreeBuilder.Build(document, HtmlParser.KeepMathTokenText.Value, mathAsSource: !HtmlParser.ParseMathAsBoxes.Value);
+                    }
                 }
                 finally
                 {

@@ -328,7 +328,7 @@ namespace PeachBrackets.Html.Parse
         }
 
         /// <summary>The MathML elements the source tree takes; any other name sends the markup down the ordinary path.</summary>
-        private static readonly FrozenSet<string> MathElementNames = new[]
+        internal static readonly FrozenSet<string> MathElementNames = new[]
         {
             "mi", "mo", "mn", "mtext", "ms", "mspace", "mglyph", "mrow", "mfrac", "msqrt", "mroot", "mstyle", "merror", "mpadded",
             "mphantom", "mfenced", "menclose", "msub", "msup", "msubsup", "munder", "mover", "munderover", "mmultiscripts",

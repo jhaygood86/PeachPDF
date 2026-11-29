@@ -386,6 +386,9 @@ public class Element : Node
         return [.. DescendantElements().Where(e => wanted.All(w => e.ClassName.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Contains(w, StringComparer.Ordinal)))];
     }
 
+    /// <summary>The first box made for this element in the layout tree (an element can have more: a block inside an inline splits it), or null before one was made.</summary>
+    internal PeachBrackets.Html.Dom.CssBox? PrimaryBox { get; set; }
+
     internal bool CanBeShadowHost =>
         IsHtmlElement && (ShadowHostNames.Contains(LocalName) || IsValidCustomElementName(LocalName));
 
