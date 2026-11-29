@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 
 namespace PeachBrackets.WptRunner;
 
@@ -159,6 +159,8 @@ internal static partial class ReftestParser
     /// <summary>Resolves a reference href against the directory of the file that names it; a leading slash is the WPT root.</summary>
     internal static string Resolve(string directory, string href)
     {
+        // A URL is parsed without the spaces around it (the WHATWG URL parser strips them); a file system that keeps a trailing space would look for another file.
+        href = href.Trim();
         var hash = href.IndexOfAny(['#', '?']);
         if (hash >= 0)
             href = href[..hash];
