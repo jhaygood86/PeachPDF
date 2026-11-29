@@ -133,7 +133,9 @@ An operator that stretches along the inline axis (an arrow, an overbar, a brace)
 
 A font with no `MATH` table (the common case for ordinary text fonts — only dedicated math fonts like STIX Two Math or Latin
 Modern Math carry one; it is also what a `<math>` element gets when the host has no math font installed at all) still renders a formula: every constant the layout algorithm needs falls back to
-a fixed ratio of the current font size (e.g. axis height ≈ 0.25em, fraction rule thickness ≈ 0.04em) —
+what MathML Core derives from the font's own metrics where the font has them (the axis is half the x-height; a fraction's rule and gaps are the underline
+thickness and multiples of it; the shifts and baseline drops of fractions, stacks and scripts are none) and otherwise a fixed ratio of the current
+font size (e.g. axis height ≈ 0.25em, fraction rule thickness ≈ 0.04em) —
 MathML Core's own documented fallback strategy for this case. Structural correctness (fractions,
 radicals, scripts, tables) is preserved; stretchy operators fall back to their plain, unstretched glyph,
 since `MathVariants` data doesn't exist to stretch from.
@@ -197,5 +199,5 @@ Each gap noted above with "an accepted gap" is deliberately not implemented. In 
   both dropped entirely by MathML Core.
 - A formula is always laid out in the `horizontal-tb` writing mode, and its elements do not float (the UA sheet forces both). It is set right to left
   by `dir="rtl"` or `direction: rtl`: the parts of each element trade places, so a row runs from the right, scripts come before the base and a fraction's
-  explicit width starts the content at the right. The glyph forms are not mirrored (`rtlm`).
+  explicit width starts the content at the right. An operator that has a mirror image (a brace, a parenthesis, a bracket) is drawn as it; the `rtlm` glyph forms of a radical sign are not used.
 - `display: block`/`inline-block`/`table`/`flex`... on a MathML element other than `<math>` is not honored as a CSS box: its elements are laid out by the formula.

@@ -3,7 +3,7 @@
   "wptCommit": "33926aca0f4313541f0ac5d67d4a4ab949d50b16",
   "floors": {
     "css-backgrounds": 457,
-    "css-color": 238,
+    "css-color": 246,
     "css-flexbox": 632,
     "css-grid": 1036,
     "css-lists": 93,
@@ -15,7 +15,7 @@
     "css-transforms": 609,
     "css-values": 123,
     "css2-floats": 228,
-    "css2-flow": 1884,
+    "css2-flow": 1890,
     "css2-generated": 260,
     "css2-positioning": 515,
     "css2-tables": 189,

@@ -1,4 +1,4 @@
-using PeachBrackets.ScriptHosting;
+﻿using PeachBrackets.ScriptHosting;
 
 namespace PeachBrackets.Scripting.Tests;
 
@@ -71,5 +71,61 @@ public class MathTokenContentTests
             """);
 
         Assert.Equal(["TypeError TypeError TypeError TypeError"], log);
+    }
+    [Fact]
+    public async Task ScriptPlaceholders_AreAtTheDepthOfTheScripts_AndAScriptlevelChangeIsFromTheParent()
+    {
+        var log = await LogAsync("""
+            <math><mmultiscripts id="m"><mi>x</mi><none id="n"/><mi>b</mi><mprescripts id="p"/><mi>c</mi><none/></mmultiscripts></math>
+            """, """
+            var depth = function (id) { return getComputedStyle(document.getElementById(id)).getPropertyValue('math-depth'); };
+            var before = [depth('n'), depth('p')].join(',');
+            document.getElementById('n').setAttribute('scriptlevel', '+1');
+            Log.info(before + ' ' + depth('n'));
+            """);
+
+        Assert.Equal(["1,1 1"], log);
+    }
+
+    [Fact]
+    public async Task OverflowResolvesToItsTwoAxes_AndDisplayTakesAMathInnerType()
+    {
+        var log = await LogAsync("""
+            <div id="a" style="overflow: scroll"></div><div id="b" style="overflow: hidden auto"></div><div id="c" style="display: block math"></div><div id="d" style="display: inline math"></div>
+            """, """
+            var cs = function (id, p) { return getComputedStyle(document.getElementById(id)).getPropertyValue(p); };
+            Log.info([cs('a', 'overflow'), cs('b', 'overflow'), cs('c', 'display'), cs('d', 'display')].join('|'));
+            """);
+
+        Assert.Equal(["scroll|hidden auto|block|inline-block"], log);
+    }
+
+    [Fact]
+    public async Task AnInfixVerticalLineBetweenOperands_IsNotStretched_AndASlashHasMediumSpace()
+    {
+        var log = await LogAsync("""
+            <math><mrow><mn id="a">1</mn><mo id="bar">|</mo><mn id="b">2</mn><mspace width="1em" height="3em" depth="3em"/></mrow></math>
+            <math><mrow><mn id="c">1</mn><mo id="slash">/</mo><mn id="d">2</mn></mrow></math>
+            """, """
+            var box = function (id) { return document.getElementById(id).getBoundingClientRect(); };
+            var barBox = box('bar'), slash = box('slash');
+            Log.info([barBox.height < 20, Math.round((slash.left - box('c').right) * 100) / 100 > 0, Math.abs((box('d').left - slash.right) - (slash.left - box('c').right)) < 0.5].join(' '));
+            """);
+
+        Assert.Equal(["true true true"], log);
+    }
+
+    [Fact]
+    public async Task AnInvalidScriptedElement_IsStillEmbellishedThroughItsFirstChild()
+    {
+        var log = await LogAsync("""
+            <math><mn id="a">1</mn><munderover id="u"><mo lspace="2em" rspace="0em">x</mo><mn>2</mn></munderover></math>
+            <math><mn id="b">1</mn><munderover id="v"><mn>x</mn><mo lspace="2em" rspace="0em">2</mo></munderover></math>
+            """, """
+            var box = function (id) { return document.getElementById(id).getBoundingClientRect(); };
+            Log.info([box('u').left - box('a').right > 20, Math.abs(box('v').left - box('b').right) < 1].join(' '));
+            """);
+
+        Assert.Equal(["true true"], log);
     }
 }

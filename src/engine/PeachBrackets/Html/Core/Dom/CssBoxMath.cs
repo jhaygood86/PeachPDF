@@ -511,7 +511,7 @@ namespace PeachBrackets.Html.Dom
 
         /// <summary>
         /// How far an element of the HTML a token holds is from where the box layout put it: that layout was made in a holder of its own, whose corner the formula then puts where
-        /// the token's content is drawn (the same place <see cref="MathElementFragmentPainter"/> draws the frozen content at).
+        /// the token's content is drawn (the same place <c>MathElementFragmentPainter</c> draws the frozen content at).
         /// </summary>
         /// <param name="box">the element</param>
         /// <param name="dx">what to add to its x</param>
