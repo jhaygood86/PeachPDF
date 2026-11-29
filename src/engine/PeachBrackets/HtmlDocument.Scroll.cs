@@ -105,11 +105,16 @@ public sealed partial class HtmlDocument
             : PeachBrackets.Html.Utils.CommonUtils.GetFirstValueOrDefault(box.Rectangles, box.Bounds);
         if (box.IsAbsolutelyPositioned && PeachBrackets.Html.Dom.CssBoxMath.IsInFormula(box))
             rect = PeachBrackets.Html.Dom.CssBoxMath.PlaceOutOfFlow(box, rect);
+        else if (PeachBrackets.Html.Dom.CssBoxMath.TryGetHtmlContentOffset(box, out var htmlX, out var htmlY))
+            rect = new Rect(rect.X + htmlX, rect.Y + htmlY, rect.Width, rect.Height);
         var points = PeachBrackets.Utilities.Utils.ToPoints(rect, _unitsPerPoint);
         const double pointsPerPixel = 0.75;
         // A browser keeps layout in 1/64 of a pixel, so two measurements of the same distance come out equal; floating point arithmetic along different routes does not.
         static double Snap(double value) => Math.Round(value * 64) / 64;
-        return (Snap(points.X / pointsPerPixel), Snap(points.Y / pointsPerPixel), Snap(points.Width / pointsPerPixel), Snap(points.Height / pointsPerPixel));
+        // The edges are snapped, not the sizes: a box's far edge is then the same number whether it is read as x + width or as the edge another box shares with it.
+        var left = Snap(points.X / pointsPerPixel);
+        var top = Snap(points.Y / pointsPerPixel);
+        return (left, top, Snap((points.X + points.Width) / pointsPerPixel) - left, Snap((points.Y + points.Height) / pointsPerPixel) - top);
     }
 
     /// <summary>
@@ -137,6 +142,9 @@ public sealed partial class HtmlDocument
 
             rect = new Rect(left, top, right - left, bottom - top);
         }
+
+        if (PeachBrackets.Html.Dom.CssBoxMath.TryGetHtmlContentOffset(box, out var htmlX, out var htmlY))
+            rect = new Rect(rect.X + htmlX, rect.Y + htmlY, rect.Width, rect.Height);
 
         var moved = rect;
         if (box.HasTransform)

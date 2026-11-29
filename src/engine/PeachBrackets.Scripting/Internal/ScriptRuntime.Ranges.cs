@@ -705,6 +705,13 @@ internal sealed partial class ScriptRuntime
         });
         Js.Method(Engine, DocumentPrototype, "caretPositionFromPoint", 2, (self, args) =>
         {
+            if (args.Length < 2)
+                throw TypeError("2 arguments required, but only " + args.Length + " present.");
+
+            // The options are a dictionary: anything else that is given is not one.
+            if (Js.Arg(args, 2) is var options && !options.IsUndefined() && !options.IsNull() && !options.IsObject())
+                throw TypeError("The provided value is not of type 'CaretPositionFromPointOptions'.");
+
             var (x, y) = (Num(args, 0), Num(args, 1));
             if (!double.IsFinite(x) || !double.IsFinite(y) || Document.GetCaretAt(x, y) is not { } caret)
                 return JsValue.Null;

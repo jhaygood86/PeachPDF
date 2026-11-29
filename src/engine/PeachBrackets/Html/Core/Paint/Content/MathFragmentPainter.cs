@@ -114,9 +114,11 @@ namespace PeachBrackets.Html.Paint.Content
                 if (element.MathHtml is { UniformText: false } html && math.HtmlContainer is { } container)
                 {
                     // On a whole pixel when the boxes are, so the edges of what it holds fall where those of the boxes under it do.
-                    var htmlX = container.SnapBoxDecorationsToCssPixels ? DecorationPixelSnapping.SnapCoordinate(g, x) : x;
+                    var contentX = fragment.WholeBoxRect.X + content.HtmlAnchorX;
+                    var contentY = fragment.WholeBoxRect.Y + content.HtmlAnchorY;
+                    var htmlX = container.SnapBoxDecorationsToCssPixels ? DecorationPixelSnapping.SnapCoordinate(g, contentX) : contentX;
                     // The baseline too, as the text of a block is: the content's own baseline is where its first line was laid out, so moving its top moves it.
-                    var htmlY = container.SnapBoxDecorationsToCssPixels ? DecorationPixelSnapping.SnapCoordinate(g, y) - html.Baseline : y - html.Baseline;
+                    var htmlY = container.SnapBoxDecorationsToCssPixels ? DecorationPixelSnapping.SnapCoordinate(g, contentY) - html.Baseline : contentY - html.Baseline;
                     g.PushTransform(System.Numerics.Matrix3x2.CreateTranslation((float)htmlX, (float)htmlY));
                     // In the content's own space, so the clip the canvas holds, which words and boxes off the page are skipped by, agrees with the content.
                     // Text alone gets a pixel more at the end than its box: the edge of a glyph's anti-aliasing is outside the box the layout measured. What has boxes of its own is held to its box.

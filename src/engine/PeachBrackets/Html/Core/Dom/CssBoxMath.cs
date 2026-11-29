@@ -331,7 +331,7 @@ namespace PeachBrackets.Html.Dom
         }
 
         /// <summary>What one element of the formula draws itself: the layout box that stands for it, where that box's own origin (its left edge on its baseline) is from the corner of the element's border box, and whether it is under a phantom.</summary>
-        internal readonly record struct ElementContent(MathBox Box, double AnchorX, double AnchorY, bool Invisible);
+        internal readonly record struct ElementContent(MathBox Box, double AnchorX, double AnchorY, bool Invisible, double HtmlAnchorX = 0, double HtmlAnchorY = 0);
 
         private readonly Dictionary<CssBox, ElementContent> _elementContent = new(ReferenceEqualityComparer.Instance as IEqualityComparer<CssBox>);
 
@@ -365,7 +365,16 @@ namespace PeachBrackets.Html.Dom
                     if (_elementRects.TryAdd(element, rect))
                     {
                         // Where what the element draws itself (its text, its rules, its glyphs) is anchored, from the corner of its border box.
-                        _elementContent[element] = new ElementContent(box, x - rect.Item1, baselineY + rootAscent - rect.Item2, invisible);
+                        // What a token holds in HTML is drawn where the token itself is, inside what the formula put around it (its margin, border and padding are boxes
+                        // of their own around the token's).
+                        double htmlX = x, htmlY = baselineY;
+                        for (var inner = box; inner.Children.Count == 1; inner = inner.Children[0].Box)
+                        {
+                            htmlX += inner.Children[0].X;
+                            htmlY += inner.Children[0].Y;
+                        }
+
+                        _elementContent[element] = new ElementContent(box, x - rect.Item1, baselineY + rootAscent - rect.Item2, invisible, htmlX - rect.Item1, htmlY + rootAscent - rect.Item2);
                         element.FormulaOwner = this;
                     }
 
@@ -493,6 +502,33 @@ namespace PeachBrackets.Html.Dom
             {
                 if (ancestor is CssBoxMath)
                     return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// How far an element of the HTML a token holds is from where the box layout put it: that layout was made in a holder of its own, whose corner the formula then puts where
+        /// the token's content is drawn (the same place <see cref="MathElementFragmentPainter"/> draws the frozen content at).
+        /// </summary>
+        /// <param name="box">the element</param>
+        /// <param name="dx">what to add to its x</param>
+        /// <param name="dy">what to add to its y</param>
+        /// <returns>whether the element is inside the HTML of a token of a laid-out formula</returns>
+        internal static bool TryGetHtmlContentOffset(CssBox box, out double dx, out double dy)
+        {
+            dx = dy = 0;
+            for (var ancestor = box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
+            {
+                if (ancestor is CssBoxMath)
+                    return false;
+
+                if (ancestor.MathHtml is { } html && ancestor.FormulaOwner is { } math && math.TryGetElementRect(ancestor, out var rect) && math.TryGetElementContent(ancestor, out var content))
+                {
+                    dx = rect.X + content.HtmlAnchorX - html.OriginX;
+                    dy = rect.Y + content.HtmlAnchorY - html.Baseline - html.OriginY;
+                    return true;
+                }
             }
 
             return false;

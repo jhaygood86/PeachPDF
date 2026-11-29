@@ -1,4 +1,4 @@
-using PeachBrackets.Html.Fragmentation;
+﻿using PeachBrackets.Html.Fragmentation;
 using PeachBrackets.Html.Fragments;
 using PeachBrackets.Css;
 using PeachDrawing.Core;
@@ -18,8 +18,10 @@ namespace PeachBrackets.Html.Dom
     /// <param name="Fragment">the token's laid-out box and what is inside it, with the border box at the origin</param>
     /// <param name="ExtentHeight">how far down the content reaches, a float or an overflowing box included; the height of the box when nothing goes past it</param>
     /// <param name="UniformText">whether the content is text alone in the token's own style (inline elements that add nothing to it): the token is then its text, drawn as a run of it</param>
+    /// <param name="OriginX">where the holder the content was laid out in sat, in the layout space of what it holds</param>
+    /// <param name="OriginY">see <paramref name="OriginX"/></param>
     /// <param name="InlineOnly">whether the content is text and inline elements alone: nothing that makes a line taller than its text (an inline-block, an image, a block)</param>
-    internal sealed record MathHtmlContent(double Width, double Height, double Baseline, BoxFragment Fragment, bool InlineOnly, bool UniformText, double ExtentHeight);
+    internal sealed record MathHtmlContent(double Width, double Height, double Baseline, BoxFragment Fragment, bool InlineOnly, bool UniformText, double ExtentHeight, double OriginX = 0, double OriginY = 0);
 
     /// <summary>Lays out the HTML that the tokens of a formula hold, before the formula is: the formula's own layout is synchronous, and the box layout of the HTML is not.</summary>
     internal static class MathHtmlTokens
@@ -146,7 +148,7 @@ namespace PeachBrackets.Html.Dom
                 var height = System.Math.Max(0, holder.ActualBottom - top);
                 var baseline = CssLayoutEngine.FirstOwnLineBaselineOf(holder) is { } line ? System.Math.Clamp(line - top, 0, height) : height;
 
-                token.MathHtml = new MathHtmlContent(holder.Size.Width, height, baseline, MarginBoxContentFragmentBuilder.Build(holder), IsInlineOnly(holder), IsInlineOnly(holder) && IsUniformText(holder, token), System.Math.Max(height, BottomOf(holder) - top));
+                token.MathHtml = new MathHtmlContent(holder.Size.Width, height, baseline, MarginBoxContentFragmentBuilder.Build(holder), IsInlineOnly(holder), IsInlineOnly(holder) && IsUniformText(holder, token), System.Math.Max(height, BottomOf(holder) - top), holder.Location.X, holder.Location.Y);
             }
             finally
             {
