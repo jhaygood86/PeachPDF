@@ -257,7 +257,67 @@ internal static class FormScripts
                 return picked;
             }
             function selectSize(select) { var n = parseInt(select.getAttribute("size"), 10); return n > 0 ? n : (select.hasAttribute("multiple") ? 4 : 1); }
-            define(HTMLSelect.prototype, "options", function () { return optionsOf(this); });
+            // The select's options as the live HTMLOptionsCollection: its length and indexes read the select as it is now, and setting them adds and removes options.
+            function optionsCollection(select) {
+                var list = function () { return optionsOf(select); };
+                var target = Object.create(Object.prototype);
+                var isIndex = function (key) { return typeof key === "string" && /^(0|[1-9][0-9]*)$/.test(key); };
+                var setLength = function (value) {
+                    var options = list(), n = options.length;
+                    if (value > n) {
+                        if (value > 100000) return;
+                        for (var i = n; i < value; i++) select.appendChild(select.ownerDocument.createElement("option"));
+                    } else {
+                        for (var j = n - 1; j >= value; j--) options[j].parentNode.removeChild(options[j]);
+                    }
+                };
+                var setIndex = function (index, option) {
+                    var options = list();
+                    if (option === null) { if (options[index]) options[index].parentNode.removeChild(options[index]); return; }
+                    if (index >= options.length) {
+                        if (index - options.length >= 100000) return;
+                        for (var i = options.length; i < index; i++) select.appendChild(select.ownerDocument.createElement("option"));
+                        select.appendChild(option);
+                    } else if (options[index] !== option) {
+                        options[index].parentNode.replaceChild(option, options[index]);
+                    }
+                };
+                method(target, "item", function (index) { return list()[index >>> 0] || null; });
+                method(target, "namedItem", function (name) {
+                    name = String(name);
+                    if (name === "") return null;
+                    var options = list();
+                    for (var i = 0; i < options.length; i++) if (options[i].id === name || options[i].getAttribute("name") === name) return options[i];
+                    return null;
+                });
+                method(target, "add", function (element, before) {
+                    var reference = typeof before === "number" ? list()[before] || null : before || null;
+                    (reference && reference.parentNode ? reference.parentNode : select).insertBefore(element, reference);
+                });
+                method(target, "remove", function (index) { var option = list()[index]; if (option) option.parentNode.removeChild(option); });
+                define(target, "selectedIndex", function () { return select.selectedIndex; }, function (v) { select.selectedIndex = v; });
+                define(target, "length", function () { return list().length; }, function (v) { setLength(v >>> 0); });
+                return new Proxy(target, {
+                    get: function (t, key, receiver) {
+                        if (isIndex(key)) return list()[+key];
+                        if (key === Symbol.iterator) return function () { return list()[Symbol.iterator](); };
+                        if (typeof key === "string" && !(key in t) && typeof Array.prototype[key] === "function")
+                            return function () { return Array.prototype[key].apply(list(), arguments); };
+                        return Reflect.get(t, key, t);
+                    },
+                    set: function (t, key, value) {
+                        if (isIndex(key)) { setIndex(+key, value); return true; }
+                        return Reflect.set(t, key, value, t);
+                    },
+                    has: function (t, key) { return isIndex(key) ? +key < list().length : key in t; },
+                    ownKeys: function (t) { var keys = []; for (var i = 0; i < list().length; i++) keys.push(String(i)); return keys.concat(Reflect.ownKeys(t)); },
+                    getOwnPropertyDescriptor: function (t, key) {
+                        if (isIndex(key)) { var option = list()[+key]; return option ? { value: option, writable: true, enumerable: true, configurable: true } : undefined; }
+                        return Reflect.getOwnPropertyDescriptor(t, key);
+                    }
+                });
+            }
+            define(HTMLSelect.prototype, "options", function () { return optionsCollection(this); });
             define(HTMLSelect.prototype, "selectedOptions", function () { return selectedOptions(this); });
             define(HTMLSelect.prototype, "selectedIndex", function () { var s = selectedOptions(this)[0]; return s ? optionsOf(this).indexOf(s) : -1; }, function (v) {
                 var options = optionsOf(this);

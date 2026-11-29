@@ -434,6 +434,11 @@ public sealed class ScriptNode
         return OwnerDocument.Wrap(copy);
     }
 
+    /// <summary>Whether the other node is equal to this one: the same kind, name, data, attributes and children (DOM Standard, <c>isEqualNode</c>).</summary>
+    /// <param name="other">the node to compare with</param>
+    /// <returns>whether they are equal</returns>
+    public bool IsEqualNode(ScriptNode? other) => DomNode.IsEqualNode(other?.DomNode);
+
     /// <summary>The contents of a <c>template</c> element as a fragment (the element has no children of its own); null for any other node.</summary>
     public ScriptNode? TemplateContent => Self?.Content is { } content ? OwnerDocument.Wrap(content) : null;
 

@@ -147,7 +147,7 @@ public class Element : Node
     public string QualifiedName => Prefix is null ? LocalName : Prefix + ":" + LocalName;
 
     /// <summary>The standard's <c>tagName</c>: the qualified name, in upper case for an HTML element in an HTML document.</summary>
-    public string TagName => IsHtmlInHtmlDocument ? QualifiedName.ToUpperInvariant() : QualifiedName;
+    public string TagName => IsHtmlInHtmlDocument ? Ascii.ToUpper(QualifiedName) : QualifiedName;
 
     /// <inheritdoc/>
     public override string NodeName => TagName;
@@ -278,7 +278,7 @@ public class Element : Node
             return;
         }
 
-        AddAttribute(null, null, IsHtmlInHtmlDocument ? name.ToLowerInvariant() : name, value);
+        AddAttribute(null, null, IsHtmlInHtmlDocument ? Ascii.ToLower(name) : name, value);
     }
 
     /// <summary>Sets an attribute by its namespace and qualified name.</summary>
@@ -370,7 +370,7 @@ public class Element : Node
     /// <param name="qualifiedName">the qualified name to match</param>
     /// <returns>the matching descendants</returns>
     public IReadOnlyList<Element> GetElementsByTagName(string qualifiedName) =>
-        [.. DescendantElements().Where(e => qualifiedName == "*" || e.QualifiedName == qualifiedName || (e.IsHtmlInHtmlDocument && e.QualifiedName == qualifiedName.ToLowerInvariant()))];
+        [.. DescendantElements().Where(e => qualifiedName == "*" || e.QualifiedName == qualifiedName || (e.IsHtmlInHtmlDocument && e.QualifiedName == Ascii.ToLower(qualifiedName)))];
 
     /// <summary>The elements below this one, in tree order, that have all of the given classes.</summary>
     /// <param name="classNames">the class names, separated by white space</param>
@@ -509,9 +509,16 @@ public class Element : Node
 
     internal Attr AddAttribute(string? namespaceUri, string? prefix, string localName, string value)
     {
+        var attribute = AddAttributeQuietly(namespaceUri, prefix, localName, value);
+        AttributeChanged(attribute, null);
+        return attribute;
+    }
+
+    /// <summary>Adds an attribute without saying so: what a parser does while it builds a tree nobody observes yet.</summary>
+    internal Attr AddAttributeQuietly(string? namespaceUri, string? prefix, string localName, string value)
+    {
         var attribute = new Attr(this, namespaceUri, prefix, localName, value);
         _attributes.Add(attribute);
-        AttributeChanged(attribute, null);
         return attribute;
     }
 
@@ -523,7 +530,7 @@ public class Element : Node
 
     private Attr? FindAttribute(string name)
     {
-        var key = IsHtmlInHtmlDocument ? name.ToLowerInvariant() : name;
+        var key = IsHtmlInHtmlDocument ? Ascii.ToLower(name) : name;
         foreach (var attribute in _attributes)
         {
             if (attribute.Name == key)

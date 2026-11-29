@@ -277,7 +277,7 @@ internal sealed partial class ScriptRuntime
         });
         Js.Method(Engine, p, "normalize", 0, (_, _) => JsValue.Undefined);
         Js.Method(Engine, p, "isEqualNode", 1, (self, args) =>
-            Js.Bool(Js.Arg(args, 0) is NodeObject other && other.Node.OuterHtml == Sn(self).OuterHtml));
+            Js.Bool(Js.Arg(args, 0) is NodeObject other && Sn(self).IsEqualNode(other.Node)));
         Js.Method(Engine, p, "isSameNode", 1, (self, args) => Js.Bool(ReferenceEquals(Js.Arg(args, 0), self)));
         Js.Method(Engine, p, "getRootNode", 0, (self, _) =>
         {

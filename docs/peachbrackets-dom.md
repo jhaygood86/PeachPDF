@@ -22,7 +22,7 @@ p.TextContent = "Hello, world";   // ChildList on P
 
 | Type | The standard's |
 |---|---|
-| `Node` | [Node](https://developer.mozilla.org/docs/Web/API/Node): `NodeType`, `NodeName`, `OwnerDocument`, `ParentNode`, `ParentElement`, `ChildNodes`, `FirstChild`, `LastChild`, `PreviousSibling`, `NextSibling`, `IsConnected`, `TextContent`, `AppendChild`, `InsertBefore`, `RemoveChild`, `ReplaceChild`, `Remove`, `CloneNode`, `Contains`, `GetRootNode`, `CompareDocumentPosition` |
+| `Node` | [Node](https://developer.mozilla.org/docs/Web/API/Node): `NodeType`, `NodeName`, `OwnerDocument`, `ParentNode`, `ParentElement`, `ChildNodes`, `FirstChild`, `LastChild`, `PreviousSibling`, `NextSibling`, `IsConnected`, `TextContent`, `AppendChild`, `InsertBefore`, `RemoveChild`, `ReplaceChild`, `Remove`, `CloneNode`, `Contains`, `GetRootNode`, `CompareDocumentPosition`, `IsEqualNode` |
 | `Document` | [Document](https://developer.mozilla.org/docs/Web/API/Document): `DocumentElement`, `Doctype`, `Head`, `Body`, `CompatMode`, the `Create…` factories, `ImportNode`, `AdoptNode`, `GetElementById`, `GetElementsByTagName` |
 | `Element`, `Attr` | [Element](https://developer.mozilla.org/docs/Web/API/Element): `NamespaceURI`, `Prefix`, `LocalName`, `TagName`, `Id`, `ClassName`, the attribute methods (`GetAttribute`, `SetAttribute`, `SetAttributeNS`, `RemoveAttribute`, `ToggleAttribute`…), `Children` and the element-only navigation, `AttachShadow`, `ShadowRoot`, `Content` (of a `template`), `GetElementsByTagName`, `GetElementsByClassName` |
 | `CharacterData`, `Text`, `CDataSection`, `Comment`, `ProcessingInstruction` | [CharacterData](https://developer.mozilla.org/docs/Web/API/CharacterData) and its subtypes: `Data`, `Length`, `AppendData`, `SubstringData`, `ReplaceData` |

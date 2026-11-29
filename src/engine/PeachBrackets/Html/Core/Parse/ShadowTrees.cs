@@ -34,30 +34,6 @@ namespace PeachBrackets.Html.Parse
             return false;
         }
 
-        /// <summary>
-        /// Moves what each <c>template</c> element holds into a holder of its own, as the DOM keeps template contents: a template has no children, and its
-        /// <c>content</c> is a fragment. Done for the tree a script host works on; the style and layout of a document never look inside a template.
-        /// </summary>
-        internal static void DetachTemplateContents(CssBox box)
-        {
-            PeachBrackets.Utilities.StackGuard.Ensure();
-
-            if (box.HtmlTag is { } tag && !box.IsWithinForeignContent && tag.Name.Equals("template", StringComparison.OrdinalIgnoreCase) && box.TemplateContent is null)
-            {
-                var content = new CssBox(null, null);
-                content.SetAllBoxes(box);
-                box.TemplateContent = content;
-                DetachTemplateContents(content);
-                return;
-            }
-
-            foreach (var child in box.Boxes.ToArray())
-                DetachTemplateContents(child);
-
-            if (box.ShadowRoot is { } shadow)
-                DetachTemplateContents(shadow.Root);
-        }
-
         /// <summary>Every shadow root in the tree, hosts before the hosts inside their trees, in document order.</summary>
         internal static List<ShadowRootInfo> Roots(CssBox root)
         {

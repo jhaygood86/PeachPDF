@@ -70,8 +70,8 @@ namespace PeachBrackets.Html.Parse
             {
                 foreach (var (name, value) in attributes)
                 {
-                    var (attributeNamespace, prefix, local) = box.IsWithinForeignContent ? AdjustForeignAttribute(name) : (null, null, name);
-                    element.AddAttribute(attributeNamespace, prefix, local, value);
+                    var (attributeNamespace, prefix, local) = box.IsWithinForeignContent ? AdjustForeignAttribute(name) : (null, null, PeachBrackets.Dom.Ascii.ToLower(name));
+                    element.AddAttributeQuietly(attributeNamespace, prefix, local, value);
                 }
             }
 
@@ -104,7 +104,7 @@ namespace PeachBrackets.Html.Parse
         {
             if (parent.LastChild is DomText { NodeType: NodeType.Text } last)
             {
-                last.AppendData(text);
+                last.AppendDataQuietly(text);
             }
             else
             {

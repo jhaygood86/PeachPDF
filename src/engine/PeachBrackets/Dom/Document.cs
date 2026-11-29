@@ -205,7 +205,7 @@ public sealed class Document : Node
             throw new DomException(DomException.InvalidCharacterError, "The tag name provided is not a valid name.");
         }
 
-        return NewElement(IsHtml ? Namespaces.Html : null, null, IsHtml ? localName.ToLowerInvariant() : localName);
+        return NewElement(IsHtml ? Namespaces.Html : null, null, IsHtml ? Ascii.ToLower(localName) : localName);
     }
 
     /// <summary>Makes an element in a namespace.</summary>
@@ -319,7 +319,7 @@ public sealed class Document : Node
     /// <param name="qualifiedName">the qualified name to match</param>
     /// <returns>the matching elements</returns>
     public IReadOnlyList<Element> GetElementsByTagName(string qualifiedName) =>
-        DocumentElement is { } root ? [.. new[] { root }.Concat(root.DescendantElements()).Where(e => qualifiedName == "*" || e.QualifiedName == qualifiedName || (IsHtml && e.IsHtmlElement && e.QualifiedName == qualifiedName.ToLowerInvariant()))] : [];
+        DocumentElement is { } root ? [.. new[] { root }.Concat(root.DescendantElements()).Where(e => qualifiedName == "*" || e.QualifiedName == qualifiedName || (IsHtml && e.IsHtmlElement && e.QualifiedName == Ascii.ToLower(qualifiedName)))] : [];
 
     internal void RaiseMutation(MutationRecord record)
     {

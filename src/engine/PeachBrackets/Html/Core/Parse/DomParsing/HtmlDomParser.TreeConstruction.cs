@@ -427,8 +427,8 @@ namespace PeachBrackets.Html.Parse
             {
                 foreach (var (name, value) in attributes)
                 {
-                    var (attributeNamespace, prefix, local) = ns == Namespaces.Html ? (null, null, name) : DomFromBoxes.AdjustForeignAttribute(name);
-                    element.AddAttribute(attributeNamespace, prefix, local, value);
+                    var (attributeNamespace, prefix, local) = ns == Namespaces.Html ? (null, null, PeachBrackets.Dom.Ascii.ToLower(name)) : DomFromBoxes.AdjustForeignAttribute(name);
+                    element.AddAttributeQuietly(attributeNamespace, prefix, local, value);
                 }
             }
 
@@ -567,7 +567,7 @@ namespace PeachBrackets.Html.Parse
             var previous = place.Before is null ? place.Parent.LastChild : place.Before.PreviousSibling;
             if (previous is DomText { NodeType: NodeType.Text } existing)
             {
-                existing.AppendData(text);
+                existing.AppendDataQuietly(text);
                 return;
             }
 
@@ -767,7 +767,7 @@ namespace PeachBrackets.Html.Parse
 
             foreach (var (name, value) in attributes)
             {
-                if (element.GetAttributeNode(name) is null) element.AddAttribute(null, null, name, value);
+                if (element.GetAttributeNode(name) is null) element.AddAttributeQuietly(null, null, element.IsHtmlElement ? PeachBrackets.Dom.Ascii.ToLower(name) : name, value);
             }
         }
 

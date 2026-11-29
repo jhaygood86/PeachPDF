@@ -221,6 +221,60 @@ public abstract partial class Node
         return oldChild;
     }
 
+    /// <summary>Whether <paramref name="other"/> is a node of the same kind with the same name, data, attributes and children, as the standard's <c>isEqualNode</c> compares them.</summary>
+    /// <param name="other">the node to compare with</param>
+    /// <returns>true when they are equal</returns>
+    public bool IsEqualNode(Node? other)
+    {
+        if (other is null || other.NodeType != NodeType)
+        {
+            return false;
+        }
+
+        switch (this)
+        {
+            case DocumentType type when other is DocumentType otherType:
+                if (type.Name != otherType.Name || type.PublicId != otherType.PublicId || type.SystemId != otherType.SystemId)
+                    return false;
+                break;
+            case Element element when other is Element otherElement:
+                if (element.NamespaceURI != otherElement.NamespaceURI || element.Prefix != otherElement.Prefix || element.LocalName != otherElement.LocalName
+                    || element.Attributes.Count != otherElement.Attributes.Count)
+                {
+                    return false;
+                }
+
+                foreach (var attribute in element.Attributes)
+                {
+                    if (otherElement.GetAttributeNS(attribute.NamespaceURI, attribute.LocalName) != attribute.Value)
+                        return false;
+                }
+
+                break;
+            case ProcessingInstruction instruction when other is ProcessingInstruction otherInstruction:
+                if (instruction.Target != otherInstruction.Target || instruction.Data != otherInstruction.Data)
+                    return false;
+                break;
+            case CharacterData data when other is CharacterData otherData:
+                if (data.Data != otherData.Data)
+                    return false;
+                break;
+        }
+
+        if (ChildNodes.Count != other.ChildNodes.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < ChildNodes.Count; i++)
+        {
+            if (!ChildNodes[i].IsEqualNode(other.ChildNodes[i]))
+                return false;
+        }
+
+        return true;
+    }
+
     /// <summary>Removes this node from its parent, if it has one.</summary>
     public void Remove() => ParentNode?.RemoveChild(this);
 

@@ -626,6 +626,7 @@ PeachBrackets.Dom.Namespaces : static class
   field const String Xmlns
 PeachBrackets.Dom.Node : abstract class
   method Boolean Contains(Node other)
+  method Boolean IsEqualNode(Node other)
   method Int32 CompareDocumentPosition(Node other)
   method Node AppendChild(Node node)
   method Node CloneNode(Boolean deep = False)
@@ -1341,6 +1342,7 @@ PeachBrackets.ScriptHosting.ScriptNetworkResponse : sealed class
   property Uri Url { get; init; }
 PeachBrackets.ScriptHosting.ScriptNode : sealed class
   method Boolean HasAttribute(String name)
+  method Boolean IsEqualNode(ScriptNode other)
   method Boolean Matches(String selector)
   method Boolean RemoveAttribute(String name)
   method IReadOnlyList<ScriptNode> QuerySelectorAll(String selector)

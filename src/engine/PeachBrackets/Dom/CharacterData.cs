@@ -20,12 +20,8 @@ public abstract class CharacterData : Node
         get => _data;
         set
         {
+            // Setting the same text is still a replacement of it: a live range that was in the text moves to where the replacement puts it.
             value ??= string.Empty;
-            if (value == _data)
-            {
-                return;
-            }
-
             var old = _data;
             _data = value;
             OwnerDocument?.RaiseMutation(new MutationRecord(MutationKind.CharacterData, this, [], [], OldValue: old));
@@ -41,6 +37,9 @@ public abstract class CharacterData : Node
         get => _data;
         set => Data = value ?? string.Empty;
     }
+
+    /// <summary>Appends text without saying so: what a parser does while it builds a tree nobody observes yet.</summary>
+    internal void AppendDataQuietly(string data) => _data += data;
 
     /// <summary>Appends <paramref name="data"/> to the text.</summary>
     /// <param name="data">the text to add</param>
