@@ -505,7 +505,19 @@ namespace PeachBrackets.Html
                 return GatherMatchedRulesLegacy(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode);
 
             var mask = _ancestorMaskSet ? _ancestorMask : ulong.MaxValue;
-            var indexed = GatherMatchedRulesIndexed(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode, mask);
+            // A box in a shadow tree is matched by that tree's rules, which is what :host means in them (the string-keyed gather sets the same state).
+            var savedShadow = ShadowStyleMatching.State;
+            if (node is CssBox { TreeScope: { } treeScope })
+                ShadowStyleMatching.State = new ShadowMatchState { RuleScope = treeScope };
+            List<IndexedRule> indexed;
+            try
+            {
+                indexed = GatherMatchedRulesIndexed(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode, mask);
+            }
+            finally
+            {
+                ShadowStyleMatching.State = savedShadow;
+            }
             if (!VerifyIndexedRuleSet) return indexed;
 
             var legacy = GatherMatchedRulesLegacy(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode);

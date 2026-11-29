@@ -124,6 +124,9 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
             // `.nose div:hover ::before` is `.nose div:hover *::before`: the universal subject matches every element, and matching a pseudo-element subject
             // makes the box. Checked in the order subject first, then ancestors, it left an empty generated box on every element the rule then rejected for
             // lacking a .nose above it (Acid2 got thirteen in its <head>). The ancestor filter turns the rule away before its subject is asked.
+            // Verify mode also runs the string-keyed gather, which asks the subject first and makes those boxes, so there is nothing to pin.
+            if (CssData.VerifyIndexedRuleSet) return;
+
             var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
                 "<style>.nose div:hover ::before { color: red } p::before { content: 'x' }</style><p id='p'>text</p><div id='d'>div</div><span id='s'>span</span>"));
 
