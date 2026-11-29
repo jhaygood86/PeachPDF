@@ -114,6 +114,13 @@ dotnet run -c Release --project harness/PeachDrawing.Benchmarks -- --filter "*Fi
 dotnet run -c Release --project harness/PeachDrawing.Benchmarks -- --filter "*Filter*"
 ```
 
+`src/harness/PeachBrackets.Benchmarks` measures style resolution: how long the cascade takes and how much it allocates, on generated documents of a few thousand to twenty thousand elements (one with many varied rules, one with a few kinds of element repeated, like a report). It loads each document through the public `HtmlDocument` API onto `PeachDrawing`'s bitmap context and times the engine's own `css.cascade` span, comparing the string-keyed rule index it replaced, the indexed rule set with its ancestor filter, and the matched-properties cache. `--quick` is a shorter, interleaved comparison for a machine that is not quiet (the least of nine runs, and a check that every variant lays out the same pages); the BenchmarkDotNet run is `--filter "*StyleResolution*"`. The same program times `querySelectorAll` against walking the box tree and asking the matcher about each element:
+
+```
+dotnet run -c Release --project harness/PeachBrackets.Benchmarks -- --quick
+dotnet run -c Release --project harness/PeachBrackets.Benchmarks -- --filter "*StyleResolution*"
+```
+
 For timing whole-document rendering, the [showcase harness](#the-showcase-harness) has a `--benchmark` mode that times and measures the allocations of each showcase's render as a PDF, and a `--raster-benchmark` mode that renders each showcase onto the CPU rasterizer instead, which is where the rasterizer's own kernels show up. `--benchmark-filter <slug,slug>` limits either mode to named showcases, and `--benchmark-json <file>` writes the results so a run on one build can be compared with a run on another.
 
 ## See also

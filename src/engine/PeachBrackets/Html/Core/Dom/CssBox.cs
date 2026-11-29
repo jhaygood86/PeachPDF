@@ -9432,6 +9432,23 @@ namespace PeachBrackets.Html.Dom
         // member (GetAttribute, the CustomProperties field).
         string? ICssDomNode.TagName => HtmlTag?.Name;
 
+        // The hashes are read from the tag's cached identifiers, so a box answers without hashing a string.
+        uint ICssDomNode.TagHash => HtmlTag?.Idents.TagHash ?? 0;
+
+        uint ICssDomNode.IdHash => HtmlTag?.Idents.IdHash ?? 0;
+
+        bool ICssDomNode.HasClassHash(uint hash) => HtmlTag?.Idents.HasClass(hash) ?? false;
+
+        uint[] ICssDomNode.ClassHashes => HtmlTag?.Idents.ClassHashes ?? [];
+
+        bool ICssDomNode.TryAddAttributeNameHashes(List<uint> hashes)
+        {
+            if (HtmlTag?.Attributes is { } attributes)
+                foreach (var name in attributes.Keys)
+                    hashes.Add(PeachBrackets.Html.Utils.IdentHash.Of(name));
+            return true;
+        }
+
         // Foreign content (SVG, MathML) is XML, not HTML: attribute *names* are case-sensitive there,
         // unlike HtmlTag.Attributes' backing dictionary, which is always built OrdinalIgnoreCase-keyed
         // (HtmlTag's constructor and SetAttribute) since it also serves ordinary HTML lookups. An inline

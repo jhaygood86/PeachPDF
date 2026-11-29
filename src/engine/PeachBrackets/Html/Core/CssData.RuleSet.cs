@@ -1,0 +1,628 @@
+using PeachBrackets.Css;
+using PeachBrackets.Html.Dom;
+using PeachBrackets.Html.Utils;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace PeachBrackets.Html
+{
+    // The indexed rule set: every style rule split into one RuleData per selector alternative, each filed under exactly one hashed bucket by the
+    // most selective thing its subject compound asks for, and each holding its selector as a flat chain read from the subject toward the
+    // ancestors. It is built by the same IndexRules walk as the string-keyed index (so @media, @layer, @container, @supports, nesting and
+    // @starting-style are decided in one place) and answers the same question through GatherMatchedRulesIndexed.
+    internal sealed partial class CssData
+    {
+        // The set being built is per thread, not per CssData: the shared default style sheet can be indexed by several threads at once, each building its
+        // own copy that it publishes when done (as the string-keyed dictionaries are), and a field shared between them corrupted one set under two writers.
+        [ThreadStatic] private static RuleSet? _indexingRuleSet;
+        private RuleSet? _ruleSet;
+
+        /// <summary>The indexed rule set, built with the string-keyed index.</summary>
+        internal RuleSet IndexedRuleSet
+        {
+            get
+            {
+                EnsureIndex();
+                return _ruleSet!;
+            }
+        }
+
+        /// <summary>
+        /// One compound selector of a rule, with the identifiers a node must carry for it to match at all. The identifiers are worked out only
+        /// from the compound's own simple selectors (never from inside <c>:not()</c>/<c>:is()</c>/<c>:has()</c>), so a node that lacks one
+        /// cannot match, whatever else is true of it.
+        /// </summary>
+        internal readonly struct SelectorStep
+        {
+            internal SelectorStep(ISelector compound, string? combinator, uint tagHash, uint idHash, uint[]? classHashes, bool endsWithPseudoElement)
+            {
+                Compound = compound;
+                Combinator = combinator;
+                TagHash = tagHash;
+                IdHash = idHash;
+                ClassHashes = classHashes;
+                EndsWithPseudoElement = endsWithPseudoElement;
+            }
+
+            internal ISelector Compound { get; }
+
+            /// <summary>The combinator that leads from the step before this one (nearer the subject) to this one; null on the subject.</summary>
+            internal string? Combinator { get; }
+
+            internal uint TagHash { get; }
+
+            internal uint IdHash { get; }
+
+            internal uint[]? ClassHashes { get; }
+
+            internal bool EndsWithPseudoElement { get; }
+
+            /// <summary>
+            /// <see cref="MayMatch(ICssDomNode)"/> for a box with a source element, from the identifiers its tag already holds, with no call through the interface.
+            /// </summary>
+            internal bool MayMatch(HtmlTag.TagIdents idents)
+            {
+                if (TagHash != 0 && idents.TagHash != TagHash) return false;
+                if (IdHash != 0 && idents.IdHash != IdHash) return false;
+                if (ClassHashes is { } classes)
+                {
+                    foreach (var hash in classes)
+                        if (!idents.HasClass(hash)) return false;
+                }
+
+                return true;
+            }
+
+            /// <summary>Whether <paramref name="node"/> carries every identifier the compound requires. False proves no match; true proves nothing.</summary>
+            internal bool MayMatch(ICssDomNode node)
+            {
+                if (TagHash != 0 && node.TagHash != TagHash) return false;
+                if (IdHash != 0 && node.IdHash != IdHash) return false;
+                if (ClassHashes is { } classes)
+                {
+                    foreach (var hash in classes)
+                        if (!node.HasClassHash(hash)) return false;
+                }
+
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// One selector alternative of a style rule, ready to match. A rule with a comma-separated list has one per alternative, all sharing
+        /// the rule's <see cref="IndexedRule"/>.
+        /// </summary>
+        internal sealed class RuleData
+        {
+            internal RuleData(int id, IndexedRule indexed, ISelector alternative, SelectorStep[] chain, bool unmatchable, ulong ancestorBloomMask, bool lonePseudoClassRule)
+            {
+                Id = id;
+                Indexed = indexed;
+                Alternative = alternative;
+                Chain = chain;
+                Unmatchable = unmatchable;
+                AncestorBloomMask = ancestorBloomMask;
+                LonePseudoClassRule = lonePseudoClassRule;
+            }
+
+            /// <summary>Position in the order the rule set was built; names this alternative for caches keyed on the rules that matched.</summary>
+            internal int Id { get; }
+
+            internal IndexedRule Indexed { get; }
+
+            /// <summary>The selector alternative this entry stands for.</summary>
+            internal ISelector Alternative { get; }
+
+            /// <summary>The steps from the subject (index 0) toward the ancestors and preceding siblings.</summary>
+            internal SelectorStep[] Chain { get; }
+
+            /// <summary>An entry whose chain holds a hole (a combinator with no selector), which no node can satisfy.</summary>
+            internal bool Unmatchable { get; }
+
+            /// <summary>
+            /// The <see cref="AncestorBloomFilter"/> bits every ancestor of a matching node must provide together: the tag, id and classes of the
+            /// steps reached through descendant and child combinators only.
+            /// </summary>
+            internal ulong AncestorBloomMask { get; }
+
+            /// <summary>Whether the whole rule (not just this alternative) is a lone <c>:hover</c>/<c>:active</c>, which Quirks Mode 4.1 treats specially.</summary>
+            internal bool LonePseudoClassRule { get; }
+
+            internal ISelector Subject => Alternative;
+
+            /// <summary>Whether this alternative matches <paramref name="node"/>. <paramref name="ancestorMask"/> is the filter of the node's ancestors, all ones when unknown.</summary>
+            internal bool Matches(ICssDomNode node, ulong ancestorMask)
+            {
+                if (Unmatchable) return false;
+                if ((ancestorMask & AncestorBloomMask) != AncestorBloomMask) return false;
+                if (LonePseudoClassRule) return DoesRuleSelectorMatch(Indexed.Rule.Selector, node);
+                return MatchesChain(Chain, node);
+            }
+        }
+
+        /// <summary>One selector alternative of a <c>querySelector</c> argument, compiled to a chain (see <see cref="ElementQuery"/>).</summary>
+        internal sealed class CompiledSelector(SelectorStep[] chain)
+        {
+            internal SelectorStep[] Chain { get; } = chain;
+        }
+
+        // The element a selector's :scope stands for while a query runs (Selectors 4 §6.1: the element the query was made on); null everywhere else, where
+        // :scope is the document's root element, which is what a style sheet's :scope means.
+        [ThreadStatic] private static ICssDomNode? _scopeElement;
+
+        /// <summary>Makes <paramref name="scope"/> what <c>:scope</c> means to selectors matched on this thread, until the returned value is disposed.</summary>
+        internal static ScopeBinding BindScope(ICssDomNode scope) => new(scope);
+
+        /// <summary>Holds a <c>:scope</c> binding (see <see cref="BindScope"/>).</summary>
+        internal readonly ref struct ScopeBinding
+        {
+            private readonly ICssDomNode? _saved;
+
+            internal ScopeBinding(ICssDomNode scope)
+            {
+                _saved = _scopeElement;
+                _scopeElement = scope;
+            }
+
+            public void Dispose() => _scopeElement = _saved;
+        }
+
+        /// <summary>
+        /// Compiles the alternatives of a selector list for matching elements of a document, as <c>querySelectorAll</c> does. An alternative that
+        /// ends in a pseudo-element is left out: such a selector matches no element (it would only describe a box that is generated), and
+        /// matching one must not make the box.
+        /// </summary>
+        internal static CompiledSelector[] CompileForQuery(ISelector selector)
+        {
+            var alternatives = new List<CompiledSelector>();
+            foreach (var alternative in selector is ListSelector list ? list : [selector])
+            {
+                var (chain, unmatchable) = RuleSet.CompileAlternative(alternative, forElementsOnly: true);
+                if (unmatchable || chain.Any(step => step.EndsWithPseudoElement)) continue;
+                alternatives.Add(new CompiledSelector(chain));
+            }
+
+            return [.. alternatives];
+        }
+
+        /// <summary>The right-to-left match of a flat chain, with the same meaning as <see cref="DoesSelectorMatch(ComplexSelector, ICssDomNode?)"/>.</summary>
+        /// <param name="chain">The steps from the subject toward the ancestors.</param>
+        /// <param name="node">The element to match.</param>
+        /// <param name="subjectPrefiltered">Whether the caller has already checked the subject's identifiers (<see cref="SelectorStep.MayMatch(HtmlTag.TagIdents)"/>).</param>
+        internal static bool MatchesChain(SelectorStep[] chain, ICssDomNode node, bool subjectPrefiltered = false)
+        {
+            if (chain.Length == 0) return true;
+
+            ICssDomNode? currentRef = node;
+
+            ref readonly var subject = ref chain[0];
+            if ((!subjectPrefiltered && !subject.MayMatch(node)) || !DoesSelectorMatch(subject.Compound, node)) return false;
+
+            // See the same step of the tree matcher: once a pseudo-element box has matched, the owner it stands for is the reference node.
+            if (currentRef is CssBox { IsPseudoElement: true } pseudoRef && subject.EndsWithPseudoElement)
+                currentRef = pseudoRef.ParentBox;
+
+            for (var i = 1; i < chain.Length; i++)
+            {
+                ref readonly var step = ref chain[i];
+                if (currentRef is null) return false;
+
+                switch (step.Combinator)
+                {
+                    case ">":
+                        currentRef = currentRef.Parent;
+                        if (currentRef is null || !step.MayMatch(currentRef) || !DoesSelectorMatch(step.Compound, currentRef)) return false;
+                        break;
+
+                    case " " or null:
+                        currentRef = currentRef.Parent;
+                        while (currentRef is not null && !(step.MayMatch(currentRef) && DoesSelectorMatch(step.Compound, currentRef)))
+                            currentRef = currentRef.Parent;
+                        if (currentRef is null) return false;
+                        break;
+
+                    case "+":
+                    {
+                        var parent = currentRef.Parent;
+                        if (parent is null) return false;
+
+                        var previous = PrecedingElementSibling(parent.Children, currentRef);
+                        if (previous is null) return false;
+                        currentRef = previous;
+                        if (!step.MayMatch(currentRef) || !DoesSelectorMatch(step.Compound, currentRef)) return false;
+                        break;
+                    }
+
+                    case "~":
+                    {
+                        var parent = currentRef.Parent;
+                        if (parent is null) return false;
+
+                        IReadOnlyList<ICssDomNode> children = parent.Children;
+                        int at;
+                        if (SiblingIndex.For(children, currentRef.NameComparison) is { } index
+                            && index.IndexOf(currentRef) is var indexedAt and >= 0)
+                        {
+                            children = index.Elements;
+                            at = indexedAt;
+                        }
+                        else
+                        {
+                            at = ChildIndexOf(children, currentRef);
+                        }
+
+                        if (at <= 0) return false;
+
+                        ICssDomNode? match = null;
+                        for (var j = at - 1; j >= 0; j--)
+                        {
+                            var sibling = children[j];
+                            if (sibling.TagName is null) continue;
+                            if (!step.MayMatch(sibling) || !DoesSelectorMatch(step.Compound, sibling)) continue;
+                            match = sibling;
+                            break;
+                        }
+
+                        if (match is null) return false;
+                        currentRef = match;
+                        break;
+                    }
+
+                    default:
+                        return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// The style rules of a document split by what their subject compound asks for: <see cref="IdRules"/>, then <see cref="ClassRules"/>, then
+        /// <see cref="TagRules"/>, then <see cref="AttributeRules"/>, and <see cref="UniversalRules"/> for whatever has none of them. An entry sits in
+        /// exactly one bucket.
+        /// </summary>
+        internal sealed class RuleSet
+        {
+            private int _nextId;
+
+            internal Dictionary<uint, List<RuleData>> IdRules { get; } = [];
+            internal Dictionary<uint, List<RuleData>> ClassRules { get; } = [];
+            internal Dictionary<uint, List<RuleData>> TagRules { get; } = [];
+            internal Dictionary<uint, List<RuleData>> AttributeRules { get; } = [];
+            internal List<RuleData> UniversalRules { get; } = [];
+
+            /// <summary>The number of <see cref="RuleData"/> entries.</summary>
+            internal int Count => _nextId;
+
+            /// <summary>Splits a rule into its selector alternatives and files each.</summary>
+            internal void Add(IndexedRule indexed)
+            {
+                var selector = indexed.Rule.Selector;
+                var lone = selector is PseudoClassSelector;
+
+                if (selector is ListSelector list)
+                {
+                    foreach (var alternative in list)
+                        AddAlternative(indexed, alternative, lonePseudoClassRule: false);
+                }
+                else
+                {
+                    AddAlternative(indexed, selector, lone);
+                }
+            }
+
+            private void AddAlternative(IndexedRule indexed, ISelector alternative, bool lonePseudoClassRule)
+            {
+                var (chain, unmatchable) = Compile(alternative);
+                var data = new RuleData(_nextId++, indexed, alternative, chain, unmatchable, AncestorMaskOf(chain), lonePseudoClassRule);
+
+                var keys = new List<(SelectorBucketKind Kind, string Key)>(1);
+                CollectIndexKeys(alternative, keys);
+
+                // One bucket: a nested list (the one case with several keys) falls back to the universal bucket, which can only over-gather.
+                if (keys.Count == 1)
+                {
+                    var (kind, key) = keys[0];
+                    switch (kind)
+                    {
+                        case SelectorBucketKind.Id: File(IdRules, IdentHash.Of(key), data); return;
+                        case SelectorBucketKind.Class: File(ClassRules, IdentHash.Of(key), data); return;
+                        case SelectorBucketKind.Tag: File(TagRules, IdentHash.Of(key), data); return;
+                    }
+
+                    if (AttributeNameOfSubject(alternative) is { } attribute)
+                    {
+                        File(AttributeRules, IdentHash.Of(attribute), data);
+                        return;
+                    }
+                }
+
+                UniversalRules.Add(data);
+            }
+
+            private static void File(Dictionary<uint, List<RuleData>> bucket, uint hash, RuleData data)
+            {
+                if (!bucket.TryGetValue(hash, out var list))
+                    bucket[hash] = list = [];
+                list.Add(data);
+            }
+
+            /// <summary>The attribute name an attribute selector in the subject compound asks about, when the subject has no pseudo-element.</summary>
+            private static string? AttributeNameOfSubject(ISelector alternative)
+            {
+                var subject = alternative is ComplexSelector complex ? complex.Subject : alternative;
+                switch (subject)
+                {
+                    case AttrSelectorBase attr:
+                        return attr.Attribute;
+
+                    case CompoundSelector compound:
+                        string? found = null;
+                        for (var i = 0; i < compound.Length; i++)
+                        {
+                            var member = compound[i];
+                            if (member is PseudoElementSelector or FirstChildSelector) return null;
+                            if (found is null && member is AttrSelectorBase attribute && !string.IsNullOrEmpty(attribute.Attribute)) found = attribute.Attribute;
+                        }
+
+                        return found;
+
+                    default:
+                        return null;
+                }
+            }
+
+            internal static (SelectorStep[] Chain, bool Unmatchable) CompileAlternative(ISelector alternative, bool forElementsOnly) => Compile(alternative, forElementsOnly);
+
+            private static (SelectorStep[] Chain, bool Unmatchable) Compile(ISelector alternative, bool forElementsOnly = false)
+            {
+                if (alternative is ComplexSelector complex)
+                {
+                    var length = complex.Length;
+                    var chain = new SelectorStep[length];
+                    for (var i = 0; i < length; i++)
+                    {
+                        // Entry j holds the combinator between entry j and entry j+1; the step at chain index k = length-1-j is reached from k-1 through it.
+                        var entry = complex[length - 1 - i];
+                        if (entry.Selector is null) return ([], true);
+                        chain[i] = StepOf(entry.Selector, i == 0 ? null : entry.Delimiter, forElementsOnly);
+                    }
+
+                    return (chain, false);
+                }
+
+                return ([StepOf(alternative, null, forElementsOnly)], false);
+            }
+
+            /// <param name="compound">The compound selector of this step.</param>
+            /// <param name="combinator">The combinator that leads to this step from the one nearer the subject; null for the subject.</param>
+            /// <param name="forElementsOnly">
+            /// Whether the nodes the chain will be asked about are all real elements (a query), never a box generated for a pseudo-element, whose own tag is
+            /// null and which a compound with <c>:first-child</c> is matched against through its owner. Then the tag, id and class of such a compound are
+            /// necessary conditions like any other's.
+            /// </param>
+            private static SelectorStep StepOf(ISelector compound, string? combinator, bool forElementsOnly)
+            {
+                uint tag = 0, id = 0;
+                List<uint>? classes = null;
+                var skip = false;
+
+                void Take(ISelector member)
+                {
+                    switch (member)
+                    {
+                        case PseudoElementSelector:
+                        case FirstChildSelector when !forElementsOnly:
+                            // These match through the owning box, whose own names are not the ones the compound's other members read.
+                            skip = true;
+                            break;
+                        case TypeSelector type when tag == 0: tag = IdentHash.Of(type.Name); break;
+                        case IdSelector idSelector when id == 0: id = IdentHash.Of(idSelector.Id); break;
+                        case ClassSelector classSelector: (classes ??= []).Add(IdentHash.Of(classSelector.Class)); break;
+                    }
+                }
+
+                if (compound is CompoundSelector compoundSelector)
+                {
+                    for (var i = 0; i < compoundSelector.Length; i++)
+                        Take(compoundSelector[i]);
+                }
+                else
+                {
+                    Take(compound);
+                }
+
+                var ends = EndsWithPseudoElement(compound);
+                return skip
+                    ? new SelectorStep(compound, combinator, 0, 0, null, ends)
+                    : new SelectorStep(compound, combinator, tag, id, classes?.ToArray(), ends);
+            }
+
+            internal static ulong AncestorMaskOf(SelectorStep[] chain)
+            {
+                ulong mask = 0;
+                for (var i = 1; i < chain.Length; i++)
+                {
+                    // Only a descendant or child combinator leads to an ancestor of the node; after any other, stop.
+                    if (chain[i].Combinator is not (">" or " " or null)) break;
+
+                    ref readonly var step = ref chain[i];
+                    mask |= AncestorBloomFilter.BitsOf(IdentHash.Salted(step.TagHash, IdentHash.TagSalt));
+                    mask |= AncestorBloomFilter.BitsOf(IdentHash.Salted(step.IdHash, IdentHash.IdSalt));
+                    if (step.ClassHashes is { } classes)
+                        foreach (var hash in classes)
+                            mask |= AncestorBloomFilter.BitsOf(IdentHash.Salted(hash, IdentHash.ClassSalt));
+                }
+
+                return mask;
+            }
+        }
+
+        /// <summary>Whether the cascade finds rules through the indexed rule set (true) or the string-keyed index it replaced (false, kept as the oracle).</summary>
+        internal static bool UseIndexedRuleSet { get; set; } = true;
+
+        /// <summary>
+        /// Runs both gathers for every box and throws when they find different rules. A hook for the test suite and for checking a corpus
+        /// (set the environment variable <c>PEACHBRACKETS_VERIFY_RULESET</c> to <c>1</c>); too slow, and double-matching, for anything else.
+        /// </summary>
+        internal static bool VerifyIndexedRuleSet { get; set; } = Environment.GetEnvironmentVariable("PEACHBRACKETS_VERIFY_RULESET") == "1";
+
+        // The ancestor filter of the box the cascade is gathering rules for, which the gather reads without every caller between having to carry it.
+        [ThreadStatic] private static ulong _ancestorMask;
+        [ThreadStatic] private static bool _ancestorMaskSet;
+
+        /// <summary>
+        /// Makes <paramref name="mask"/> (the <see cref="AncestorBloomFilter.MaskForMatching"/> of the path above the box being styled) available to
+        /// the rule gather, until the returned scope is disposed.
+        /// </summary>
+        internal static AncestorMaskScope BeginAncestorMask(ulong mask) => new(mask);
+
+        /// <summary>Makes an ancestor mask visible to the rule gather until disposed, then puts back the one that was.</summary>
+        internal readonly ref struct AncestorMaskScope
+        {
+            private readonly ulong _savedMask;
+            private readonly bool _savedSet;
+
+            internal AncestorMaskScope(ulong mask)
+            {
+                _savedMask = _ancestorMask;
+                _savedSet = _ancestorMaskSet;
+                _ancestorMask = mask;
+                _ancestorMaskSet = true;
+            }
+
+            public void Dispose()
+            {
+                _ancestorMask = _savedMask;
+                _ancestorMaskSet = _savedSet;
+            }
+        }
+
+        private List<IndexedRule> GatherMatchedRules(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes = null, string pseudoName = PseudoElementNames.FirstLine, int statefulMode = 0)
+        {
+            if (!UseIndexedRuleSet)
+                return GatherMatchedRulesLegacy(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode);
+
+            var mask = _ancestorMaskSet ? _ancestorMask : ulong.MaxValue;
+            // A box in a shadow tree is matched by that tree's rules, which is what :host means in them (the string-keyed gather sets the same state).
+            var savedShadow = ShadowStyleMatching.State;
+            if (node is CssBox { TreeScope: { } treeScope })
+                ShadowStyleMatching.State = new ShadowMatchState { RuleScope = treeScope };
+            List<IndexedRule> indexed;
+            try
+            {
+                indexed = GatherMatchedRulesIndexed(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode, mask);
+            }
+            finally
+            {
+                ShadowStyleMatching.State = savedShadow;
+            }
+            if (!VerifyIndexedRuleSet) return indexed;
+
+            var legacy = GatherMatchedRulesLegacy(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode);
+            var expected = new HashSet<int>(legacy.Select(r => r.DocumentOrder));
+            var actual = new HashSet<int>(indexed.Select(r => r.DocumentOrder));
+            if (!expected.SetEquals(actual))
+                throw new InvalidOperationException($"The indexed rule set and the string-keyed index disagree on <{node.TagName} id='{node.GetAttribute("id")}' class='{node.GetAttribute("class")}'>: legacy [{string.Join(",", expected.Order())}] vs indexed [{string.Join(",", actual.Order())}] (ancestor mask {mask:x16}).");
+            return indexed;
+        }
+
+        [ThreadStatic] private static List<uint>? _attributeHashScratch;
+
+        /// <summary>
+        /// <see cref="GatherMatchedRules"/> through the indexed rule set: the same rules (as a set), found through hashed buckets and matched
+        /// through flat chains. <paramref name="ancestorMask"/> is the <see cref="AncestorBloomFilter.Mask"/> of the node's ancestors, or all ones
+        /// when not known.
+        /// </summary>
+        internal List<IndexedRule> GatherMatchedRulesIndexed(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes = null, string pseudoName = PseudoElementNames.FirstLine, int statefulMode = 0, ulong ancestorMask = ulong.MaxValue)
+        {
+            var ruleSet = IndexedRuleSet;
+            HashSet<IStyleRule>? seen = null;
+            var matched = new List<IndexedRule>();
+
+            void Collect(List<RuleData> bucket)
+            {
+                foreach (var data in bucket)
+                {
+                    var indexed = data.Indexed;
+                    if (!PassesCandidateFilters(indexed, media, node, userAgentOnly, containerSizes, statefulMode)) continue;
+
+                    var isMatch = firstLineOnly
+                        ? MatchesAsPseudoSubject(indexed.Rule.Selector, (CssBox)node, pseudoName)
+                        : data.Matches(node, ancestorMask);
+                    if (!isMatch) continue;
+
+                    if (seen is null)
+                    {
+                        var duplicate = false;
+                        foreach (var earlier in matched)
+                        {
+                            if (ReferenceEquals(earlier.Rule, indexed.Rule))
+                            {
+                                duplicate = true;
+                                break;
+                            }
+                        }
+
+                        if (duplicate) continue;
+
+                        if (matched.Count >= 16)
+                        {
+                            seen = new HashSet<IStyleRule>(matched.Count * 2);
+                            foreach (var earlier in matched) seen.Add(earlier.Rule);
+                            seen.Add(indexed.Rule);
+                        }
+                    }
+                    else if (!seen.Add(indexed.Rule))
+                    {
+                        continue;
+                    }
+
+                    matched.Add(indexed);
+                }
+            }
+
+            Collect(ruleSet.UniversalRules);
+
+            if (node.TagName is not null)
+            {
+                if (ruleSet.TagRules.TryGetValue(node.TagHash, out var tagRules)) Collect(tagRules);
+
+                foreach (var classHash in node.ClassHashes)
+                    if (ruleSet.ClassRules.TryGetValue(classHash, out var classRules)) Collect(classRules);
+
+                var idHash = node.IdHash;
+                if (idHash != 0 && ruleSet.IdRules.TryGetValue(idHash, out var idRules)) Collect(idRules);
+
+                if (ruleSet.AttributeRules.Count > 0)
+                {
+                    var names = _attributeHashScratch;
+                    _attributeHashScratch = null;
+                    names ??= [];
+                    names.Clear();
+                    try
+                    {
+                        if (node.TryAddAttributeNameHashes(names))
+                        {
+                            foreach (var nameHash in names)
+                                if (ruleSet.AttributeRules.TryGetValue(nameHash, out var attributeRules)) Collect(attributeRules);
+                        }
+                        else
+                        {
+                            // A node that cannot list its attributes might have any of them.
+                            foreach (var attributeRules in ruleSet.AttributeRules.Values) Collect(attributeRules);
+                        }
+                    }
+                    finally
+                    {
+                        names.Clear();
+                        _attributeHashScratch = names;
+                    }
+                }
+            }
+
+            return matched;
+        }
+    }
+}

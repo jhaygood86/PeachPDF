@@ -10,6 +10,7 @@
 // - Sun Tsu,
 // "The Art of War"
 
+using PeachBrackets.Html.Utils;
 using System;
 using System.Collections.Generic;
 
@@ -62,6 +63,45 @@ namespace PeachBrackets.Html
         /// deliberately exposes elements only, leaving its text nodes invisible to a generic walk.
         /// </remarks>
         bool IsEmpty { get; }
+
+        /// <summary>
+        /// The <see cref="IdentHash"/> of <see cref="TagName"/> (0 for a non-element). A prefilter only: equal hashes prove nothing, differing ones prove the names differ.
+        /// The defaults compute it from the other members; a node that holds its names overrides them to answer without hashing.
+        /// </summary>
+        uint TagHash => IdentHash.Of(TagName);
+
+        /// <summary>The <see cref="IdentHash"/> of the <c>id</c> attribute, 0 when there is none. A prefilter, see <see cref="TagHash"/>.</summary>
+        uint IdHash => IdentHash.Of(GetAttribute("id"));
+
+        /// <summary>The <see cref="IdentHash"/> of each token of the <c>class</c> attribute, in order (possibly repeated). A prefilter, see <see cref="TagHash"/>.</summary>
+        uint[] ClassHashes
+        {
+            get
+            {
+                var classes = GetAttribute("class");
+                if (string.IsNullOrEmpty(classes)) return [];
+                var hashes = new List<uint>();
+                foreach (var token in new SpaceSeparatedTokens(classes))
+                    hashes.Add(IdentHash.Of(token));
+                return [.. hashes];
+            }
+        }
+
+        /// <summary>Whether a token of the <c>class</c> attribute has the <see cref="IdentHash"/> <paramref name="hash"/>. A prefilter, see <see cref="TagHash"/>.</summary>
+        bool HasClassHash(uint hash)
+        {
+            var classes = GetAttribute("class");
+            if (string.IsNullOrEmpty(classes)) return false;
+            foreach (var token in new SpaceSeparatedTokens(classes))
+                if (IdentHash.Of(token) == hash) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Adds the <see cref="IdentHash"/> of every attribute name the node has to <paramref name="hashes"/> and returns true, or returns false (adding nothing)
+        /// when the node cannot list them, in which case a caller must treat every attribute as possibly present.
+        /// </summary>
+        bool TryAddAttributeNameHashes(List<uint> hashes) => false;
 
         /// <summary>The node's CSS custom properties (<c>--x</c>), inherited+overlaid by the cascade; read by <c>var()</c> resolution.</summary>
         Dictionary<string, string>? CustomProperties { get; set; }
