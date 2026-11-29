@@ -1835,6 +1835,30 @@ namespace PeachBrackets.Html.Dom
         /// </summary>
         internal CssProperty<DisplayMode> ComputedDisplay => _rare?.CascadedDisplay ?? Display;
 
+        /// <summary>The <c>position</c> the cascade computed; <see cref="CssBox.Position"/> is what box generation made of it (see <see cref="ComputedDisplay"/>).</summary>
+        internal CssProperty<PositionMode> ComputedPosition => _rare?.CascadedPosition ?? Position;
+
+        /// <summary>The <c>float</c> the cascade computed; <see cref="CssBox.Float"/> is what box generation made of it (see <see cref="ComputedDisplay"/>).</summary>
+        internal CssProperty<Floating> ComputedFloat => _rare?.CascadedFloat ?? Float;
+
+        /// <summary>Changes the position of this box for box generation, and keeps the cascaded one (see <see cref="ComputedPosition"/>) as it was.</summary>
+        /// <param name="position">what the box generation needs this box to be</param>
+        internal void SetGeneratedPosition(CssProperty<PositionMode> position)
+        {
+            _rare ??= new BoxRareState();
+            _rare.CascadedPosition ??= Position;
+            Position = position;
+        }
+
+        /// <summary>Changes the float of this box for box generation, and keeps the cascaded one (see <see cref="ComputedFloat"/>) as it was.</summary>
+        /// <param name="floating">what the box generation needs this box to be</param>
+        internal void SetGeneratedFloat(CssProperty<Floating> floating)
+        {
+            _rare ??= new BoxRareState();
+            _rare.CascadedFloat ??= Float;
+            Float = floating;
+        }
+
         /// <summary>Changes the display of this box for box generation, and keeps the cascaded one (see <see cref="ComputedDisplay"/>) as it was.</summary>
         /// <param name="display">what the box generation needs this box to be</param>
         internal void SetGeneratedDisplay(CssProperty<DisplayMode> display)

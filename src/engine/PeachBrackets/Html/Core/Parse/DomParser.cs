@@ -530,7 +530,7 @@ namespace PeachBrackets.Html.Parse
                     }
 
                     if (child.Float.Value != Floating.None)
-                        child.Float = CssProperty<Floating>.FromValue(Keywords.None, Floating.None);
+                        child.SetGeneratedFloat(CssProperty<Floating>.FromValue(Keywords.None, Floating.None));
                 }
 
                 ResetFloatsInFormulas(child, inFormula, inBoxLayout);
@@ -2314,7 +2314,7 @@ namespace PeachBrackets.Html.Parse
             {
                 if (!DomUtils.AppliesLayoutOrPaintContainment(ancestor)) continue;
 
-                box.Position = CssProperty<PositionMode>.FromValue(Keywords.Absolute, PositionMode.Absolute);
+                box.SetGeneratedPosition(CssProperty<PositionMode>.FromValue(Keywords.Absolute, PositionMode.Absolute));
                 box.FixedInContainment = true;
                 return;
             }
@@ -5261,7 +5261,7 @@ namespace PeachBrackets.Html.Parse
                 blockBox.Height = box.Height;
                 blockBox.TextAlignAll = box.TextAlignAll;
 
-                box.Position = CssProperty<PositionMode>.FromValue(Keywords.Static, PositionMode.Static);
+                box.SetGeneratedPosition(CssProperty<PositionMode>.FromValue(Keywords.Static, PositionMode.Static));
 
                 // An absolutely positioned box is blockified (CSS 2.1 section 9.7): the element is not a piece of a line, so its own vertical-align
                 // (Tailwind's preflight gives every image `vertical-align: middle`) must not lift it off the top of the wrapper that stands for it.

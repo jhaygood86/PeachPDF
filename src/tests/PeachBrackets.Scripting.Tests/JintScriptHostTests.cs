@@ -236,6 +236,19 @@ public class JintScriptHostTests
     }
 
     [Fact]
+    public async Task ComputedPositionAndFloat_AreTheCascadedValues_NotWhatBoxGenerationMadeOfThem()
+    {
+        // An absolutely positioned image stands inside a wrapper that is the positioned box, and a fixed box inside a contain: paint ancestor is placed as an absolute one.
+        var (reporter, _, document) = await RunAsync(@"<img id=i style='position:absolute' width=4 height=4 src='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%224%22 height=%224%22/%3E'><div style='contain:paint'><div id=f style='position:fixed'>x</div></div><div id=out></div><script>
+            var p = function (id) { return getComputedStyle(document.getElementById(id)).position; };
+            document.getElementById('out').setAttribute('data-r', p('i') + '|' + p('f'));
+        </script>");
+
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+        Assert.Equal("absolute|fixed", document.GetAttribute(document.GetElement("out")!, "data-r"));
+    }
+
+    [Fact]
     public async Task InnerHtml_OfATablePart_ParsesItsCellsAndRows()
     {
         var (reporter, _, document) = await RunAsync(@"<table><tbody id=b></tbody></table><table><tr id=r></tr></table><script>
