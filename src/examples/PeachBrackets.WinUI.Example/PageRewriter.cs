@@ -21,13 +21,14 @@ internal static class PageRewriter
     /// <param name="html">the page as it was fetched</param>
     /// <param name="baseHref">the address the page was fetched from</param>
     /// <param name="rootClasses">the classes to add to <c>&lt;html&gt;</c>; empty ones are ignored and repeats are added once</param>
-    public static string Rewrite(string html, string baseHref, string[] rootClasses)
+    /// <param name="scripting">whether the control will run the page's scripts: the page is then parsed as a browser with scripting turned on parses it, so the content of <c>&lt;noscript&gt;</c> stays text</param>
+    public static string Rewrite(string html, string baseHref, string[] rootClasses, bool scripting = false)
     {
         ArgumentNullException.ThrowIfNull(html);
         ArgumentException.ThrowIfNullOrEmpty(baseHref);
         ArgumentNullException.ThrowIfNull(rootClasses);
 
-        var parser = new HtmlParser(new HtmlParserOptions { IsScripting = false });
+        var parser = new HtmlParser(new HtmlParserOptions { IsScripting = scripting });
         using var document = parser.ParseDocument(html);
 
         if (document.DocumentElement is { } root)

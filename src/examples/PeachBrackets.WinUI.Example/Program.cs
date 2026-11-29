@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Microsoft.UI.Xaml;
 using PeachBrackets.WinUI;
 
@@ -73,6 +73,15 @@ public sealed class ExampleApp : Application, Microsoft.UI.Xaml.Markup.IXamlMeta
             _window = new Window { Title = "PeachBrackets.WinUI smoke" };
             _window.Activate();
             Smoke.RunAll(_window, _args[smokeAll + 1], this);
+            return;
+        }
+
+        var web = Array.IndexOf(_args, "--web");
+        if (web >= 0 && web + 2 < _args.Length)
+        {
+            _window = new Window { Title = "PeachBrackets.WinUI web" };
+            _window.Activate();
+            Smoke.RunWeb(_window, _args[web + 1], _args[web + 2], Array.IndexOf(_args, "--scripting") >= 0, this);
             return;
         }
 
