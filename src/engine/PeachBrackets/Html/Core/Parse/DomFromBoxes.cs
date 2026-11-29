@@ -1,6 +1,5 @@
 using PeachBrackets.Dom;
 using PeachBrackets.Html.Dom;
-using PeachBrackets.ScriptHosting;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -52,21 +51,6 @@ namespace PeachBrackets.Html.Parse
                 if (child.HtmlTag is { } tag)
                 {
                     parent.AppendChild(ElementOf(document, child, tag, parentNamespace));
-                }
-                else if (SpecialNode.Of(child) is { } special)
-                {
-                    switch (special.Kind)
-                    {
-                        case ScriptNodeKind.Comment:
-                            parent.AppendChild(document.CreateComment(special.Data));
-                            break;
-                        case ScriptNodeKind.ProcessingInstruction:
-                            parent.AppendChild(document.CreateProcessingInstruction(special.Name, special.Data));
-                            break;
-                        case ScriptNodeKind.DocumentType:
-                            parent.AppendChild(document.CreateDocumentType(special.Name, special.PublicId, special.SystemId));
-                            break;
-                    }
                 }
                 else if (child.Text is { } text)
                 {

@@ -1,6 +1,8 @@
-﻿using PeachBrackets.Html;
+﻿using PeachBrackets.Dom;
+using PeachBrackets.Html;
 using PeachBrackets.Html.Dom;
 using PeachBrackets.Html.Handlers;
+using PeachBrackets.Html.Parse;
 using PeachBrackets.Html.Utils;
 using PeachPDF;
 using System;
@@ -26,31 +28,24 @@ public readonly record struct ScriptBox(double X, double Y, double Width, double
 public sealed class ScriptDocument
 {
     private readonly HtmlContainerInt _container;
-    private readonly Dictionary<CssBox, ScriptNode> _nodes = new(ReferenceEqualityComparer.Instance as IEqualityComparer<CssBox>);
+    private readonly int _baseVersion;
 
-    internal ScriptDocument(HtmlContainerInt container, CssBox root, DocumentMode mode, bool html = true, bool declareDoctype = true, string? contentType = null)
+    internal ScriptDocument(HtmlContainerInt container, Document dom, DocumentMode? mode = null, string? contentType = null)
     {
         _container = container;
-        RootBox = root;
-        Mode = mode;
-        IsHtml = html;
-        ContentType = contentType ?? (html ? "text/html" : "application/xml");
-        Root = Wrap(root);
+        Dom = dom;
+        if (mode is { } given)
+            dom.Mode = given;
 
-        // The document type the page declared is a node of the document, from which the mode is written back.
-        if (declareDoctype && mode != DocumentMode.Quirks)
-        {
-            var info = mode == DocumentMode.NoQuirks
-                ? new SpecialNode(ScriptNodeKind.DocumentType, "html", string.Empty)
-                : new SpecialNode(ScriptNodeKind.DocumentType, "html", string.Empty, "-//W3C//DTD XHTML 1.0 Transitional//EN", "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd");
-            var doctype = SpecialNode.Create(info);
-            doctype.ParentBox = root;
-            if (root.Boxes.FirstOrDefault(b => !ReferenceEquals(b, doctype)) is { } first)
-                doctype.SetBeforeBox(first);
-        }
+        IsHtml = dom.IsHtml;
+        ContentType = contentType ?? dom.ContentType;
+        _baseVersion = dom.Version;
+        Root = Wrap(dom);
+        dom.Mutated += OnDomMutated;
     }
 
-    internal CssBox RootBox { get; }
+    /// <summary>The DOM the scripts change: the document as it is now.</summary>
+    internal Document Dom { get; }
 
     /// <summary>
     /// Tells the document where a script asked the page to be scrolled to (<c>window.scrollTo</c>, <c>scrollBy</c>). A script runs before the document is laid out, so there is nothing yet to scroll:
@@ -63,6 +58,8 @@ public sealed class ScriptDocument
     /// <summary>Whether the document is an HTML document: element names are matched without regard to case and made in lower case.</summary>
     public bool IsHtml { get; }
 
+    internal DocumentMode Mode => Dom.Mode;
+
     /// <summary>The document's MIME type: <c>text/html</c> for an HTML document, <c>application/xml</c> for one made empty.</summary>
     public string ContentType { get; }
 
@@ -71,8 +68,14 @@ public sealed class ScriptDocument
     /// <param name="withDocumentType">whether it starts with an HTML document type</param>
     /// <param name="contentType">its MIME type, or null for the default of its kind</param>
     /// <returns>the document</returns>
-    public ScriptDocument CreateDocument(bool html, bool withDocumentType, string? contentType = null) =>
-        new(_container, new CssBox(null, null), withDocumentType ? DocumentMode.NoQuirks : DocumentMode.Quirks, html, withDocumentType, contentType) { Probe = Probe };
+    public ScriptDocument CreateDocument(bool html, bool withDocumentType, string? contentType = null)
+    {
+        var dom = new Document(html) { Mode = withDocumentType ? DocumentMode.NoQuirks : DocumentMode.Quirks };
+        if (withDocumentType)
+            dom.AppendChild(dom.CreateDocumentType("html"));
+
+        return new ScriptDocument(_container, dom, null, contentType) { Probe = Probe };
+    }
 
     /// <summary>Parses HTML into another document, as a browser parses a page.</summary>
     /// <param name="html">the markup</param>
@@ -80,24 +83,7 @@ public sealed class ScriptDocument
     public ScriptDocument ParseDocument(string html)
     {
         ArgumentNullException.ThrowIfNull(html);
-        // A script reads this document's DOM, so an inline <math> in it holds its elements as nodes (see HtmlParser.ParseMathAsBoxes).
-        var mathAsBoxes = Html.Parse.HtmlParser.ParseMathAsBoxes.Value;
-        var keepText = Html.Parse.HtmlParser.KeepMathTokenText.Value;
-        Html.Parse.HtmlParser.ParseMathAsBoxes.Value = true;
-        Html.Parse.HtmlParser.KeepMathTokenText.Value = true;
-        CssBox root;
-        DocumentMode mode;
-        try
-        {
-            root = Html.Parse.HtmlParser.ParseDocument(html, out mode, null, document: true, scripting: false);
-        }
-        finally
-        {
-            Html.Parse.HtmlParser.ParseMathAsBoxes.Value = mathAsBoxes;
-            Html.Parse.HtmlParser.KeepMathTokenText.Value = keepText;
-        }
-
-        return new ScriptDocument(_container, root, mode, html: true, declareDoctype: true) { Probe = Probe };
+        return new ScriptDocument(_container, HtmlDomParser.ParseDocument(html, scripting: false)) { Probe = Probe };
     }
 
     // A node that came from another document, and its descendants, now belong to this one.
@@ -107,33 +93,29 @@ public sealed class ScriptDocument
         if (ReferenceEquals(from, this))
             return;
 
-        if (node.Box.ParentBox is not null)
-        {
-            node.Box.ParentBox = null;
-            from.NoteChanged();
-        }
+        // The DOM moves the nodes (and says so to the document they leave); what is left is the handles that say which script document each belongs to.
+        Dom.AdoptNode(node.DomNode);
 
-        void Move(CssBox box)
+        void Move(Node dom)
         {
-            if (from._nodes.Remove(box, out var wrapper))
-            {
-                wrapper.OwnerDocument = this;
-                _nodes[box] = wrapper;
-            }
+            if (dom.Handle is ScriptNode handle)
+                handle.OwnerDocument = this;
 
-            foreach (var child in box.Boxes.ToArray())
+            foreach (var child in dom.ChildNodes)
                 Move(child);
 
-            if (box.ShadowRoot is { } shadow)
-                Move(shadow.Root);
+            if (dom is Element element)
+            {
+                if (element.AttachedShadowRoot is { } shadow)
+                    Move(shadow);
 
-            if (box.TemplateContent is { } content)
-                Move(content);
+                if (element.Content is { } content)
+                    Move(content);
+            }
         }
 
-        Move(node.Box);
-        if (!_nodes.ContainsKey(node.Box))
-            Wrap(node.Box);
+        Move(node.DomNode);
+        Wrap(node.DomNode);
     }
 
     /// <summary>Takes a node and its descendants out of the document they are in (detaching them) and makes them this document's.</summary>
@@ -149,7 +131,7 @@ public sealed class ScriptDocument
         return node;
     }
 
-    internal Func<CssBox, int, Func<CssBox, (double Width, double Height)?>?, ValueTask<HtmlDocument>>? Probe { get; set; }
+    internal Func<Document, int, Func<Element, (double Width, double Height)?>?, ValueTask<HtmlDocument>>? Probe { get; set; }
 
     private ScriptNode? _focused;
 
@@ -170,7 +152,7 @@ public sealed class ScriptDocument
     internal Func<string, ValueTask<HtmlDocument>>? RenderProbeFactory { get; set; }
 
     /// <summary>Where a media element's live player is, which the copy of the document a picture of an element is made from starts its own player at (set by the script host).</summary>
-    internal Func<CssBox, TimeSpan?>? MediaPositionOf { get; set; }
+    internal Func<Element, TimeSpan?>? MediaPositionOf { get; set; }
 
     /// <summary>
     /// Set by a script host that plays the document's media elements: where the live player of an element is, or null when it has none. A picture of an element
@@ -182,7 +164,7 @@ public sealed class ScriptDocument
         set
         {
             field = value;
-            MediaPositionOf = value is null ? null : box => value(Wrap(box));
+            MediaPositionOf = value is null ? null : element => value(Wrap(element));
         }
     }
 
@@ -209,7 +191,7 @@ public sealed class ScriptDocument
                 var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
                 var started = System.Diagnostics.Stopwatch.GetTimestamp();
                 ProbeBuilds++;
-                _probe = Probe(RootBox, _focused is { IsConnected: true } focused ? OrdinalOf(focused) : -1, PlaceholderSizeOf).AsTask().GetAwaiter().GetResult();
+                _probe = Probe(Dom, _focused is { IsConnected: true } focused ? OrdinalOf(focused) : -1, PlaceholderSizeOf).AsTask().GetAwaiter().GetResult();
                 EngineWorkBytes += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
                 ProbeTime += System.Diagnostics.Stopwatch.GetElapsedTime(started);
             }
@@ -247,7 +229,7 @@ public sealed class ScriptDocument
         if (_renderProbe is null || _renderProbeVersion != Version)
         {
             var markup = MediaPositionOf is { } positionOf
-                ? ScriptSerializer.SerializeChildren(RootBox, positionOf, box => _placeholderSizes.TryGetValue(Wrap(box), out var size) ? size : null)
+                ? ScriptSerializer.SerializeChildren(Dom, positionOf, element => _placeholderSizes.TryGetValue(Wrap(element), out var size) ? size : null)
                 : Serialize();
             var cached = _renderProbes.FindIndex(p => string.Equals(p.Markup, markup, StringComparison.Ordinal));
             if (cached >= 0)
@@ -462,8 +444,6 @@ public sealed class ScriptDocument
         _probe = null;
     }
 
-    internal DocumentMode Mode { get; }
-
     /// <summary>The document node: the parent of the <c>html</c> element.</summary>
     public ScriptNode Root { get; }
 
@@ -488,27 +468,37 @@ public sealed class ScriptDocument
     public void RequestNavigation(ScriptNavigation navigation) => NavigationRequested?.Invoke(navigation);
 
     /// <summary>How many changes have been made to the tree so far. A host compares it to find out whether anything changed.</summary>
-    public int Version { get; private set; }
+    public int Version => Dom.Version - _baseVersion;
 
-    internal void NoteChanged() => Version++;
+    internal void NoteChanged() => Dom.NoteChanged();
 
     /// <summary>Raised for each change a script makes to the tree: the node and what changed. Nothing is built unless something listens.</summary>
     public event Action<ScriptMutation>? Mutated;
 
     internal int SuppressMutations { get; set; }
 
-    internal void RaiseMutation(ScriptMutation mutation)
+    // The DOM says what changed in its own terms; the host is told in the handle's.
+    private void OnDomMutated(MutationRecord record)
     {
-        if (Mutated is { } handler && SuppressMutations == 0)
-            handler(mutation);
+        if (Mutated is not { } handler || SuppressMutations != 0)
+            return;
+
+        ScriptNode[] Wrapped(IReadOnlyList<Node> nodes) => [.. nodes.Select(Wrap)];
+        handler(record.Kind switch
+        {
+            MutationKind.ChildList => new ScriptMutation(ScriptMutationKind.ChildList, Wrap(record.Target), Wrapped(record.AddedNodes), Wrapped(record.RemovedNodes),
+                record.PreviousSibling is { } previous ? Wrap(previous) : null, record.NextSibling is { } next ? Wrap(next) : null),
+            MutationKind.Attributes => new ScriptMutation(ScriptMutationKind.Attributes, Wrap(record.Target), AttributeName: record.AttributeName, OldValue: record.OldValue),
+            _ => new ScriptMutation(ScriptMutationKind.CharacterData, Wrap(record.Target), OldValue: record.OldValue),
+        });
     }
 
-    internal ScriptNode Wrap(CssBox box)
+    internal ScriptNode Wrap(Node node)
     {
-        if (!_nodes.TryGetValue(box, out var node))
-            _nodes[box] = node = new ScriptNode(this, box);
+        if (node.Handle is not ScriptNode handle)
+            node.Handle = handle = new ScriptNode(this, node);
 
-        return node;
+        return handle;
     }
 
     /// <summary>The <c>html</c> element, or null for a document that has none.</summary>
@@ -739,7 +729,7 @@ public sealed class ScriptDocument
         ArgumentException.ThrowIfNullOrEmpty(tagName);
 
         var name = IsHtml ? tagName.ToLowerInvariant() : tagName;
-        return Wrap(CssBox.CreateBox(new HtmlTag(name, HtmlUtils.IsSingleTag(name.ToLowerInvariant()))));
+        return Wrap(Dom.CreateParsedElement(IsHtml ? Namespaces.Html : null, name));
     }
 
     /// <summary>The document type node among the document's children, or null.</summary>
@@ -751,7 +741,7 @@ public sealed class ScriptDocument
     public ScriptNode CreateComment(string data)
     {
         ArgumentNullException.ThrowIfNull(data);
-        return Wrap(SpecialNode.Create(new SpecialNode(ScriptNodeKind.Comment, "#comment", data)));
+        return Wrap(Dom.CreateComment(data));
     }
 
     /// <summary>Makes a processing instruction that is not in the tree.</summary>
@@ -762,7 +752,7 @@ public sealed class ScriptDocument
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(data);
-        return Wrap(SpecialNode.Create(new SpecialNode(ScriptNodeKind.ProcessingInstruction, target, data)));
+        return Wrap(Dom.CreateProcessingInstruction(target, data));
     }
 
     /// <summary>Makes a document type that is not in the tree.</summary>
@@ -773,7 +763,7 @@ public sealed class ScriptDocument
     public ScriptNode CreateDocumentType(string name, string publicId, string systemId)
     {
         ArgumentNullException.ThrowIfNull(name);
-        return Wrap(SpecialNode.Create(new SpecialNode(ScriptNodeKind.DocumentType, name, string.Empty, publicId ?? string.Empty, systemId ?? string.Empty)));
+        return Wrap(Dom.CreateDocumentType(name, publicId ?? string.Empty, systemId ?? string.Empty));
     }
 
     /// <summary>Makes a CDATA section (a text node of an XML document) that is not in the tree.</summary>
@@ -782,9 +772,7 @@ public sealed class ScriptDocument
     public ScriptNode CreateCDataSection(string data)
     {
         ArgumentNullException.ThrowIfNull(data);
-        var box = new CssBox(null, null) { Text = data };
-        SpecialNode.MarkCData(box);
-        return Wrap(box);
+        return Wrap(new CDataSection(Dom, data));
     }
 
     /// <summary>Makes a text node that is not in the tree.</summary>
@@ -793,7 +781,7 @@ public sealed class ScriptDocument
     public ScriptNode CreateTextNode(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        return Wrap(new CssBox(null, null) { Text = text });
+        return Wrap(Dom.CreateTextNode(text));
     }
 
     /// <summary>
@@ -812,8 +800,7 @@ public sealed class ScriptDocument
     {
         ArgumentNullException.ThrowIfNull(html);
 
-        var holder = Html.Parse.HtmlParser.ParseDocument(html, out _, null, document: false, scripting: true, allowDeclarativeShadowRoots: declarativeShadowRoots);
-        return Wrap(holder);
+        return Wrap(HtmlDomParser.ParseFragment(html, Dom, [], declarativeShadowRoots));
     }
 
     /// <summary>As <see cref="CreateFragment(string)"/>, parsing the markup as it is parsed for an element of the tree that it is going to be put in or next to.</summary>
@@ -832,16 +819,16 @@ public sealed class ScriptDocument
         ArgumentNullException.ThrowIfNull(html);
         ArgumentNullException.ThrowIfNull(context);
         // The markup was parsed inside the element it goes into; what it made is taken out of that into a holder of its own.
-        var holder = new CssBox(null, null);
-        foreach (var child in context.ParseFragmentInContext(html, declarativeShadowRoots).Boxes.ToArray())
-            child.ParentBox = holder;
+        var holder = Dom.CreateDocumentFragment();
+        foreach (var child in context.ParseFragmentInContext(html, declarativeShadowRoots).ChildNodes.ToArray())
+            holder.AppendChild(child);
 
         return Wrap(holder);
     }
 
     /// <summary>Makes an empty fragment: a holder that is not in the tree, whose children replace it when it is inserted.</summary>
     /// <returns>the fragment</returns>
-    public ScriptNode CreateEmptyFragment() => Wrap(new CssBox(null, null));
+    public ScriptNode CreateEmptyFragment() => Wrap(Dom.CreateDocumentFragment());
 
     /// <summary>The address a script's relative request addresses resolve against: the document's base.</summary>
     public Uri? BaseAddress => BaseUri;
@@ -1378,10 +1365,11 @@ public sealed class ScriptDocument
     // The order the engine numbers elements in (DomParser.NumberElements): an element, then the elements of its shadow tree, then its light children.
     private IEnumerable<ScriptNode> DescendantsInShadowIncludingOrder(ScriptNode node)
     {
-        var children = node.Box.ShadowRoot is { } shadow ? shadow.Root.Boxes.Concat(node.Box.Boxes).ToArray() : node.Box.Boxes.ToArray();
+        var dom = node.DomNode;
+        var children = dom is Element { AttachedShadowRoot: { } shadow } ? shadow.ChildNodes.Concat(dom.ChildNodes).ToArray() : dom.ChildNodes.ToArray();
         foreach (var child in children)
         {
-            if (child.HtmlTag is null)
+            if (child is not Element)
                 continue;
 
             var wrapped = Wrap(child);
@@ -1394,9 +1382,9 @@ public sealed class ScriptDocument
 
     private IEnumerable<ScriptNode> Descendants(ScriptNode node)
     {
-        foreach (var child in node.Box.Boxes.ToArray())
+        foreach (var child in node.DomNode.ChildNodes.ToArray())
         {
-            if (child.HtmlTag is null)
+            if (child is not Element)
                 continue;
 
             var wrapped = Wrap(child);
@@ -1408,14 +1396,11 @@ public sealed class ScriptDocument
     }
 
     // The document as markup: the DOCTYPE that gives its mode, and the tree.
-    internal string Serialize()
-    {
-        var markup = _placeholderSizes.Count == 0 ? ScriptSerializer.SerializeChildren(RootBox) : ScriptSerializer.SerializeChildren(RootBox, box => _placeholderSizes.TryGetValue(Wrap(box), out var size) ? size : null);
-        return markup;
-    }
+    internal string Serialize() =>
+        _placeholderSizes.Count == 0 ? ScriptSerializer.SerializeChildren(Dom) : ScriptSerializer.SerializeChildren(Dom, element => _placeholderSizes.TryGetValue(Wrap(element), out var size) ? size : null);
 
     // The size each canvas that stands in for an OffscreenCanvas is laid out at, or null when none does.
-    internal Func<CssBox, (double Width, double Height)?>? PlaceholderSizeOf => _placeholderSizes.Count == 0 ? null : box => _placeholderSizes.TryGetValue(Wrap(box), out var size) ? size : null;
+    internal Func<Element, (double Width, double Height)?>? PlaceholderSizeOf => _placeholderSizes.Count == 0 ? null : element => _placeholderSizes.TryGetValue(Wrap(element), out var size) ? size : null;
 
     private readonly Dictionary<ScriptNode, (double Width, double Height)> _placeholderSizes = new(ReferenceEqualityComparer.Instance as IEqualityComparer<ScriptNode>);
 

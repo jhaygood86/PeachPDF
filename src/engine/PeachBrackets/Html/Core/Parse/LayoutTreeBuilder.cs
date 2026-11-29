@@ -4,12 +4,37 @@ using PeachBrackets.Html.Utils;
 using PeachBrackets.MathML;
 using System;
 using System.Collections.Generic;
-using DomText = PeachBrackets.Dom.Text;
 using DomShadowRootMode = PeachBrackets.Dom.ShadowRootMode;
+using DomText = PeachBrackets.Dom.Text;
 using HtmlShadowRootMode = PeachBrackets.Html.Dom.ShadowRootMode;
 
 namespace PeachBrackets.Html.Parse
 {
+    /// <summary>What a layout tree is made from a document for.</summary>
+    internal sealed class LayoutTreeOptions
+    {
+        /// <summary>Whether a MathML token's text stays a child text box (a script reads the tree) and is not held on the element.</summary>
+        public bool KeepTokenText { get; init; }
+
+        /// <summary>
+        /// Whether an inline <c>&lt;math&gt;</c> whose markup is plain MathML becomes source elements held by its box (the compact form layout reads, which nothing
+        /// else needs to see) instead of boxes; a script that reads the tree wants boxes.
+        /// </summary>
+        public bool MathAsSource { get; init; }
+
+        /// <summary>Whether a canvas whose children are drawable is a box that holds them (see <see cref="CssBox.CanvasSubtreesWanted"/>).</summary>
+        public bool CanvasSubtrees { get; init; }
+
+        /// <summary>The size a canvas that stands in for an OffscreenCanvas is laid out at, whatever its attributes say; null for none.</summary>
+        public Func<Element, (double Width, double Height)?>? PlaceholderSizeOf { get; init; }
+
+        /// <summary>
+        /// Whether the document is the one a script host changed: what the DOM holds of a template is not laid out (the template is not displayed), and the constructed
+        /// style sheets and manual slot assignments a script made come along.
+        /// </summary>
+        public bool Scripted { get; init; }
+    }
+
     /// <summary>
     /// Makes the layout tree of a document from its DOM: a box for each element (of the subclass its tag asks for) and each run of text, the way the
     /// parser that builds boxes made them, and the shadow roots and template content of the DOM as the box tree holds them. The style cascade and
@@ -18,66 +43,163 @@ namespace PeachBrackets.Html.Parse
     /// </summary>
     internal static class LayoutTreeBuilder
     {
+        /// <summary>The document mode the DOM's document type gives, as a parser reading it as markup would work it out.</summary>
+        public static DocumentMode ModeOf(Document document)
+        {
+            foreach (var child in document.ChildNodes)
+            {
+                if (child is DocumentType type)
+                {
+                    return HtmlParser.ModeOfDocumentType(
+                        type.Name,
+                        type.PublicId.Length > 0 ? type.PublicId : null,
+                        type.SystemId.Length > 0 ? type.SystemId : null);
+                }
+
+                if (child is Element || (child is DomText text && !HtmlUtils.IsNullOrCollapsibleWhitespace(text.Data)))
+                    break;
+            }
+
+            return DocumentMode.Quirks;
+        }
+
+        /// <summary>Builds the box tree of a document for the load of a page that has no script host.</summary>
+        /// <param name="document">the document</param>
+        /// <param name="keepTokenText">whether a MathML token's text stays a child text box and is not held on the element</param>
+        /// <param name="mathAsSource">whether inline MathML becomes source elements</param>
+        /// <returns>the root box</returns>
+        public static CssBox Build(Document document, bool keepTokenText, bool mathAsSource = false) =>
+            Build(document, new LayoutTreeOptions { KeepTokenText = keepTokenText, MathAsSource = mathAsSource });
+
         /// <summary>Builds the box tree of a document: a block root over the boxes of the document's children.</summary>
         /// <param name="document">the document</param>
-        /// <param name="keepTokenText">whether a MathML token's text stays a child text box (a script reads the tree) and is not held on the element</param>
-        /// <param name="mathAsSource">whether an inline <c>&lt;math&gt;</c> whose markup is plain MathML becomes source elements held by its box (the compact form
-        /// layout reads, which nothing else needs to see) instead of boxes; a script that reads the tree wants boxes</param>
+        /// <param name="options">what the tree is for</param>
         /// <returns>the root box</returns>
-        public static CssBox Build(Document document, bool keepTokenText, bool mathAsSource = false)
+        public static CssBox Build(Document document, LayoutTreeOptions options)
         {
-            var root = CssBox.CreateBlock();
-            AppendChildren(document, root, keepTokenText, mathAsSource);
-            return root;
+            // The boxes are made here, before they belong to a container, so what they need of it is said as the parser says it.
+            CssBox.CanvasSubtreesWanted = options.CanvasSubtrees;
+            try
+            {
+                var root = CssBox.CreateBlock();
+                if (options.Scripted && document.AdoptedStyleSheets is { } adopted)
+                    root.AdoptedCss = [.. adopted];
+
+                new Builder(options).AppendChildren(document, root);
+                return root;
+            }
+            finally
+            {
+                CssBox.CanvasSubtreesWanted = false;
+            }
         }
 
-        private static void AppendChildren(Node source, CssBox parent, bool keepTokenText, bool mathAsSource)
+        private sealed class Builder(LayoutTreeOptions options)
         {
-            foreach (var child in source.ChildNodes)
+            // The boxes made for the nodes a manual slot assignment names.
+            private readonly Dictionary<Node, CssBox> _boxOf = new(ReferenceEqualityComparer.Instance);
+
+            public void AppendChildren(Node source, CssBox parent)
             {
-                switch (child)
+                PeachBrackets.Utilities.StackGuard.Ensure();
+
+                CssBox? previousText = null;
+                foreach (var child in source.ChildNodes)
                 {
-                    case Element element:
-                        Build(element, parent, keepTokenText, mathAsSource);
-                        break;
-                    case DomText { NodeType: NodeType.Text } text:
-                        AppendText(parent, text.Data, keepTokenText);
-                        break;
+                    switch (child)
+                    {
+                        case Element element:
+                            Build(element, parent);
+                            previousText = null;
+                            break;
+                        case DomText { NodeType: NodeType.Text } text when text.Data.Length > 0:
+                            // Adjacent runs of text are one box.
+                            if (previousText is not null)
+                            {
+                                previousText.Text += text.Data;
+                                _boxOf[text] = previousText;
+                            }
+                            else if (!options.KeepTokenText && parent.TryAbsorbForeignText(text.Data))
+                            {
+                                // A MathML token's text stays on its element (see CssBox.ForeignText).
+                            }
+                            else
+                            {
+                                previousText = CssBox.CreateBox(parent);
+                                previousText.Text = text.Data;
+                                _boxOf[text] = previousText;
+                            }
+
+                            break;
+                    }
                 }
             }
-        }
 
-        private static CssBox Build(Element element, CssBox parent, bool keepTokenText, bool mathAsSource)
-        {
-            var attributes = element.Attributes.Count == 0 ? null : new Dictionary<string, string>(element.Attributes.Count, StringComparer.OrdinalIgnoreCase);
-            foreach (var attribute in element.Attributes)
-                attributes!.TryAdd(attribute.Name, attribute.Value);
-
-            var isSingle = element.IsHtmlElement && HtmlUtils.IsSingleTag(element.LocalName.ToLowerInvariant());
-            var box = CssBox.CreateBox(new HtmlTag(element.LocalName, isSingle, attributes) { Node = element }, parent);
-            element.PrimaryBox ??= box;
-
-            if (mathAsSource && box is CssBoxMath math && !IsInsideMath(element) && CanBeSource(element))
+            private void Build(Element element, CssBox parent)
             {
-                Fill(math.BeginSource(), element);
-                return box;
+                var attributes = element.Attributes.Count == 0 ? null : new Dictionary<string, string>(element.Attributes.Count, StringComparer.OrdinalIgnoreCase);
+                foreach (var attribute in element.Attributes)
+                    attributes!.TryAdd(attribute.Name, attribute.Value);
+
+                // A canvas that stands in for an OffscreenCanvas is laid out at the size of its bitmap, whatever its attributes say.
+                if (options.PlaceholderSizeOf is { } sizeOf && element is { IsHtmlElement: true, LocalName: "canvas" } && attributes is not null && sizeOf(element) is { } size)
+                {
+                    attributes["width"] = size.Width.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+                    attributes["height"] = size.Height.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+                }
+
+                var isSingle = !parent.IsWithinForeignContent && HtmlUtils.IsSingleTag(element.LocalName.ToLowerInvariant());
+                var box = CssBox.CreateBox(new HtmlTag(element.LocalName, isSingle, attributes) { Node = element }, parent);
+                element.PrimaryBox ??= box;
+                _boxOf[element] = box;
+
+                if (options.MathAsSource && box is CssBoxMath math && !IsInsideMath(element) && CanBeSource(element))
+                {
+                    Fill(math.BeginSource(), element);
+                    return;
+                }
+
+                // What the DOM holds in a template's content is what the parser leaves as the template's children; a script's template is not laid out.
+                if (!(options.Scripted && element.Content is not null))
+                    AppendChildren(element.Content ?? (Node)element, box);
+
+                if (element.AttachedShadowRoot is { } shadow)
+                {
+                    var info = box.AttachShadowRoot(shadow.Mode == DomShadowRootMode.Open ? HtmlShadowRootMode.Open : HtmlShadowRootMode.Closed);
+                    info.Declarative = true;
+                    info.DelegatesFocus = shadow.DelegatesFocus;
+                    info.Clonable = shadow.Clonable;
+                    info.Serializable = shadow.Serializable;
+                    info.ManualSlotAssignment = shadow.SlotAssignment == SlotAssignmentMode.Manual;
+                    if (options.Scripted && shadow.AdoptedStyleSheets is { } adopted)
+                        info.Root.AdoptedCss = [.. adopted];
+
+                    AppendChildren(shadow, info.Root);
+                    CopyManualAssignments(shadow, info);
+                }
             }
 
-            // What the DOM holds in a template's content is what the parser leaves as the template's children.
-            AppendChildren(element.Content ?? (Node)element, box, keepTokenText, mathAsSource);
-
-            if (element.AttachedShadowRoot is { } shadow)
+            // Which box of the host's children a slot was given: the box made for each node.
+            private void CopyManualAssignments(ShadowRoot shadow, ShadowRootInfo info)
             {
-                var info = box.AttachShadowRoot(shadow.Mode == DomShadowRootMode.Open ? HtmlShadowRootMode.Open : HtmlShadowRootMode.Closed);
-                info.Declarative = true;
-                info.DelegatesFocus = shadow.DelegatesFocus;
-                info.Clonable = shadow.Clonable;
-                info.Serializable = shadow.Serializable;
-                info.ManualSlotAssignment = shadow.SlotAssignment == SlotAssignmentMode.Manual;
-                AppendChildren(shadow, info.Root, keepTokenText, mathAsSource);
-            }
+                if (shadow.SlotAssignment != SlotAssignmentMode.Manual || shadow.ManualAssignments.Count == 0)
+                    return;
 
-            return box;
+                foreach (var (slot, nodes) in shadow.ManualAssignments)
+                {
+                    if (!_boxOf.TryGetValue(slot, out var slotBox))
+                        continue;
+
+                    var boxes = new List<CssBox>();
+                    foreach (var node in nodes)
+                    {
+                        if (_boxOf.TryGetValue(node, out var box))
+                            boxes.Add(box);
+                    }
+
+                    info.ManualAssignments[slotBox] = boxes;
+                }
+            }
         }
 
         private static bool IsInsideMath(Element element)
@@ -134,15 +256,6 @@ namespace PeachBrackets.Html.Parse
                     current.AddText(text.Data);
                 }
             }
-        }
-
-        private static void AppendText(CssBox parent, string text, bool keepTokenText)
-        {
-            // A MathML token's text stays on its element (see CssBox.ForeignText).
-            if (!keepTokenText && parent.TryAbsorbForeignText(text)) return;
-
-            var box = CssBox.CreateBox(parent);
-            box.Text = text;
         }
     }
 }

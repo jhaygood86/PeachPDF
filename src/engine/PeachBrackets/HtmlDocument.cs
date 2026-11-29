@@ -87,9 +87,9 @@ public sealed partial class HtmlDocument : IDisposable
     public static ValueTask<HtmlDocument> LoadAsync(string html, RenderContext renderContext, HtmlDocumentOptions? options = null) =>
         LoadWithOverridesAsync(html, renderContext, options, attributeOverrides: null);
 
-    // A tree is the document when one is given (a copy of it is what is styled; see HtmlContainerInt.SetTree): html is then not read.
+    // A DOM is the document when one is given (its boxes are made from it; see HtmlContainerInt.SetDocument): html is then not read.
     private static async ValueTask<HtmlDocument> LoadWithOverridesAsync(
-        string html, RenderContext renderContext, HtmlDocumentOptions? options, IReadOnlyDictionary<int, Dictionary<string, string?>>? attributeOverrides, CssBox? tree = null, Func<CssBox, (double Width, double Height)?>? placeholderSizeOf = null)
+        string html, RenderContext renderContext, HtmlDocumentOptions? options, IReadOnlyDictionary<int, Dictionary<string, string?>>? attributeOverrides, PeachBrackets.Dom.Document? tree = null, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>? placeholderSizeOf = null)
     {
         ArgumentNullException.ThrowIfNull(html);
         ArgumentNullException.ThrowIfNull(renderContext);
@@ -195,7 +195,7 @@ public sealed partial class HtmlDocument : IDisposable
             document._options = options;
             container.AttributeOverrides = attributeOverrides;
             if (tree is not null)
-                await container.SetTree(tree, userStyles, placeholderSizeOf: placeholderSizeOf);
+                await container.SetDocument(tree, userStyles, placeholderSizeOf: placeholderSizeOf);
             else
                 await container.SetHtml(html, userStyles);
 

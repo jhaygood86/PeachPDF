@@ -395,6 +395,43 @@ public class Element : Node
     /// <summary>Whether a <c>script</c> element has run or was made by the fragment parser, so that it does not run (again).</summary>
     internal bool ScriptAlreadyStarted { get; set; }
 
+    // The script host reads and writes attributes by name without regard to case, whatever the element's namespace (a name keeps the case it was first given).
+    internal Attr? FindAttributeIgnoreCase(string name)
+    {
+        foreach (var attribute in _attributes)
+        {
+            if (string.Equals(attribute.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return attribute;
+            }
+        }
+
+        return null;
+    }
+
+    internal void SetAttributeIgnoreCase(string name, string value)
+    {
+        if (FindAttributeIgnoreCase(name) is { } existing)
+        {
+            existing.Value = value;
+        }
+        else
+        {
+            AddAttribute(null, null, name, value);
+        }
+    }
+
+    internal bool RemoveAttributeIgnoreCase(string name)
+    {
+        if (FindAttributeIgnoreCase(name) is not { } attribute)
+        {
+            return false;
+        }
+
+        Remove(attribute);
+        return true;
+    }
+
     /// <summary>The custom properties the cascade gave this element, read by <c>var()</c> (see <c>ICssDomNode</c>).</summary>
     internal Dictionary<string, string>? CustomProperties { get; set; }
 
@@ -478,7 +515,7 @@ public class Element : Node
         return attribute;
     }
 
-    private void Remove(Attr attribute)
+    internal void Remove(Attr attribute)
     {
         _attributes.Remove(attribute);
         AttributeChanged(attribute, attribute.Value);

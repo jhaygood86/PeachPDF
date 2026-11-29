@@ -112,16 +112,24 @@ public sealed class ShadowRoot : DocumentFragment
     public ShadowRootMode Mode { get; }
 
     /// <summary>Whether focusing the inside of the host moves the focus to the first focusable part instead of the host.</summary>
-    public bool DelegatesFocus { get; }
+    public bool DelegatesFocus { get; internal set; }
 
     /// <summary>Whether cloning the host clones this tree as well.</summary>
-    public bool Clonable { get; }
+    public bool Clonable { get; internal set; }
 
     /// <summary>Whether the serialization that includes shadow roots writes this tree.</summary>
-    public bool Serializable { get; }
+    public bool Serializable { get; internal set; }
 
     /// <summary>How the children of the host are assigned to slots.</summary>
-    public SlotAssignmentMode SlotAssignment { get; }
+    public SlotAssignmentMode SlotAssignment { get; internal set; }
+
+    /// <summary>
+    /// For a root of manual slot assignment, the nodes given to each slot (<c>slot.assign()</c>): kept as the host's children each came to be given.
+    /// </summary>
+    internal Dictionary<Element, List<Node>> ManualAssignments { get; } = [];
+
+    /// <summary>Whether the tree was made by a declarative shadow root that no script has taken over yet.</summary>
+    internal bool Declarative { get; set; }
 
     internal override Node CloneSelf() => throw new DomException(DomException.NotSupportedError, "A shadow root cannot be cloned.");
 }

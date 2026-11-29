@@ -22,6 +22,12 @@ public abstract partial class Node
 
     internal Node(Document? ownerDocument) => OwnerDocument = ownerDocument;
 
+    /// <summary>What a host keeps for this node (the script host's one object for it), so it need not look it up by node.</summary>
+    internal object? Handle { get; set; }
+
+    /// <summary>The text of the constructed style sheets adopted onto a document or shadow root, which style it after its own sheets; null for none.</summary>
+    internal IReadOnlyList<string>? AdoptedStyleSheets { get; set; }
+
     /// <summary>The kind of this node (the standard's <c>nodeType</c>).</summary>
     public abstract NodeType NodeType { get; }
 
@@ -224,6 +230,13 @@ public abstract partial class Node
     public Node CloneNode(bool deep = false)
     {
         var copy = CloneSelf();
+
+        // A template's content is its children for a deep copy only.
+        if (!deep && copy is Element { Content: not null } template)
+        {
+            template.Content = new DocumentFragment(OwnerDocument);
+        }
+
         if (deep)
         {
             foreach (var child in ChildNodes)
@@ -285,6 +298,27 @@ public abstract partial class Node
         child.ParentNode = this;
         child.SetOwner(this as Document ?? OwnerDocument);
         _children.Add(child);
+    }
+
+    /// <summary>Takes out every child and puts <paramref name="nodes"/> in their place as one change (the standard's "replace all").</summary>
+    internal void ReplaceChildren(IReadOnlyList<Node> nodes)
+    {
+        var removed = ChildNodes.ToArray();
+        foreach (var child in removed)
+        {
+            DetachQuietly(child);
+        }
+
+        foreach (var node in nodes)
+        {
+            node.ParentNode?.DetachQuietly(node);
+        }
+
+        InsertNodes([.. nodes], null);
+        if (removed.Length > 0 || nodes.Count > 0)
+        {
+            RaiseChildList(nodes, removed, null, null);
+        }
     }
 
     internal void InsertQuietly(Node child, Node? before)

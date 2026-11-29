@@ -1,12 +1,37 @@
 using System;
 using System.Collections.Frozen;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace PeachBrackets.Dom;
 
+/// <summary>What an <see cref="HtmlSerializer"/> writes besides the nodes themselves.</summary>
+internal sealed class HtmlSerializeOptions
+{
+    /// <summary>Whether every shadow root is written, as a <c>template</c> in front of its host's children.</summary>
+    public bool AllShadowRoots { get; init; }
+
+    /// <summary>Whether the shadow roots that say they are serializable are written.</summary>
+    public bool SerializableShadowRoots { get; init; }
+
+    /// <summary>Shadow roots to write whether or not they are serializable.</summary>
+    public HashSet<ShadowRoot>? ExplicitShadowRoots { get; init; }
+
+    /// <summary>Where the player of a media element is, for the elements that are playing: their <c>src</c> gets a media fragment (<c>#t=seconds</c>).</summary>
+    public Func<Element, TimeSpan?>? PositionOf { get; init; }
+
+    /// <summary>The size of a <c>canvas</c> that stands in for an OffscreenCanvas, whatever its <c>width</c> and <c>height</c> attributes say.</summary>
+    public Func<Element, (double Width, double Height)?>? SizeOf { get; init; }
+
+    /// <summary>Whether <paramref name="root"/> is written.</summary>
+    public bool Writes(ShadowRoot root) => AllShadowRoots || (SerializableShadowRoots && root.Serializable) || ExplicitShadowRoots?.Contains(root) == true;
+
+    internal bool WritesAnyShadowRoot => AllShadowRoots || SerializableShadowRoots || ExplicitShadowRoots is { Count: > 0 };
+}
+
 /// <summary>
-/// Writes a node or the children of a node as HTML (the HTML Standard's "serialize a node"): what <c>innerHTML</c> and <c>outerHTML</c> answer. Shadow
-/// trees are written only when <c>shadowRoots</c> asks for them, as a <c>template</c> in front of the host's children.
+/// Writes a node or the children of a node as HTML (the HTML Standard's "serialize a node"): what <c>innerHTML</c> and <c>outerHTML</c> answer.
 /// </summary>
 internal static class HtmlSerializer
 {
@@ -19,14 +44,24 @@ internal static class HtmlSerializer
         "area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img", "input", "keygen", "link", "meta", "param", "source", "track", "wbr",
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
+    private static readonly HtmlSerializeOptions Plain = new();
+
+    private static readonly HtmlSerializeOptions Shadowed = new() { AllShadowRoots = true };
+
     /// <summary>The markup of the children of <paramref name="node"/> (the shadow root before them, when asked for).</summary>
     /// <param name="node">the node whose content is written</param>
     /// <param name="shadowRoots">whether a shadow root of an element is written, as a template</param>
     /// <returns>the HTML</returns>
-    public static string SerializeChildren(Node node, bool shadowRoots = false)
+    public static string SerializeChildren(Node node, bool shadowRoots = false) => SerializeChildren(node, shadowRoots ? Shadowed : Plain);
+
+    /// <summary>The markup of the children of <paramref name="node"/>, with what <paramref name="options"/> asks for.</summary>
+    /// <param name="node">the node whose content is written</param>
+    /// <param name="options">what else to write</param>
+    /// <returns>the HTML</returns>
+    public static string SerializeChildren(Node node, HtmlSerializeOptions options)
     {
         var text = new StringBuilder();
-        WriteContent(node, text, shadowRoots);
+        WriteContent(node, text, options);
         return text.ToString();
     }
 
@@ -34,16 +69,22 @@ internal static class HtmlSerializer
     /// <param name="node">the node to write</param>
     /// <param name="shadowRoots">whether a shadow root of an element is written, as a template</param>
     /// <returns>the HTML</returns>
-    public static string SerializeNode(Node node, bool shadowRoots = false)
+    public static string SerializeNode(Node node, bool shadowRoots = false) => SerializeNode(node, shadowRoots ? Shadowed : Plain);
+
+    /// <summary>The markup of <paramref name="node"/> itself and what is in it, with what <paramref name="options"/> asks for.</summary>
+    /// <param name="node">the node to write</param>
+    /// <param name="options">what else to write</param>
+    /// <returns>the HTML</returns>
+    public static string SerializeNode(Node node, HtmlSerializeOptions options)
     {
         var text = new StringBuilder();
-        Write(node, text, shadowRoots);
+        Write(node, text, options);
         return text.ToString();
     }
 
-    private static void WriteContent(Node node, StringBuilder text, bool shadowRoots)
+    private static void WriteContent(Node node, StringBuilder text, HtmlSerializeOptions options)
     {
-        if (shadowRoots && node is Element { AttachedShadowRoot: { } shadow })
+        if (options.WritesAnyShadowRoot && node is Element { AttachedShadowRoot: { } shadow } && options.Writes(shadow))
         {
             text.Append("<template shadowrootmode=\"").Append(shadow.Mode == ShadowRootMode.Open ? "open" : "closed").Append('"');
             if (shadow.DelegatesFocus)
@@ -67,27 +108,27 @@ internal static class HtmlSerializer
             }
 
             text.Append('>');
-            WriteChildren(shadow, text, shadowRoots);
+            WriteChildren(shadow, text, options);
             text.Append("</template>");
         }
 
-        WriteChildren(node is Element { Content: { } content } ? content : node, text, shadowRoots);
+        WriteChildren(node is Element { Content: { } content } ? content : node, text, options);
     }
 
-    private static void WriteChildren(Node node, StringBuilder text, bool shadowRoots)
+    private static void WriteChildren(Node node, StringBuilder text, HtmlSerializeOptions options)
     {
         foreach (var child in node.ChildNodes)
         {
-            Write(child, text, shadowRoots);
+            Write(child, text, options);
         }
     }
 
-    private static void Write(Node node, StringBuilder text, bool shadowRoots)
+    private static void Write(Node node, StringBuilder text, HtmlSerializeOptions options)
     {
         switch (node)
         {
             case Element element:
-                WriteElement(element, text, shadowRoots);
+                WriteElement(element, text, options);
                 break;
             case Text data:
                 if (data.ParentNode is Element { IsHtmlElement: true } owner && RawText.Contains(owner.LocalName))
@@ -120,18 +161,38 @@ internal static class HtmlSerializer
                 text.Append('>');
                 break;
             case DocumentFragment or Document:
-                WriteChildren(node, text, shadowRoots);
+                WriteChildren(node, text, options);
                 break;
         }
     }
 
-    private static void WriteElement(Element element, StringBuilder text, bool shadowRoots)
+    private static void WriteElement(Element element, StringBuilder text, HtmlSerializeOptions options)
     {
         text.Append('<').Append(element.LocalName);
+        var isCanvas = options.SizeOf is not null && element is { IsHtmlElement: true, LocalName: "canvas" };
+        var canvasSize = isCanvas ? options.SizeOf!(element) : null;
         foreach (var attribute in element.Attributes)
         {
             text.Append(' ').Append(attribute.Name).Append("=\"");
-            Escape(attribute.Value, text, attribute: true);
+            if (canvasSize is { } size && attribute.Name.Equals("width", StringComparison.OrdinalIgnoreCase))
+            {
+                text.Append(size.Width.ToString("0", System.Globalization.CultureInfo.InvariantCulture));
+            }
+            else if (canvasSize is { } sized && attribute.Name.Equals("height", StringComparison.OrdinalIgnoreCase))
+            {
+                text.Append(sized.Height.ToString("0", System.Globalization.CultureInfo.InvariantCulture));
+            }
+            else if (MediaFragment(element, attribute.Name, options) is { } fragment)
+            {
+                var hash = attribute.Value.IndexOf('#', StringComparison.Ordinal);
+                Escape(hash >= 0 ? attribute.Value[..hash] : attribute.Value, text, attribute: true);
+                text.Append(fragment);
+            }
+            else
+            {
+                Escape(attribute.Value, text, attribute: true);
+            }
+
             text.Append('"');
         }
 
@@ -150,8 +211,24 @@ internal static class HtmlSerializer
             text.Append('\n');
         }
 
-        WriteContent(element, text, shadowRoots);
+        WriteContent(element, text, options);
         text.Append("</").Append(element.LocalName).Append('>');
+    }
+
+    // The fragment a media resource of this element is given, or null.
+    private static string? MediaFragment(Element element, string attribute, HtmlSerializeOptions options)
+    {
+        if (options.PositionOf is not { } positionOf || !string.Equals(attribute, "src", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var media = element is { IsHtmlElement: true, LocalName: "video" } ? element
+            : element is { IsHtmlElement: true, LocalName: "source" } && element.ParentNode is Element { IsHtmlElement: true, LocalName: "video" } owner ? owner
+            : null;
+        return media is not null && positionOf(media) is { } position
+            ? "#t=" + position.TotalSeconds.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture)
+            : null;
     }
 
     private static void Escape(string value, StringBuilder text, bool attribute)

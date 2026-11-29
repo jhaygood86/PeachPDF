@@ -1,8 +1,10 @@
 using PeachBrackets.Css;
+using PeachBrackets.Dom;
+using DomComment = PeachBrackets.Dom.Comment;
+using DomShadowRoot = PeachBrackets.Dom.ShadowRoot;
+using DomText = PeachBrackets.Dom.Text;
 using PeachBrackets.Html;
-using PeachBrackets.Html.Dom;
 using PeachBrackets.Html.Parse;
-using PeachBrackets.Html.Utils;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -45,207 +47,119 @@ public enum ScriptNodeKind
 /// <param name="ManualSlotAssignment">whether slottables are assigned by script instead of by their <c>slot</c> attribute</param>
 public readonly record struct ScriptShadowRootOptions(bool Closed = false, bool DelegatesFocus = false, bool Clonable = false, bool Serializable = false, bool ManualSlotAssignment = false);
 
-/// <summary>What a node that is not an element, text or the document carries: kept beside the box that holds its place in the tree.</summary>
-internal sealed class SpecialNode(ScriptNodeKind kind, string name, string data, string publicId = "", string systemId = "")
-{
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CssBox, SpecialNode> Table = new();
-
-    public ScriptNodeKind Kind { get; } = kind;
-    public string Name { get; } = name;
-    public string Data { get; set; } = data;
-    public string PublicId { get; } = publicId;
-    public string SystemId { get; } = systemId;
-
-    public static CssBox Create(SpecialNode info)
-    {
-        var box = new CssBox(null, null);
-        Table.Add(box, info);
-        return box;
-    }
-
-    public static SpecialNode? Of(CssBox box) => Table.TryGetValue(box, out var info) ? info : null;
-
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CssBox, object> CData = new();
-
-    public static void MarkCData(CssBox box) => CData.TryAdd(box, box);
-
-    public static bool IsCData(CssBox box) => CData.TryGetValue(box, out _);
-}
-
 /// <summary>
 /// One node of a document a <see cref="IScriptHost"/> is running scripts for: the document, an element or a run of text. It is the view of the tree a
 /// script changes, with the operations the DOM gives a script (navigation, attributes, structure, text and markup, selectors).
 /// </summary>
 /// <remarks>
 /// A node belongs to the <see cref="ScriptDocument"/> that made it, and there is one object for each node: two references to the same node are the same object.
-/// Comments are not kept in the tree.
+/// The node is a <see cref="PeachBrackets.Dom.Node"/> of the document's DOM; this is the host's handle on it.
 /// </remarks>
 public sealed class ScriptNode
 {
     private static readonly StylesheetParser SelectorParser = new();
 
-    internal ScriptNode(ScriptDocument document, CssBox box)
+    internal ScriptNode(ScriptDocument document, Node node)
     {
         OwnerDocument = document;
-        Box = box;
+        DomNode = node;
     }
 
-    internal CssBox Box { get; }
+    /// <summary>The node of the document's DOM this is the handle on.</summary>
+    internal Node DomNode { get; }
+
+    private Element? Self => DomNode as Element;
 
     /// <summary>The document the node belongs to.</summary>
     public ScriptDocument OwnerDocument { get; internal set; }
 
     /// <summary>What the node is.</summary>
-    public ScriptNodeKind Kind =>
-        Box.HtmlTag is not null ? ScriptNodeKind.Element
-        : SpecialNode.Of(Box) is { } special ? special.Kind
-        : Box.OwnedShadowRoot is not null ? ScriptNodeKind.ShadowRoot
-        : ReferenceEquals(Box, OwnerDocument.RootBox) ? ScriptNodeKind.Document
-        : Box.Text is null ? ScriptNodeKind.Fragment
-        : ScriptNodeKind.Text;
+    public ScriptNodeKind Kind => DomNode switch
+    {
+        Element => ScriptNodeKind.Element,
+        Document => ScriptNodeKind.Document,
+        DomShadowRoot => ScriptNodeKind.ShadowRoot,
+        DocumentFragment => ScriptNodeKind.Fragment,
+        DomComment => ScriptNodeKind.Comment,
+        ProcessingInstruction => ScriptNodeKind.ProcessingInstruction,
+        DocumentType => ScriptNodeKind.DocumentType,
+        _ => ScriptNodeKind.Text,
+    };
 
     /// <summary>The element's name as the document spells it (<c>div</c>, <c>td</c>, <c>linearGradient</c>), or null for a node that is not an element.</summary>
-    public string? TagName => Box.HtmlTag?.Name;
+    public string? TagName => Self?.LocalName;
 
     /// <summary>The namespace of an element the parser made inside <c>math</c> or <c>svg</c> (foreign content): the MathML or SVG one. Null for an element in the HTML namespace.</summary>
-    public string? ForeignNamespace
-    {
-        get
-        {
-            if (Kind != ScriptNodeKind.Element || Box.HtmlTag is not { } tag)
-                return null;
-
-            if (tag.Name.Equals("math", StringComparison.OrdinalIgnoreCase) && (Box.IsWithinForeignContent || Box is CssBoxMath))
-                return "http://www.w3.org/1998/Math/MathML";
-            if (tag.Name.Equals("svg", StringComparison.OrdinalIgnoreCase) && Box.IsWithinForeignContent)
-                return "http://www.w3.org/2000/svg";
-            if (!Box.IsWithinForeignContent)
-                return null;
-
-            for (var ancestor = Box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
-            {
-                var name = ancestor.HtmlTag?.Name;
-                if (name is null)
-                    continue;
-                if (name.Equals("math", StringComparison.OrdinalIgnoreCase))
-                    return "http://www.w3.org/1998/Math/MathML";
-                if (name.Equals("svg", StringComparison.OrdinalIgnoreCase))
-                    return "http://www.w3.org/2000/svg";
-            }
-
-            return null;
-        }
-    }
+    public string? ForeignNamespace => Self is { IsHtmlElement: false } foreign ? foreign.NamespaceURI : null;
 
     /// <summary>The text of a text node, or null for any other node. Setting it changes the node's text.</summary>
     public string? Data
     {
-        get => Kind switch
-        {
-            ScriptNodeKind.Text => Box.Text ?? string.Empty,
-            ScriptNodeKind.Comment or ScriptNodeKind.ProcessingInstruction => SpecialNode.Of(Box)!.Data,
-            _ => null,
-        };
+        get => (DomNode as CharacterData)?.Data;
         set
         {
             ArgumentNullException.ThrowIfNull(value);
-            var before = Data;
-            switch (Kind)
-            {
-                case ScriptNodeKind.Text:
-                    Box.Text = value;
-                    break;
-                case ScriptNodeKind.Comment or ScriptNodeKind.ProcessingInstruction:
-                    SpecialNode.Of(Box)!.Data = value;
-                    break;
-                default:
-                    throw new InvalidOperationException("Only a text, comment or processing instruction node has data.");
-            }
+            if (DomNode is not CharacterData data)
+                throw new InvalidOperationException("Only a text, comment or processing instruction node has data.");
 
-            OwnerDocument.NoteChanged();
-            OwnerDocument.RaiseMutation(new ScriptMutation(ScriptMutationKind.CharacterData, this, OldValue: before));
+            data.Data = value;
         }
     }
 
     /// <summary>The name of a document type, or the target of a processing instruction; null for any other node.</summary>
-    public string? Name => SpecialNode.Of(Box) is { Kind: ScriptNodeKind.DocumentType or ScriptNodeKind.ProcessingInstruction } special ? special.Name : null;
+    public string? Name => DomNode switch { DocumentType type => type.Name, ProcessingInstruction instruction => instruction.Target, _ => null };
 
     /// <summary>The public identifier of a document type, or null.</summary>
-    public string? PublicId => SpecialNode.Of(Box) is { Kind: ScriptNodeKind.DocumentType } special ? special.PublicId : null;
+    public string? PublicId => (DomNode as DocumentType)?.PublicId;
 
     /// <summary>The system identifier of a document type, or null.</summary>
-    public string? SystemId => SpecialNode.Of(Box) is { Kind: ScriptNodeKind.DocumentType } special ? special.SystemId : null;
+    public string? SystemId => (DomNode as DocumentType)?.SystemId;
 
     /// <summary>Whether the node is a CDATA section: a text node an XML document marks as such.</summary>
-    public bool IsCDataSection => Kind == ScriptNodeKind.Text && SpecialNode.IsCData(Box);
+    public bool IsCDataSection => DomNode is CDataSection;
 
     /// <summary>Whether the node cannot have children: text, a comment, a processing instruction or a document type.</summary>
     public bool IsLeaf => Kind is ScriptNodeKind.Text or ScriptNodeKind.Comment or ScriptNodeKind.ProcessingInstruction or ScriptNodeKind.DocumentType;
 
     /// <summary>The parent node, or null for the document and for a node that is not in the tree.</summary>
-    public ScriptNode? Parent => Box.ParentBox is { } parent ? OwnerDocument.Wrap(parent) : null;
+    public ScriptNode? Parent => DomNode.ParentNode is { } parent ? OwnerDocument.Wrap(parent) : null;
 
     /// <summary>The node's children, in order. Text a node holds directly is a child like any other.</summary>
-    public IReadOnlyList<ScriptNode> Children => [.. Box.Boxes.Where(IsPartOfSource).Select(OwnerDocument.Wrap)];
+    public IReadOnlyList<ScriptNode> Children => [.. DomNode.ChildNodes.Select(OwnerDocument.Wrap)];
 
     /// <summary>The element children of the node, in order.</summary>
-    public IReadOnlyList<ScriptNode> ChildElements => [.. Box.Boxes.Where(b => b.HtmlTag is not null && IsPartOfSource(b)).Select(OwnerDocument.Wrap)];
+    public IReadOnlyList<ScriptNode> ChildElements => [.. DomNode.ChildNodes.OfType<Element>().Select(OwnerDocument.Wrap)];
 
     /// <summary>The first child, or null.</summary>
-    public ScriptNode? FirstChild => Children.FirstOrDefault();
+    public ScriptNode? FirstChild => DomNode.FirstChild is { } first ? OwnerDocument.Wrap(first) : null;
 
     /// <summary>The last child, or null.</summary>
-    public ScriptNode? LastChild => Children.LastOrDefault();
+    public ScriptNode? LastChild => DomNode.LastChild is { } last ? OwnerDocument.Wrap(last) : null;
 
     /// <summary>The sibling before this node, or null.</summary>
-    public ScriptNode? PreviousSibling => Sibling(-1);
+    public ScriptNode? PreviousSibling => DomNode.PreviousSibling is { } previous ? OwnerDocument.Wrap(previous) : null;
 
     /// <summary>The sibling after this node, or null.</summary>
-    public ScriptNode? NextSibling => Sibling(1);
+    public ScriptNode? NextSibling => DomNode.NextSibling is { } next ? OwnerDocument.Wrap(next) : null;
 
     /// <summary>Whether the node is in the document's tree, or in a shadow tree whose host is (the DOM Standard's "connected": its shadow-including root is the document).</summary>
-    public bool IsConnected
-    {
-        get
-        {
-            for (var box = Box; box is not null; box = box.ParentBox ?? box.OwnedShadowRoot?.Host)
-            {
-                if (ReferenceEquals(box, OwnerDocument.RootBox))
-                    return true;
-            }
-
-            return false;
-        }
-    }
+    public bool IsConnected => ReferenceEquals(DomNode.GetRootNode(composed: true), OwnerDocument.Dom);
 
     /// <summary>The shadow tree attached to an element, whatever its mode, or null.</summary>
-    public ScriptNode? ShadowRoot => Box.HtmlTag is not null && Box.ShadowRoot is { } shadow ? OwnerDocument.Wrap(shadow.Root) : null;
+    public ScriptNode? ShadowRoot => Self?.AttachedShadowRoot is { } shadow ? OwnerDocument.Wrap(shadow) : null;
 
     /// <summary>How a shadow root was made, or null for a node that is not one.</summary>
-    public ScriptShadowRootOptions? ShadowRootOptions => Box.OwnedShadowRoot is { } shadow
-        ? new ScriptShadowRootOptions(shadow.Mode == ShadowRootMode.Closed, shadow.DelegatesFocus, shadow.Clonable, shadow.Serializable, shadow.ManualSlotAssignment)
+    public ScriptShadowRootOptions? ShadowRootOptions => DomNode is DomShadowRoot shadow
+        ? new ScriptShadowRootOptions(shadow.Mode == Dom.ShadowRootMode.Closed, shadow.DelegatesFocus, shadow.Clonable, shadow.Serializable, shadow.SlotAssignment == SlotAssignmentMode.Manual)
         : null;
 
     /// <summary>The element a shadow root is attached to, or null for a node that is not a shadow root.</summary>
-    public ScriptNode? Host => Box.OwnedShadowRoot is { } shadow ? OwnerDocument.Wrap(shadow.Host) : null;
+    public ScriptNode? Host => DomNode is DomShadowRoot shadow ? OwnerDocument.Wrap(shadow.Host) : null;
 
     /// <summary>The root of the tree the node is in, which is the document, a shadow root or the topmost node of a tree that is not in the document; with <paramref name="composed"/> a shadow root gives its host's root.</summary>
     /// <param name="composed">whether to continue from a shadow root to its host</param>
     /// <returns>the root</returns>
-    public ScriptNode GetRootNode(bool composed)
-    {
-        var box = Box;
-        while (true)
-        {
-            while (box.ParentBox is { } parent)
-                box = parent;
-
-            if (composed && box.OwnedShadowRoot is { } shadow)
-                box = shadow.Host;
-            else
-                return OwnerDocument.Wrap(box);
-        }
-    }
+    public ScriptNode GetRootNode(bool composed) => OwnerDocument.Wrap(DomNode.GetRootNode(composed));
 
     /// <summary>Attaches a shadow tree to this element and gives its root (DOM Standard "attach a shadow root").</summary>
     /// <param name="options">how the shadow root is made</param>
@@ -254,66 +168,61 @@ public sealed class ScriptNode
     /// <exception cref="InvalidOperationException">the element has one</exception>
     public ScriptNode AttachShadow(ScriptShadowRootOptions options)
     {
-        if (Kind != ScriptNodeKind.Element || !ShadowRootInfo.CanHost(Box))
+        if (Self is not { CanBeShadowHost: true } host)
             throw new NotSupportedException("This element cannot have a shadow root.");
-        var mode = options.Closed ? ShadowRootMode.Closed : ShadowRootMode.Open;
-        if (Box.ShadowRoot is { } existing)
+
+        var mode = options.Closed ? Dom.ShadowRootMode.Closed : Dom.ShadowRootMode.Open;
+        if (host.AttachedShadowRoot is { } existing)
         {
             // A declarative shadow root that no script has taken yet is given to the first attachShadow of the same mode, emptied.
             if (!existing.Declarative || existing.Mode != mode)
                 throw new InvalidOperationException("The element already has a shadow root.");
 
-            foreach (var child in existing.Root.Boxes.ToArray())
-                child.ParentBox = null;
-
+            existing.ReplaceChildren([]);
             existing.Declarative = false;
             existing.DelegatesFocus = options.DelegatesFocus;
             existing.Clonable = options.Clonable;
             existing.Serializable = options.Serializable;
-            existing.ManualSlotAssignment = options.ManualSlotAssignment;
+            existing.SlotAssignment = options.ManualSlotAssignment ? SlotAssignmentMode.Manual : SlotAssignmentMode.Named;
             OwnerDocument.NoteChanged();
-            return OwnerDocument.Wrap(existing.Root);
+            return OwnerDocument.Wrap(existing);
         }
 
-        var shadow = Box.AttachShadowRoot(mode);
-        shadow.DelegatesFocus = options.DelegatesFocus;
-        shadow.Clonable = options.Clonable;
-        shadow.Serializable = options.Serializable;
-        shadow.ManualSlotAssignment = options.ManualSlotAssignment;
-        OwnerDocument.NoteChanged();
-        return OwnerDocument.Wrap(shadow.Root);
+        var shadow = host.AttachShadow(new ShadowRootInit(mode)
+        {
+            DelegatesFocus = options.DelegatesFocus,
+            Clonable = options.Clonable,
+            Serializable = options.Serializable,
+            SlotAssignment = options.ManualSlotAssignment ? SlotAssignmentMode.Manual : SlotAssignmentMode.Named,
+        });
+        return OwnerDocument.Wrap(shadow);
     }
 
     /// <summary>The slot an element or text node a host has as a child is assigned to, or null (DOM Standard "assigned slot").</summary>
     public ScriptNode? AssignedSlot =>
-        Box.ParentBox is { ShadowRoot: { } shadow } && Box.OwnedShadowRoot is null && ShadowTrees.SlotFor(shadow, Box) is { } slot ? OwnerDocument.Wrap(slot) : null;
+        DomNode.ParentNode is Element { AttachedShadowRoot: { } shadow } && Slots.SlotFor(shadow, DomNode) is { } slot ? OwnerDocument.Wrap(slot) : null;
 
     /// <summary>Assigns nodes to this slot (<c>slot.assign()</c>) when its shadow root has manual slot assignment; a node that is not a child of the host is ignored, and one given before goes to this slot instead.</summary>
     /// <param name="nodes">the nodes</param>
     public void AssignSlottables(IReadOnlyList<ScriptNode> nodes)
     {
-        var root = Box;
-        while (root.ParentBox is { } parent)
-            root = parent;
-
-        if (Box.HtmlTag is null || root.OwnedShadowRoot is not { ManualSlotAssignment: true } shadow)
+        if (Self is not { } slot || DomNode.GetRootNode() is not DomShadowRoot { SlotAssignment: SlotAssignmentMode.Manual } shadow)
             return;
 
-        var given = new List<CssBox>();
+        var given = new List<Node>();
         foreach (var node in nodes)
         {
-            if (!ReferenceEquals(node.Box.ParentBox, shadow.Host) || (node.Box.HtmlTag is null && node.Box.Text is null))
+            if (!ReferenceEquals(node.DomNode.ParentNode, shadow.Host) || node.DomNode is not (Element or DomText))
                 continue;
 
             foreach (var list in shadow.ManualAssignments.Values)
-                list.Remove(node.Box);
+                list.Remove(node.DomNode);
 
-            given.Add(node.Box);
+            given.Add(node.DomNode);
         }
 
-        shadow.ManualAssignments[Box] = given;
-        OwnerDocument.NoteChanged();
-        OwnerDocument.RaiseMutation(new ScriptMutation(ScriptMutationKind.Attributes, this, AttributeName: "slot-assignment"));
+        shadow.ManualAssignments[slot] = given;
+        shadow.OwnerDocument?.RaiseMutation(new MutationRecord(MutationKind.Attributes, slot, [], [], AttributeName: "slot-assignment"));
     }
 
     /// <summary>Gives the CSS text of the constructed style sheets adopted onto the document or a shadow root, which style it after its own style sheets.</summary>
@@ -323,7 +232,7 @@ public sealed class ScriptNode
         if (Kind is not (ScriptNodeKind.Document or ScriptNodeKind.ShadowRoot))
             return;
 
-        Box.AdoptedCss = sheets.Count == 0 ? null : [.. sheets];
+        DomNode.AdoptedStyleSheets = sheets.Count == 0 ? null : [.. sheets];
         OwnerDocument.NoteChanged();
     }
 
@@ -332,35 +241,15 @@ public sealed class ScriptNode
     {
         get
         {
-            if (Box.HtmlTag is null)
+            if (Self is not { } slot || DomNode.GetRootNode() is not DomShadowRoot shadow)
                 return [];
 
-            var root = Box;
-            while (root.ParentBox is { } parent)
-                root = parent;
-
-            if (root.OwnedShadowRoot is not { } shadow)
-                return [];
-
-            var assigned = shadow.Host.Boxes.Where(node => ReferenceEquals(ShadowTrees.SlotFor(shadow, node), Box)).ToList();
-            if (shadow.ManualSlotAssignment && shadow.ManualAssignments.TryGetValue(Box, out var order))
+            var assigned = shadow.Host.ChildNodes.Where(node => ReferenceEquals(Slots.SlotFor(shadow, node), slot)).ToList();
+            if (shadow.SlotAssignment == SlotAssignmentMode.Manual && shadow.ManualAssignments.TryGetValue(slot, out var order))
                 assigned = [.. order.Where(assigned.Contains)];
 
             return [.. assigned.Select(OwnerDocument.Wrap)];
         }
-    }
-
-    // A text box the parser kept for markup it dropped is empty: it is not a node of the document.
-    private static bool IsPartOfSource(CssBox box) => box.HtmlTag is not null || box.Text is not null || SpecialNode.Of(box) is not null;
-
-    private ScriptNode? Sibling(int step)
-    {
-        if (Box.ParentBox is not { } parent)
-            return null;
-
-        var siblings = parent.Boxes.Where(IsPartOfSource).ToList();
-        var index = siblings.IndexOf(Box) + step;
-        return index >= 0 && index < siblings.Count ? OwnerDocument.Wrap(siblings[index]) : null;
     }
 
     private void RequireElement()
@@ -370,13 +259,17 @@ public sealed class ScriptNode
     }
 
     /// <summary>The names of the element's attributes, in the order they were set.</summary>
-    public IReadOnlyList<string> AttributeNames => Box.HtmlTag?.Attributes is { } attributes ? [.. attributes.Keys] : [];
+    public IReadOnlyList<string> AttributeNames => Self is { } element ? [.. element.Attributes.Select(a => a.Name)] : [];
 
     /// <summary>Whether the element is a popover that is showing, which <c>:popover-open</c> matches. A script host keeps it up to date.</summary>
     public bool IsPopoverOpen
     {
-        get => Box.PopoverOpen;
-        set => Box.PopoverOpen = value;
+        get => Self?.PopoverOpen ?? false;
+        set
+        {
+            if (Self is { } element)
+                element.PopoverOpen = value;
+        }
     }
 
     /// <summary>The value of an attribute, or null when the element has none by that name. The name is matched without regard to case.</summary>
@@ -385,7 +278,7 @@ public sealed class ScriptNode
     public string? GetAttribute(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        return Box.HtmlTag?.TryGetAttribute(name);
+        return Self?.FindAttributeIgnoreCase(name)?.Value;
     }
 
     /// <summary>Whether the element has an attribute by that name.</summary>
@@ -394,7 +287,7 @@ public sealed class ScriptNode
     public bool HasAttribute(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        return Box.HtmlTag?.HasAttribute(name) ?? false;
+        return Self?.FindAttributeIgnoreCase(name) is not null;
     }
 
     /// <summary>Sets an attribute of the element.</summary>
@@ -406,10 +299,7 @@ public sealed class ScriptNode
         ArgumentException.ThrowIfNullOrEmpty(name);
         ArgumentNullException.ThrowIfNull(value);
         RequireElement();
-        var before = Box.HtmlTag!.TryGetAttribute(name);
-        Box.HtmlTag!.SetAttribute(name, value);
-        OwnerDocument.NoteChanged();
-        OwnerDocument.RaiseMutation(new ScriptMutation(ScriptMutationKind.Attributes, this, AttributeName: name, OldValue: before));
+        Self!.SetAttributeIgnoreCase(name, value);
     }
 
     /// <summary>Removes an attribute of the element, if it has it.</summary>
@@ -418,14 +308,7 @@ public sealed class ScriptNode
     public bool RemoveAttribute(string name)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
-        if (Box.HtmlTag is not { } tag || !tag.HasAttribute(name))
-            return false;
-
-        var before = tag.TryGetAttribute(name);
-        tag.RemoveAttribute(name);
-        OwnerDocument.NoteChanged();
-        OwnerDocument.RaiseMutation(new ScriptMutation(ScriptMutationKind.Attributes, this, AttributeName: name, OldValue: before));
-        return true;
+        return Self?.RemoveAttributeIgnoreCase(name) ?? false;
     }
 
     /// <summary>The element's <c>id</c> attribute, or the empty string.</summary>
@@ -455,63 +338,26 @@ public sealed class ScriptNode
             throw new InvalidOperationException("The document cannot be a child.");
         if (child.Kind == ScriptNodeKind.ShadowRoot)
             throw new InvalidOperationException("A shadow root cannot be a child.");
-        if (child.Kind == ScriptNodeKind.Fragment && IsInside(child.Box))
+        if (child.Kind == ScriptNodeKind.Fragment && DomNode.GetRootNode() == child.DomNode)
             throw new InvalidOperationException("A node cannot be put inside itself.");
-        if (reference is not null && !ReferenceEquals(reference.Box.ParentBox, Box))
+        if (reference is not null && !ReferenceEquals(reference.DomNode.ParentNode, DomNode))
             throw new InvalidOperationException("The reference node is not a child of this node.");
 
         // A host-including ancestor: a node cannot go inside a shadow tree of itself either.
-        for (var ancestor = Box; ancestor is not null; ancestor = ancestor.ParentBox ?? ancestor.OwnedShadowRoot?.Host)
+        for (Node? ancestor = DomNode; ancestor is not null; ancestor = ancestor.ParentNode ?? (ancestor as DomShadowRoot)?.Host)
         {
-            if (ReferenceEquals(ancestor, child.Box))
+            if (ReferenceEquals(ancestor, child.DomNode))
                 throw new InvalidOperationException("A node cannot be put inside itself.");
         }
 
-        if (ReferenceEquals(reference?.Box, child.Box))
+        if (ReferenceEquals(reference?.DomNode, child.DomNode))
             return child;
 
         if (!ReferenceEquals(child.OwnerDocument, OwnerDocument))
             OwnerDocument.Adopt(child);
 
-        if (child.Kind == ScriptNodeKind.Fragment)
-        {
-            var added = child.Children;
-            foreach (var moved in child.Box.Boxes.ToArray())
-            {
-                moved.ParentBox = Box;
-                if (reference is not null)
-                    moved.SetBeforeBox(reference.Box);
-            }
-
-            OwnerDocument.NoteChanged();
-            if (added.Count > 0)
-                OwnerDocument.RaiseMutation(new ScriptMutation(ScriptMutationKind.ChildList, this, Added: added, Previous: added[0].PreviousSibling, Next: added[^1].NextSibling));
-
-            return child;
-        }
-
-        // A node that is somewhere else is taken out of there first, which is a change of its own.
-        if (child.Box.ParentBox is not null)
-            child.Parent!.RemoveChild(child);
-
-        child.Box.ParentBox = Box;
-        if (reference is not null)
-            child.Box.SetBeforeBox(reference.Box);
-
-        OwnerDocument.NoteChanged();
-        OwnerDocument.RaiseMutation(new ScriptMutation(ScriptMutationKind.ChildList, this, Added: [child], Previous: child.PreviousSibling, Next: child.NextSibling));
+        DomNode.InsertBefore(child.DomNode, reference?.DomNode);
         return child;
-    }
-
-    private bool IsInside(CssBox box)
-    {
-        for (var ancestor = Box; ancestor is not null; ancestor = ancestor.ParentBox)
-        {
-            if (ReferenceEquals(ancestor, box))
-                return true;
-        }
-
-        return false;
     }
 
     /// <summary>Takes a child out of this node.</summary>
@@ -521,14 +367,10 @@ public sealed class ScriptNode
     public ScriptNode RemoveChild(ScriptNode child)
     {
         ArgumentNullException.ThrowIfNull(child);
-        if (!ReferenceEquals(child.Box.ParentBox, Box))
+        if (!ReferenceEquals(child.DomNode.ParentNode, DomNode))
             throw new InvalidOperationException("The node is not a child of this node.");
 
-        var previous = child.PreviousSibling;
-        var next = child.NextSibling;
-        child.Box.ParentBox = null;
-        OwnerDocument.NoteChanged();
-        OwnerDocument.RaiseMutation(new ScriptMutation(ScriptMutationKind.ChildList, this, Removed: [child], Previous: previous, Next: next));
+        DomNode.RemoveChild(child.DomNode);
         return child;
     }
 
@@ -544,30 +386,23 @@ public sealed class ScriptNode
         if (ReferenceEquals(child, existing))
             return existing;
 
-        if (!ReferenceEquals(existing.Box.ParentBox, Box))
+        if (!ReferenceEquals(existing.DomNode.ParentNode, DomNode))
             throw new InvalidOperationException("The node is not a child of this node.");
 
+        // The same checks an insertion makes, before anything changes.
+        if (child.Kind is ScriptNodeKind.Document or ScriptNodeKind.ShadowRoot)
+            throw new InvalidOperationException("This node cannot be a child.");
+        for (Node? ancestor = DomNode; ancestor is not null; ancestor = ancestor.ParentNode ?? (ancestor as DomShadowRoot)?.Host)
+        {
+            if (ReferenceEquals(ancestor, child.DomNode))
+                throw new InvalidOperationException("A node cannot be put inside itself.");
+        }
+
+        if (!ReferenceEquals(child.OwnerDocument, OwnerDocument))
+            OwnerDocument.Adopt(child);
+
         // One change: the new node(s) in, the old one out.
-        var previous = existing.PreviousSibling;
-        var next = existing.NextSibling;
-        if (ReferenceEquals(previous, child))
-            previous = child.PreviousSibling;
-        if (ReferenceEquals(next, child))
-            next = child.NextSibling;
-
-        var added = child.Kind == ScriptNodeKind.Fragment ? child.Children : [child];
-        OwnerDocument.SuppressMutations++;
-        try
-        {
-            InsertBefore(child, existing);
-            RemoveChild(existing);
-        }
-        finally
-        {
-            OwnerDocument.SuppressMutations--;
-        }
-
-        OwnerDocument.RaiseMutation(new ScriptMutation(ScriptMutationKind.ChildList, this, Added: added, Removed: [existing], Previous: previous, Next: next));
+        DomNode.ReplaceChild(child.DomNode, existing.DomNode);
         return existing;
     }
 
@@ -582,88 +417,20 @@ public sealed class ScriptNode
     {
         if (Kind == ScriptNodeKind.ShadowRoot)
             throw new NotSupportedException("A shadow root cannot be cloned.");
+        if (Kind == ScriptNodeKind.Document)
+            throw new NotSupportedException("A document cannot be cloned here.");
 
-        return OwnerDocument.Wrap(Clone(Box, deep));
+        var copy = DomNode.CloneNode(deep);
+        return OwnerDocument.Wrap(copy);
     }
 
     /// <summary>The contents of a <c>template</c> element as a fragment (the element has no children of its own); null for any other node.</summary>
-    public ScriptNode? TemplateContent
-    {
-        get
-        {
-            if (Kind != ScriptNodeKind.Element || Box.IsWithinForeignContent || !string.Equals(TagName, "template", StringComparison.OrdinalIgnoreCase))
-                return null;
-
-            Box.TemplateContent ??= new CssBox(null, null);
-            return OwnerDocument.Wrap(Box.TemplateContent);
-        }
-    }
-
-    private static CssBox Clone(CssBox source, bool deep)
-    {
-        CssBox copy;
-        if (source.HtmlTag is { } tag)
-        {
-            var attributes = tag.Attributes is null ? null : new Dictionary<string, string>(tag.Attributes, StringComparer.OrdinalIgnoreCase);
-            copy = CssBox.CreateBox(new HtmlTag(tag.Name, tag.IsSingle, attributes));
-            copy.TakeForeignStatusOf(source);
-            if (deep)
-            {
-                foreach (var child in source.Boxes.Where(IsPartOfSource))
-                    Clone(child, true).ParentBox = copy;
-
-                if (source.TemplateContent is { } templateContent)
-                {
-                    var contentCopy = Clone(templateContent, true);
-                    copy.TemplateContent = contentCopy;
-                }
-            }
-
-            // A clonable shadow root is cloned with its host (DOM Standard "clone a node"), whatever the depth.
-            if (source.ShadowRoot is { Clonable: true } shadow)
-            {
-                var shadowCopy = copy.AttachShadowRoot(shadow.Mode);
-                shadowCopy.DelegatesFocus = shadow.DelegatesFocus;
-                shadowCopy.Clonable = true;
-                shadowCopy.Serializable = shadow.Serializable;
-                shadowCopy.ManualSlotAssignment = shadow.ManualSlotAssignment;
-                foreach (var child in shadow.Root.Boxes.Where(IsPartOfSource))
-                    Clone(child, true).ParentBox = shadowCopy.Root;
-            }
-        }
-        else if (SpecialNode.Of(source) is { } special)
-        {
-            copy = SpecialNode.Create(new SpecialNode(special.Kind, special.Name, special.Data, special.PublicId, special.SystemId));
-        }
-        else
-        {
-            copy = new CssBox(null, null) { Text = source.Text };
-            if (SpecialNode.IsCData(source))
-                SpecialNode.MarkCData(copy);
-
-            if (deep && source.Text is null)
-            {
-                foreach (var child in source.Boxes.Where(IsPartOfSource))
-                    Clone(child, true).ParentBox = copy;
-            }
-        }
-
-        return copy;
-    }
+    public ScriptNode? TemplateContent => Self?.Content is { } content ? OwnerDocument.Wrap(content) : null;
 
     /// <summary>The text of the node and everything inside it. Setting it replaces the node's children with one text node (an element) or changes the text (a text node).</summary>
     public string TextContent
     {
-        get
-        {
-            if (IsLeaf)
-                return Data ?? string.Empty;
-
-            var text = new System.Text.StringBuilder();
-            Collect(Box, text);
-            return text.ToString();
-        }
-
+        get => IsLeaf ? Data ?? string.Empty : DomNode.TextContent ?? string.Empty;
         set
         {
             ArgumentNullException.ThrowIfNull(value);
@@ -675,35 +442,14 @@ public sealed class ScriptNode
                 return;
             }
 
-            var removed = Children;
-            foreach (var child in Box.Boxes.ToArray())
-                child.ParentBox = null;
-
-            ScriptNode[] added = [];
-            if (value.Length > 0)
-                added = [OwnerDocument.Wrap(new CssBox(Box, null) { Text = value })];
-
-            OwnerDocument.NoteChanged();
-            if (removed.Count > 0 || added.Length > 0)
-                OwnerDocument.RaiseMutation(new ScriptMutation(ScriptMutationKind.ChildList, this, Added: added, Removed: removed));
-        }
-    }
-
-    private static void Collect(CssBox box, System.Text.StringBuilder text)
-    {
-        foreach (var child in box.Boxes)
-        {
-            if (child.HtmlTag is null && child.Text is { } own)
-                text.Append(own);
-            else if (child.HtmlTag is not null)
-                Collect(child, text);
+            DomNode.ReplaceChildren(value.Length > 0 ? [new DomText(value)] : []);
         }
     }
 
     /// <summary>The HTML of the node's children. Setting it parses the markup and replaces the children with what it makes.</summary>
     public string InnerHtml
     {
-        get => ScriptSerializer.SerializeChildren(Box);
+        get => ScriptSerializer.SerializeChildren(DomNode);
         set => SetInnerHtml(value, declarativeShadowRoots: false);
     }
 
@@ -720,19 +466,8 @@ public sealed class ScriptNode
         if (IsLeaf)
             throw new InvalidOperationException("A node of this kind has no markup.");
 
-        var removed = Children;
-        var target = Box.TemplateContent ?? Box;
-        foreach (var child in target.Boxes.ToArray())
-            child.ParentBox = null;
-
         var holder = ParseInContext(value, declarativeShadowRoots);
-        foreach (var child in holder.Boxes.ToArray())
-            child.ParentBox = target;
-
-        OwnerDocument.NoteChanged();
-        var added = Children;
-        if (removed.Count > 0 || added.Count > 0)
-            OwnerDocument.RaiseMutation(new ScriptMutation(ScriptMutationKind.ChildList, this, Added: added, Removed: removed));
+        (Self?.Content ?? DomNode).ReplaceChildren([.. holder.ChildNodes]);
     }
 
     /// <summary>Whether this node is a <c>math</c> element or inside one: markup parsed for it is MathML, where an element may close itself (<c>&lt;mspace/&gt;</c>).</summary>
@@ -740,9 +475,9 @@ public sealed class ScriptNode
     {
         get
         {
-            for (var box = Box; box is not null; box = box.ParentBox)
+            for (var node = DomNode; node is not null; node = node.ParentNode)
             {
-                if (box.HtmlTag is { } tag && tag.Name.Equals("math", StringComparison.OrdinalIgnoreCase))
+                if (node is Element element && element.LocalName.Equals("math", StringComparison.OrdinalIgnoreCase))
                     return true;
             }
 
@@ -754,47 +489,41 @@ public sealed class ScriptNode
     /// <param name="markup">the markup</param>
     /// <param name="declarativeShadowRoots">whether a <c>template</c> with a <c>shadowrootmode</c> attribute makes a shadow root of its parent</param>
     /// <returns>the holder</returns>
-    internal CssBox ParseFragmentInContext(string markup, bool declarativeShadowRoots = false) => ParseInContext(markup, declarativeShadowRoots);
+    internal Node ParseFragmentInContext(string markup, bool declarativeShadowRoots = false) => ParseInContext(markup, declarativeShadowRoots);
 
     // The fragment parsing algorithm needs the element the markup goes into: a <td> is dropped outside a table, so a table part's own markup is parsed
     // inside the ancestors it needs and the parsed element's children are what is taken.
-    private CssBox ParseInContext(string markup, bool declarativeShadowRoots = false)
+    private Node ParseInContext(string markup, bool declarativeShadowRoots = false)
     {
+        var name = TagName?.ToLowerInvariant();
         var chain = InMathMl
-            ? ((TagName?.ToLowerInvariant()) is "mi" or "mo" or "mn" or "ms" or "mtext" ? new[] { "math", TagName!.ToLowerInvariant() } : ["math"])
-            : (TagName?.ToLowerInvariant()) switch
-        {
-            "tr" => new[] { "table", "tbody", "tr" },
-            "tbody" or "thead" or "tfoot" => new[] { "table", TagName!.ToLowerInvariant() },
-            "table" => new[] { "table" },
-            "colgroup" => new[] { "table", "colgroup" },
-            "select" => new[] { "select" },
-            "optgroup" => new[] { "select", "optgroup" },
-            "head" or "html" => [],
-            _ => [],
-        };
+            ? (name is "mi" or "mo" or "mn" or "ms" or "mtext" ? new[] { "math", name } : ["math"])
+            : name switch
+            {
+                "tr" => new[] { "table", "tbody", "tr" },
+                "tbody" or "thead" or "tfoot" => new[] { "table", name },
+                "table" => new[] { "table" },
+                "colgroup" => new[] { "table", "colgroup" },
+                "select" => new[] { "select" },
+                "optgroup" => new[] { "select", "optgroup" },
+                _ => [],
+            };
 
-        if (chain.Length == 0)
-            return MarkScriptsStarted(HtmlParser.ParseDocument(markup, out _, null, document: false, scripting: true, allowDeclarativeShadowRoots: declarativeShadowRoots));
-
-        var wrapped = HtmlParser.ParseDocument(
-            string.Concat(chain.Select(t => $"<{t}>")) + markup, out _, null, document: false, scripting: true, allowDeclarativeShadowRoots: declarativeShadowRoots);
-
-        var holder = wrapped;
-        foreach (var _ in chain)
-            holder = holder.Boxes.FirstOrDefault(b => b.HtmlTag is not null) ?? holder;
-
-        return MarkScriptsStarted(holder);
+        return MarkScriptsStarted(HtmlDomParser.ParseFragment(markup, OwnerDocument.Dom, chain, declarativeShadowRoots));
     }
 
     // The fragment parsing algorithm sets "already started" on the scripts it makes, so markup given to innerHTML never runs a script.
-    private static CssBox MarkScriptsStarted(CssBox root)
+    private static Node MarkScriptsStarted(Node root)
     {
-        foreach (var box in root.Boxes)
+        foreach (var child in root.ChildNodes)
         {
-            if (box.HtmlTag is { } tag && tag.Name.Equals("script", StringComparison.OrdinalIgnoreCase))
-                box.ScriptStarted = true;
-            MarkScriptsStarted(box);
+            if (child is Element element)
+            {
+                if (element.LocalName.Equals("script", StringComparison.OrdinalIgnoreCase))
+                    element.ScriptAlreadyStarted = true;
+
+                MarkScriptsStarted(element);
+            }
         }
 
         return root;
@@ -803,12 +532,16 @@ public sealed class ScriptNode
     /// <summary>Whether a <c>script</c> element has run or was made by the fragment parser, so that it does not run (again).</summary>
     public bool ScriptAlreadyStarted
     {
-        get => Box.ScriptStarted;
-        set => Box.ScriptStarted = value;
+        get => Self?.ScriptAlreadyStarted ?? false;
+        set
+        {
+            if (Self is { } element)
+                element.ScriptAlreadyStarted = value;
+        }
     }
 
     /// <summary>The HTML of the node itself and its children.</summary>
-    public string OuterHtml => ScriptSerializer.SerializeNode(Box);
+    public string OuterHtml => ScriptSerializer.SerializeNode(DomNode);
 
     /// <summary>
     /// The HTML of the node's children, with the shadow trees of its descendants written as declarative shadow roots (<c>&lt;template shadowrootmode&gt;</c>):
@@ -819,8 +552,8 @@ public sealed class ScriptNode
     /// <returns>the markup</returns>
     public string GetHtml(bool serializableShadowRoots, IReadOnlyList<ScriptNode>? shadowRoots = null)
     {
-        var explicitRoots = shadowRoots is { Count: > 0 } ? new HashSet<CssBox>(shadowRoots.Select(root => root.Box), ReferenceEqualityComparer.Instance as IEqualityComparer<CssBox>) : null;
-        return ScriptSerializer.SerializeChildren(Box, new ShadowSerialization(serializableShadowRoots, explicitRoots));
+        var explicitRoots = shadowRoots is { Count: > 0 } ? new HashSet<DomShadowRoot>(shadowRoots.Select(root => root.DomNode).OfType<DomShadowRoot>()) : null;
+        return ScriptSerializer.SerializeChildren(DomNode, new ShadowSerialization(serializableShadowRoots, explicitRoots));
     }
 
     /// <summary>The first element at or below this node that the CSS selector matches, or null.</summary>
@@ -840,28 +573,28 @@ public sealed class ScriptNode
         var parsed = Parse(selector);
         var found = new List<ScriptNode>();
 
-        bool Walk(CssBox box)
+        bool Walk(Node node)
         {
-            foreach (var child in box.Boxes.ToArray())
+            foreach (var child in node.ChildNodes.ToArray())
             {
-                if (child.HtmlTag is null)
+                if (child is not Element element)
                     continue;
 
-                if (CssData.SelectorMatches(parsed, child))
+                if (CssData.SelectorMatches(parsed, element))
                 {
-                    found.Add(OwnerDocument.Wrap(child));
+                    found.Add(OwnerDocument.Wrap(element));
                     if (firstOnly)
                         return true;
                 }
 
-                if (Walk(child))
+                if (Walk(element))
                     return true;
             }
 
             return false;
         }
 
-        Walk(Box);
+        Walk(DomNode);
         return found;
     }
 
@@ -869,7 +602,7 @@ public sealed class ScriptNode
     /// <param name="selector">a selector list</param>
     /// <returns>whether it matches</returns>
     /// <exception cref="ArgumentException">the selector is not valid</exception>
-    public bool Matches(string selector) => Box.HtmlTag is not null && CssData.SelectorMatches(Parse(selector), Box);
+    public bool Matches(string selector) => Self is { } element && CssData.SelectorMatches(Parse(selector), element);
 
     /// <summary>The closest element at or above this one that the CSS selector matches, or null.</summary>
     /// <param name="selector">a selector list</param>
@@ -878,10 +611,10 @@ public sealed class ScriptNode
     public ScriptNode? Closest(string selector)
     {
         var parsed = Parse(selector);
-        for (var box = Box; box is not null; box = box.ParentBox)
+        for (var node = DomNode; node is not null; node = node.ParentNode)
         {
-            if (box.HtmlTag is not null && CssData.SelectorMatches(parsed, box))
-                return OwnerDocument.Wrap(box);
+            if (node is Element element && CssData.SelectorMatches(parsed, element))
+                return OwnerDocument.Wrap(element);
         }
 
         return null;

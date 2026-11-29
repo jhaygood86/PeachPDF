@@ -3,6 +3,7 @@ using PeachBrackets.Dom;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using PeachPDF;
 using HtmlUtils = PeachBrackets.Html.Utils.HtmlUtils;
 
@@ -28,6 +29,30 @@ namespace PeachBrackets.Html.Parse
             var document = new Document();
             Parse(source, document, isDocument: true, scripting, allowDeclarativeShadowRoots);
             return document;
+        }
+
+        /// <summary>
+        /// Parses markup that goes into an element, as <c>innerHTML</c> does, and gives the node whose children it made. The element the markup goes into
+        /// decides how it is read (a <c>td</c> is dropped outside a table), so the markup is parsed inside the ancestors that element needs and what
+        /// the innermost of them holds is taken.
+        /// </summary>
+        /// <param name="markup">the markup</param>
+        /// <param name="owner">the document the nodes belong to</param>
+        /// <param name="context">the names of the elements to parse the markup inside, outermost first (empty for none)</param>
+        /// <param name="declarativeShadowRoots">whether a <c>template</c> with a <c>shadowrootmode</c> attribute makes a shadow root of its parent</param>
+        /// <returns>the holder of the nodes: a fragment, or the innermost context element</returns>
+        public static Node ParseFragment(string markup, Document owner, IReadOnlyList<string> context, bool declarativeShadowRoots)
+        {
+            var holder = owner.CreateDocumentFragment();
+            Parse(string.Concat(context.Select(name => $"<{name}>")) + markup, holder, isDocument: false, scripting: true, declarativeShadowRoots);
+
+            Node inner = holder;
+            foreach (var _ in context)
+            {
+                inner = inner.ChildNodes.OfType<Element>().FirstOrDefault() ?? inner;
+            }
+
+            return inner;
         }
 
         private static void Parse(string source, Node root, bool isDocument, bool scripting, bool allowDeclarativeShadowRoots)
@@ -82,7 +107,7 @@ namespace PeachBrackets.Html.Parse
             if (allowDeclarativeShadowRoots && state.SawShadowRootTemplate) AttachDeclarativeShadowRoots(root);
 
             // A source that ends before it has said anything has no DOCTYPE either (13.2.6.4.1, "initial": an end of file is quirks mode).
-            if (document is { } doc) doc.Mode = isDocument && !state.QuirksDecided ? DocumentMode.Quirks : state.Mode;
+            if (isDocument) document.Mode = !state.QuirksDecided ? DocumentMode.Quirks : state.Mode;
         }
 
         private static void InsertDocumentType(Document document, HtmlDocTypeToken doctype)

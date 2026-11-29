@@ -531,6 +531,8 @@ namespace PeachBrackets.Html.Parse
                         SlotAssignment = string.Equals(template.GetAttribute("shadowrootslotassignment"), "manual", StringComparison.OrdinalIgnoreCase) ? SlotAssignmentMode.Manual : SlotAssignmentMode.Named,
                     });
 
+                    shadow.Declarative = true;
+
                     // What the parser put in the template is its content, which the shadow tree takes.
                     foreach (var inner in (template.Content ?? (Node)template).ChildNodes.ToArray())
                     {

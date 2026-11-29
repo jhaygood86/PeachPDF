@@ -159,6 +159,102 @@ namespace PeachBrackets.Html.Parse
             piece.SetBeforeBox(before);
         }
 
+        /// <summary>Rewrites a DOM in place: the same rewriting as for boxes, for the document a script host reads.</summary>
+        /// <param name="document">the parsed document</param>
+        public static void Rewrite(PeachBrackets.Dom.Document document) => VisitNode(document);
+
+        private static void VisitNode(PeachBrackets.Dom.Node node)
+        {
+            PeachBrackets.Utilities.StackGuard.Ensure();
+
+            if (node is PeachBrackets.Dom.Element element)
+            {
+                if (Skipped.Contains(element.LocalName) || !element.IsHtmlElement)
+                    return;
+
+                if (IsMathClassOf(element) && element.LocalName is "span" or "div" && ReplaceContentsOf(element))
+                    return;
+            }
+
+            foreach (var child in node.ChildNodes.ToArray())
+            {
+                if (child is PeachBrackets.Dom.Text { NodeType: PeachBrackets.Dom.NodeType.Text } text)
+                    RewriteTextNode(text);
+                else if (child is PeachBrackets.Dom.Element)
+                    VisitNode(child);
+            }
+        }
+
+        private static bool IsMathClassOf(PeachBrackets.Dom.Element element) =>
+            element.GetAttribute("class") is { Length: > 0 } classes && classes.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Any(c => c.Equals("math", StringComparison.OrdinalIgnoreCase));
+
+        private static bool ReplaceContentsOf(PeachBrackets.Dom.Element element)
+        {
+            if (element.ChildNodes.Any(child => child is PeachBrackets.Dom.Element))
+                return false;
+
+            var text = string.Concat(element.ChildNodes.OfType<PeachBrackets.Dom.Text>().Select(child => child.Data)).Trim();
+            var display = element.LocalName.Equals("div", StringComparison.OrdinalIgnoreCase);
+            if (text.StartsWith("\\(") && text.EndsWith("\\)") && text.Length >= 4)
+                text = text[2..^2];
+            else if (text.StartsWith("\\[") && text.EndsWith("\\]") && text.Length >= 4)
+            {
+                text = text[2..^2];
+                display = true;
+            }
+            else if (text.StartsWith("$$") && text.EndsWith("$$") && text.Length >= 4)
+            {
+                text = text[2..^2];
+                display = true;
+            }
+            else if (text.StartsWith('$') && text.EndsWith('$') && text.Length >= 2)
+                text = text[1..^1];
+
+            if (text.Trim().Length == 0)
+                return false;
+
+            element.ReplaceChildren([MathElementFor(element.OwnerDocument!, text, display)]);
+            return true;
+        }
+
+        private static PeachBrackets.Dom.Element MathElementFor(PeachBrackets.Dom.Document document, string tex, bool display)
+        {
+            var holder = HtmlDomParser.ParseFragment(TexToMathMl.Convert(tex.Trim(), display), document, [], declarativeShadowRoots: false);
+            var math = holder.ChildNodes.OfType<PeachBrackets.Dom.Element>().First();
+            math.ParentNode!.RemoveChild(math);
+            return math;
+        }
+
+        private static void RewriteTextNode(PeachBrackets.Dom.Text textNode)
+        {
+            var text = textNode.Data;
+            if (textNode.ParentNode is not { } parent || text.IndexOfAny(['\\', '$']) < 0)
+                return;
+
+            var position = 0;
+            var consumed = 0;
+            while (position < text.Length)
+            {
+                if (!TryFindFormula(text, position, out var start, out var end, out var tex, out var display))
+                    break;
+
+                if (start > consumed)
+                    parent.InsertBefore(new PeachBrackets.Dom.Text(text[consumed..start]), textNode);
+
+                parent.InsertBefore(MathElementFor(textNode.OwnerDocument!, tex, display), textNode);
+                consumed = end;
+                position = end;
+            }
+
+            if (consumed == 0)
+                return;
+
+            if (consumed >= text.Length)
+                parent.RemoveChild(textNode);
+            else
+                textNode.Data = text[consumed..];
+        }
+
         // "$5 or" - an amount of money: digits (with separators) and then white space or the end.
         private static bool StartsPrice(string text, int at)
         {
