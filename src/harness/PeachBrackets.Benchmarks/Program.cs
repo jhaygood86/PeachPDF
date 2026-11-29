@@ -121,7 +121,67 @@ if (args.Length >= 1 && (args[0] == "--quick" || args[0] == "--check"))
         }
     }
 
+    // querySelectorAll over a loaded document: what the scripting host did before (ask the tree matcher about every element) against ElementQuery.
     CssData.UseIndexedRuleSet = true;
+    DomParser.DisableMatchedPropertiesCache.Value = false;
+    var queryHtml = StyleDocument.Build(700, 300);
+    using var queryDocument = await HtmlDocument.LoadAsync(queryHtml, context);
+    var queryRoot = queryDocument.Container.Root!;
+    var everyElement = new List<PeachBrackets.Html.Dom.CssBox>();
+    void Collect(PeachBrackets.Html.Dom.CssBox box)
+    {
+        if (box.HtmlTag is not null) everyElement.Add(box);
+        foreach (var child in box.Boxes) Collect(child);
+    }
+
+    // What ScriptNode.QuerySelectorAll did before ElementQuery: walk the boxes (copying each list, as it did) and ask the tree matcher about each element.
+    static int OldQuery(PeachBrackets.Html.Dom.CssBox scope, PeachBrackets.Css.ISelector parsed)
+    {
+        var found = 0;
+        foreach (var child in scope.Boxes.ToArray())
+        {
+            if (child.HtmlTag is null) continue;
+            if (CssData.SelectorMatches(parsed, child)) found++;
+            found += OldQuery(child, parsed);
+        }
+
+        return found;
+    }
+
+    Collect(queryRoot);
+    Console.WriteLine($"querySelectorAll over {everyElement.Count} elements (least of 15 runs, ms)");
+    var stylesheetParser = new PeachBrackets.Css.StylesheetParser();
+    foreach (var selector in new[] { ".c3", "section.s3 li > a", "li:nth-child(odd) a.a1", "h2.t1 + ul li", "#p17", "ul:not(.l1) > li:first-child", "li[data-k='1']" })
+    {
+        var parsed = stylesheetParser.ParseSelector(selector)!;
+        var scanned = new List<double>();
+        var queried = new List<double>();
+        var scannedCount = 0;
+        var queriedCount = 0;
+
+        // Every element asked in turn, wherever it sits in the box tree: what a query is meant to find.
+        var truthCount = everyElement.Count(element => CssData.SelectorMatches(parsed, element));
+        for (var run = 0; run < 15; run++)
+        {
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+            scannedCount = OldQuery(queryRoot, parsed);
+            scanned.Add(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+
+            start = System.Diagnostics.Stopwatch.GetTimestamp();
+            queriedCount = ElementQuery.QuerySelectorAll(queryRoot, selector).Count;
+            queried.Add(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        }
+
+        Console.WriteLine($"  {selector,-34} old walk {scanned.Min(),7:F2} ms ({scannedCount} found)   ElementQuery {queried.Min(),7:F2} ms ({queriedCount} found)   every element asked: {truthCount}");
+
+        // The old walk did not look inside the anonymous boxes layout wraps inline content in, so it may find fewer; ElementQuery must find exactly them all.
+        if (queriedCount != truthCount || scannedCount > truthCount)
+        {
+            Console.Error.WriteLine("  MISMATCH: ElementQuery did not find exactly the elements the selector matches");
+            return 1;
+        }
+    }
+
     return 0;
 }
 

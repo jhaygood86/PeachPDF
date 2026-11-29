@@ -125,8 +125,55 @@ namespace PeachBrackets.Html
             }
         }
 
+        /// <summary>One selector alternative of a <c>querySelector</c> argument, compiled to a chain and the ancestors it needs (see <see cref="ElementQuery"/>).</summary>
+        internal sealed class CompiledSelector(SelectorStep[] chain, ulong ancestorMask)
+        {
+            internal SelectorStep[] Chain { get; } = chain;
+
+            internal ulong AncestorMask { get; } = ancestorMask;
+        }
+
+        // The element a selector's :scope stands for while a query runs (Selectors 4 §6.1: the element the query was made on); null everywhere else, where
+        // :scope is the document's root element, which is what a style sheet's :scope means.
+        [ThreadStatic] private static ICssDomNode? _scopeElement;
+
+        /// <summary>Makes <paramref name="scope"/> what <c>:scope</c> means to selectors matched on this thread, until the returned value is disposed.</summary>
+        internal static ScopeBinding BindScope(ICssDomNode scope) => new(scope);
+
+        /// <summary>Holds a <c>:scope</c> binding (see <see cref="BindScope"/>).</summary>
+        internal readonly ref struct ScopeBinding
+        {
+            private readonly ICssDomNode? _saved;
+
+            internal ScopeBinding(ICssDomNode scope)
+            {
+                _saved = _scopeElement;
+                _scopeElement = scope;
+            }
+
+            public void Dispose() => _scopeElement = _saved;
+        }
+
+        /// <summary>
+        /// Compiles the alternatives of a selector list for matching elements of a document, as <c>querySelectorAll</c> does. An alternative that
+        /// ends in a pseudo-element is left out: such a selector matches no element (it would only describe a box that is generated), and
+        /// matching one must not make the box.
+        /// </summary>
+        internal static CompiledSelector[] CompileForQuery(ISelector selector)
+        {
+            var alternatives = new List<CompiledSelector>();
+            foreach (var alternative in selector is ListSelector list ? list : [selector])
+            {
+                var (chain, unmatchable) = RuleSet.CompileAlternative(alternative);
+                if (unmatchable || chain.Any(step => step.EndsWithPseudoElement)) continue;
+                alternatives.Add(new CompiledSelector(chain, RuleSet.AncestorMaskOf(chain)));
+            }
+
+            return [.. alternatives];
+        }
+
         /// <summary>The right-to-left match of a flat chain, with the same meaning as <see cref="DoesSelectorMatch(ComplexSelector, ICssDomNode?)"/>.</summary>
-        private static bool MatchesChain(SelectorStep[] chain, ICssDomNode node)
+        internal static bool MatchesChain(SelectorStep[] chain, ICssDomNode node)
         {
             if (chain.Length == 0) return true;
 
@@ -309,6 +356,8 @@ namespace PeachBrackets.Html
                 }
             }
 
+            internal static (SelectorStep[] Chain, bool Unmatchable) CompileAlternative(ISelector alternative) => Compile(alternative);
+
             private static (SelectorStep[] Chain, bool Unmatchable) Compile(ISelector alternative)
             {
                 if (alternative is ComplexSelector complex)
@@ -365,7 +414,7 @@ namespace PeachBrackets.Html
                     : new SelectorStep(compound, combinator, tag, id, classes?.ToArray(), ends);
             }
 
-            private static ulong AncestorMaskOf(SelectorStep[] chain)
+            internal static ulong AncestorMaskOf(SelectorStep[] chain)
             {
                 ulong mask = 0;
                 for (var i = 1; i < chain.Length; i++)

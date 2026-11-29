@@ -82,8 +82,6 @@ internal sealed class SpecialNode(ScriptNodeKind kind, string name, string data,
 /// </remarks>
 public sealed class ScriptNode
 {
-    private static readonly StylesheetParser SelectorParser = new();
-
     internal ScriptNode(ScriptDocument document, CssBox box)
     {
         OwnerDocument = document;
@@ -837,31 +835,16 @@ public sealed class ScriptNode
 
     private List<ScriptNode> QuerySelectorAll(string selector, bool firstOnly)
     {
-        var parsed = Parse(selector);
+        ArgumentNullException.ThrowIfNull(selector);
+
+        // The query walks the document in order and matches against the whole of it, with :scope being this node (see ElementQuery).
+        var query = ElementQuery.Compile(selector);
+        if (firstOnly)
+            return ElementQuery.QuerySelector(Box, query) is CssBox first ? [OwnerDocument.Wrap(first)] : [];
+
         var found = new List<ScriptNode>();
-
-        bool Walk(CssBox box)
-        {
-            foreach (var child in box.Boxes.ToArray())
-            {
-                if (child.HtmlTag is null)
-                    continue;
-
-                if (CssData.SelectorMatches(parsed, child))
-                {
-                    found.Add(OwnerDocument.Wrap(child));
-                    if (firstOnly)
-                        return true;
-                }
-
-                if (Walk(child))
-                    return true;
-            }
-
-            return false;
-        }
-
-        Walk(Box);
+        foreach (var element in ElementQuery.QuerySelectorAll(Box, query))
+            found.Add(OwnerDocument.Wrap((CssBox)element));
         return found;
     }
 
@@ -869,29 +852,14 @@ public sealed class ScriptNode
     /// <param name="selector">a selector list</param>
     /// <returns>whether it matches</returns>
     /// <exception cref="ArgumentException">the selector is not valid</exception>
-    public bool Matches(string selector) => Box.HtmlTag is not null && CssData.SelectorMatches(Parse(selector), Box);
+    public bool Matches(string selector) => ElementQuery.Matches(Box, selector);
 
     /// <summary>The closest element at or above this one that the CSS selector matches, or null.</summary>
     /// <param name="selector">a selector list</param>
     /// <returns>the element, or null</returns>
     /// <exception cref="ArgumentException">the selector is not valid</exception>
-    public ScriptNode? Closest(string selector)
-    {
-        var parsed = Parse(selector);
-        for (var box = Box; box is not null; box = box.ParentBox)
-        {
-            if (box.HtmlTag is not null && CssData.SelectorMatches(parsed, box))
-                return OwnerDocument.Wrap(box);
-        }
-
-        return null;
-    }
-
-    private static ISelector Parse(string selector)
-    {
-        ArgumentNullException.ThrowIfNull(selector);
-        return SelectorParser.ParseSelector(selector) ?? throw new ArgumentException($"'{selector}' is not a valid selector.", nameof(selector));
-    }
+    public ScriptNode? Closest(string selector) =>
+        ElementQuery.Closest(Box, selector) is CssBox closest ? OwnerDocument.Wrap(closest) : null;
 
     /// <inheritdoc />
     public override string ToString() => Kind switch

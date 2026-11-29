@@ -2206,6 +2206,10 @@ namespace PeachBrackets.Html
         {
             var name = pseudoClassSelector.Class;
 
+            // :scope while a query runs (ElementQuery) is the element the query was made on (Selectors 4 §6.1).
+            if (name == PseudoClassNames.Scope && _scopeElement is { } scopeElement)
+                return node is not null && node.Equals(scopeElement);
+
             // :scope with no scoping root in play is :root (Selectors 4 §6.6) - PeachPDF never matches
             // against a scoping element, so the two always give the same answer.
             if (name == PseudoClassNames.Root || name == PseudoClassNames.Scope)
