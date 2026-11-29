@@ -116,6 +116,24 @@ namespace PeachBrackets.Html.Dom
             return bottom;
         }
 
+        /// <summary>The leftmost edge of what is under <paramref name="box"/>: the counterpart of <see cref="CssBox.GetMaximumRight"/>.</summary>
+        private static double MinimumLeft(CssBox box, double current)
+        {
+            foreach (var rect in box.Rectangles.Values)
+                current = System.Math.Min(current, rect.Left);
+
+            foreach (var child in box.Boxes)
+            {
+                if (!child.IsAbsolutelyPositioned)
+                    current = System.Math.Min(current, MinimumLeft(child, current));
+            }
+
+            if (box.Rectangles.Count == 0 && box.HtmlTag is not null)
+                current = System.Math.Min(current, box.Location.X);
+
+            return current;
+        }
+
         private static void Collect(CssBox box, List<CssBox> tokens)
         {
             foreach (var child in box.Boxes)
@@ -141,6 +159,11 @@ namespace PeachBrackets.Html.Dom
                 // The width the content wants is how far it reaches when nothing makes it wrap: laid out with room to spare, and then again as wide as that.
                 await RunningElementLayout.LayoutRunningElementFor(g, holder, new Rect(0, 0, UnconstrainedWidth, 0), container);
                 var wanted = System.Math.Max(0, CssBox.GetMaximumRight(holder, 0) - holder.Location.X);
+
+                // Content that starts at the right edge (a right-to-left token) reaches from there back to its own left, not across the whole room it was given.
+                if (token.Direction.Value == PeachBrackets.Css.DirectionMode.Rtl && holder.Boxes.Where(b => !b.IsAbsolutelyPositioned).Select(b => MinimumLeft(b, double.MaxValue)).DefaultIfEmpty(double.MaxValue).Min() is var left and < double.MaxValue)
+                    wanted = System.Math.Max(0, UnconstrainedWidth - left);
+
                 await RunningElementLayout.LayoutRunningElementFor(g, holder, new Rect(0, 0, wanted, 0), container);
 
                 // Read before the children go back to the token: the holder is what holds the content.
@@ -148,7 +171,7 @@ namespace PeachBrackets.Html.Dom
                 var height = System.Math.Max(0, holder.ActualBottom - top);
                 var baseline = CssLayoutEngine.FirstOwnLineBaselineOf(holder) is { } line ? System.Math.Clamp(line - top, 0, height) : height;
 
-                token.MathHtml = new MathHtmlContent(holder.Size.Width, height, baseline, MarginBoxContentFragmentBuilder.Build(holder), IsInlineOnly(holder), IsInlineOnly(holder) && IsUniformText(holder, token), System.Math.Max(height, BottomOf(holder) - top), holder.Location.X, holder.Location.Y);
+                token.MathHtml = new MathHtmlContent(System.Math.Max(holder.Size.Width, wanted), height, baseline, MarginBoxContentFragmentBuilder.Build(holder), IsInlineOnly(holder), IsInlineOnly(holder) && IsUniformText(holder, token), System.Math.Max(height, BottomOf(holder) - top), holder.Location.X, holder.Location.Y);
             }
             finally
             {

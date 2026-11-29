@@ -368,7 +368,7 @@ namespace PeachBrackets.MathML
             // (two scriptlevels deeper, never in displaystyle - MathML 3 §3.3.4).
             var radicandSource = children.ElementAtOrDefault(0);
             var indexSource = children.ElementAtOrDefault(1);
-            var indexContext = context with { ScriptLevel = context.ScriptLevel + 2, DisplayStyle = false };
+            var indexContext = context with { ScriptLevel = context.ScriptLevel + 2, DisplayStyle = false, Cramped = true };
 
             return new MathRadicalNode
             {
@@ -437,7 +437,8 @@ namespace PeachBrackets.MathML
                 ScriptLevel = context.ScriptLevel,
                 PaintColor = ResolveColor(node, context),
                 FontSizePt = context.FontSizePt,
-                Base = baseSource is not null ? BuildNode(baseSource, context) : EmptyRow(context),
+                // The base of an accented over script is cramped (the user-agent sheet: [accent=true] > :first-child).
+                Base = baseSource is not null ? BuildNode(baseSource, hasOver && accentOverride == true ? context with { Cramped = true } : context) : EmptyRow(context),
                 Under = underSource is not null ? BuildNode(underSource, underContext) : null,
                 Over = overSource is not null ? BuildNode(overSource, overContext) : null,
                 AccentOverride = accentOverride,

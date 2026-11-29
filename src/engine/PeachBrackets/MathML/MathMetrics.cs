@@ -68,19 +68,36 @@ namespace PeachBrackets.MathML
         public double ScriptPercentScaleDown => _constants is { } c ? c.ScriptPercentScaleDown / 100.0 : 0.8;
         public double ScriptScriptPercentScaleDown => _constants is { } c ? c.ScriptScriptPercentScaleDown / 100.0 : 0.6;
 
-        public double AxisHeight(double sizePt) => Val(c => c.AxisHeight, 0.25, sizePt);
-        public double FractionRuleThickness(double sizePt) => Val(c => c.FractionRuleThickness, 0.04, sizePt);
-        public double FractionNumeratorShiftUp(double sizePt, bool displayStyle) =>
+        // What a font with no MATH table gives the constants of a fraction (MathML Core 3.3.2): the axis is half the x-height, a rule is as thick as its underline, the
+        // gaps are that thickness (three times it in display style) and a stack's is three (seven) times it, and the shifts are nothing. A font that says nothing of
+        // those keeps the proportions the constants were given here before.
+        double FontFallback(double sizePt, double thicknesses, double emFallback)
+        {
+            if (ResolveFont(sizePt) is { Typeface: { } typeface } font && typeface.Metrics.UnderlineThickness > 0 && font.FontUnitsPerEm > 0)
+                return typeface.Metrics.UnderlineThickness * thicknesses * sizePt / font.FontUnitsPerEm * PixelsPerPoint;
+
+            return emFallback * sizePt * PixelsPerPoint;
+        }
+
+        double ShiftFallback(double sizePt, double emFallback) =>
+            ResolveFont(sizePt) is { Typeface: { } typeface } && typeface.Metrics.UnderlineThickness > 0 ? 0 : emFallback * sizePt * PixelsPerPoint;
+
+        public double AxisHeight(double sizePt) =>
+            _constants is null && ResolveFont(sizePt) is { Typeface: { } typeface } font && typeface.Metrics is { HasMeasuredXHeight: true, XHeight: > 0 } && font.FontUnitsPerEm > 0
+                ? typeface.Metrics.XHeight / 2.0 * sizePt / font.FontUnitsPerEm * PixelsPerPoint
+                : Val(c => c.AxisHeight, 0.25, sizePt);
+        public double FractionRuleThickness(double sizePt) => _constants is null ? FontFallback(sizePt, 1, 0.04) : Val(c => c.FractionRuleThickness, 0.04, sizePt);
+        public double FractionNumeratorShiftUp(double sizePt, bool displayStyle) => _constants is null ? ShiftFallback(sizePt, displayStyle ? 0.677 : 0.394) :
             displayStyle ? Val(c => c.FractionNumeratorDisplayStyleShiftUp, 0.677, sizePt) : Val(c => c.FractionNumeratorShiftUp, 0.394, sizePt);
-        public double FractionDenominatorShiftDown(double sizePt, bool displayStyle) =>
+        public double FractionDenominatorShiftDown(double sizePt, bool displayStyle) => _constants is null ? ShiftFallback(sizePt, displayStyle ? 0.686 : 0.345) :
             displayStyle ? Val(c => c.FractionDenominatorDisplayStyleShiftDown, 0.686, sizePt) : Val(c => c.FractionDenominatorShiftDown, 0.345, sizePt);
-        public double FractionNumeratorGapMin(double sizePt, bool displayStyle) =>
+        public double FractionNumeratorGapMin(double sizePt, bool displayStyle) => _constants is null ? FontFallback(sizePt, displayStyle ? 3 : 1, displayStyle ? 0.12 : 0.04) :
             displayStyle ? Val(c => c.FractionNumDisplayStyleGapMin, 0.12, sizePt) : Val(c => c.FractionNumeratorGapMin, 0.04, sizePt);
-        public double FractionDenominatorGapMin(double sizePt, bool displayStyle) =>
+        public double FractionDenominatorGapMin(double sizePt, bool displayStyle) => _constants is null ? FontFallback(sizePt, displayStyle ? 3 : 1, displayStyle ? 0.12 : 0.04) :
             displayStyle ? Val(c => c.FractionDenomDisplayStyleGapMin, 0.12, sizePt) : Val(c => c.FractionDenominatorGapMin, 0.04, sizePt);
-        public double StackTopShiftUp(double sizePt, bool displayStyle) =>
+        public double StackTopShiftUp(double sizePt, bool displayStyle) => _constants is null ? ShiftFallback(sizePt, displayStyle ? 0.677 : 0.394) :
             displayStyle ? Val(c => c.StackTopDisplayStyleShiftUp, 0.677, sizePt) : Val(c => c.StackTopShiftUp, 0.394, sizePt);
-        public double StackBottomShiftDown(double sizePt, bool displayStyle) =>
+        public double StackBottomShiftDown(double sizePt, bool displayStyle) => _constants is null ? ShiftFallback(sizePt, displayStyle ? 0.686 : 0.345) :
             displayStyle ? Val(c => c.StackBottomDisplayStyleShiftDown, 0.686, sizePt) : Val(c => c.StackBottomShiftDown, 0.345, sizePt);
         public double StretchStackTopShiftUp(double sizePt) => Val(c => c.StretchStackTopShiftUp, 0.45, sizePt);
         public double StretchStackBottomShiftDown(double sizePt) => Val(c => c.StretchStackBottomShiftDown, 0.6, sizePt);
@@ -90,7 +107,7 @@ namespace PeachBrackets.MathML
         public double UnderbarVerticalGap(double sizePt) => Val(c => c.UnderbarVerticalGap, 0.111, sizePt);
         public double UnderbarExtraDescender(double sizePt) => Val(c => c.UnderbarExtraDescender, 0.056, sizePt);
         public double AccentBaseHeight(double sizePt) => Val(c => c.AccentBaseHeight, 0.45, sizePt);
-        public double StackGapMin(double sizePt, bool displayStyle) =>
+        public double StackGapMin(double sizePt, bool displayStyle) => _constants is null ? FontFallback(sizePt, displayStyle ? 7 : 3, displayStyle ? 0.28 : 0.12) :
             displayStyle ? Val(c => c.StackDisplayStyleGapMin, 0.28, sizePt) : Val(c => c.StackGapMin, 0.12, sizePt);
         public double FractionNumeratorGapMin(double sizePt) => Val(c => c.FractionNumeratorGapMin, 0.04, sizePt);
         public double FractionDenominatorGapMin(double sizePt) => Val(c => c.FractionDenominatorGapMin, 0.04, sizePt);

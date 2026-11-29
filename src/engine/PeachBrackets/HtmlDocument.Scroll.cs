@@ -1,4 +1,4 @@
-using System.Linq;
+﻿using System.Linq;
 using PeachBrackets.Text;
 using System;
 using System.Collections.Generic;
@@ -666,10 +666,12 @@ public sealed partial class HtmlDocument
     private static int MathDepthOf(PeachBrackets.Html.Dom.CssBox box)
     {
         var inherited = 0;
+        var parentDepthOf = 0;
         var name = box.HtmlTag?.Name;
         if (!(box is PeachBrackets.Html.Dom.CssBoxMath || name == "math") && box.ParentBox is { } parent)
         {
             inherited = MathDepthOf(parent);
+            parentDepthOf = inherited;
             var parentName = parent.HtmlTag?.Name;
             var index = ChildIndex(parent, box);
             if (parentName == "mfrac" && !MathStyleIsNormal(parent))
@@ -687,8 +689,8 @@ public sealed partial class HtmlDocument
                     "munderover" => (index == 1 && Accent("accentunder")) || (index == 2 && Accent("accent")),
                     _ => false,
                 };
-                // The placeholders of mmultiscripts (none, mprescripts) are not scripts and keep the level of their parent.
-                if (!isAccent && !(parentName == "mmultiscripts" && name is "none" or "mprescripts"))
+                // The placeholders of mmultiscripts (none, mprescripts) are children of it like the scripts, and take their level (the user-agent sheet has no exception for them).
+                if (!isAccent)
                     inherited++;
             }
         }
@@ -713,7 +715,8 @@ public sealed partial class HtmlDocument
         {
             var digits = level[0] is '+' or '-' ? level[1..] : level;
             if (digits.Length > 0 && System.Linq.Enumerable.All(digits, char.IsAsciiDigit) && int.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var value))
-                return level[0] == '+' ? inherited + value : level[0] == '-' ? inherited - value : value;
+                // A change is from the parent's level: the scriptlevel attribute stands in for the increase the element would have had.
+                return level[0] == '+' ? parentDepthOf + value : level[0] == '-' ? parentDepthOf - value : value;
         }
 
         return inherited;

@@ -1,4 +1,4 @@
-#region PeachPDF - A .NET library for rendering HTML to PDF
+﻿#region PeachPDF - A .NET library for rendering HTML to PDF
 //
 // The MathML Core layout algorithm: turns a MathNode tree into a positioned MathBox tree. Every
 // structural measurement (fraction bars, radical rules, script shifts, stack gaps) comes from the
@@ -451,12 +451,26 @@ namespace PeachBrackets.MathML
             return PlainToken(token, metrics);
         }
 
+        // The characters an operator is drawn with: in a right-to-left formula one that has a mirror image (a brace, a parenthesis, an integral) is drawn as that
+        // (MathML Core 3.2.4.1); what the operator dictionary and the stretchy variants are looked up with is the character the author wrote.
+        static string GlyphText(MathTokenNode token, MathMetrics metrics)
+        {
+            if (token.Kind != MathTokenKind.Operator || token.Text.Length == 0 || !IsRightToLeft(token, metrics))
+                return token.Text;
+
+            var mirrored = new System.Text.StringBuilder(token.Text.Length);
+            foreach (var rune in token.Text.EnumerateRunes())
+                mirrored.Append(PeachDrawing.Text.Unicode.Bidi.TryGetMirror(rune, out var mirror) ? mirror.ToString() : rune.ToString());
+
+            return mirrored.ToString();
+        }
+
         static MathBox PlainToken(MathTokenNode token, MathMetrics metrics)
         {
             var sizePt = EffectiveSizePt(token, metrics);
             var font = metrics.ResolveFont(sizePt);
             // An operator that is a hyphen-minus is drawn as the minus sign (MathML Core 3.2.4), which is the character the fonts draw as a minus.
-            var text = token is { Kind: MathTokenKind.Operator, Text: "-" } ? "−" : token.Text;
+            var text = token is { Kind: MathTokenKind.Operator, Text: "-" } ? "−" : GlyphText(token, metrics);
             if (metrics.FallbackFont is not null && FallbackRuns(text, font, sizePt, metrics) is { } runs)
                 return TokenOfRuns(token, runs, font, metrics);
 
@@ -602,7 +616,7 @@ namespace PeachBrackets.MathML
             var sizePt = EffectiveSizePt(token, metrics);
             var font = metrics.ResolveFont(sizePt);
             var mathTable = font.MathTable;
-            if (mathTable is null || !System.Text.Rune.TryGetRuneAt(token.Text, 0, out var rune))
+            if (mathTable is null || !System.Text.Rune.TryGetRuneAt(GlyphText(token, metrics), 0, out var rune))
                 return null;
 
             var natural = PlainToken(token, metrics);
@@ -653,11 +667,16 @@ namespace PeachBrackets.MathML
             var sizePt = EffectiveSizePt(token, metrics);
             var font = metrics.ResolveFont(sizePt);
             var mathTable = font.MathTable;
-            if (mathTable is null || !System.Text.Rune.TryGetRuneAt(token.Text, 0, out var rune))
+            if (mathTable is null || !System.Text.Rune.TryGetRuneAt(GlyphText(token, metrics), 0, out var rune))
                 return null;
 
             var natural = PlainToken(token, metrics);
-            var naturalHeight = natural.Ascent + natural.Descent;
+            // The unstretched size is the glyph's own (its ink), which percentages of minsize and maxsize are of, not the line the text would be set in.
+            var baseGlyph = (ushort)font.GetGlyphIndex(rune);
+            var baseVariant = mathTable.Variants.GetVerticalConstruction(baseGlyph)?.Variants.FirstOrDefault(v => v.GlyphId == baseGlyph);
+            var naturalHeight = baseVariant is { AdvanceMeasurement: > 0 } measured
+                ? measured.AdvanceMeasurement * sizePt / font.FontUnitsPerEm * metrics.PixelsPerPoint
+                : InkExtent(font, baseGlyph, sizePt / font.FontUnitsPerEm * metrics.PixelsPerPoint) is { } ink ? ink.Ascent + ink.Descent : natural.Ascent + natural.Descent;
             var axis = metrics.AxisHeight(sizePt);
 
             double ascent, descent;
@@ -680,6 +699,14 @@ namespace PeachBrackets.MathML
             var maxSize = props.MaxSize is { } max ? Math.Max(SizeOf(max), minSize) : double.PositiveInfinity;
 
             var total = ascent + descent;
+            if (total <= 0 && props.MinSize is not null && minSize > 0)
+            {
+                // A target of no size is taken as minsize split in two around the middle (MathML Core 3.2.4.3), centered on the axis when the operator is symmetric.
+                ascent = (minSize / 2) + (props.Symmetric ? axis : 0);
+                descent = minSize - ascent;
+                total = minSize;
+            }
+
             // Nothing to cover: the operator is not stretched, and is laid out as it would be without being asked.
             if (total <= 0)
                 return null;
@@ -704,7 +731,7 @@ namespace PeachBrackets.MathML
             var center = (ascent - descent) / 2;
             var inlineSize = chosen.AdvanceWidthDesignUnits > 0
                 ? chosen.AdvanceWidthDesignUnits * scale
-                : metrics.Graphics.MeasureString(token.Text, font).Width;
+                : metrics.Graphics.MeasureString(GlyphText(token, metrics), font).Width;
 
             return new MathBox
             {
@@ -728,7 +755,7 @@ namespace PeachBrackets.MathML
             var sizePt = EffectiveSizePt(token, metrics);
             var font = metrics.ResolveFont(sizePt);
             var mathTable = font.MathTable;
-            if (mathTable is null || !System.Text.Rune.TryGetRuneAt(token.Text, 0, out var rune))
+            if (mathTable is null || !System.Text.Rune.TryGetRuneAt(GlyphText(token, metrics), 0, out var rune))
                 return null;
 
             var glyphId = (ushort)font.GetGlyphIndex(rune);
@@ -754,7 +781,7 @@ namespace PeachBrackets.MathML
 
             return new MathBox
             {
-                InlineSize = width > 0 ? width * scale : metrics.Graphics.MeasureString(token.Text, font).Width,
+                InlineSize = width > 0 ? width * scale : metrics.Graphics.MeasureString(GlyphText(token, metrics), font).Width,
                 Ascent = axis + halfGlyph,
                 Descent = halfGlyph - axis,
                 Children = [],
@@ -829,6 +856,13 @@ namespace PeachBrackets.MathML
 
             int AdvanceWidthOf(IReadOnlyList<MathGlyphAssemblyShaper.ShapedPart> parts) =>
                 parts.Max(p => referenceFont.GetGlyphAdvanceWidthDesignUnits(p.GlyphId));
+
+            // The glyph itself is the first choice when it is big enough and the font does not list it among its variants.
+            if (!horizontal && construction.Variants.All(v => v.GlyphId != glyphId) && InkExtent(referenceFont, glyphId, 1.0) is { } baseInk && baseInk.Ascent + baseInk.Descent is var baseSize && baseSize >= targetDesignUnits - 0.01)
+            {
+                MathGlyphAssemblyShaper.ShapedPart[] baseParts = [new(glyphId, 0)];
+                return new StretchedGlyphResult(baseParts, (int)Math.Round(baseSize), IsAssembly: false, AdvanceWidthOf(baseParts));
+            }
 
             var fit = construction.Variants.FirstOrDefault(v => v.AdvanceMeasurement >= targetDesignUnits);
             if (fit != default)
