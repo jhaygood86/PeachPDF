@@ -29,6 +29,7 @@ public sealed class ScriptDocument
 {
     private readonly HtmlContainerInt _container;
     private readonly int _baseVersion;
+    private readonly int _baseLayoutVersion;
 
     internal ScriptDocument(HtmlContainerInt container, Document dom, DocumentMode? mode = null, string? contentType = null)
     {
@@ -40,6 +41,7 @@ public sealed class ScriptDocument
         IsHtml = dom.IsHtml;
         ContentType = contentType ?? dom.ContentType;
         _baseVersion = dom.Version;
+        _baseLayoutVersion = dom.LayoutVersion;
         Root = Wrap(dom);
         dom.Mutated += OnDomMutated;
     }
@@ -181,7 +183,7 @@ public sealed class ScriptDocument
         if (Probe is null)
             return null;
 
-        if (_probe is null || _probeVersion != Version)
+        if (_probe is null || _probeVersion != LayoutVersion)
         {
             _probe?.Dispose();
             _probe = null;
@@ -200,7 +202,7 @@ public sealed class ScriptDocument
                 _probe = null;
             }
 
-            _probeVersion = Version;
+            _probeVersion = LayoutVersion;
         }
 
         return _probe;
@@ -469,6 +471,9 @@ public sealed class ScriptDocument
 
     /// <summary>How many changes have been made to the tree so far. A host compares it to find out whether anything changed.</summary>
     public int Version => Dom.Version - _baseVersion;
+
+    // The changes that can change the layout (see Document.LayoutVersion): what the probe is current for.
+    private int LayoutVersion => Dom.LayoutVersion - _baseLayoutVersion;
 
     internal void NoteChanged() => Dom.NoteChanged();
 

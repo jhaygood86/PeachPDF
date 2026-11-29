@@ -324,10 +324,27 @@ public sealed class Document : Node
     internal void RaiseMutation(MutationRecord record)
     {
         Version++;
+
+        // What happens to a node that is in no document (a script builds a subtree before it inserts it) changes nothing that is laid out.
+        if (record.Target.IsConnected)
+            LayoutVersion++;
+
         Mutated?.Invoke(record);
     }
 
-    internal void NoteChanged() => Version++;
+    internal void NoteChanged()
+    {
+        Version++;
+        LayoutVersion++;
+    }
+
+    internal void NoteLayoutChanged() => LayoutVersion++;
+
+    /// <summary>
+    /// Counts the changes that can change how the document is laid out: those to nodes in the document (a shadow tree counts through its host), and the ones
+    /// <see cref="NoteChanged"/> was told of. <see cref="Version"/> counts every change, including those to subtrees that are not in the document yet.
+    /// </summary>
+    internal int LayoutVersion { get; private set; }
 
     internal override Node CloneSelf()
     {

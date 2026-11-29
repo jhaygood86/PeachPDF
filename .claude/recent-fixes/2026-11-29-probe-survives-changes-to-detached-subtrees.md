@@ -1,0 +1,7 @@
+# The layout probe survives changes to nodes that are in no document
+
+Phase 5, first step. The laid-out copy of a scripted document (`ScriptDocument.CurrentProbe`) was thrown away whenever `Document.Version` moved, and `Version` counts every mutation, including the ones a script makes while it builds a subtree it has not inserted yet (the usual way a script makes DOM). `Document.LayoutVersion` now counts only the changes that can change what is laid out: a mutation whose target is connected (`IsConnected` goes through a shadow host), `NoteChanged` (adopted style sheets, shadow attach, placeholder canvas sizes), and `DetachQuietly` on a connected parent (a node moved out by `replaceChildren` raises no record on the old parent). The probe is current for a `LayoutVersion`.
+
+- The trap: a node can leave the document with the record raised on its *new*, detached parent; the old parent gets no record when the move goes through the quiet path. Counting only on the record target would miss it, which is why `DetachQuietly` also counts.
+- Not done: a change to a connected node still rebuilds the whole probe; reusing it for those needs the in-place update (restyle dirty elements, rebuild the nearest container, lazy relayout), which is the rest of Phase 5/6.
+- Evidence: `DocumentLayoutVersionTests`; engine, Brackets, Scripting and PeachPDF suites; 267 showcases hash the same; WPT scripting reftests and the DOM testharness tier exit 0 against their floors.
