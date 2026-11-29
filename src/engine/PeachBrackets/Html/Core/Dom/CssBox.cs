@@ -161,7 +161,7 @@ namespace PeachBrackets.Html.Dom
             // see DomParser.CascadeApplyStyles), so this is a snapshot, not a re-derivable query. `this
             // is CssBoxSvg or CssBoxMath` is safe in a base constructor - the object's runtime type is
             // already fixed by the time a derived constructor reaches this base call.
-            IsWithinForeignContent = parentBox is { IsWithinForeignContent: true } && parentBox.HtmlTag?.Name != "foreignObject"
+            IsWithinForeignContent = parentBox is { IsWithinForeignContent: true } && parentBox.HtmlTag?.Name != "foreignObject" && !IsHtmlIntegrationPoint(parentBox) && !IsMathTextIntegrationPoint(parentBox, tag)
                 || this is CssBoxSvg or CssBoxMath;
 
             Id = ++IdCounterBox.Value;
@@ -174,7 +174,26 @@ namespace PeachBrackets.Html.Dom
         /// the HTML-only case-insensitivity rules <see cref="ICssDomNode.NameComparison"/> and
         /// <see cref="ICssDomNode.GetAttribute"/> otherwise apply. See issue #1384.
         /// </summary>
-        internal bool IsWithinForeignContent { get; }
+        internal bool IsWithinForeignContent { get; private set; }
+
+        /// <summary>
+        /// Whether <paramref name="box"/> is a MathML <c>annotation-xml</c> whose <c>encoding</c> says its content is HTML (<c>text/html</c> or <c>application/xhtml+xml</c>, ASCII case-insensitively): an HTML
+        /// integration point, whose children are HTML elements and are parsed by the rules for HTML, not those for foreign content.
+        /// </summary>
+        /// <summary>
+        /// Whether <paramref name="box"/> is a MathML token (<c>mi</c>, <c>mo</c>, <c>mn</c>, <c>ms</c>, <c>mtext</c>), a MathML text integration point, for a child whose start tag is <paramref name="child"/>: what it holds is HTML,
+        /// except <c>mglyph</c> and <c>malignmark</c>, which stay MathML.
+        /// </summary>
+        internal static bool IsMathTextIntegrationPoint(CssBox box, HtmlTag? child) =>
+            box is { IsWithinForeignContent: true } && IsMathTokenName(box.HtmlTag?.Name) && child?.Name is not ("mglyph" or "malignmark");
+
+        internal static bool IsHtmlIntegrationPoint(CssBox box) =>
+            box is { IsWithinForeignContent: true, HtmlTag: { Name: "annotation-xml" } tag }
+            && tag.TryGetAttribute("encoding")?.Trim() is { } encoding
+            && (string.Equals(encoding, "text/html", StringComparison.OrdinalIgnoreCase) || string.Equals(encoding, "application/xhtml+xml", StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>Makes this box foreign content as <paramref name="source"/> is: a copy of an element is the same kind of element, wherever it is put.</summary>
+        internal void TakeForeignStatusOf(CssBox source) => IsWithinForeignContent = source.IsWithinForeignContent;
 
         public uint Id { get; }
 
@@ -3041,6 +3060,8 @@ namespace PeachBrackets.Html.Dom
             {
                 childBox.Dispose();
             }
+
+            DisposeShadowTreeState();
         }
 
 
@@ -9097,6 +9118,29 @@ namespace PeachBrackets.Html.Dom
         }
 
         /// <summary>
+        /// The kerning between the end of the word at <paramref name="index"/> and the start of the one after it, when nothing but a place a line may end lies between them
+        /// (<c>annotation-</c> and <c>xml</c>): the words are measured one by one, which leaves out what the font does to the pair, and a browser shapes the run whole. It is
+        /// added to the first word's width, so the second starts where the whole run would put it. Zero for anything else - a space between them (which a font does not kern
+        /// across), another font or shaping, letter spacing, or script whose characters break everywhere (CJK), where a measurement per pair would cost a lot and kern nothing.
+        /// </summary>
+        private double KerningWithNextWord(Canvas g, int index, CssRect word, Font font)
+        {
+            if (index + 1 >= Words.Count || word is not CssRectWord current || Words[index + 1] is not CssRectWord next
+                || current.HasSpaceAfter || next.HasSpaceBefore || ActualLetterSpacing != 0
+                || string.IsNullOrEmpty(current.Text) || string.IsNullOrEmpty(next.Text)
+                || current.Text.IndexOfAny(['\n', '\t']) >= 0 || next.Text.IndexOfAny(['\n', '\t']) >= 0
+                || current.Text[^1] >= '\u2E80' || next.Text[0] >= '\u2E80' || char.IsSurrogate(current.Text[^1]) || char.IsSurrogate(next.Text[0]))
+                return 0;
+
+            var features = ResolveWordShapingFeatures(current);
+            if (!ReferenceEquals(ResolveWordFont(next, this), font) && ResolveWordFont(next, this).FaceKey != font.FaceKey) return 0;
+
+            var together = g.MeasureString(current.Text + next.Text, font, features).Width;
+            var apart = current.Width + g.MeasureString(next.Text, font, features).Width;
+            return together - apart;
+        }
+
+        /// <summary>
         /// Assigns words its width and height
         /// </summary>
         /// <param name="g"></param>
@@ -9143,8 +9187,11 @@ namespace PeachBrackets.Html.Dom
                 var lineX = 0d;
                 var tabSize = ResolvedTabSize;
 
+                var wordIndex = -1;
                 foreach (var boxWord in Words)
                 {
+                    wordIndex++;
+
                     // Already reset (Width/Height) by the unconditional pre-guard loop above, on every
                     // call including this one - nothing left to do here but skip the text-measurement
                     // path below.
@@ -9175,6 +9222,7 @@ namespace PeachBrackets.Html.Dom
                     else
                     {
                         boxWord.Width = g.MeasureString(boxWord.Text!, font, ResolveWordShapingFeatures(boxWord)).Width;
+                        boxWord.Width += KerningWithNextWord(g, wordIndex, boxWord, font);
                         lineX += boxWord.Width;
                     }
 
@@ -9424,14 +9472,14 @@ namespace PeachBrackets.Html.Dom
         {
             get
             {
-                var parent = ParentBox;
+                var parent = DomParentOverride ?? ParentBox;
                 while (parent is not null && parent.IsAnonymousWrapper) parent = parent.ParentBox;
                 return parent;
             }
         }
 
         /// <summary>An anonymous box layout generated to hold content: no element, not a generated pseudo-element, not a text run, and holding boxes.</summary>
-        internal bool IsAnonymousWrapper => IsAnonymousBox && Boxes.Count > 0;
+        internal bool IsAnonymousWrapper => IsAnonymousBox && Boxes.Count > 0 && OwnedShadowRoot is null;
 
         /// <summary>A box with no element of its own, that is not a generated pseudo-element or a text run: what layout wraps content in, whether or not it holds any yet.</summary>
         internal bool IsAnonymousBox => HtmlTag is null && !IsPseudoElement && Text is null;
@@ -9442,7 +9490,7 @@ namespace PeachBrackets.Html.Dom
         /// The children a selector sees. The boxes, except for an inline <c>&lt;math&gt;</c> still holding its markup as
         /// <see cref="MathML.MathSourceElement"/>s, which answers those.
         /// </summary>
-        internal virtual IReadOnlyList<ICssDomNode> SelectorChildren => SelectorChildrenView.For(Boxes);
+        internal virtual IReadOnlyList<ICssDomNode> SelectorChildren => SelectorChildrenView.For(DomChildrenOrBoxes);
 
         bool ICssDomNode.IsRoot => IsRoot;
 
@@ -9473,7 +9521,7 @@ namespace PeachBrackets.Html.Dom
             // A MathML token's text is held on its element, where it is the one text child it stands for.
             if (box.ForeignText is { } foreignText && !HtmlUtils.IsNullOrCollapsibleWhitespace(foreignText)) return false;
 
-            foreach (var child in box.Boxes)
+            foreach (var child in box.DomChildrenOrBoxes)
             {
                 if (child.IsBeforePseudoElement || child.IsAfterPseudoElement || child.IsMarkerPseudoElement)
                     continue;

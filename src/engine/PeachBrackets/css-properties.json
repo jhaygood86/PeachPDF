@@ -1305,7 +1305,8 @@
       "html": {
         "propertyPath": "MathDepth",
         "csharpDataType": "string",
-        "area": "TextArea"
+        "area": "TextArea",
+        "customSetter": "{box}.MathDepth = {value}; {box}.MathDepthDeclared = true;"
       }
     },
     {
@@ -3848,7 +3849,8 @@
         "uppercase",
         "lowercase",
         "full-width",
-        "full-size-kana"
+        "full-size-kana",
+        "math-auto"
       ],
       "html": {
         "propertyPath": "TextTransform",

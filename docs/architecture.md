@@ -36,6 +36,7 @@ PeachPDF converts HTML and CSS into PDF documents entirely within .NET, with no 
   - [Lineage](#lineage)
   - [HTML parsing](#html-parsing)
   - [DOM model — CssBox](#dom-model--cssbox)
+  - [DOM tree and flat tree (shadow DOM)](#dom-tree-and-flat-tree-shadow-dom)
   - [CSS parsing](#css-parsing)
   - [Stylesheet application](#stylesheet-application)
   - [Layout](#layout)
@@ -538,6 +539,17 @@ CSS counters (`counter-reset`, `counter-increment`) are tracked per-box by `CssC
 
 Because the output is paginated, `CssBox` carries a `PageBreakBottoms` dictionary that `CssLayoutEngineTable` populates when a table row group breaks across pages. The painting phase uses this to clip table borders to the actual content height on each page rather than drawing them beyond the page break.
 
+### DOM tree and flat tree (shadow DOM)
+
+The engine has no second DOM beside the box tree: the parser builds `CssBox`es and that tree is the document. A shadow tree is therefore a second tree *hanging off* its host (kept in the box's rare state as a `ShadowRootInfo`, whose `Root` is a tag-less box that holds the tree's top-level boxes and is never a child of the host), and there are two views of the whole:
+
+- the **DOM tree**, which scripts and selectors see: a host with its light children, a shadow root with its tree, a `<slot>` with its fallback;
+- the **flat tree**, which the cascade, layout, paint and the accessibility tree work on: a host's `Boxes` are its shadow tree's, a slot's are the nodes assigned to it (else its fallback), and a light child no slot takes is in no list.
+
+`ShadowTrees.Flatten` makes the second from the first once the style sheets are collected and before the cascade (inheritance reads `ParentBox`, so it must come first). What a selector or a script asks of the tree is still answered by the DOM: `CssBox.DomChildren` keeps the children a box has in the DOM when they are not its `Boxes`, `CssBox.DomParentOverride` the parent a moved box has in it, and `CssBox.TreeScope` the shadow tree whose sheets reach a box (null for the document's own). The cascade (`DomParser.CascadeApplyStyles`) picks the `CssData` of a box's tree for each box, so one walk, in tree order, styles a host before its shadow tree and the tree before the nodes slotted into it; the selectors that cross the boundary (`ShadowSelector`: `:host`, `::slotted()`, `::part()`) are matched against the rules of the sheet they are in with the tree they belong to at hand (`ShadowStyleMatching`), and `DomParser.AddShadowRules` places them by context. Elements are numbered in the DOM's shadow-including order (an element, its shadow tree, its light children) before flattening, which is the order `ScriptDocument.OrdinalOf` counts in.
+
+A document a script changed is not serialized and parsed again: `PipelineClone` copies the script's live tree (shadow roots with their hosts) and `DomParser.GenerateCssTreeFromRoot` styles the copy exactly as it would a tree it had just parsed, so what a script built is what is laid out. The pipeline rebuilds the tree it is given (anonymous and generated boxes, `display: contents` splicing, state written back to tags), so it is always given a copy.
+
 ### CSS parsing
 
 **Library:** ExCSS (forked and merged into PeachBrackets)
@@ -1038,8 +1050,7 @@ plus a `ResolveFont(sizePt)` delegate the layout engine uses for every distinct 
 a formula needs. `displaystyle`/`scriptlevel` are resolved to concrete values at build time, following
 MathML Core §3.3.4's per-schema inheritance rules (e.g. a fraction's numerator/denominator are always
 laid out one scriptlevel deeper and never in displaystyle, regardless of the fraction's own). MathML
-3-only elements MathML Core dropped get best-effort handling here: `mfenced` desugars into a plain row
-of synthesized fence/separator `mo` tokens, `maction` builds only its selected (or first) child, and
+3-only elements MathML Core dropped get best-effort handling here: `maction` builds only its first child, and
 `<semantics>` builds only its first (presentation-markup) child.
 
 #### Layout phase — `MathLayoutEngine`

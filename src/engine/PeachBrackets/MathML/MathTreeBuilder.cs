@@ -7,9 +7,9 @@
 // Presentation-markup element set: MathML Core's (mi/mn/mo/mtext/ms, mrow, mfrac, msqrt/mroot,
 // mstyle, mspace, mphantom, mpadded, merror, msub/msup/msubsup, munder/mover/munderover,
 // mmultiscripts, mtable/mtr/mlabeledtr/mtd, menclose), plus best-effort handling of the MathML-3-only
-// elements it dropped: mfenced desugars to a row of synthesized mo fence/separator tokens around its
-// children (well-defined, cheap); maction renders only its selected (or first) child, discarding the
-// rest (no interactivity - PDF has no notion of it here); <semantics> renders only its first
+// elements it dropped: maction renders only its first child, discarding the
+// rest (no interactivity - PDF has no notion of it here); mfenced is an unknown element and
+// renders as a plain row of its children, as in every engine that still ships MathML; <semantics> renders only its first
 // (presentation-markup) child, <annotation>/<annotation-xml> are recorded but never laid out/painted.
 // Elementary math (mstack/mlongdiv) is out of scope entirely - see the accepted-gap note filed for it.
 //
@@ -27,7 +27,7 @@ namespace PeachBrackets.MathML
         /// <summary>Builds a <see cref="MathDocument"/> from the root <c>&lt;math&gt;</c> source node.</summary>
         public static MathDocument Build(IMathSourceNode mathRoot, RenderContext renderContext)
         {
-            var display = mathRoot.GetAttribute("display") == "block" ? "block" : "inline";
+            var display = string.Equals(mathRoot.GetAttribute("display")?.Trim(), "block", StringComparison.OrdinalIgnoreCase) ? "block" : "inline";
 
             // MathML Core §2.1: display="block" (or the legacy MathML 3 mode="display") starts
             // displaystyle true; inline starts it false.
@@ -35,7 +35,10 @@ namespace PeachBrackets.MathML
                 DisplayStyle: display == "block",
                 ScriptLevel: 0,
                 FontSizePt: mathRoot.FontSizePt,
-                RenderContext: renderContext);
+                RenderContext: renderContext)
+            {
+                FontResolver = mathRoot.GetFontAtSize,
+            };
 
             context = ApplyStyleAttributes(mathRoot, context);
 
@@ -47,8 +50,17 @@ namespace PeachBrackets.MathML
             // it, since <math><semantics>...</semantics></math> is structurally no different from
             // <math><mrow>...</mrow></math> as far as this dispatch is concerned.
             var root = BuildRowOrSingle([.. mathRoot.Children], context);
+            MathOperators.AssignParents(root);
 
-            return new MathDocument { Root = root, Display = display, ResolveFont = mathRoot.GetFontAtSize };
+            return new MathDocument
+            {
+                Root = root,
+                Display = display,
+                ResolveFont = mathRoot.GetFontAtSize,
+                ResolveFallbackFont = mathRoot.GetFontForCodepoint,
+                Viewport = mathRoot.ViewportSize,
+                RightToLeft = string.Equals(mathRoot.GetAttribute("dir")?.Trim(), "rtl", StringComparison.OrdinalIgnoreCase),
+            };
         }
 
         /// <summary>Applies <c>displaystyle</c>/<c>scriptlevel</c>/<c>mathsize</c> overrides carried by
@@ -60,7 +72,12 @@ namespace PeachBrackets.MathML
         {
             var displayStyle = MathAttributeParser.ParseDisplayStyle(node.GetAttribute("displaystyle"), context.DisplayStyle);
             var scriptLevel = MathAttributeParser.ParseScriptLevel(node.GetAttribute("scriptlevel"), context.ScriptLevel);
-            var fontSizePt = MathAttributeParser.ParseMathSize(node.GetAttribute("mathsize"), context.FontSizePt);
+
+            // An element that is a box has its font size from CSS (its own rule, or the mathsize the cascade has mapped); a source element has no style of its
+            // own, so mathsize is all there is.
+            var fontSizePt = node.Box is not null
+                ? node.FontSizePt
+                : MathAttributeParser.ParseMathSize(node.GetAttribute("mathsize"), context.FontSizePt);
 
             return ApplyCssStyle(node, context with { DisplayStyle = displayStyle, ScriptLevel = scriptLevel, FontSizePt = fontSizePt });
         }
@@ -100,9 +117,37 @@ namespace PeachBrackets.MathML
         static MathNode BuildNode(IMathSourceNode node, MathBuildContext context)
         {
             // mstyle applies the same through its attributes in BuildStyle; any other element only has the CSS properties.
-            if (node.Name != "mstyle") context = ApplyCssStyle(node, context);
+            if (node.Name != "mstyle") context = ApplyStyleAttributes(node, context);
 
-            return node.Name switch
+            // math-shift: compact asks for the cramped style, which what is inside inherits.
+            if (node.Box?.MathShift is { IsGlobalValue: false, IsUnresolved: false } shift && shift.Value == PeachBrackets.Css.MathShiftMode.Compact)
+                context = context with { Cramped = true };
+
+            // An element with a font face of its own sets itself and what it holds in it (MathML Core: each element's own font, and so its MATH constants).
+            Func<double, Font>? ownFont = null;
+            if (node.Box is not null && context.FontResolver is { } enclosing)
+            {
+                var probe = Math.Max(context.FontSizePt, 1);
+                var mine = node.GetFontAtSize(probe).Typeface;
+                if (mine is not null && !ReferenceEquals(mine, enclosing(probe).Typeface))
+                {
+                    ownFont = node.GetFontAtSize;
+                    context = context with { FontResolver = ownFont };
+                }
+            }
+
+            // MathML Core 3.3: an element with the wrong number of children (a fraction of one, a root of three...) lays out as an mrow of them.
+            var invalid = node.Name switch
+            {
+                "mfrac" or "mroot" or "msub" or "msup" or "munder" or "mover" => node.Children.Count() != 2,
+                "msubsup" or "munderover" => node.Children.Count() != 3,
+                "mmultiscripts" => !IsValidMultiscripts(node),
+                _ => false,
+            };
+
+            // An element whose content was laid out as boxes of its own (an annotation with a display) is one box of the formula, as a token with HTML in it is.
+            var built = node.HtmlContentSize is not null && node.Name is not ("mi" or "mo" or "mn" or "mtext" or "ms") ? BuildIsland(node, context)
+                : invalid ? BuildRow(node, context, node.Name is "mfrac" or "msub" or "msup" or "msubsup" or "munder" or "mover" or "munderover" or "mmultiscripts") : node.Name switch
             {
                 "mrow" => BuildRow(node, context),
                 "mi" => BuildToken(node, context, MathTokenKind.Identifier),
@@ -127,21 +172,83 @@ namespace PeachBrackets.MathML
                 "mpadded" => BuildPadded(node, context),
                 "menclose" => BuildEnclose(node, context),
                 "merror" => BuildError(node, context),
-                "mfenced" => BuildFenced(node, context),
                 "maction" => BuildAction(node, context),
-                "semantics" => BuildRowOrSingle(
-                    node.Children.FirstOrDefault() is { } first ? [first] : Array.Empty<IMathSourceNode>(), context),
+                // The children that are displayed: all but the first are not, until an author's display says otherwise (MathML Core 3.8; the user agent's rule is in CssDefaults).
+                "semantics" => BuildRowOrSingle(DisplayedChildren(node), context),
                 _ => BuildRow(node, context), // unknown element: degrade to an anonymous row of its children
             };
+
+            built.Cramped = context.Cramped;
+            built.ExplicitFontSize |= node.FontSizeDeclared;
+
+            // The innermost node keeps the element when one node stands for several (a single-child row is its child).
+            if (ownFont is not null)
+            {
+                built.FontResolver ??= ownFont;
+                built.FallbackResolver ??= node.GetFontForCodepoint;
+            }
+
+            if (node.Box is { } origin)
+            {
+                if (built.Origin is null)
+                    built.Origin = origin;
+                else if (!ReferenceEquals(built.Origin, origin))
+                {
+                    // An element that is only what it holds (maction, semantics, a lone mstyle) has the box its content has - until it has a box of its own to ask for.
+                    if (HasBoxOfItsOwn(origin))
+                    {
+                        return new MathRowNode
+                        {
+                            DisplayStyle = built.DisplayStyle,
+                            ScriptLevel = built.ScriptLevel,
+                            PaintColor = built.PaintColor,
+                            FontSizePt = built.FontSizePt,
+                            Children = [built],
+                            Origin = origin,
+                        };
+                    }
+
+                    (built.SharedOrigins ??= []).Add(origin);
+                }
+            }
+            return built;
         }
 
-        static MathNode BuildRow(IMathSourceNode node, MathBuildContext context) => new MathRowNode
+        static bool IsSet(string? length) => !string.IsNullOrEmpty(length) && !length.Equals("auto", StringComparison.OrdinalIgnoreCase) && !length.Equals("none", StringComparison.OrdinalIgnoreCase);
+
+        // Whether the element asks for a box beyond its content's: a margin, border or padding, a size, or size containment.
+        static bool HasBoxOfItsOwn(PeachBrackets.Html.Dom.CssBox element) =>
+            element.ActualMarginTop != 0 || element.ActualMarginRight != 0 || element.ActualMarginBottom != 0 || element.ActualMarginLeft != 0
+            || element.ActualBorderTopWidth != 0 || element.ActualBorderRightWidth != 0 || element.ActualBorderBottomWidth != 0 || element.ActualBorderLeftWidth != 0
+            || element.ActualPaddingTop != 0 || element.ActualPaddingRight != 0 || element.ActualPaddingBottom != 0 || element.ActualPaddingLeft != 0
+            || IsSet(element.Width) || IsSet(element.Height)
+            || IsSet(element.MinWidth) || IsSet(element.MinHeight)
+            || IsSet(element.MaxWidth) || IsSet(element.MaxHeight)
+            || element.AppliesSizeContainment;
+
+        static MathNode BuildRow(IMathSourceNode node, MathBuildContext context, bool embellishedByFirstChild = false) => new MathRowNode
         {
+            EmbellishedByFirstChild = embellishedByFirstChild,
             DisplayStyle = context.DisplayStyle,
             ScriptLevel = context.ScriptLevel,
             PaintColor = ResolveColor(node, context),
             FontSizePt = context.FontSizePt,
             Children = [.. node.Children.Select(c => BuildNode(c, context))],
+        };
+
+        /// <summary>An element whose content the box layout has set (<see cref="IMathSourceNode.HtmlContentSize"/>): a leaf of the formula of that size.</summary>
+        static MathTokenNode BuildIsland(IMathSourceNode node, MathBuildContext context) => new()
+        {
+            DisplayStyle = context.DisplayStyle,
+            ScriptLevel = context.ScriptLevel,
+            PaintColor = ResolveColor(node, context),
+            FontSizePt = context.FontSizePt,
+            Kind = MathTokenKind.Text,
+            // As the text of a token is: white space at its ends dropped and inside it collapsed.
+            Text = string.Join(' ', node.GetTextContent().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)),
+            HtmlSize = node.HtmlContentSize,
+                HtmlInline = node.HtmlContentIsInline,
+                HtmlUniform = node.HtmlContentIsUniformText,
         };
 
         static MathTokenNode BuildToken(IMathSourceNode node, MathBuildContext context, MathTokenKind kind)
@@ -160,6 +267,9 @@ namespace PeachBrackets.MathML
                 Kind = kind,
                 Text = text,
                 MathVariant = mathVariant,
+                HtmlSize = node.HtmlContentSize,
+                HtmlInline = node.HtmlContentIsInline,
+                HtmlUniform = node.HtmlContentIsUniformText,
             };
         }
 
@@ -189,6 +299,9 @@ namespace PeachBrackets.MathML
             FontSizePt = context.FontSizePt,
             Kind = MathTokenKind.Operator,
             Text = node.GetTextContent(),
+            HtmlSize = node.HtmlContentSize,
+                HtmlInline = node.HtmlContentIsInline,
+                HtmlUniform = node.HtmlContentIsUniformText,
             MathVariant = node.GetAttribute("mathvariant"),
             Form = MathAttributeParser.TryParseForm(node.GetAttribute("form")),
             Stretchy = MathAttributeParser.TryParseBool(node.GetAttribute("stretchy")),
@@ -216,9 +329,10 @@ namespace PeachBrackets.MathML
             var numeratorSource = children.ElementAtOrDefault(0);
             var denominatorSource = children.ElementAtOrDefault(1);
 
-            // MathML 3 §3.3.4: both the numerator and denominator are laid out one scriptlevel deeper,
-            // and never in displaystyle, regardless of the fraction's own displaystyle.
-            var childContext = context with { ScriptLevel = context.ScriptLevel + 1, DisplayStyle = false };
+            // MathML Core 3.3.2: the numerator and denominator are never in display style, and are one script level deeper only when the fraction is not
+            // in display style itself (math-depth: auto-add adds one while the inherited math-style is compact) - so a fraction in display style keeps its
+            // parts at full size, as TeX sets them in text style.
+            var childContext = context with { ScriptLevel = context.ScriptLevel + (context.DisplayStyle ? 0 : 1), DisplayStyle = false };
 
             return new MathFractionNode
             {
@@ -227,7 +341,7 @@ namespace PeachBrackets.MathML
                 PaintColor = ResolveColor(node, context),
                 FontSizePt = context.FontSizePt,
                 Numerator = numeratorSource is not null ? BuildNode(numeratorSource, childContext) : EmptyRow(childContext),
-                Denominator = denominatorSource is not null ? BuildNode(denominatorSource, childContext) : EmptyRow(childContext),
+                Denominator = denominatorSource is not null ? BuildNode(denominatorSource, childContext with { Cramped = true }) : EmptyRow(childContext with { Cramped = true }),
                 LineThickness = MathAttributeParser.TryParseLength(node.GetAttribute("linethickness")),
                 Bevelled = MathAttributeParser.TryParseBool(node.GetAttribute("bevelled")) ?? false,
             };
@@ -246,7 +360,7 @@ namespace PeachBrackets.MathML
                     ScriptLevel = context.ScriptLevel,
                     PaintColor = ResolveColor(node, context),
                     FontSizePt = context.FontSizePt,
-                    Radicand = BuildRowOrSingle(children, context),
+                    Radicand = BuildRowOrSingle(children, context with { Cramped = true }),
                     Index = null,
                 };
             }
@@ -255,7 +369,7 @@ namespace PeachBrackets.MathML
             // (two scriptlevels deeper, never in displaystyle - MathML 3 §3.3.4).
             var radicandSource = children.ElementAtOrDefault(0);
             var indexSource = children.ElementAtOrDefault(1);
-            var indexContext = context with { ScriptLevel = context.ScriptLevel + 2, DisplayStyle = false };
+            var indexContext = context with { ScriptLevel = context.ScriptLevel + 2, DisplayStyle = false, Cramped = true };
 
             return new MathRadicalNode
             {
@@ -263,7 +377,7 @@ namespace PeachBrackets.MathML
                 ScriptLevel = context.ScriptLevel,
                 PaintColor = ResolveColor(node, context),
                 FontSizePt = context.FontSizePt,
-                Radicand = radicandSource is not null ? BuildNode(radicandSource, context) : EmptyRow(context),
+                Radicand = radicandSource is not null ? BuildNode(radicandSource, context with { Cramped = true }) : EmptyRow(context with { Cramped = true }),
                 Index = indexSource is not null ? BuildNode(indexSource, indexContext) : null,
             };
         }
@@ -287,9 +401,17 @@ namespace PeachBrackets.MathML
                 PaintColor = ResolveColor(node, context),
                 FontSizePt = context.FontSizePt,
                 Base = baseSource is not null ? BuildNode(baseSource, context) : EmptyRow(context),
-                Sub = subSource is not null ? BuildNode(subSource, scriptContext) : null,
+                Sub = subSource is not null ? BuildNode(subSource, scriptContext with { Cramped = true }) : null,
                 Sup = supSource is not null ? BuildNode(supSource, scriptContext) : null,
             };
+        }
+
+        static bool? ScriptAccent(IMathSourceNode? script, bool? declared)
+        {
+            if (declared is not null || script is not { Name: "mo" })
+                return declared;
+
+            return MathAttributeParser.TryParseBool(script.GetAttribute("accent")) ?? (MathOperators.IsAccentCharacter(script.GetTextContent().Trim()) ? true : null);
         }
 
         static MathNode BuildUnderOver(IMathSourceNode node, MathBuildContext context, bool hasUnder, bool hasOver)
@@ -300,8 +422,10 @@ namespace PeachBrackets.MathML
             var underSource = hasUnder ? children.ElementAtOrDefault(i++) : null;
             var overSource = hasOver ? children.ElementAtOrDefault(i) : null;
 
-            var accentOverride = MathAttributeParser.TryParseBool(node.GetAttribute("accent"));
-            var accentUnderOverride = MathAttributeParser.TryParseBool(node.GetAttribute("accentunder"));
+            // The element's own attribute decides; without one a script that is an operator is an accent when it says so or when it is one of the characters that are
+            // accents (MathML 3's dictionary, which Core drops but WebKit keeps; see MathOperators.IsAccentCharacter).
+            var accentOverride = ScriptAccent(overSource, MathAttributeParser.TryParseBool(node.GetAttribute("accent")));
+            var accentUnderOverride = ScriptAccent(underSource, MathAttributeParser.TryParseBool(node.GetAttribute("accentunder")));
 
             // MathML 3 §3.3.4: a non-accent under/overscript is laid out one scriptlevel deeper and
             // never in displaystyle (the same rule as a limit); an accent is laid out at the surrounding
@@ -324,12 +448,28 @@ namespace PeachBrackets.MathML
                 ScriptLevel = context.ScriptLevel,
                 PaintColor = ResolveColor(node, context),
                 FontSizePt = context.FontSizePt,
-                Base = baseSource is not null ? BuildNode(baseSource, context) : EmptyRow(context),
+                // The base of an accented over script is cramped (the user-agent sheet: [accent=true] > :first-child).
+                Base = baseSource is not null ? BuildNode(baseSource, hasOver && accentOverride == true ? context with { Cramped = true } : context) : EmptyRow(context),
                 Under = underSource is not null ? BuildNode(underSource, underContext) : null,
                 Over = overSource is not null ? BuildNode(overSource, overContext) : null,
                 AccentOverride = accentOverride,
                 AccentUnderOverride = accentUnderOverride,
             };
+        }
+
+        // MathML Core 3.4.7: a base, then pairs of scripts, then optionally one mprescripts followed by pairs; anything else lays out as an mrow.
+        static bool IsValidMultiscripts(IMathSourceNode node)
+        {
+            var children = node.Children.ToArray();
+            if (children.Length == 0 || children[0].Name == "mprescripts")
+                return false;
+
+            var marker = Array.FindIndex(children, 1, c => c.Name == "mprescripts");
+            if (marker < 0)
+                return (children.Length - 1) % 2 == 0;
+
+            return (marker - 1) % 2 == 0 && (children.Length - marker - 1) % 2 == 0
+                && !children.Skip(marker + 1).Any(c => c.Name == "mprescripts");
         }
 
         static MathNode BuildMultiscripts(IMathSourceNode node, MathBuildContext context)
@@ -338,6 +478,7 @@ namespace PeachBrackets.MathML
             var baseSource = children.ElementAtOrDefault(0);
             var scriptContext = context with { ScriptLevel = context.ScriptLevel + 1, DisplayStyle = false };
 
+            MathNode? prescriptsMarker = null;
             var postPairs = new List<MathScriptPair>();
             var prePairs = new List<MathScriptPair>();
             var target = postPairs;
@@ -349,6 +490,19 @@ namespace PeachBrackets.MathML
             {
                 if (children[i].Name == "mprescripts")
                 {
+                    if (children[i].Box is { } markerBox && prescriptsMarker is null)
+                    {
+                        prescriptsMarker = new MathRowNode
+                        {
+                            DisplayStyle = context.DisplayStyle,
+                            ScriptLevel = context.ScriptLevel,
+                            PaintColor = ResolveColor(node, context),
+                            FontSizePt = context.FontSizePt,
+                            Children = [],
+                            Origin = markerBox,
+                        };
+                    }
+
                     target = prePairs;
                     i -= 1; // no pair consumed - realign so the next iteration starts right after the marker
                     continue;
@@ -357,7 +511,7 @@ namespace PeachBrackets.MathML
                 var subSource = children[i];
                 var supSource = children.ElementAtOrDefault(i + 1);
 
-                var sub = subSource.Name == "none" ? null : BuildNode(subSource, scriptContext);
+                var sub = subSource.Name == "none" ? null : BuildNode(subSource, scriptContext with { Cramped = true });
                 var sup = supSource is null || supSource.Name == "none" ? null : BuildNode(supSource, scriptContext);
                 target.Add(new MathScriptPair(sub, sup));
             }
@@ -371,13 +525,14 @@ namespace PeachBrackets.MathML
                 Base = baseSource is not null ? BuildNode(baseSource, context) : EmptyRow(context),
                 PostScripts = postPairs,
                 PreScripts = prePairs,
+                PrescriptsMarker = prescriptsMarker,
             };
         }
 
         static MathNode BuildTable(IMathSourceNode node, MathBuildContext context)
         {
             // MathML 3 §3.3.4: table cells default to displaystyle=false regardless of the table's own.
-            var cellContext = context with { DisplayStyle = false };
+            var cellContext = context with { DisplayStyle = MathAttributeParser.ParseDisplayStyle(node.GetAttribute("displaystyle"), false) };
             var columnAlign = node.GetAttribute("columnalign");
             var rowAlign = node.GetAttribute("rowalign");
 
@@ -418,6 +573,7 @@ namespace PeachBrackets.MathML
                 FontSizePt = cellContext.FontSizePt,
                 Cells = cells,
                 Label = label,
+                Origin = row.Box,
             };
         }
 
@@ -436,10 +592,21 @@ namespace PeachBrackets.MathML
                 PaintColor = ResolveColor(cellSource, cellContext),
                 FontSizePt = cellContext.FontSizePt,
                 Content = BuildRowOrSingle(contentChildren, cellContext),
+                Origin = isMtd ? cellSource.Box : null,
                 ColumnAlign = isMtd ? cellSource.GetAttribute("columnalign") : null,
                 RowAlign = isMtd ? cellSource.GetAttribute("rowalign") : null,
+                ColumnSpan = isMtd ? SpanOf(cellSource.GetAttribute("columnspan"), 1, 1000, 1) : 1,
+                RowSpan = isMtd ? SpanOf(cellSource.GetAttribute("rowspan"), 0, 65534, 1) : 1,
             };
         }
+
+        // A span attribute: a non-negative integer, held between the limits; anything else is the default.
+        static int SpanOf(string? text, int min, int max, int fallback) =>
+            text is not null && int.TryParse(text.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var value) ? Math.Clamp(value, min, max) : fallback;
+
+        // An mspace length: a percentage refers to nothing here, so it is the same as none.
+        static MathLength SpaceLength(string? text) =>
+            MathAttributeParser.TryParseLength(text) is { Unit: not MathLengthUnit.Percent } length ? length : MathLength.Zero;
 
         static MathNode BuildSpace(IMathSourceNode node, MathBuildContext context) => new MathSpaceNode
         {
@@ -447,9 +614,10 @@ namespace PeachBrackets.MathML
             ScriptLevel = context.ScriptLevel,
             PaintColor = ResolveColor(node, context),
             FontSizePt = context.FontSizePt,
-            Width = MathAttributeParser.TryParseLength(node.GetAttribute("width")) ?? MathLength.Zero,
-            Height = MathAttributeParser.TryParseLength(node.GetAttribute("height")) ?? MathLength.Zero,
-            Depth = MathAttributeParser.TryParseLength(node.GetAttribute("depth")) ?? MathLength.Zero,
+            Width = SpaceLength(node.GetAttribute("width")),
+            Height = SpaceLength(node.GetAttribute("height")),
+            Depth = SpaceLength(node.GetAttribute("depth")),
+            LineHeight = node.DeclaredLineHeight,
         };
 
         static MathNode BuildPhantom(IMathSourceNode node, MathBuildContext context) => new MathPhantomNode
@@ -494,83 +662,23 @@ namespace PeachBrackets.MathML
             Content = BuildRowOrSingle([.. node.Children], context),
         };
 
-        /// <summary>Desugars <c>&lt;mfenced&gt;</c> (MathML 3 §3.3.9, dropped by MathML Core) into a
-        /// plain row: an open-fence <c>mo</c>, each child separated by a cyclically-repeated separator
-        /// <c>mo</c> (from the <c>separators</c> attribute, default <c>","</c>), and a close-fence
-        /// <c>mo</c> - the same shape authoring an equivalent <c>&lt;mrow&gt;</c> by hand would produce.
-        /// An empty <c>open</c>/<c>close</c> attribute omits that fence entirely.</summary>
-        static MathNode BuildFenced(IMathSourceNode node, MathBuildContext context)
-        {
-            var open = node.GetAttribute("open") ?? "(";
-            var close = node.GetAttribute("close") ?? ")";
-            var separators = (node.GetAttribute("separators") ?? ",").Where(c => !char.IsWhiteSpace(c)).ToArray();
-
-            var children = node.Children.ToArray();
-            var items = new List<MathNode>();
-            var color = ResolveColor(node, context);
-
-            if (open.Length > 0)
-                items.Add(MakeFenceToken(open, context, color, fence: true, form: "prefix"));
-
-            for (int i = 0; i < children.Length; i++)
-            {
-                if (i > 0 && separators.Length > 0)
-                {
-                    var separator = separators[Math.Min(i - 1, separators.Length - 1)];
-                    items.Add(MakeFenceToken(separator.ToString(), context, color, fence: false, form: "infix", separator: true));
-                }
-
-                items.Add(BuildNode(children[i], context));
-            }
-
-            if (close.Length > 0)
-                items.Add(MakeFenceToken(close, context, color, fence: true, form: "postfix"));
-
-            return new MathRowNode
-            {
-                DisplayStyle = context.DisplayStyle,
-                ScriptLevel = context.ScriptLevel,
-                PaintColor = color,
-                FontSizePt = context.FontSizePt,
-                Children = items,
-            };
-        }
-
-        /// <summary>Builds a synthesized (not backed by any real source element) fence/separator token
-        /// for <see cref="BuildFenced"/> - inherits <paramref name="color"/> from the enclosing
-        /// <c>&lt;mfenced&gt;</c> itself, since a synthesized token has no source node of its own to
-        /// read a cascaded color from.</summary>
-        static MathTokenNode MakeFenceToken(
-            string text, MathBuildContext context, PaintColor color, bool fence, string form, bool separator = false) => new()
-        {
-            DisplayStyle = context.DisplayStyle,
-            ScriptLevel = context.ScriptLevel,
-            PaintColor = color,
-            FontSizePt = context.FontSizePt,
-            Kind = MathTokenKind.Operator,
-            Text = text,
-            Form = form,
-            Fence = fence,
-            Separator = separator,
-            Stretchy = fence ? true : null,
-        };
-
         /// <summary>Renders only the selected (or, absent a valid <c>selection</c>, the first) child of
         /// <c>&lt;maction&gt;</c> (MathML 3 §3.7, reduced to this minimal behavior by MathML Core - PDF
         /// has no notion of the toggle/tooltip/statusline interactivity the other action types imply).
         /// An <c>&lt;maction&gt;</c> with no children renders as an empty row.</summary>
         static MathNode BuildAction(IMathSourceNode node, MathBuildContext context)
         {
-            var children = node.Children.ToArray();
-            if (children.Length == 0)
-                return EmptyRow(context);
+            // MathML Core 3.7: the layout is an mrow's of the children that are displayed - the first, unless an author's display says otherwise (the user agent hides the others);
+            // the actiontype and selection attributes of MathML 3 are not used.
+            var children = DisplayedChildren(node);
+            return children.Count == 0 ? EmptyRow(context) : BuildRowOrSingle(children, context);
+        }
 
-            var selection = 1;
-            if (int.TryParse(node.GetAttribute("selection"), out var parsed) && parsed is >= 1)
-                selection = parsed;
-
-            var index = Math.Min(selection, children.Length) - 1;
-            return BuildNode(children[index], context);
+        /// <summary>The children of a <c>semantics</c> or <c>maction</c> that are displayed. An element with a box says so by its computed <c>display</c>; one without (the formula read straight from the source) shows its first child only.</summary>
+        static IReadOnlyList<IMathSourceNode> DisplayedChildren(IMathSourceNode node)
+        {
+            var all = node.Children.ToArray();
+            return [.. all.Where((child, index) => child.Box is { } box ? box.DerivedStyle.ActualDisplay != PeachBrackets.Css.Keywords.None : index == 0)];
         }
 
         static MathRowNode EmptyRow(MathBuildContext context) => new()

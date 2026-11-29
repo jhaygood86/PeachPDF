@@ -760,6 +760,7 @@ namespace PeachPDF
                 MarginLeftPoints = config.MarginLeft,
                 ColorScheme = config.PreferredColorScheme == PdfColorScheme.Dark ? ColorSchemePreference.Dark : ColorSchemePreference.Light,
                 IgnoreAuthorStyleSheets = config.IgnoreAuthorStyleSheets,
+                EnableTexMath = config.EnableTexMath,
                 DocumentMode = config.DocumentMode switch
                 {
                     PdfDocumentMode.NoQuirks => DocumentMode.NoQuirks,

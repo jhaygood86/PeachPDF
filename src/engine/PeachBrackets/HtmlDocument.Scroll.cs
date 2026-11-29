@@ -1,4 +1,4 @@
-using System.Linq;
+﻿using System.Linq;
 using PeachBrackets.Text;
 using System;
 using System.Collections.Generic;
@@ -100,10 +100,29 @@ public sealed partial class HtmlDocument
             return null;
 
         box = PeachBrackets.Html.Utils.DomUtils.ResolveGeometryBox(box);
-        var rect = PeachBrackets.Html.Utils.CommonUtils.GetFirstValueOrDefault(box.Rectangles, box.Bounds);
+
+        // What an mspace holds makes no box: it is the space it names, and nothing in it is laid out.
+        for (var holder = box.ParentBox; holder is not null; holder = holder.ParentBox)
+        {
+            if (holder.IsWithinForeignContent && holder.HtmlTag is { Name: "mspace" })
+                return (0, 0, 0, 0);
+        }
+
+        var rect = PeachBrackets.Html.Dom.CssBoxMath.TryGetElementRectInFormula(box, out var inFormula)
+            ? inFormula
+            : PeachBrackets.Html.Utils.CommonUtils.GetFirstValueOrDefault(box.Rectangles, box.Bounds);
+        if (box.IsAbsolutelyPositioned && PeachBrackets.Html.Dom.CssBoxMath.IsInFormula(box))
+            rect = PeachBrackets.Html.Dom.CssBoxMath.PlaceOutOfFlow(box, rect);
+        else if (PeachBrackets.Html.Dom.CssBoxMath.TryGetHtmlContentOffset(box, out var htmlX, out var htmlY))
+            rect = new Rect(rect.X + htmlX, rect.Y + htmlY, rect.Width, rect.Height);
         var points = PeachBrackets.Utilities.Utils.ToPoints(rect, _unitsPerPoint);
         const double pointsPerPixel = 0.75;
-        return (points.X / pointsPerPixel, points.Y / pointsPerPixel, points.Width / pointsPerPixel, points.Height / pointsPerPixel);
+        // A browser keeps layout in 1/64 of a pixel, so two measurements of the same distance come out equal; floating point arithmetic along different routes does not.
+        static double Snap(double value) => Math.Round(value * 64) / 64;
+        // The edges are snapped, not the sizes: a box's far edge is then the same number whether it is read as x + width or as the edge another box shares with it.
+        var left = Snap(points.X / pointsPerPixel);
+        var top = Snap(points.Y / pointsPerPixel);
+        return (left, top, Snap((points.X + points.Width) / pointsPerPixel) - left, Snap((points.Y + points.Height) / pointsPerPixel) - top);
     }
 
     /// <summary>
@@ -131,6 +150,9 @@ public sealed partial class HtmlDocument
 
             rect = new Rect(left, top, right - left, bottom - top);
         }
+
+        if (PeachBrackets.Html.Dom.CssBoxMath.TryGetHtmlContentOffset(box, out var htmlX, out var htmlY))
+            rect = new Rect(rect.X + htmlX, rect.Y + htmlY, rect.Width, rect.Height);
 
         var moved = rect;
         if (box.HasTransform)
@@ -443,7 +465,278 @@ public sealed partial class HtmlDocument
     internal string? ProbeComputedValue(int ordinal, string property)
     {
         _ = Pages;
-        return FindByOrdinal(_container.Root, ordinal) is { } box ? PeachBrackets.Html.Utils.CssUtils.GetPropertyValue(box, property) : null;
+        if (FindByOrdinal(_container.Root, ordinal) is not { } box)
+            return null;
+
+        var value = PeachBrackets.Html.Utils.CssUtils.GetPropertyValue(box, property);
+        return ComputedForm(box, property, value ?? string.Empty) is var form && (value is not null || form.Length > 0) ? form : null;
+    }
+
+    private static readonly HashSet<string> ColorProperties = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "color", "background-color", "border-top-color", "border-right-color", "border-bottom-color", "border-left-color", "outline-color",
+        "text-decoration-color", "column-rule-color", "text-emphasis-color", "caret-color",
+    };
+
+    // CSSOM's resolved value of a colour is rgb() or rgba() (a keyword and a named colour are the colour it stands for), and a font size is its length in pixels:
+    // the engine keeps what the cascade stored, which can be the keyword or the spelling the author used.
+    private string ComputedForm(PeachBrackets.Html.Dom.CssBox box, string property, string value)
+    {
+        if (ColorProperties.Contains(property)
+            && !value.Equals("currentcolor", StringComparison.OrdinalIgnoreCase)
+            && !value.Equals("auto", StringComparison.OrdinalIgnoreCase)
+            && new PeachBrackets.Html.Parse.CssValueParser(_renderContext).TryGetColor(value, 0, value.Length, out var color))
+        {
+            return color.A == 255
+                ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"rgb({color.R}, {color.G}, {color.B})")
+                : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"rgba({color.R}, {color.G}, {color.B}, {color.A / 255.0:0.####})");
+        }
+
+        // MathML Core 3.1.3: the annotations, and all but the first child of semantics and maction, are not displayed.
+        if (property.Equals("display", StringComparison.OrdinalIgnoreCase) && box.HtmlTag is { } tag && InsideMath(box)
+            && (tag.Name.Equals("annotation", StringComparison.OrdinalIgnoreCase) || tag.Name.Equals("annotation-xml", StringComparison.OrdinalIgnoreCase)
+                || (box.ParentBox is { HtmlTag: { } parentTag } parent
+                    && (parentTag.Name.Equals("semantics", StringComparison.OrdinalIgnoreCase) || parentTag.Name.Equals("maction", StringComparison.OrdinalIgnoreCase))
+                    && !ReferenceEquals(System.Linq.Enumerable.FirstOrDefault(parent.Boxes, b => b.HtmlTag is not null), box))))
+            return "none";
+
+        // MathML Core 3.1: what the user-agent sheet gives these elements when the author has not said otherwise.
+        if (property.Equals("display", StringComparison.OrdinalIgnoreCase) && value.Equals("inline", StringComparison.OrdinalIgnoreCase)
+            && box.HtmlTag is { } named && InsideMath(box))
+        {
+            switch (named.Name.ToLowerInvariant())
+            {
+                case "mtable": return "inline-table";
+                case "mtr" or "mlabeledtr": return "table-row";
+                case "mtd": return "table-cell";
+            }
+
+            if (box.ParentBox is { HtmlTag: { } wrapper } && wrapper.Name.ToLowerInvariant() is "semantics" or "maction")
+                return "block math";
+        }
+
+        if (property.Equals("text-align", StringComparison.OrdinalIgnoreCase) && string.IsNullOrEmpty(value) && box.HtmlTag?.Name.Equals("mtd", StringComparison.OrdinalIgnoreCase) == true)
+            return "center";
+
+        if (property.Equals("math-depth", StringComparison.OrdinalIgnoreCase) && InsideMath(box))
+            return MathDepthOf(box).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (property.Equals("math-style", StringComparison.OrdinalIgnoreCase) && InsideMath(box))
+            return MathStyleIsNormal(box) ? "normal" : "compact";
+
+        // The resolved value of a padding, margin or border width is its length in pixels.
+        var resolved = property.ToLowerInvariant() switch
+        {
+            "padding-left" => (double?)box.ActualPaddingLeft,
+            "padding-right" => box.ActualPaddingRight,
+            "padding-top" => box.ActualPaddingTop,
+            "padding-bottom" => box.ActualPaddingBottom,
+            "margin-left" => box.ActualMarginLeft,
+            "margin-right" => box.ActualMarginRight,
+            "margin-top" => box.ActualMarginTop,
+            "margin-bottom" => box.ActualMarginBottom,
+            "border-left-width" => box.ActualBorderLeftWidth,
+            "border-right-width" => box.ActualBorderRightWidth,
+            "border-top-width" => box.ActualBorderTopWidth,
+            "border-bottom-width" => box.ActualBorderBottomWidth,
+            _ => null,
+        };
+
+        // overflow resolves to its two axes: one keyword when they agree.
+        if (property.Equals("overflow", StringComparison.OrdinalIgnoreCase))
+        {
+            var x = PeachBrackets.Html.Utils.CssUtils.GetPropertyValue(box, "overflow-x");
+            var y = PeachBrackets.Html.Utils.CssUtils.GetPropertyValue(box, "overflow-y");
+            if (!string.IsNullOrEmpty(x) && !string.IsNullOrEmpty(y))
+                return string.Equals(x, y, StringComparison.OrdinalIgnoreCase) ? x : $"{x} {y}";
+        }
+
+        // A shorthand of the four sides resolves to the four values, in the shortest form that says them.
+        if (property.ToLowerInvariant() is "border-width" or "border-color" or "border-style")
+        {
+            var kind = property.Substring(7).ToLowerInvariant();
+            string Side(string side) => ComputedForm(box, $"border-{side}-{kind}", PeachBrackets.Html.Utils.CssUtils.GetPropertyValue(box, $"border-{side}-{kind}") ?? string.Empty);
+            var (t, r, bt, l) = (Side("top"), Side("right"), Side("bottom"), Side("left"));
+            return t == r && r == bt && bt == l ? t : l == r ? (t == bt ? $"{t} {r}" : $"{t} {r} {bt}") : $"{t} {r} {bt} {l}";
+        }
+
+        if (resolved is { } units && !value.Equals("auto", StringComparison.OrdinalIgnoreCase))
+        {
+            var px = PeachBrackets.Utilities.Utils.ToPoints(new PeachDrawing.Core.Rect(0, 0, units, 0), _unitsPerPoint).Width / 0.75;
+            return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Math.Round(px, 4):0.####}px");
+        }
+
+        // The font-family list as it was declared (or inherited), not the face the engine ended up drawing with.
+        if (property.Equals("font-family", StringComparison.OrdinalIgnoreCase) && (box.FontFamilyList ?? box.FontFamily) is { Length: > 0 } declaredFamily)
+            return declaredFamily;
+
+        if (property.Equals("font-size", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{ComputedFontSizePx(box):0.####}px");
+        }
+
+        // CSSOM's resolved value of a length is in pixels, and "normal" spacing is zero; the engine keeps points, or what the author wrote.
+        if (property.ToLowerInvariant() is "text-indent" or "letter-spacing" or "word-spacing" or "line-height")
+        {
+            var trimmed = value.Trim();
+            if (trimmed.Equals("normal", StringComparison.OrdinalIgnoreCase))
+                return property.Equals("word-spacing", StringComparison.OrdinalIgnoreCase) ? "0px" : "normal";
+
+            if (System.Text.RegularExpressions.Regex.Match(trimmed, @"^(-?(?:\d+\.?\d*|\.\d+))(pt|px)?$") is { Success: true } length
+                && double.TryParse(length.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number))
+            {
+                if (length.Groups[2].Value == "pt")
+                    number /= 0.75;
+                return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Math.Round(number, 4):0.####}px");
+            }
+        }
+
+        if (property.Equals("font-weight", StringComparison.OrdinalIgnoreCase))
+        {
+            return value.Trim().ToLowerInvariant() switch
+            {
+                "normal" => "400",
+                "bold" => "700",
+                _ => value,
+            };
+        }
+
+        return value;
+    }
+
+    // The computed font-size in pixels. Inside a formula an element that does not declare its own size is its parent's, scaled by the script factor once for each level
+    // its math-depth is deeper than its parent's (MathML Core 3.3, the font-size: math rule of the user-agent sheet).
+    private static double ComputedFontSizePx(PeachBrackets.Html.Dom.CssBox box)
+    {
+        const double pointsPerPixel = 0.75;
+        if (!InsideMath(box) || box is PeachBrackets.Html.Dom.CssBoxMath || box.FontSizeDeclared || box.ParentBox is not { } parent || !InsideMath(parent))
+            return box.ActualFont.Size / pointsPerPixel;
+
+        var scale = box.ActualFont.MathTable is { } table && table.Constants.ScriptPercentScaleDown is > 0 and var percent ? percent / 100.0 : 0.71;
+        var steps = MathDepthOf(box) - MathDepthOf(parent);
+        return ComputedFontSizePx(parent) * Math.Pow(scale, steps);
+    }
+
+    private static bool InsideMath(PeachBrackets.Html.Dom.CssBox box)
+    {
+        for (var b = box; b is not null; b = b.ParentBox)
+        {
+            if (b is PeachBrackets.Html.Dom.CssBoxMath) return true;
+        }
+
+        return false;
+    }
+
+    private static string? MathAttribute(PeachBrackets.Html.Dom.CssBox box, string name) => box.HtmlTag?.TryGetAttribute(name);
+
+    private static int ChildIndex(PeachBrackets.Html.Dom.CssBox parent, PeachBrackets.Html.Dom.CssBox child)
+    {
+        var index = 0;
+        foreach (var candidate in parent is PeachBrackets.Html.Dom.CssBoxMath math ? math.ElementBoxes : parent.Boxes)
+        {
+            if (candidate.HtmlTag is null) continue;
+            if (ReferenceEquals(candidate, child)) return index;
+            index++;
+        }
+
+        return -1;
+    }
+
+    // MathML Core's user-agent sheet, as it decides math-style: mtable and the children of a fraction, the non-first children of a root and of the script and limit
+    // elements are compact; everything else is what its parent is, a display="block" math starting normal; the displaystyle attribute is a hint over all of it.
+    private static bool MathStyleIsNormal(PeachBrackets.Html.Dom.CssBox box)
+    {
+        // A math-style an author declared (a value other than what the element would have had) is the style.
+        var declared = box.MathStyle;
+        if (!declared.IsGlobalValue && !declared.IsUnresolved)
+        {
+            var isRoot = box is PeachBrackets.Html.Dom.CssBoxMath || box.HtmlTag?.Name == "math";
+            var baseline = isRoot
+                ? (string.Equals(MathAttribute(box, "display")?.Trim(), "block", StringComparison.OrdinalIgnoreCase) ? PeachBrackets.Css.MathStyleMode.Normal : PeachBrackets.Css.MathStyleMode.Compact)
+                : box.ParentBox?.MathStyle is { IsGlobalValue: false, IsUnresolved: false } parentStyle ? parentStyle.Value : PeachBrackets.Css.MathStyleMode.Compact;
+            if (declared.Value != baseline)
+                return declared.Value == PeachBrackets.Css.MathStyleMode.Normal;
+        }
+
+        switch (MathAttribute(box, "displaystyle")?.Trim().ToLowerInvariant())
+        {
+            case "true": return true;
+            case "false": return false;
+        }
+
+        var name = box.HtmlTag?.Name;
+        if (box is PeachBrackets.Html.Dom.CssBoxMath || name == "math")
+            return string.Equals(MathAttribute(box, "display")?.Trim(), "block", StringComparison.OrdinalIgnoreCase);
+        if (name == "mtable" || box.ParentBox is not { } parent)
+            return false;
+
+        var parentName = parent.HtmlTag?.Name;
+        var index = ChildIndex(parent, box);
+        if (parentName == "mfrac"
+            || (index > 0 && parentName is "mroot" or "msub" or "msup" or "msubsup" or "mmultiscripts" or "munder" or "mover" or "munderover"))
+            return false;
+
+        return MathStyleIsNormal(parent);
+    }
+
+    // And math-depth: a fraction's children add one while the fraction is not in display style, a root's index two, a script or limit one; the scriptlevel attribute
+    // is <U> (absolute), +<U> or -<U> (a change).
+    private static int MathDepthOf(PeachBrackets.Html.Dom.CssBox box)
+    {
+        var inherited = 0;
+        var parentDepthOf = 0;
+        var name = box.HtmlTag?.Name;
+        if (!(box is PeachBrackets.Html.Dom.CssBoxMath || name == "math") && box.ParentBox is { } parent)
+        {
+            inherited = MathDepthOf(parent);
+            parentDepthOf = inherited;
+            var parentName = parent.HtmlTag?.Name;
+            var index = ChildIndex(parent, box);
+            if (parentName == "mfrac" && !MathStyleIsNormal(parent))
+                inherited++;
+            else if (index > 0 && parentName == "mroot")
+                inherited += 2;
+            else if (index > 0 && parentName is "msub" or "msup" or "msubsup" or "mmultiscripts" or "munder" or "mover" or "munderover")
+            {
+                // An accent over or under script takes the size of its base (MathML Core 3.4.4).
+                bool Accent(string attribute) => string.Equals(MathAttribute(parent, attribute)?.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+                var isAccent = parentName switch
+                {
+                    "munder" => index == 1 && Accent("accentunder"),
+                    "mover" => index == 1 && Accent("accent"),
+                    "munderover" => (index == 1 && Accent("accentunder")) || (index == 2 && Accent("accent")),
+                    _ => false,
+                };
+                // The placeholders of mmultiscripts (none, mprescripts) are children of it like the scripts, and take their level (the user-agent sheet has no exception for them).
+                if (!isAccent)
+                    inherited++;
+            }
+        }
+
+        // A math-depth an author declared (a value other than the one inherited): an integer is the depth, add(n) a change to it.
+        if (box.MathDepth is { } cssDepth && !string.IsNullOrWhiteSpace(cssDepth))
+        {
+            var parentDepth = box.ParentBox is { } parentBox && !(box is PeachBrackets.Html.Dom.CssBoxMath || name == "math") ? parentBox.MathDepth : "0";
+            var text = cssDepth.Trim();
+            if (!string.Equals(text, parentDepth?.Trim() ?? "0", StringComparison.OrdinalIgnoreCase))
+            {
+                if (int.TryParse(text, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var absolute))
+                    return absolute;
+                if (text.StartsWith("add(", StringComparison.OrdinalIgnoreCase) && text.EndsWith(')')
+                    && int.TryParse(text[4..^1].Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var change))
+                    return inherited + change;
+            }
+        }
+
+        var level = MathAttribute(box, "scriptlevel")?.Trim();
+        if (level is { Length: > 0 })
+        {
+            var digits = level[0] is '+' or '-' ? level[1..] : level;
+            if (digits.Length > 0 && System.Linq.Enumerable.All(digits, char.IsAsciiDigit) && int.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var value))
+                // A change is from the parent's level: the scriptlevel attribute stands in for the increase the element would have had.
+                return level[0] == '+' ? parentDepthOf + value : level[0] == '-' ? parentDepthOf - value : value;
+        }
+
+        return inherited;
     }
 
     // Moves the content where a drag put it, with no snapping and no glide.

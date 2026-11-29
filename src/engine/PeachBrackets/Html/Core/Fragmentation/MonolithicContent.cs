@@ -136,7 +136,7 @@ namespace PeachBrackets.Html.Fragmentation
         internal static bool IsScrollContainer(CssBox box) =>
             box.Overflow.Value != Overflow.Visible && !IsViewportPropagationSource(box);
 
-        private static bool IsViewportPropagationSource(CssBox box)
+        internal static bool IsViewportPropagationSource(CssBox box)
         {
             if (IsRootElement(box)) return true;
 

@@ -1,4 +1,4 @@
-namespace PeachBrackets.WptRunner.Tests;
+﻿namespace PeachBrackets.WptRunner.Tests;
 
 public class ReftestParserTests
 {
@@ -20,6 +20,14 @@ public class ReftestParserTests
         var info = ReftestParser.Parse("css/x/t.html", "<link rel=match href=\"/css/y/ref.html#frag\">");
 
         Assert.Equal("css/y/ref.html", Assert.Single(info.Links).Path);
+    }
+
+    [Fact]
+    public void SpacesAroundAnHref_AreNotPartOfTheFileName()
+    {
+        var info = ReftestParser.Parse("css/x/t.html", "<link rel=match href=\"ref.html \">");
+
+        Assert.Equal("css/x/ref.html", Assert.Single(info.Links).Path);
     }
 
     [Theory]

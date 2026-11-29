@@ -2491,6 +2491,13 @@ namespace PeachBrackets.Html.Dom
                 if (!word.IsLineBreak) return;
             }
 
+            // A box of its own on the line (an inline-block, an image) is in-flow content: the line is not a break's leftover.
+            foreach (var hosted in last.Rectangles.Keys)
+            {
+                if (!ReferenceEquals(hosted, last.OwnerBox) && hosted.DerivedStyle.ActualDisplay is not (Keywords.Inline or Keywords.None))
+                    return;
+            }
+
             blockBox.LineBoxes.Remove(last);
 
             // The block now ends where the line it just lost began, which is the bottom of the line
@@ -5861,7 +5868,7 @@ namespace PeachBrackets.Html.Dom
             // baseline, and the line's strut hangs its descent below the baseline: a 30px box alone on a line at 13px Arial is a 33px line (CSS 2.1 section
             // 10.8.1), where the line ended at the box's own bottom.
             if (BaselineIsBottomMarginEdge(b, coordinates.Line) && b.VerticalAlign.Value is { IsValue: false, Keyword: VerticalAlignment.Baseline }
-                && coordinates.Line.OwnerBox is { IsReplacedBlockWrapper: false } lineOwner && lineOwner is not (CssBoxImage or CssBoxSvg or CssBoxFrame or CssBoxCanvas)
+                && coordinates.Line.OwnerBox is { IsReplacedBlockWrapper: false } lineOwner && lineOwner is not (CssBoxImage or CssBoxSvg or CssBoxMath or CssBoxFrame or CssBoxCanvas)
                 && !SizesLinesTheQuirkyWay(lineOwner))
             {
                 coordinates.MaxBottom = Math.Max(coordinates.MaxBottom,
@@ -6853,6 +6860,9 @@ namespace PeachBrackets.Html.Dom
 
             if (HasBlockLevelDescendant(child) || (CountForcedLineBreaks(child) is > 0 and var forcedBreaks && FitsTheFragmentainer(child, forcedBreaks, blockTop))) return true;
 
+            // Content aligned within the box, or flowing right to left, is placed against the box's own edges, which the lines of its parent do not know.
+            if (child.Boxes.Count > 0 && (AlignsItsOwnLines(child) || child.Boxes.Any(static b => b is CssBoxMath))) return true;
+
             var available = PageAwareWidthBasis(child.ContainingBlock, blockTop);
 
             if (CssValueParser.IsValidLength(child.Width))
@@ -6876,6 +6886,11 @@ namespace PeachBrackets.Html.Dom
             // common `width` set to fit its label - is not pushed onto the atomic path by rounding.
             return await GetMaxContentWidth(g, child) > available + 0.01;
         }
+
+        /// <summary>Whether the inline content of <paramref name="box"/> is aligned within it (<c>text-align</c> other than start in a left-to-right box) or runs right to left, so its lines have to be the box's own.</summary>
+        private static bool AlignsItsOwnLines(CssBox box) =>
+            box.Direction.Value == DirectionMode.Rtl
+            || box.ActualTextAlignAll is HorizontalAlignment.Right or HorizontalAlignment.Center or HorizontalAlignment.Justify or HorizontalAlignment.End;
 
         /// <summary>
         /// How many forced line breaks (<c>&lt;br&gt;</c>, or a newline a <c>white-space</c> value preserves) <paramref name="box"/> holds in its own inline content. Any makes
@@ -7112,7 +7127,7 @@ namespace PeachBrackets.Html.Dom
             // In quirks and limited-quirks mode a line with no text has no strut (Quirks Mode Standard 3.4): a line holding only an image is the image's
             // height, with no descent hanging below it. A line with text keeps the block's own strut, as in a browser; the standard's "ignored" is for
             // the minimum height a line of nothing but replaced content would get.
-            var extent = blockBox.IsReplacedBlockWrapper || blockBox is CssBoxImage or CssBoxSvg or CssBoxFrame or CssBoxCanvas || (word.IsImage && SizesLinesTheQuirkyWay(blockBox))
+            var extent = blockBox.IsReplacedBlockWrapper || blockBox is CssBoxImage or CssBoxSvg or CssBoxMath or CssBoxFrame or CssBoxCanvas || (word.IsImage && SizesLinesTheQuirkyWay(blockBox))
                 ? default
                 : ExtentOf(strutStyle, text: false);
 
@@ -10003,7 +10018,7 @@ namespace PeachBrackets.Html.Dom
             // A line holding nothing but this box still has its strut (CSS 2.1 section 10.8.1: every line box starts with a zero-width inline box with the
             // block's own font and line-height), whose descent hangs below the baseline the box sits on: an inline-block of 30px with nothing else on its line
             // is a 33px line at 13px Arial, as in a browser. Words on the line bring their own strut, so it is only added where there is none.
-            if (held is null && !blockBox.IsReplacedBlockWrapper && blockBox is not (CssBoxImage or CssBoxSvg or CssBoxFrame or CssBoxCanvas) && !SizesLinesTheQuirkyWay(blockBox))
+            if (held is null && !blockBox.IsReplacedBlockWrapper && blockBox is not (CssBoxImage or CssBoxSvg or CssBoxMath or CssBoxFrame or CssBoxCanvas) && !SizesLinesTheQuirkyWay(blockBox))
                 held = HalfLeadingExtentOf(blockBox.ActualFont, blockBox.ActualLineHeight);
 
             CommitLineExtent(coordinates, held is { } known ? known.Union(extent) : extent);

@@ -390,6 +390,44 @@ public sealed partial class HtmlView
         if (_document is not { } document)
             return;
 
+        // A document whose scripts are live gets the click as an event first; a script may cancel it, and may change the document.
+        if (document.AcceptsScriptInput && document.GetElementAt(page, x, y) is { } element)
+        {
+            Forget(ClickWithScriptsAsync(document, element, x, y, page));
+            return;
+        }
+
+        ClickAtDefault(page, x, y);
+    }
+
+    private async Task ClickWithScriptsAsync(HtmlDocument document, PeachBrackets.Updates.DocumentElement element, double x, double y, int page)
+    {
+        if (_context is not { } context)
+            return;
+
+        PeachBrackets.ScriptHosting.ScriptInputResult result;
+        using (var measuring = RentMeasuring(context))
+            result = await document.DispatchScriptInputAsync(element, new PeachBrackets.ScriptHosting.ScriptInput("click", ClientX: x / 0.75, ClientY: y / 0.75), measuring.Canvas);
+
+        if (!ReferenceEquals(document, _document))
+            return;
+
+        if (result.DocumentChanged)
+        {
+            UpdateMetrics();
+            RefreshAccessibility(document);
+            InvalidateContent();
+        }
+
+        if (result.DefaultAllowed)
+            ClickAtDefault(page, x, y);
+    }
+
+    private void ClickAtDefault(int page, double x, double y)
+    {
+        if (_document is not { } document)
+            return;
+
         if (ActivateControlAt(page, x, y))
             return;
 

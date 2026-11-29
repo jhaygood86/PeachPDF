@@ -247,6 +247,8 @@ namespace PeachBrackets.Css
                     }
                     else
                     {
+                        // What follows is not part of the token: step back so `<color>` keeps its `c`.
+                        GetPrevious();
                         return NewLessThan();
                     }
                 case Symbols.At:

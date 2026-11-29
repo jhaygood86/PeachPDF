@@ -63,6 +63,20 @@ public class PixelSnappingTests
     }
 
     [Fact]
+    public async Task TheBackgroundOfAReplacedElementAtAHalfPixel_IsSnappedToWholePixels_WithNoFringeRow()
+    {
+        // A formula is a replaced element: its background is a rectangle like any box's, and has the same whole-pixel edges.
+        using var canvas = await RenderAsync(
+            "<div style='height:10.5px'></div><math style='display:block;background:rgb(0,128,0)'><mspace width='40px' height='20.5px'/></math>");
+
+        for (var y = 0; y < 40; y++)
+        {
+            var pixel = Rgb(canvas, 20, y);
+            Assert.True(pixel == (255, 255, 255) || pixel == (0, 128, 0), $"row {y} is a fringe: {pixel}");
+        }
+    }
+
+    [Fact]
     public async Task TheSameTextAtDifferentFractionalOffsets_PaintsIdenticallyWhenTheyShareAPixel()
     {
         using var a = await RenderAsync("<div style='margin-top:10.2px;font-size:16px'>Hg</div>");

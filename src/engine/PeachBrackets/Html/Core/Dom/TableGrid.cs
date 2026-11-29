@@ -1,5 +1,6 @@
 using PeachBrackets.Css;
 using System;
+using System.Linq;
 using System.Collections.Generic;
 
 namespace PeachBrackets.Html.Dom
@@ -270,6 +271,25 @@ namespace PeachBrackets.Html.Dom
                     placements[cell] = new CellPlacement(start, colSpan, lastRow);
                     nextColumn = start + colSpan;
                     columnCount = Math.Max(columnCount, start + colSpan);
+                }
+            }
+
+            // A column no cell starts in, past the last that one does, is not a column of its own: a spanning cell that reaches over it (a header with colspan 6 over a table of
+            // four columns) gets no more room, and no more spacing, for it - the effective columns of Blink and Gecko. Only without <col> elements, which declare their own.
+            if (initialColumnCount == 0 && placements.Count > 0)
+            {
+                var started = 0;
+                foreach (var placement in placements.Values)
+                    started = Math.Max(started, placement.Column + 1);
+
+                if (columnCount > started)
+                {
+                    columnCount = started;
+                    foreach (var (cell, placement) in placements.ToArray())
+                    {
+                        if (placement.Column + placement.ColSpan > columnCount)
+                            placements[cell] = placement with { ColSpan = columnCount - placement.Column };
+                    }
                 }
             }
 

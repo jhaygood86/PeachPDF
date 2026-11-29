@@ -21,11 +21,17 @@ namespace PeachBrackets.Html.Paint
         /// </summary>
         private bool _textOnly;
 
+        /// <summary>Which part of a formula's elements is being painted: the elements are painted in two sweeps, every decoration and then every content, as inline content is.</summary>
+        internal FormulaPhase FormulaPhase { get; set; }
+
         /// <summary>True while a subtree is painted into a bitmap: its structure elements are created by the text pass instead.</summary>
         private bool _taggingSuppressed;
 
         /// <summary>Set for a painter whose output lands inside another painter's artwork (an SVG <c>foreignObject</c>), where it must not add structure elements.</summary>
         internal bool SuppressTagging { init => _taggingSuppressed = value; }
+
+        /// <summary>Whether the translation the canvas is under only puts this painter's page where it sits (the HTML held by a token of a formula), so text snaps to the device's pixels through it.</summary>
+        internal bool SnapsThroughTranslation { get; init; }
 
         /// <summary>
         /// Paints a fragment - and, via <see cref="PaintTagged"/>, its whole subtree - into a bitmap, runs the

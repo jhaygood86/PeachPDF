@@ -725,6 +725,33 @@ namespace PeachBrackets.Engine.Tests.Integration
         }
 
         [Fact]
+        public async Task Html_AShadowTreeInTheFragment_TakesTheHostsChildrenInItsSlots_AndItsSlotIsNotACallbackHole()
+        {
+            ContainerBuilder? cb = null;
+            var asked = 0;
+
+            await BuildAndLayoutPage(page =>
+            {
+                page.Content(container =>
+                {
+                    cb = (ContainerBuilder)container;
+                    cb.Html(
+                        "<div><template shadowrootmode=\"open\"><style>p { margin: 0 }</style><p>shadow <slot></slot></p></template>light</div><slot name=\"hole\">fallback</slot>",
+                        onSlot: (slot, _) => { asked++; Assert.Equal("hole", slot.Name); });
+                });
+            });
+
+            // The shadow tree's slot is not asked about; the document-level slot is.
+            Assert.Equal(1, asked);
+            var wrapper = Assert.Single(cb!.Node.Box.Boxes);
+            var div = wrapper.Boxes.First(b => b.HtmlTag?.Name == "div");
+            var paragraph = Assert.Single(div.Boxes, b => b.HtmlTag?.Name == "p");
+            Assert.Equal("p", paragraph.HtmlTag!.Name);
+            // The slot is display: contents, so the host's text is among the paragraph's own boxes.
+            Assert.Contains(paragraph.Boxes, b => b.Text == "light");
+        }
+
+        [Fact]
         public async Task Slot_NoCallbackProvided_KeepsFallbackContent()
         {
             ContainerBuilder? cb = null;

@@ -35,15 +35,13 @@ namespace PeachBrackets.MathML
 
             var trimmed = value.Trim();
 
-            if (NamedSpaces.TryGetValue(trimmed, out var namedMu))
-                return new MathLength(namedMu, MathLengthUnit.Mu);
-
+            // MathML Core 2.1.5: the MathML 3 named spaces (thickmathspace...) are not lengths.
             if (trimmed == "0")
                 return MathLength.Zero;
 
             foreach (var (suffix, unit) in UnitSuffixes)
             {
-                if (trimmed.EndsWith(suffix, System.StringComparison.Ordinal) &&
+                if (trimmed.EndsWith(suffix, System.StringComparison.Ordinal) && IsCssNumber(trimmed[..^suffix.Length]) &&
                     double.TryParse(trimmed[..^suffix.Length], NumberStyles.Float, CultureInfo.InvariantCulture, out var withUnit))
                 {
                     return new MathLength(withUnit, unit);
@@ -52,6 +50,10 @@ namespace PeachBrackets.MathML
 
             return null;
         }
+
+        // A CSS number: an optional sign, then digits with an optional fraction, or a fraction alone ("7." and ".e1" are not numbers).
+        static bool IsCssNumber(string text) =>
+            System.Text.RegularExpressions.Regex.IsMatch(text, @"^[+-]?(\d+(\.\d+)?|\.\d+)([eE][+-]?\d+)?$");
 
         static readonly (string Suffix, MathLengthUnit Unit)[] UnitSuffixes =
         [
@@ -71,10 +73,17 @@ namespace PeachBrackets.MathML
             ("rcap", MathLengthUnit.Rcap),
             ("ric", MathLengthUnit.Ric),
             ("rlh", MathLengthUnit.Rlh),
+            ("vw", MathLengthUnit.Vw),
+            ("vi", MathLengthUnit.Vw),
+            ("vh", MathLengthUnit.Vh),
+            ("vb", MathLengthUnit.Vh),
+            ("vmin", MathLengthUnit.Vmin),
+            ("vmax", MathLengthUnit.Vmax),
             ("px", MathLengthUnit.Px),
             ("in", MathLengthUnit.In),
             ("cm", MathLengthUnit.Cm),
             ("mm", MathLengthUnit.Mm),
+            ("q", MathLengthUnit.Q),
             ("pt", MathLengthUnit.Pt),
             ("pc", MathLengthUnit.Pc),
         ];
@@ -98,7 +107,7 @@ namespace PeachBrackets.MathML
         };
 
         /// <summary>Parses a MathML boolean attribute (<c>"true"</c>/<c>"false"</c>), or null if absent/invalid.</summary>
-        public static bool? TryParseBool(string? value) => value?.Trim() switch
+        public static bool? TryParseBool(string? value) => value?.Trim().ToLowerInvariant() switch
         {
             "true" => true,
             "false" => false,
@@ -106,9 +115,9 @@ namespace PeachBrackets.MathML
         };
 
         /// <summary><c>&lt;mo&gt;</c>'s <c>form</c> attribute: <c>"prefix"</c>/<c>"infix"</c>/<c>"postfix"</c>, or null if absent/invalid.</summary>
-        public static string? TryParseForm(string? value) => value?.Trim() switch
+        public static string? TryParseForm(string? value) => value?.Trim().ToLowerInvariant() switch
         {
-            "prefix" or "infix" or "postfix" => value.Trim(),
+            "prefix" or "infix" or "postfix" => value.Trim().ToLowerInvariant(),
             _ => null,
         };
 
@@ -167,18 +176,8 @@ namespace PeachBrackets.MathML
             if (string.IsNullOrWhiteSpace(value))
                 return inheritedSizePt;
 
-            var trimmed = value.Trim();
-            var keywordRatio = trimmed switch
-            {
-                "small" => 0.71,
-                "normal" => 1.0,
-                "big" => 1.41,
-                _ => (double?)null,
-            };
-            if (keywordRatio is { } ratio)
-                return inheritedSizePt * ratio;
-
-            if (TryParseLength(trimmed) is not { } length)
+            // MathML Core 2.1.5: only a length or percentage is a mathsize; the MathML 3 keywords (small, normal, big) and CSS's own have no effect.
+            if (TryParseLength(value.Trim()) is not { } length)
                 return inheritedSizePt;
 
             return length.Unit switch
@@ -190,6 +189,7 @@ namespace PeachBrackets.MathML
                 MathLengthUnit.In => length.Value * 72,
                 MathLengthUnit.Cm => length.Value * 72 / 2.54,
                 MathLengthUnit.Mm => length.Value * 72 / 25.4,
+                MathLengthUnit.Q => length.Value * 72 / 101.6,
                 MathLengthUnit.Pc => length.Value * 12,
                 _ => inheritedSizePt, // ex/mu are meaningless for a font-size itself
             };

@@ -48,6 +48,10 @@ namespace PeachBrackets.Html.Utils
                 case TypeSelector or ClassSelector or IdSelector or AllSelector or LangSelector or PseudoElementSelector:
                     return true;
 
+                // What they match is the shadow tree's, not the element's place among its siblings: the cascade does not share a style for a box they can reach.
+                case ShadowSelector:
+                    return false;
+
                 case IAttrSelector:
                     return true;
 
@@ -57,7 +61,8 @@ namespace PeachBrackets.Html.Utils
                     return pseudoClass.Class != PseudoClassNames.Empty && pseudoClass.Class != PseudoClassNames.PlaceholderShown
                         && pseudoClass.Class != PseudoClassNames.QuirkNoSubstantialPrevious
                         && pseudoClass.Class != PseudoClassNames.QuirkNoSubstantialFollowing
-                        && pseudoClass.Class != PseudoClassNames.QuirkBlank;
+                        && pseudoClass.Class != PseudoClassNames.QuirkBlank
+                        && pseudoClass.Class != PseudoClassNames.ShadowSlot;
 
                 case NotSelector not:
                     return IsStable(not.Inner);

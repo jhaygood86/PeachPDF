@@ -152,7 +152,7 @@ internal sealed partial class ScriptRuntime
             ("EventTarget", EventTargetPrototype), ("Node", NodePrototype), ("Element", ElementPrototype), ("HTMLElement", ElementPrototype),
             ("Text", TextPrototype), ("CDATASection", CDataPrototype), ("CharacterData", CharacterDataPrototype), ("Comment", CommentPrototype),
             ("ProcessingInstruction", ProcessingInstructionPrototype), ("DocumentType", DocumentTypePrototype), ("Document", DocumentPrototype), ("XMLDocument", XmlDocumentPrototype), ("HTMLDocument", DocumentPrototype),
-            ("DocumentFragment", FragmentPrototype), ("CSSStyleDeclaration", StylePrototype), ("DOMTokenList", TokenListPrototype),
+            ("DocumentFragment", FragmentPrototype), ("ShadowRoot", ShadowRootPrototype), ("CSSStyleDeclaration", StylePrototype), ("DOMTokenList", TokenListPrototype),
         };
 
         foreach (var (name, prototype) in constructors)
@@ -180,6 +180,7 @@ internal sealed partial class ScriptRuntime
 
         InstallExtras();
         InstallLazyWebGlobals();
+        InstallTypedOmGlobals();
 
         Define("location", LocationObject());
         Define("navigator", NavigatorObject());
@@ -214,7 +215,7 @@ internal sealed partial class ScriptRuntime
             if (Js.Arg(args, 0) is not NodeObject element || element.Node.Kind != ScriptNodeKind.Element)
                 throw TypeError("The argument is not an Element.");
 
-            return new StyleObject(Engine, StylePrototype, name => ComputedValue(element.Node, name));
+            return new StyleObject(Engine, StylePrototype, name => ComputedValue(element.Node, name), element.Node.OwnerDocument.KnowsProperty);
         });
         Js.Method(Engine, global, "matchMedia", 1, (_, args) =>
         {
@@ -270,8 +271,43 @@ internal sealed partial class ScriptRuntime
 
             return Js.Str(Convert.ToBase64String(Encoding.Latin1.GetBytes(text)));
         });
-        foreach (var no in new[] { "alert", "focus", "blur", "scrollTo", "scrollBy", "scroll", "print", "close", "stop" })
+        foreach (var no in new[] { "alert", "focus", "blur", "print", "close", "stop" })
             Js.Method(Engine, global, no, 0, (_, _) => JsValue.Undefined);
+
+        // The page is scrolled by the host, which is told where a script asked for (ScriptDocument.RequestScroll); window.scrollX and scrollY read back what was asked for.
+        double scrollX = 0, scrollY = 0;
+        (double? Left, double? Top) ScrollArguments(JsValue[] args)
+        {
+            double? Number(JsValue value) => value.IsUndefined() ? null : double.IsFinite(value.AsNumber()) ? value.AsNumber() : 0;
+            if (args.Length > 0 && args[0].IsObject())
+            {
+                var options = args[0].AsObject();
+                return (Number(options.Get("left")), Number(options.Get("top")));
+            }
+
+            return (Number(Js.Arg(args, 0)), Number(Js.Arg(args, 1)));
+        }
+
+        foreach (var name in new[] { "scrollTo", "scroll" })
+        {
+            Js.Method(Engine, global, name, 0, (_, args) =>
+            {
+                var (left, top) = ScrollArguments(args);
+                scrollX = Math.Max(0, left ?? scrollX);
+                scrollY = Math.Max(0, top ?? scrollY);
+                if (!_dispatchingInput) Document.RequestScroll(scrollX, scrollY);
+                return JsValue.Undefined;
+            });
+        }
+
+        Js.Method(Engine, global, "scrollBy", 0, (_, args) =>
+        {
+            var (left, top) = ScrollArguments(args);
+            scrollX = Math.Max(0, scrollX + (left ?? 0));
+            scrollY = Math.Max(0, scrollY + (top ?? 0));
+            if (!_dispatchingInput) Document.RequestScroll(scrollX, scrollY);
+            return JsValue.Undefined;
+        });
 
         // window.open: an address that is not a URL is a SyntaxError; otherwise a window the page cannot see (there are no other windows) that can be closed.
         Js.Method(Engine, global, "open", 0, (_, args) =>
@@ -293,17 +329,34 @@ internal sealed partial class ScriptRuntime
         Define("outerWidth", Js.Num(800));
         Define("outerHeight", Js.Num(600));
         Define("devicePixelRatio", Js.Num(1));
-        Define("scrollX", Js.Num(0));
-        Define("scrollY", Js.Num(0));
-        Define("pageXOffset", Js.Num(0));
-        Define("pageYOffset", Js.Num(0));
+        foreach (var name in new[] { "scrollX", "pageXOffset" })
+            Js.Accessor(Engine, global, name, _ => Js.Num(scrollX));
+        foreach (var name in new[] { "scrollY", "pageYOffset" })
+            Js.Accessor(Engine, global, name, _ => Js.Num(scrollY));
         Define("screenX", Js.Num(0));
         Define("screenY", Js.Num(0));
         Define("isSecureContext", JsBoolean.False);
 
         var css = Js.NewObject(Engine);
-        Js.Method(Engine, css, "supports", 2, (_, args) => Js.Bool(args.Length > 0 && Js.AsText(args[0]).Length > 0));
+        Js.Method(Engine, css, "supports", 2, (_, args) =>
+        {
+            if (args.Length >= 2)
+                return Js.Bool(Document.SupportsDeclaration(Js.AsText(args[0]), Js.AsText(args[1])));
+
+            // One argument is a condition: a single declaration in parentheses is judged, anything else is taken as supported.
+            var condition = args.Length == 0 ? string.Empty : Js.AsText(args[0]).Trim();
+            if (condition.StartsWith('(') && condition.EndsWith(')') && condition.IndexOf('(', 1) < 0 && condition.IndexOf(':') is var colon and > 1)
+                return Js.Bool(Document.SupportsDeclaration(condition[1..colon], condition[(colon + 1)..^1]));
+
+            return Js.Bool(condition.Length > 0);
+        });
         Js.Method(Engine, css, "escape", 1, (_, args) => Js.Str(Js.AsText(Js.Arg(args, 0))));
+        foreach (var unit in new[] { "number", "percent", "em", "ex", "ch", "rem", "vw", "vh", "vmin", "vmax", "cm", "mm", "in", "pt", "pc", "px", "Q", "deg", "grad", "rad", "turn", "s", "ms", "Hz", "kHz", "dpi", "dpcm", "dppx", "fr" })
+        {
+            var captured = unit;
+            Js.Method(Engine, css, captured, 1, (_, args) => TypedOm().Get("factories").AsObject().Get(captured).Call(JsValue.Undefined, [Js.Arg(args, 0)]));
+        }
+
         Define("CSS", css);
 
         foreach (var name in new[] { "ResizeObserver", "IntersectionObserver", "PerformanceObserver" })
@@ -417,5 +470,6 @@ internal sealed partial class ScriptRuntime
 
     // What the cascade says a property of an element is. Without a layout it is what the element's own style attribute says.
     private string? ComputedValue(ScriptNode element, string name) =>
-        Document.GetComputedValue(element, name) ?? InlineStyle.Parse(element.GetAttribute("style")).Get(name);
+        element.OwnerDocument.GetComputedValue(element, name)
+        ?? (element.GetAttribute("style") is { } inline && element.OwnerDocument.AllowsStyleAttribute(inline) ? InlineStyle.Parse(inline).Get(name) : null);
 }

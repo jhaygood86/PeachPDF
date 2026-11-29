@@ -42,19 +42,17 @@ namespace PeachBrackets.Engine.Tests.MathML
         }
 
         [Theory]
-        [InlineData("thinmathspace", 3)]
-        [InlineData("mediummathspace", 4)]
-        [InlineData("thickmathspace", 5)]
-        [InlineData("veryverythinmathspace", 1)]
-        [InlineData("veryverythickmathspace", 7)]
-        [InlineData("negativethinmathspace", -3)]
-        [InlineData("negativeveryverythickmathspace", -7)]
-        public void TryParseLength_NamedSpaces_ResolveToMuMultiples(string keyword, double expectedMu)
+        [InlineData("thinmathspace")]
+        [InlineData("mediummathspace")]
+        [InlineData("thickmathspace")]
+        [InlineData("veryverythinmathspace")]
+        [InlineData("veryverythickmathspace")]
+        [InlineData("negativethinmathspace")]
+        [InlineData("negativeveryverythickmathspace")]
+        public void TryParseLength_NamedSpaces_AreNotLengths(string keyword)
         {
-            var length = MathAttributeParser.TryParseLength(keyword);
-            Assert.NotNull(length);
-            Assert.Equal(expectedMu, length!.Value.Value);
-            Assert.Equal(MathLengthUnit.Mu, length.Value.Unit);
+            // MathML Core drops the MathML 3 named spaces.
+            Assert.Null(MathAttributeParser.TryParseLength(keyword));
         }
 
         [Theory]
@@ -109,11 +107,12 @@ namespace PeachBrackets.Engine.Tests.MathML
         }
 
         [Theory]
-        [InlineData("small", 10.0, 7.1)]
+        [InlineData("small", 10.0, 10.0)]
         [InlineData("normal", 10.0, 10.0)]
-        [InlineData("big", 10.0, 14.1)]
+        [InlineData("big", 10.0, 10.0)]
+        [InlineData("x-large", 10.0, 10.0)]
         [InlineData(null, 10.0, 10.0)]
-        public void ParseMathSize_KeywordsAreRatiosOfInherited(string? value, double inheritedPt, double expectedPt)
+        public void ParseMathSize_KeywordsHaveNoEffect(string? value, double inheritedPt, double expectedPt)
         {
             Assert.Equal(expectedPt, MathAttributeParser.ParseMathSize(value, inheritedPt), 2);
         }

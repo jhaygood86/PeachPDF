@@ -82,6 +82,10 @@ internal sealed partial class ScriptRuntime
             prototype = new JsObject(Engine) { Prototype = ElementPrototype };
             _interfacePrototypes[name] = prototype;
             InstallReflected(prototype, ReflectedFor(name));
+            if (name == "HTMLSlotElement")
+                InstallSlotElement(prototype);
+            if (name == "HTMLTemplateElement")
+                Js.Accessor(Engine, prototype, "content", self => WrapOrNull(Sn(self).TemplateContent));
         }
 
         return prototype;
@@ -113,8 +117,8 @@ internal sealed partial class ScriptRuntime
 
     private JsValue ImportNode(ScriptDocument into, ScriptNode node, bool deep)
     {
-        if (node.Kind == ScriptNodeKind.Document)
-            throw DomError("NotSupportedError", "A document cannot be imported.");
+        if (node.Kind is ScriptNodeKind.Document or ScriptNodeKind.ShadowRoot)
+            throw DomError("NotSupportedError", "This node cannot be imported.");
 
         var copy = node.CloneNode(deep);
         into.AdoptNode(copy);
@@ -126,6 +130,8 @@ internal sealed partial class ScriptRuntime
     {
         if (node.Kind == ScriptNodeKind.Document)
             throw DomError("NotSupportedError", "A document cannot be adopted.");
+        if (node.Kind == ScriptNodeKind.ShadowRoot)
+            throw DomError("HierarchyRequestError", "A shadow root cannot be adopted.");
 
         into.AdoptNode(node);
         return Wrap(node);
@@ -196,6 +202,8 @@ internal sealed partial class ScriptRuntime
         TokenListPrototype.Prototype = objectPrototype;
         InstallTokenList();
 
+        InstallShadowDom();
+
         InstallEventConstructors();
     }
 
@@ -251,6 +259,8 @@ internal sealed partial class ScriptRuntime
         Js.Method(Engine, p, "replaceChild", 2, (self, args) => Wrap(Guard(() => Sn(self).ReplaceChild(NodeArg(args, 0), NodeArg(args, 1)))));
         Js.Method(Engine, p, "cloneNode", 0, (self, args) =>
         {
+            if (Sn(self).Kind == ScriptNodeKind.ShadowRoot)
+                throw DomError("NotSupportedError", "A shadow root cannot be cloned.");
             var copy = Sn(self).CloneNode(TypeConverter.ToBoolean(Js.Arg(args, 0)));
             CopyNamespaces(Sn(self), copy, TypeConverter.ToBoolean(Js.Arg(args, 0)));
             return Wrap(copy);
@@ -347,8 +357,8 @@ internal sealed partial class ScriptRuntime
         InstallParentOperations(p);
 
         Js.Accessor(Engine, p, "tagName", self => Js.Str(QualifiedName(Node(self))));
-        Js.Accessor(Engine, p, "localName", self => Js.Str(Node(self).NamespaceInfo?.LocalName ?? (Sn(self).OwnerDocument.IsHtml ? Sn(self).TagName!.ToLowerInvariant() : Sn(self).TagName)));
-        Js.Accessor(Engine, p, "namespaceURI", self => Js.Str(Node(self).NamespaceInfo is { } ns ? ns.Namespace : HtmlNamespace));
+        Js.Accessor(Engine, p, "localName", self => Js.Str(Node(self).NamespaceInfo?.LocalName ?? (Sn(self).OwnerDocument.IsHtml && Sn(self).ForeignNamespace is null ? Sn(self).TagName!.ToLowerInvariant() : Sn(self).TagName)));
+        Js.Accessor(Engine, p, "namespaceURI", self => Js.Str(Node(self).NamespaceInfo is { } ns ? ns.Namespace : Sn(self).ForeignNamespace ?? HtmlNamespace));
         Js.Accessor(Engine, p, "prefix", self => Js.Str(Node(self).NamespaceInfo?.Prefix));
         Js.Accessor(Engine, p, "id", self => Js.Str(Sn(self).Id), (self, value) => Sn(self).SetAttribute("id", Js.AsText(value)));
         Js.Accessor(Engine, p, "className", self => Js.Str(Sn(self).GetAttribute("class") ?? string.Empty),
@@ -365,6 +375,7 @@ internal sealed partial class ScriptRuntime
         }, (self, value) => new StyleObject(Engine, StylePrototype, Sn(self)).CssText = Js.AsText(value));
 
         Js.Accessor(Engine, p, "innerHTML", self => Js.Str(Sn(self).InnerHtml), (self, value) => Sn(self).InnerHtml = value.IsNull() ? string.Empty : Js.AsText(value));
+        Js.Accessor(Engine, p, "attributeStyleMap", self => TypedOm().Get("mapOf").Call(JsValue.Undefined, [self]));
         Js.Accessor(Engine, p, "outerHTML", self => Js.Str(Sn(self).OuterHtml), (self, value) =>
         {
             var element = Sn(self);
@@ -437,7 +448,18 @@ internal sealed partial class ScriptRuntime
             Sn(self).Parent?.ReplaceChild(ToNode(Sn(self).OwnerDocument, args), Sn(self));
             return JsValue.Undefined;
         });
-        Js.Method(Engine, p, "insertAdjacentHTML", 2, (self, args) => InsertAdjacent(Sn(self), Js.AsText(Js.Arg(args, 0)), Sn(self).OwnerDocument.CreateFragment(Js.AsText(Js.Arg(args, 1))), JsValue.Undefined, markup: true));
+        Js.Method(Engine, p, "insertAdjacentHTML", 2, (self, args) =>
+        {
+            // The markup is parsed for the element it goes into: the element itself, or its parent when it goes before or after it.
+            var element = Sn(self);
+            var where = Js.AsText(Js.Arg(args, 0));
+            var markup = Js.AsText(Js.Arg(args, 1));
+            var context = where.Equals("beforebegin", StringComparison.OrdinalIgnoreCase) || where.Equals("afterend", StringComparison.OrdinalIgnoreCase) ? element.Parent : element;
+            var fragment = context is { Kind: ScriptNodeKind.Element } enclosing
+                ? element.OwnerDocument.CreateFragment(markup, enclosing)
+                : element.OwnerDocument.CreateFragment(markup);
+            return InsertAdjacent(element, where, fragment, JsValue.Undefined, markup: true);
+        });
         Js.Method(Engine, p, "insertAdjacentElement", 2, (self, args) => InsertAdjacent(Sn(self), Js.AsText(Js.Arg(args, 0)), NodeArg(args, 1), Js.Arg(args, 1)));
         Js.Method(Engine, p, "insertAdjacentText", 2, (self, args) => InsertAdjacent(Sn(self), Js.AsText(Js.Arg(args, 0)), Sn(self).OwnerDocument.CreateTextNode(Js.AsText(Js.Arg(args, 1))), JsValue.Undefined));
         // click() sends the click a user would: a bubbling, cancelable mouse event, unless the element is a disabled control.
@@ -667,23 +689,64 @@ internal sealed partial class ScriptRuntime
             Document.CanMeasure ? WrapOrNull(ElementsAtPoint(Num(args, 0), Num(args, 1)).FirstOrDefault()) : WrapOrNull(D(self).Body));
         Js.Method(Engine, p, "elementsFromPoint", 2, (self, args) => Js.Array(Engine, ElementsAtPoint(Num(args, 0), Num(args, 1)).Select(e => (JsValue)Wrap(e)).ToArray()));
         Js.Method(Engine, p, "createEvent", 1, (self, args) => CreateLegacyEvent(Js.AsText(Js.Arg(args, 0))));
-        Js.Method(Engine, p, "write", 1, (self, args) =>
+        Js.Method(Engine, p, "write", 1, (self, args) => WriteToDocument(D(self), string.Concat(args.Select(Js.AsText))));
+        Js.Method(Engine, p, "writeln", 1, (self, args) => WriteToDocument(D(self), string.Concat(args.Select(Js.AsText)) + '\n'));
+        Js.Method(Engine, p, "open", 0, (self, _) =>
         {
-            // A write after the parser is done would replace the document; during a script it adds to the body, which is the common intent.
-            if (D(self).Body is { } body)
-                body.AppendChild(D(self).CreateFragment(string.Concat(args.Select(Js.AsText))));
+            // document.open() empties the document and starts collecting what is written until close().
+            var document = D(self);
+            foreach (var child in document.Root.Children)
+                document.Root.RemoveChild(child);
+
+            _openWrites[document] = new System.Text.StringBuilder();
+            return self;
+        });
+        Js.Method(Engine, p, "close", 0, (self, _) =>
+        {
+            var document = D(self);
+            if (_openWrites.Remove(document, out var written))
+            {
+                // What was written is parsed as a whole document, whose nodes become this document's.
+                var parsed = document.ParseDocument(written.ToString());
+                foreach (var child in parsed.Root.Children)
+                    document.Root.AppendChild(document.AdoptNode(child));
+            }
 
             return JsValue.Undefined;
         });
-        Js.Method(Engine, p, "writeln", 1, (self, args) =>
-        {
-            if (D(self).Body is { } body)
-                body.AppendChild(D(self).CreateFragment(string.Concat(args.Select(Js.AsText)) + "\n"));
+    }
 
-            return JsValue.Undefined;
-        });
-        foreach (var no in new[] { "open", "close" })
-            Js.Method(Engine, p, no, 0, (self, _) => JsValue.Undefined);
+    private readonly Dictionary<ScriptDocument, System.Text.StringBuilder> _openWrites = [];
+
+    private JsValue WriteToDocument(ScriptDocument document, string text)
+    {
+        // After document.open() the text is collected until close(); otherwise, during a script, it adds to the body, which is the common intent.
+        if (_openWrites.TryGetValue(document, out var written))
+            written.Append(text);
+        else if (document.Body is { } body)
+            body.AppendChild(document.CreateFragment(text));
+
+        return JsValue.Undefined;
+    }
+
+    private ObjectInstance? _typedOm;
+
+    /// <summary>The CSS Typed OM (see <see cref="TypedOmScripts"/>), made the first time a script names part of it.</summary>
+    private ObjectInstance TypedOm() => _typedOm ??= Engine.Evaluate(TypedOmScripts.Source).AsObject();
+
+    private void InstallTypedOmGlobals()
+    {
+        foreach (var name in new[] { "CSSStyleValue", "CSSKeywordValue", "CSSUnitValue", "CSSNumericValue", "StylePropertyMap" })
+        {
+            var captured = name;
+            var getter = Js.Function(Engine, "get " + captured, 0, (_, _) => TypedOm().Get(captured));
+            var setter = Js.Function(Engine, "set " + captured, 1, (_, args) =>
+            {
+                Engine.Global.FastSetProperty(captured, new PropertyDescriptor(Js.Arg(args, 0), PropertyFlag.Writable | PropertyFlag.Configurable));
+                return JsValue.Undefined;
+            });
+            Engine.Global.FastSetProperty(captured, new GetSetPropertyDescriptor(getter, setter, enumerable: false, configurable: true));
+        }
     }
 
     private JsValue FontFaceSet() => FontsObject();

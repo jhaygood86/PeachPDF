@@ -8,6 +8,7 @@
     { "id": "css-flexbox", "dirs": ["css/css-flexbox"] },
     { "id": "css-grid", "dirs": ["css/css-grid"] },
     { "id": "css-tables", "dirs": ["css/css-tables"] },
+    { "id": "css-shadow", "dirs": ["css/css-shadow"] },
     { "id": "css-position", "dirs": ["css/css-position"] },
     { "id": "css-backgrounds", "dirs": ["css/css-backgrounds"] },
     { "id": "css-color", "dirs": ["css/css-color"] },
@@ -15,6 +16,7 @@
     { "id": "css-text", "dirs": ["css/css-text"] },
     { "id": "css-transforms", "dirs": ["css/css-transforms"] },
     { "id": "css-multicol", "dirs": ["css/css-multicol"] },
-    { "id": "css-lists", "dirs": ["css/css-lists"] }
+    { "id": "css-lists", "dirs": ["css/css-lists"] },
+    { "id": "mathml", "dirs": ["mathml/presentation-markup", "mathml/relations"] }
   ]
 }

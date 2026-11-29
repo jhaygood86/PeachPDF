@@ -103,7 +103,7 @@ namespace PeachBrackets.Html.Paint
 
             return new BoxDecorationGeometry(slice.UnbrokenStrip, line.Rect,
                 slice.HasLeftEdge, slice.HasRightEdge,
-                slice.HasTopEdge, slice.HasBottomEdge, NeedsClip: true);
+                slice.HasTopEdge, slice.HasBottomEdge, NeedsClip: true, SnapsEveryEdge: slice.SnapsEveryEdge);
         }
 
         /// <summary>

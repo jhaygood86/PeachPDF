@@ -30,6 +30,7 @@ namespace PeachBrackets.Css
                     PseudoClassNames.QuirkNoSubstantialPrevious,
                     PseudoClassNames.QuirkNoSubstantialFollowing,
                     PseudoClassNames.QuirkBlank,
+                    PseudoClassNames.ShadowSlot,
                 }
                 .Union(UnmatchableSelectors.PseudoClasses, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(x => x, PseudoClassSelector.Create, StringComparer.OrdinalIgnoreCase);
@@ -54,6 +55,9 @@ namespace PeachBrackets.Css
             selectors.Add(PseudoClassNames.LastOfType, new LastTypeSelector().With(0, 1, AllSelector.Create()));
             selectors.Add(PseudoClassNames.OnlyChild, new OnlyChildSelector());
             selectors.Add(PseudoClassNames.OnlyType, new OnlyOfTypeSelector());
+
+            // :host with no argument is the shadow host itself (a document's own :host matches nothing; see CssData.DoesSelectorMatch).
+            selectors[PseudoClassNames.Host] = ShadowSelector.Host(null);
 
             return selectors;
         }

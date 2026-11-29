@@ -526,7 +526,7 @@ internal sealed partial class ScriptRuntime
     private static List<ScriptNode> Ancestry(ScriptNode node)
     {
         var path = new List<ScriptNode>();
-        for (var current = node; current is not null; current = current.Parent)
+        for (var current = node; current is not null; current = current.Parent ?? current.Host)
             path.Insert(0, current);
         return path;
     }

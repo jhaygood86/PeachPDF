@@ -102,12 +102,24 @@ namespace PeachBrackets.Engine.Tests.MathML
         [Fact]
         public async Task MathDepthIsNotAppliedTwiceToTheChildrenThatInheritIt()
         {
-            var root = await BuildRootAsync(Page("mrow { math-depth: add(1) }", "<math><mrow><mrow><mi>x</mi></mrow></mrow></math>"));
+            // The rule is for the outer row only; the inner one inherits the declaration and must not add to it again.
+            var root = await BuildRootAsync(Page("math > mrow { math-depth: add(1) }", "<math><mrow><mrow><mi>x</mi></mrow></mrow></math>"));
 
             var outer = Assert.IsType<MathRowNode>(root);
             var inner = Assert.IsType<MathRowNode>(Assert.Single(outer.Children));
             Assert.Equal(1, outer.ScriptLevel);
             Assert.Equal(1, inner.ScriptLevel);
+        }
+
+        [Fact]
+        public async Task MathDepthAddsToTheDepthOfEveryElementItIsDeclaredFor()
+        {
+            var root = await BuildRootAsync(Page("mrow { math-depth: add(1) }", "<math><mrow><mrow><mi>x</mi></mrow></mrow></math>"));
+
+            var outer = Assert.IsType<MathRowNode>(root);
+            var inner = Assert.IsType<MathRowNode>(Assert.Single(outer.Children));
+            Assert.Equal(1, outer.ScriptLevel);
+            Assert.Equal(2, inner.ScriptLevel);
         }
 
         [Theory]

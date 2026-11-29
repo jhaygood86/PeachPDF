@@ -886,7 +886,7 @@ namespace PeachBrackets.Html.Dom
         /// container holding its fallback content).
         /// </summary>
         public bool IsTransformable =>
-            Owner is CssBoxVideo || MonolithicContent.IsReplaced(Owner)
+            Owner is CssBoxVideo || MonolithicContent.IsReplaced(Owner) || Owner.FormulaOwner is not null
             || (ActualDisplay is not (Keywords.Inline or Keywords.TableColumn or Keywords.TableColumnGroup)
                 && !Owner.IsInlineBoxSplitByBlock);
 

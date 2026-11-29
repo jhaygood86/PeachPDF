@@ -42,7 +42,8 @@ namespace PeachBrackets.Css
                 {Keywords.Uppercase, TextTransform.Uppercase},
                 {Keywords.Lowercase, TextTransform.Lowercase},
                 {Keywords.FullWidth, TextTransform.FullWidth},
-                {Keywords.FullSizeKana, TextTransform.FullSizeKana}
+                {Keywords.FullSizeKana, TextTransform.FullSizeKana},
+                {Keywords.MathAuto, TextTransform.MathAuto}
             }.Freeze();
         public static readonly KeywordMap<TextAlignLast> TextAlignmentsLast =
             new KeywordMap<TextAlignLast>(StringComparer.OrdinalIgnoreCase)
@@ -1079,6 +1080,8 @@ namespace PeachBrackets.Css
                 {Keywords.None, DisplayMode.None},
                 {Keywords.Contents, DisplayMode.Contents},
                 {Keywords.Inline, DisplayMode.Inline},
+                // MathML Core 4.1: the display of a MathML element's own layout; an element that is not one is an inline flow box, and a MathML element is laid out by its tag name.
+                {Keywords.Math, DisplayMode.Inline},
                 {Keywords.Block, DisplayMode.Block},
                 {Keywords.FlowRoot, DisplayMode.FlowRoot},
                 {Keywords.InlineBlock, DisplayMode.InlineBlock},

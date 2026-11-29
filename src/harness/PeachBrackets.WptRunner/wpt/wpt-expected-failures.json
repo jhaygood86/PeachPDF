@@ -1,6 +1,12 @@
 {
   "formatVersion": 1,
   "tests": {
-    "css/css-text/text-transform/text-transform-upperlower-016.html": "The reference expects the simple uppercase mapping of the Greek Extended letters (U+1F80 gives U+1F88), but css-text-3 section 2.1.1 requires the full case mappings (U+1F80 gives U+1F08 U+0399), which the German sharp s tests need too."
+    "css/css-text/text-transform/text-transform-upperlower-016.html": "The reference expects the simple uppercase mapping of the Greek Extended letters (U+1F80 gives U+1F88), but css-text-3 section 2.1.1 requires the full case mappings (U+1F80 gives U+1F08 U+0399), which the German sharp s tests need too.",
+    "mathml/relations/html5-tree/href-click-001.html": "No engine passes it: wpt.fyi on 2026-11-27 (master/stable runs of Chrome 158, Edge 158, Firefox 161, Safari 27.2) has it failing in all four. It dispatches a synthetic click on an <a href> inside a formula and expects the page to scroll to the target, which no browser's headless run does.",
+    "mathml/relations/html5-tree/href-click-002.html": "No engine passes it: wpt.fyi on 2026-11-27 (master/stable runs of Chrome 158, Edge 158, Firefox 161, Safari 27.2) has it failing in all four. It dispatches a synthetic click on an <a href> inside a formula and expects the page to scroll to the target, which no browser's headless run does.",
+    "mathml/relations/html5-tree/a-rel-policy.html": "No engine passes it: wpt.fyi on 2026-11-28 (master/stable runs of Chrome 158, Edge 158, Firefox 161, Safari 27.2) has it failing in all of them. It opens windows from clicks on <a target=_blank> inside a formula and reads window.opener and the referrer, which needs window management and a navigation stack no headless run provides.",
+    "mathml/relations/html5-tree/a-ping.html": "No engine passes it: wpt.fyi on 2026-11-28 (master/stable runs of Chrome 158, Edge 158, Firefox 161, Safari 27.2) has it failing in all of them. It checks that a click on a MathML <a ping> sends a ping request to a server, which needs a network and navigation the runner does not have.",
+    "mathml/relations/html5-tree/href-navigation.html": "No engine passes it: wpt.fyi on 2026-11-28 (master/stable runs of Chrome 158, Edge 158, Firefox 161, Safari 27.2) has it failing in all of them. It clicks a link in a formula and expects the page to navigate, which no browser's headless run does.",
+    "mathml/relations/html5-tree/href-target-base.html": "No engine passes it: wpt.fyi on 2026-11-28 (master/stable runs of Chrome 158, Edge 158, Firefox 161, Safari 27.2) has it failing in all of them. It clicks a link whose target and base address decide where the page navigates, which no browser's headless run does."
   }
 }

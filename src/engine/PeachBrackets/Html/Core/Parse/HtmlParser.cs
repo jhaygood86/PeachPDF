@@ -51,7 +51,8 @@ namespace PeachBrackets.Html.Parse
         /// rather than a fragment whose elements go in as they come</param>
         /// <param name="scripting">whether scripting is enabled for the document: <c>&lt;noscript&gt;</c> content is then raw text and the text of a
         /// <c>&lt;script&gt;</c> element is kept as the element's child instead of being dropped</param>
-        public static CssBox ParseDocument(string source, out DocumentMode mode, CssBox? root = null, bool document = false, bool scripting = false)
+        /// <param name="allowDeclarativeShadowRoots">whether a <c>&lt;template shadowrootmode&gt;</c> makes a shadow root of its parent (a document's parse does; the parse of <c>innerHTML</c> does not)</param>
+        public static CssBox ParseDocument(string source, out DocumentMode mode, CssBox? root = null, bool document = false, bool scripting = false, bool allowDeclarativeShadowRoots = true)
         {
             root ??= CssBox.CreateBlock();
 
@@ -59,7 +60,7 @@ namespace PeachBrackets.Html.Parse
             // page, and the first token that is not white space - which decides the mode - would no longer be the DOCTYPE.
             if (document && source.StartsWith('\uFEFF')) source = source[1..];
 
-            var state = new ParserState(root) { IsDocument = document, Phase = document ? DocumentPhase.Initial : DocumentPhase.InBody };
+            var state = new ParserState(root) { IsDocument = document, Phase = document ? DocumentPhase.Initial : DocumentPhase.InBody, KeepTokenText = scripting || KeepMathTokenText.Value };
             MathSourceParser? mathParser = null;
 
             using var sourceReader = new StringReader(source);
@@ -114,7 +115,7 @@ namespace PeachBrackets.Html.Parse
                             ParseHtmlTag(tag, state);
 
                             if (!tag.IsEndTag && !ReferenceEquals(before, state.Current) && state.Current is CssBoxMath { SourceStarted: false } mathBox
-                                && !ParseMathAsBoxes.Value && !IsInsideMath(mathBox))
+                                && !ParseMathAsBoxes.Value && !scripting && !IsInsideMath(mathBox))
                             {
                                 mathParser = new MathSourceParser(mathBox);
                             }
@@ -144,6 +145,7 @@ namespace PeachBrackets.Html.Parse
             }
 
             if (document) FinishDocument(state);
+            if (allowDeclarativeShadowRoots && state.SawShadowRootTemplate) AttachDeclarativeShadowRoots(root);
 
             // A source that ends before it has said anything has no DOCTYPE either (13.2.6.4.1, "initial": an end of file is quirks mode).
             mode = document && !state.QuirksDecided ? DocumentMode.Quirks : state.Mode;
@@ -275,6 +277,9 @@ namespace PeachBrackets.Html.Parse
         /// </summary>
         internal static readonly AsyncLocal<bool> ParseMathAsBoxes = new();
 
+        /// <summary>Keeps a MathML token's text as a child text node (see <see cref="CssBox.ForeignText"/>) in a parse that is not a scripting one but whose tree a script reads.</summary>
+        internal static readonly AsyncLocal<bool> KeepMathTokenText = new();
+
         /// <summary>Whether <paramref name="box"/> is inside another inline <c>&lt;math&gt;</c>, whose builder reads the boxes under it.</summary>
         private static bool IsInsideMath(CssBox box)
         {
@@ -344,6 +349,9 @@ namespace PeachBrackets.Html.Parse
             {
                 if (string.IsNullOrEmpty(name)) return MathStep.Continue;
                 if (!MathElementNames.Contains(name)) return MathStep.Abandon;
+
+                // What a token holds is HTML, except for mglyph and malignmark (a MathML text integration point): the ordinary path parses it, as it does the rest of the HTML.
+                if (Current.Tag is { Name: "mi" or "mo" or "mn" or "ms" or "mtext" } && name is not ("mglyph" or "malignmark")) return MathStep.Abandon;
 
                 var isSingle = token.IsEmptyElement;
                 var element = Current.AddElement(new HtmlTag(name, isSingle, attributes));

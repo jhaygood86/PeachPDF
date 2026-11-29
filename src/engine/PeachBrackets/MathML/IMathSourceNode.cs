@@ -62,11 +62,36 @@ namespace PeachBrackets.MathML
         /// formula needs, without re-deriving which size to use.</summary>
         Font GetFontAtSize(double sizePt);
 
+        /// <summary>The font that draws <paramref name="codepoint"/> at this size when the element's own font has no glyph for it: the next family in its
+        /// <c>font-family</c> stack that does, else any font the host knows. Null when the source has no way to look one up.</summary>
+        Font? GetFontForCodepoint(double sizePt, System.Text.Rune codepoint) => null;
+
+        /// <summary>The element's <c>line-height</c> in layout units when it declares one (what its <c>lh</c> lengths are), else null.</summary>
+        double? DeclaredLineHeight => null;
+
+        /// <summary>Whether the element's own <c>font-size</c> was declared (so the automatic scaling by <c>math-depth</c> does not apply to it).</summary>
+        bool FontSizeDeclared => false;
+
+        /// <summary>The viewport's width and height in layout units, for the viewport units, or null.</summary>
+        (double Width, double Height)? ViewportSize => null;
+
         /// <summary>What an author's CSS <c>math-style</c> says for this element when it differs from what the element would
         /// otherwise have: true for <c>normal</c> (display style), false for <c>compact</c>, null for no change (or no CSS at all).</summary>
         bool? CssDisplayStyle => null;
 
         /// <summary>The element's own <c>math-depth</c> declaration text when it differs from its parent's, else null.</summary>
         string? CssMathDepth => null;
+
+        /// <summary>The CSS box this node was read from, when it was read from one (null for a source element): the layout reports each element's rectangle back onto it.</summary>
+        PeachBrackets.Html.Dom.CssBox? Box => null;
+
+        /// <summary>For a token that holds HTML: the size of what the box layout made of it and where its first line's baseline is (layout units), else null.</summary>
+        (double Width, double Height, double Baseline)? HtmlContentSize => null;
+
+        /// <summary>Whether that content is text and inline elements alone, so the token is as tall as the ink of its text, as a token without elements is.</summary>
+        bool HtmlContentIsInline => false;
+
+        /// <summary>Whether that content is text in the token's own style alone, so the token is drawn as its text.</summary>
+        bool HtmlContentIsUniformText => false;
     }
 }

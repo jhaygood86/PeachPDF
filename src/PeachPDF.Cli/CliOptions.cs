@@ -72,6 +72,8 @@ internal sealed class CliOptions
     public bool NoDefaultStyle { get; set; }
     public bool NoAuthorStyle { get; set; }
 
+    public bool TexMath { get; set; }
+
     /// <summary>Whether the document's <c>&lt;script&gt;</c> elements run (<c>--enable-scripting</c>), with the JavaScript host of <c>PeachBrackets.Scripting</c>.</summary>
     public bool EnableScripting { get; set; }
 

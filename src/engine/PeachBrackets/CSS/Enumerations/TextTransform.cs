@@ -7,6 +7,7 @@ namespace PeachBrackets.Css
         Uppercase,
         Lowercase,
         FullWidth,
-        FullSizeKana
+        FullSizeKana,
+        MathAuto
     }
 }

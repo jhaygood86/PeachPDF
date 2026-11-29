@@ -3,11 +3,13 @@ PeachBrackets.Scripting.JintScriptHost : sealed class
   method virtual String EvaluateFunction(ScriptDocument document, String name, IReadOnlyList<String> arguments)
   method virtual ValueTask LayoutFinishedAsync(ScriptDocument document, ScriptLayout layout, CancellationToken cancellationToken = null)
   method virtual ValueTask RunAsync(ScriptDocument document, CancellationToken cancellationToken = null)
+  method virtual ValueTask<Boolean> DispatchInputAsync(ScriptDocument document, ScriptNode target, ScriptInput input, CancellationToken cancellationToken = null)
   method virtual ValueTask<Boolean> LayoutCompletedAsync(ScriptDocument document, ScriptLayout layout, CancellationToken cancellationToken = null)
   method virtual Void DocumentClosed(ScriptDocument document)
   property JintScriptOptions Options { get; }
 PeachBrackets.Scripting.JintScriptOptions : sealed class
   ctor()
+  property Boolean KeepAliveForInput { get; set; }
   property Boolean LoadExternalScripts { get; set; }
   property Boolean PrinceCompatibility { get; set; }
   property Boolean RunAuthorScripts { get; set; }

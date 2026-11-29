@@ -135,6 +135,10 @@ namespace PeachBrackets.Html.Updates
                     overText = true;
             }
 
+            // A token of a formula holds text the formula draws, which is no word of its own: the pointer over it is over text.
+            if (fragment.Box.FormulaOwner is not null && FormulaHitTest.IsToken(fragment.Box) && Contains(Shifted(fragment.Rect, shift), x, y, frame))
+                overText = true;
+
             var covered = overText;
             if (!covered)
             {

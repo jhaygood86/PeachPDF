@@ -199,6 +199,9 @@ namespace PeachBrackets.Engine.Tests.Integration
         {
             var box = await LayoutMath("<math><mfrac><mi>a</mi><mi>bb</mi></mfrac></math>");
 
+            // The fraction has the 1px of inline padding the user-agent sheet gives it: its own box is inside the one that holds the padding.
+            box = box.Children.Single().Box;
+
             Assert.Equal(MathPaintKind.Rule, box.PaintKind);
             Assert.True(box.RuleHeight > 0);
             Assert.Equal(2, box.Children.Count);
@@ -214,6 +217,41 @@ namespace PeachBrackets.Engine.Tests.Integration
             // horizontally centered relative to it - its X offset should be positive (indented).
             Assert.True(denominator.Box.InlineSize > numerator.Box.InlineSize);
             Assert.True(numerator.X > 0);
+        }
+
+        static IEnumerable<(MathBox Box, double X)> Flatten(MathBox box, double x = 0)
+        {
+            yield return (box, x);
+            foreach (var child in box.Children)
+            {
+                foreach (var inner in Flatten(child.Box, x + child.X))
+                    yield return inner;
+            }
+        }
+
+        [Fact]
+        public async Task Fraction_WithAWidth_HasABarAsWideAsItsContentBox()
+        {
+            var box = await LayoutMath("<math><mfrac style='width: 100pt; padding: 0'><mspace></mspace><mspace></mspace></mfrac></math>");
+
+            var fraction = Flatten(box).Select(f => f.Box).First(b => b.PaintKind == MathPaintKind.Rule);
+
+            Assert.Equal(100, fraction.InlineSize, 1);
+            Assert.Equal(100, fraction.RuleWidth, 1);
+            Assert.Equal(0, fraction.RuleX, 1);
+        }
+
+        [Fact]
+        public async Task Multiscripts_PreScriptsAreSetAgainstTheBase()
+        {
+            // A 60pt script and a 30pt one are in the one column before the base: the narrow one ends where the wide one does, against the base.
+            var box = await LayoutMath("<math><mmultiscripts><mspace width='50pt' height='20pt'></mspace><none></none><none></none><mprescripts></mprescripts><mspace width='30pt' height='5pt'></mspace><mspace width='60pt' height='5pt'></mspace></mmultiscripts></math>");
+
+            var leaves = Flatten(box).Where(f => f.Box.Children.Count == 0).ToList();
+            var narrow = leaves.Single(f => Math.Abs(f.Box.InlineSize - 30) < 0.5);
+            var wide = leaves.Single(f => Math.Abs(f.Box.InlineSize - 60) < 0.5);
+
+            Assert.Equal(wide.X + wide.Box.InlineSize, narrow.X + narrow.Box.InlineSize, 1);
         }
 
         [Fact]
@@ -278,8 +316,12 @@ namespace PeachBrackets.Engine.Tests.Integration
 
             var signChild = sqrt.Children.Single(c => c.X == 0);
             Assert.Equal(MathPaintKind.Glyphs, signChild.Box.PaintKind);
-            Assert.Equal([1658], signChild.Box.Glyphs!.Select(g => g.GlyphIndex));
-            Assert.Equal(20.82, signChild.Box.InlineSize, 2);
+            var glyph = Assert.Single(signChild.Box.Glyphs!).GlyphIndex;
+            Assert.NotEqual(0, glyph);
+            var font = signChild.Box.Font!;
+            var advance = font.GetGlyphAdvanceWidthDesignUnits(glyph) * 20 / font.FontUnitsPerEm;
+            Assert.Equal(advance, signChild.Box.InlineSize, 2);
+            Assert.True(advance > 20 * 0.75, "a size variant's advance, not the flat 0.75 em approximation");
         }
 
         [Fact]
@@ -300,13 +342,10 @@ namespace PeachBrackets.Engine.Tests.Integration
                 "<math><mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>0</mn></mtd></mtr>" +
                 "<mtr><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd></mtr></mtable></math>");
 
-            Assert.Equal(4, box.Children.Count);
-
-            // Two distinct rows (different Y) and two distinct columns (different X).
-            var ys = box.Children.Select(c => c.Y).Distinct().ToList();
-            var xs = box.Children.Select(c => c.X).Distinct().ToList();
-            Assert.Equal(2, ys.Count);
-            Assert.Equal(2, xs.Count);
+            // Two rows, one above the other, each a box of its own holding two cells side by side.
+            Assert.Equal(2, box.Children.Count);
+            Assert.Equal(2, box.Children.Select(c => c.Y).Distinct().Count());
+            Assert.All(box.Children, row => Assert.Equal(2, row.Box.Children.Select(c => c.X).Distinct().Count()));
         }
 
         [Fact]
@@ -359,15 +398,18 @@ namespace PeachBrackets.Engine.Tests.Integration
             // reserved InlineSize before this fix always matched the smaller, wrong figure).
             var stretched = await LayoutMath(
                 "<math><mrow><mo stretchy=\"true\">(</mo><mtable>" +
-                "<mtr><mtd><mn>1</mn></mtd><mtd><mn>0</mn></mtd></mtr>" +
-                "<mtr><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd></mtr>" +
+                "<mtr><mtd style=\"padding: 0\"><mn>1</mn></mtd><mtd style=\"padding: 0\"><mn>0</mn></mtd></mtr>" +
+                "<mtr><mtd style=\"padding: 0\"><mn>0</mn></mtd><mtd style=\"padding: 0\"><mn>1</mn></mtd></mtr>" +
                 "</mtable><mo stretchy=\"true\">)</mo></mrow></math>");
 
             Assert.True(stretched.Children.Count >= 3);
             var openParen = stretched.Children[0].Box;
             Assert.Equal(MathPaintKind.Glyphs, openParen.PaintKind);
-            Assert.Equal([1308], openParen.Glyphs!.Select(g => g.GlyphIndex));
-            Assert.Equal(10.84, openParen.InlineSize, 2);
+            var glyph = Assert.Single(openParen.Glyphs!).GlyphIndex;
+            var font = openParen.Font!;
+            var advance = font.GetGlyphAdvanceWidthDesignUnits(glyph) * 20 / font.FontUnitsPerEm;
+            Assert.Equal(advance, openParen.InlineSize, 2);
+            Assert.True(advance > 357 / 1000.0 * 20, "a size variant's advance, not the base glyph's");
         }
 
         [Fact]
@@ -430,13 +472,12 @@ namespace PeachBrackets.Engine.Tests.Integration
         }
 
         [Fact]
-        public async Task Mpadded_DepthAbsent_DefaultsToInnerLineAscent_NotDescent()
+        public async Task Mpadded_DepthAbsent_DefaultsToTheContentsOwnDepth()
         {
-            // MathML Core §3.3.6.1: depth's default (absent/invalid/percentage) is the inner box's
-            // line-ascent, not its line-descent - the same default height uses.
+            // MathML Core 3.3.6: depth's default is the content's own descent, as height's is its ascent.
             var natural = await LayoutMath("<math><mi>x</mi></math>");
             var padded = await LayoutMath("<math><mpadded height=\"1em\"><mi>x</mi></mpadded></math>");
-            Assert.Equal(natural.Ascent, padded.Descent, 3);
+            Assert.Equal(natural.Descent, padded.Descent, 3);
         }
 
         [Fact]
@@ -556,5 +597,226 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.Equal(200, mathBox.MathWord.Width, 3);
         }
 
+    
+
+        [Fact]
+        public async Task AnElementsMarginBorderAndPadding_SurroundWhatItLaidOut_AndItsRectangleIsTheBorderBox()
+        {
+            var html = Wrap("<math><mi>a</mi><mspace id=\"s\" width=\"20pt\" height=\"10pt\" style=\"margin: 3pt 1pt 3pt 5pt; border: 1pt solid; padding: 2pt 4pt\"/><mi>b</mi></math>");
+            var renderContext = new HtmlRenderContext { PixelsPerPoint = 1.0 };
+            await BundledFonts.RegisterFont(renderContext, BundledFonts.Math, "TestMath");
+            var container = new HtmlContainerInt(renderContext);
+            await container.SetHtml(html, null);
+            var size = new Size(595, 842);
+            container.PageSize = PeachBrackets.Utilities.Utils.ToPixels(size, 1.0);
+            container.MaxSize = PeachBrackets.Utilities.Utils.ToPixels(size, 1.0);
+            using var graphics = PdfCanvas.CreateMeasuring(renderContext, size);
+            await container.PerformLayout(graphics);
+
+            var math = (CssBoxMath)FindByTag(container.Root!, "math")!;
+            var space = math.ElementBoxes.First(b => b.HtmlTag?.Name == "mspace");
+            Assert.True(math.TryGetElementRect(space, out var rect));
+
+            // The border box is the 20pt by 10pt space plus 4pt of padding and 1pt of border on each side, in each axis: 30pt wide, 15pt tall.
+            Assert.Equal(20 + 2 * 4 + 2 * 1, rect.Width, 2);
+            Assert.Equal(10 + 2 * 2 + 2 * 1, rect.Height, 3);
+
+            // The margin is outside it: the formula is as wide as the two tokens and the space with its margin (5pt left, 1pt right), and the
+            // space starts 5pt after the first token ends.
+            var first = math.Layout!.Children[0];
+            Assert.True(rect.X >= first.X + first.Box.InlineSize + 5 - 0.001, "the space's border box starts after the first token and the space's left margin");
+            Assert.True(math.Layout.InlineSize >= first.Box.InlineSize + 5 + rect.Width + 1, "the formula must hold the space's margin box");
+        }
+    
+
+        [Fact]
+        public async Task AnEmbellishedOperator_GetsItsCoresSpacing_AroundTheWholeOfIt()
+        {
+            // msup(+, 2) is an embellished operator whose core is the +, an infix one here: 4/18 em of the 20pt font on each side, around the msup and not the +.
+            var spaced = await LayoutMath("<math><mi>a</mi><msup><mo>+</mo><mn>2</mn></msup><mi>b</mi></math>");
+            var unspaced = await LayoutMath("<math><mi>a</mi><msup><mo lspace=\"0\" rspace=\"0\">+</mo><mn>2</mn></msup><mi>b</mi></math>");
+            Assert.Equal(2 * 4.0 / 18 * 20, spaced.InlineSize - unspaced.InlineSize, 1);
+        }
+
+        [Fact]
+        public async Task AnOperatorsFormComesFromWhereItSits_UnlessItSaysSo()
+        {
+            // First of two, the minus is prefix and takes no space; told to be infix it takes 4/18 em before and after.
+            var byPosition = await LayoutMath("<math><mo>-</mo><mi>x</mi></math>");
+            var infix = await LayoutMath("<math><mo form=\"infix\">-</mo><mi>x</mi></math>");
+            Assert.Equal(2 * 4.0 / 18 * 20, infix.InlineSize - byPosition.InlineSize, 1);
+        }
+
+        [Fact]
+        public async Task ALargeOperator_IsEnlargedInDisplayStyleOnly()
+        {
+            var display = await LayoutMath("<math display=\"block\"><mo largeop=\"true\">\u2211</mo></math>");
+            var inline = await LayoutMath("<math><mo largeop=\"true\">\u2211</mo></math>");
+            // Display style takes the variant glyph tall enough for a display operator (drawn as a glyph); compact style keeps the ordinary text of it.
+            static MathPaintKind Leaf(MathBox box) => box.PaintKind == MathPaintKind.None && box.Children.Count > 0 ? Leaf(box.Children[0].Box) : box.PaintKind;
+            Assert.Equal(MathPaintKind.Glyphs, Leaf(display));
+            Assert.Equal(MathPaintKind.Text, Leaf(inline));
+        }
+    
+
+        [Fact]
+        public async Task AnElementThatLaysOutAsWhatItHolds_HasItsRectangle_AndAPhantomsContentIsLaidOutButNotPainted()
+        {
+            var html = Wrap("<math><mstyle id=\"s\"><mi id=\"i\">x</mi></mstyle><merror id=\"e\"><mi>y</mi><mi>z</mi></merror><mphantom id=\"p\"><mi id=\"q\">wide</mi></mphantom></math>");
+            var renderContext = new HtmlRenderContext { PixelsPerPoint = 1.0 };
+            await BundledFonts.RegisterFont(renderContext, BundledFonts.Math, "TestMath");
+            var container = new HtmlContainerInt(renderContext);
+            await container.SetHtml(html, null);
+            var size = new Size(595, 842);
+            container.PageSize = PeachBrackets.Utilities.Utils.ToPixels(size, 1.0);
+            container.MaxSize = PeachBrackets.Utilities.Utils.ToPixels(size, 1.0);
+            using var graphics = PdfCanvas.CreateMeasuring(renderContext, size);
+            await container.PerformLayout(graphics);
+
+            var math = (CssBoxMath)FindByTag(container.Root!, "math")!;
+            CssBox? ById(string id)
+            {
+                CssBox? Walk(CssBox box) => box.HtmlTag?.TryGetAttribute("id") == id ? box : box.Boxes.Select(Walk).FirstOrDefault(b => b is not null);
+                return math.ElementBoxes.Select(Walk).FirstOrDefault(b => b is not null);
+            }
+
+            // mstyle and merror add no node of their own: each is the box of what it holds.
+            foreach (var id in new[] { "s", "e", "p", "q" })
+            {
+                Assert.True(math.TryGetElementRect(ById(id)!, out var rect), id);
+                Assert.True(rect.Width > 0 && rect.Height > 0, id);
+            }
+
+            math.TryGetElementRect(ById("s")!, out var styled);
+            math.TryGetElementRect(ById("i")!, out var token);
+            Assert.Equal(token.Width, styled.Width, 3);
+
+            // The phantom reserves the room of its content and paints none of it.
+            math.TryGetElementRect(ById("p")!, out var phantom);
+            math.TryGetElementRect(ById("q")!, out var inside);
+            Assert.Equal(inside.Width, phantom.Width, 3);
+            Assert.True(math.Layout!.Children.Any(c => c.Box.Invisible), "the phantom must be an invisible box");
+        }
+    
+
+        [Fact]
+        public async Task AFractionInDisplayStyle_KeepsItsPartsAtFullSize_AndInTextStyleShrinksThem()
+        {
+            var single = await LayoutMath("<math display=\"block\"><mi>a</mi></math>");
+            var display = await LayoutMath("<math display=\"block\"><mfrac><mi>a</mi><mi>b</mi></mfrac></math>");
+            var inline = await LayoutMath("<math><mfrac><mi>a</mi><mi>b</mi></mfrac></math>");
+
+            Assert.Equal(single.InlineSize, display.Children[0].Box.InlineSize, 3);
+            Assert.True(inline.Children[0].Box.InlineSize < single.InlineSize, "in text style the numerator is a script");
+
+            // The numerator is at least its shift constant above the baseline and the denominator its constant below, more in display style.
+            Assert.True(display.Ascent + display.Descent > inline.Ascent + inline.Descent);
+        }
+    
+
+        [Fact]
+        public async Task ARadicalSign_IsDrawnFromTheTopOfTheVinculum_DownToWhereItReaches()
+        {
+            var plain = await LayoutMath("<math><mi>x</mi></math>");
+            var radical = await LayoutMath("<math><msqrt><mi>x</mi></msqrt></math>");
+
+            // The vinculum is above the radicand with its gap, and the box holds it and the sign that hangs from it.
+            Assert.True(radical.RuleY < -plain.Ascent, "the vinculum must be above the radicand");
+            Assert.True(radical.Ascent > -radical.RuleY, "the box reaches above the vinculum by the extra ascender");
+            Assert.True(radical.Descent >= plain.Descent, "the sign reaches at least as low as the radicand");
+
+            // The sign is one glyph, placed so its ink starts at the vinculum's top (its baseline lies below that by the ink above it).
+            var sign = radical.Children.Select(c => c.Box).Single(b => b.PaintKind == MathPaintKind.Glyphs);
+            Assert.Single(sign.Glyphs!);
+            Assert.True(sign.Glyphs![0].Y > radical.RuleY, "the glyph's baseline is below the top of the vinculum");
+        }
+    
+
+        [Fact]
+        public async Task AnElementWithAFontOfItsOwn_IsSetInIt()
+        {
+            var inherited = await LayoutMath("<math><mrow><mn>0000</mn></mrow></math>");
+            var own = await LayoutMath("<math><mrow><mn style=\"font-family: monospace\">0000</mn></mrow></math>");
+            Assert.NotEqual(inherited.InlineSize, own.InlineSize, 3);
+        }
+    
+
+        [Fact]
+        public async Task ARightToLeftFormula_SetsItsPartsFromTheRight()
+        {
+            var ltr = await LayoutMath("<math><mrow><mi>x</mi><mo>+</mo><mn>12</mn></mrow></math>");
+            var rtl = await LayoutMath("<math dir=\"rtl\"><mrow><mi>x</mi><mo>+</mo><mn>12</mn></mrow></math>");
+            Assert.Equal(ltr.InlineSize, rtl.InlineSize, 3);
+
+            static double[] Xs(MathBox box) => [.. Flatten(box).Where(b => b.PaintKind == MathPaintKind.Text).Select(b => b.X)];
+            static IEnumerable<(MathBox Box, double X, MathPaintKind PaintKind)> Flatten(MathBox box, double x = 0)
+            {
+                foreach (var c in box.Children)
+                {
+                    foreach (var inner in Flatten(c.Box, x + c.X))
+                        yield return inner;
+                }
+
+                yield return (box, x, box.PaintKind);
+            }
+
+            // The text the formula starts with is at the left in one and the right in the other.
+            Assert.True(Xs(ltr).First() < Xs(ltr).Last(), string.Join(",", Xs(ltr)));
+            Assert.True(Xs(rtl).First() > Xs(rtl).Last(), string.Join(",", Xs(rtl)));
+        }
+
+        [Fact]
+        public async Task AnElementThatIsOnlyWhatItHolds_TakesABoxOfItsOwnWhenItAsksForOne()
+        {
+            var plain = await LayoutMath("<math><maction actiontype=\"statusline\"><mn>0000</mn></maction></math>");
+            var padded = await LayoutMath("<math><maction actiontype=\"statusline\" style=\"padding-left: 30pt; margin-right: 10pt\"><mn>0000</mn></maction></math>");
+            Assert.Equal(plain.InlineSize + 40, padded.InlineSize, 2);
+        }
+
+        [Fact]
+        public async Task SizeContainment_MakesAnElementTheSizeItAsksFor_NotTheSizeOfItsContent()
+        {
+            var contained = await LayoutMath("<math><mrow style=\"contain: size; contain-intrinsic-inline-size: 60pt\"><mn>0000000000</mn></mrow></math>");
+            Assert.Equal(60, contained.InlineSize, 2);
+        }
+    
+
+        [Fact]
+        public async Task ASuperscriptInTheCrampedStyle_RisesNoMoreThanInTheNormalOne()
+        {
+            var normal = await LayoutMath("<math><msup><mi>x</mi><mn>2</mn></msup></math>");
+            var cramped = await LayoutMath("<math><msup style=\"math-shift: compact\"><mi>x</mi><mn>2</mn></msup></math>");
+            Assert.True(cramped.Ascent <= normal.Ascent, $"cramped {cramped.Ascent} must not rise more than {normal.Ascent}");
+        }
+
+        [Fact]
+        public async Task TheScriptsOfAnElement_TakeTheSpaceAfterScriptAfterThem()
+        {
+            var base_ = await LayoutMath("<math><mi>x</mi></math>");
+            var scripted = await LayoutMath("<math><msup><mi>x</mi><mn>2</mn></msup></math>");
+            var script = await LayoutMath("<math><mn style=\"font-size: 0.8em\">2</mn></math>");
+            Assert.True(scripted.InlineSize > base_.InlineSize + script.InlineSize * 0.5, "the superscript adds its width and the space after it");
+        }
+
+        [Fact]
+        public async Task ACharacterTheMathFontLacks_IsDrawnInTheFontThatHasIt()
+        {
+            // U+0436 is not in the math font; the text engine finds a font that has it, as it does outside a formula.
+            var box = await LayoutMath("<math><mtext>xж</mtext></math>");
+
+            var texts = new List<MathBox>();
+            void Collect(MathBox b)
+            {
+                if (b.PaintKind == MathPaintKind.Text)
+                    texts.Add(b);
+                foreach (var child in b.Children)
+                    Collect(child.Box);
+            }
+
+            Collect(box);
+            var cyrillic = texts.Single(t => t.Text!.Contains('ж'));
+            Assert.True(cyrillic.Font!.HasGlyph(new System.Text.Rune(0x0436)), "the run is drawn with a font that has the glyph");
+            Assert.True(cyrillic.InlineSize > 0);
+        }
     }
 }

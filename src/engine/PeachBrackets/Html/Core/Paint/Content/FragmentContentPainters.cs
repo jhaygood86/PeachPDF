@@ -14,6 +14,7 @@ namespace PeachBrackets.Html.Paint.Content
         private static readonly ObjectFragmentPainter ObjectPainter = new();
         private static readonly SvgFragmentPainter SvgPainter = new();
         private static readonly MathFragmentPainter MathPainter = new();
+        private static readonly MathElementFragmentPainter MathElementPainter = new();
         private static readonly FrameFragmentPainter FramePainter = new();
         private static readonly CanvasFragmentPainter CanvasPainter = new();
         private static readonly MarkerFragmentPainter MarkerPainter = new();
@@ -35,6 +36,8 @@ namespace PeachBrackets.Html.Paint.Content
             CssBoxObject => ObjectPainter,
             CssBoxSvg => SvgPainter,
             CssBoxMath => MathPainter,
+            // An element of a formula the formula gave a rectangle: its own fragment, painted with what the formula draws for it.
+            { FormulaOwner: not null } => MathElementPainter,
             CssBoxFrame => FramePainter,
             CssBoxCanvas => CanvasPainter,
             CssBoxDrawableCanvas => DrawableCanvasPainter,

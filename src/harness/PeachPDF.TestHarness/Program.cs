@@ -978,6 +978,76 @@ const string pointerHtml = """
         """, scriptingConfig);
 }
 
+// --- LaTeX math ---
+
+{
+    var texConfig = new PdfGenerateConfig { EnableTexMath = true };
+    await SaveShowcaseAsync("tex_math", "Layout", "LaTeX Math",
+        "LaTeX in running text (\\( \\), $ $), in display form (\\[ \\], $$ $$) and in the span and div class=\"math\" elements Markdown processors write, converted to MathML: scripts, fractions, roots, large operators with limits, stretchy delimiters, matrices, cases, font commands, accents and text. An unknown command shows as an error.",
+        """
+        <!DOCTYPE html><html><head><style>
+          @page { size: a4; margin: 15mm }
+          body { font: 11pt Arial, sans-serif; margin: 0; line-height: 1.5 }
+          h1 { font-size: 14pt; margin: 0 0 6pt }
+        </style></head><body>
+        <h1>LaTeX math</h1>
+        <p>Inline: the roots of \(ax^2+bx+c=0\) are $x=\frac{-b\pm\sqrt{b^2-4ac}}{2a}$, and a price like $5 stays a price. Greek and relations: \(\alpha\le\beta\ne\gamma\), \(\mathbb{R}\subset\mathbb{C}\), \(\vec{v}\cdot\hat{n}\), \(\mathbf{x}_i'\).</p>
+        <p>A Markdown span: <span class="math">\(\sum_{i=1}^{n} i = \frac{n(n+1)}{2}\)</span>.</p>
+        <p>Display math:</p>
+        \[ \int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2} \]
+        $$ \lim_{n\to\infty}\left(1+\frac{1}{n}\right)^n = e \qquad \prod_{k=1}^{m}\left(1-\frac{1}{k^2}\right) $$
+        <div class="math">\[ A = \begin{pmatrix} a & b \\ c & d \end{pmatrix},\quad f(x)=\begin{cases} x^2 & x\ge 0 \\ -x & \text{otherwise} \end{cases} \]</div>
+        <p>An unknown command: \(a \unknowncommand b\). Code is untouched: <code>$x^2$</code>.</p>
+        </body></html>
+        """, texConfig);
+}
+
+// --- Shadow DOM ---
+
+{
+    var shadowConfig = new PdfGenerateConfig { ScriptHost = new PeachBrackets.Scripting.JintScriptHost() };
+    await SaveShowcaseAsync("shadow_dom", "Layout", "Shadow DOM: Scoped Styles, Slots and Parts",
+        "Declarative shadow roots (template shadowrootmode) and one a script attaches: each tree is styled by its own sheet (the page's p rule does not reach inside), slotted text takes the host's color from the document, :host styles the host from inside, ::slotted() and ::part() reach across the boundary, and named and default slots place the host's children.",
+        """
+        <!DOCTYPE html><html><head><style>
+          @page { size: a4; margin: 15mm }
+          body { font: 10pt Arial, sans-serif; margin: 0 }
+          h1 { font-size: 14pt; margin: 0 0 6pt }
+          p { color: #b23b3b; font-weight: bold }          /* does not reach into a shadow tree */
+          fancy-card::part(title) { color: #fff; background: #2e7d32; padding: 2pt 6pt }
+          fancy-card { margin: 0 0 8pt }
+          .doc-note { color: #1f4e79 }                       /* styles the slotted light children */
+        </style></head><body>
+        <h1>Shadow DOM</h1>
+        <p>This paragraph is the document's: red and bold.</p>
+
+        <fancy-card>
+          <template shadowrootmode="open">
+            <style>
+              :host { display: block; border: 1px solid #5b7fa8; border-radius: 4pt; padding: 6pt; background: #f2f6fb }
+              p { color: #555; font-weight: normal; margin: 4pt 0 }
+              ::slotted(em) { background: #fdf3c8 }
+              .footer { font-size: 8pt; border-top: 1px dashed #889; margin-top: 6pt }
+            </style>
+            <div part="title">Card title (a part the document styles)</div>
+            <p>This paragraph is inside the shadow tree: gray, not bold.</p>
+            <slot name="body">fallback body</slot>
+            <div class="footer"><slot>fallback footer</slot></div>
+          </template>
+          <span slot="body" class="doc-note">The body is a light child, styled by the document.</span>
+          <em>Default-slot footer, an element the card's ::slotted(em) highlights.</em>
+        </fancy-card>
+
+        <div id="scripted"><span>Light child of a script-made shadow root.</span></div>
+        <script>
+          var root = document.getElementById('scripted').attachShadow({ mode: 'open' });
+          root.innerHTML = '<style>:host { display: block; border-left: 4pt solid #c58a00; padding: 4pt 8pt; background: #fdf3c8 } ::slotted(span) { font-style: italic }</style>'
+            + '<b>Attached by a script: </b><slot></slot>';
+        </script>
+        </body></html>
+        """, shadowConfig);
+}
+
 {
     var canvasConfig = new PdfGenerateConfig { ScriptHost = new PeachBrackets.Scripting.JintScriptHost() };
     await SaveShowcaseAsync("canvas_2d", "Layout", "Canvas 2D drawn by JavaScript",

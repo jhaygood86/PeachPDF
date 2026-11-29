@@ -11,11 +11,17 @@ namespace PeachBrackets.MathML
         Px,
         In,
         Cm,
+        Q,
         Mm,
         Pt,
         Pc,
         Percent,
         Mu,
+        // The viewport-percentage units (vi and vb are vw and vh here: a formula is always horizontal).
+        Vw,
+        Vh,
+        Vmin,
+        Vmax,
         // MathML Core lengths are CSS <length-percentage>s, so the other font-relative units of CSS Values and
         // Units 4 §6.1 are valid too: measured from the math font (ch/cap/ic/lh) and, for the r* variants and
         // rem, from the root element's font.

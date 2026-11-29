@@ -25,19 +25,13 @@ internal class TargetObject : ObjectInstance
 
     /// <summary>The <c>on&lt;type&gt;</c> handlers a script assigned, by event type.</summary>
     public Dictionary<string, JsValue> Handlers { get; } = [];
-
-    /// <summary>The next target an event goes to on its way out, or null.</summary>
-    public virtual TargetObject? ParentTarget => null;
 }
 
 /// <summary>A node of the document, as a script sees it.</summary>
 internal sealed class NodeObject : TargetObject
 {
-    private readonly ScriptRuntime _runtime;
-
     public NodeObject(ScriptRuntime runtime, ScriptNode node, ObjectInstance prototype) : base(runtime.Engine, prototype)
     {
-        _runtime = runtime;
         Node = node;
     }
 
@@ -69,10 +63,15 @@ internal sealed class NodeObject : TargetObject
 
     /// <summary>The functions the element's <c>on&lt;type&gt;</c> attributes compiled to, by event type and the code they came from.</summary>
     public Dictionary<string, (string Code, JsValue Function)> AttributeHandlers { get; } = [];
-
-    public override TargetObject? ParentTarget =>
-        Node.Kind == ScriptNodeKind.Document ? _runtime.Window : Node.Parent is { } parent ? _runtime.Wrap(parent) : null;
 }
+
+/// <summary>One stop on an event's path (DOM Standard "event path" struct).</summary>
+/// <param name="Target">the object whose listeners run here</param>
+/// <param name="ShadowAdjustedTarget">what <c>event.target</c> is here when this stop is the target or a retargeting of it; null on the others</param>
+/// <param name="RelatedTarget"><c>relatedTarget</c> retargeted against this stop</param>
+/// <param name="SlotInClosedTree">whether the stop is a slot the event comes through out of a closed shadow tree</param>
+/// <param name="RootOfClosedTree">whether the stop is the root of a closed shadow tree</param>
+internal sealed record EventPathItem(TargetObject Target, TargetObject? ShadowAdjustedTarget, TargetObject? RelatedTarget, bool SlotInClosedTree, bool RootOfClosedTree);
 
 /// <summary>The window: the global object's face and the last stop of an event's way out.</summary>
 internal sealed class WindowObject(Engine engine, ObjectInstance prototype) : TargetObject(engine, prototype);
@@ -113,6 +112,12 @@ internal sealed class EventObject : ObjectInstance
     public bool ImmediatePropagationStopped { get; set; }
 
     public bool IsTrusted { get; set; }
+
+    /// <summary>Whether the event goes out of the shadow trees it is in (the <c>composed</c> flag).</summary>
+    public bool Composed { get; set; }
+
+    /// <summary>The path of the dispatch in progress, from the target outwards; null when the event is not being dispatched.</summary>
+    public List<EventPathItem>? Path { get; set; }
 
     /// <summary>True while a passive listener runs: preventDefault does nothing then.</summary>
     public bool InPassiveListener { get; set; }

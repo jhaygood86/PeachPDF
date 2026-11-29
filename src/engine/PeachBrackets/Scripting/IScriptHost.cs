@@ -34,6 +34,18 @@ public interface IScriptHost
     ValueTask<bool> LayoutCompletedAsync(ScriptDocument document, ScriptLayout layout, CancellationToken cancellationToken = default) => ValueTask.FromResult(false);
 
     /// <summary>
+    /// Delivers input a user made on a screen (a click, a key) to the document's scripts as the event it is, and carries out what a browser does with it when no
+    /// script cancelled it (a click on a link, Enter on a focused link). Called by <see cref="HtmlDocument.DispatchScriptInputAsync"/>; the document must have
+    /// been kept live.
+    /// </summary>
+    /// <param name="document">the document the scripts ran in</param>
+    /// <param name="target">the element the input is for, or null for the document</param>
+    /// <param name="input">the input</param>
+    /// <param name="cancellationToken">cancels the work</param>
+    /// <returns>true when no script cancelled the event, so the host's own default action may go on</returns>
+    ValueTask<bool> DispatchInputAsync(ScriptDocument document, ScriptNode? target, ScriptInput input, CancellationToken cancellationToken = default) => ValueTask.FromResult(true);
+
+    /// <summary>
     /// Called once, after the last layout pass: the document is final and about to be painted. A change the host makes now is not laid out.
     /// </summary>
     /// <param name="document">the document the scripts ran in</param>

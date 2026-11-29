@@ -1,4 +1,6 @@
 using PeachDrawing.Core;
+using PeachBrackets.Css;
+using PeachBrackets.Html.Parse;
 using PeachBrackets.MathML;
 using System.Collections.Generic;
 using System.Linq;
@@ -32,6 +34,7 @@ namespace PeachBrackets.Html.Dom
         private MathBox? _layout;
         private string? _serializedSource;
         private MathSourceElement? _source;
+        private bool _baselineLowered;
 
         public CssBoxMath(CssBox? parent, HtmlTag tag)
             : base(parent, tag)
@@ -80,7 +83,7 @@ namespace PeachBrackets.Html.Dom
             foreach (var element in parent.ElementChildren)
             {
                 var tag = element.Tag!;
-                if (tag.HasAttribute("style") || tag.HasAttribute("color") || tag.HasAttribute("id")) return false;
+                if (tag.HasAttribute("style") || tag.HasAttribute("color") || tag.HasAttribute("id") || tag.HasAttribute("mathbackground") || tag.HasAttribute("mathcolor")) return false;
                 if (cssData.AnyConsequentialRuleMatches(media, element, containerSizes)) return false;
                 if (!InheritsItsColour(element, cssData, media, containerSizes)) return false;
             }
@@ -134,10 +137,14 @@ namespace PeachBrackets.Html.Dom
             }
         }
 
-        internal override ValueTask MeasureWordsSize(Canvas g)
+        internal override async ValueTask MeasureWordsSize(Canvas g)
         {
             if (!_wordsSizeMeasured)
             {
+                // The HTML the tokens hold is laid out by the box layout, which is asynchronous, so before the formula's own layout, which is not.
+                if (_layout is null && HtmlContainer is { } container)
+                    await MathHtmlTokens.LayOutAsync(g, this, container);
+
                 EnsureLayout(g);
                 MeasureWordSpacing(g);
                 _wordsSizeMeasured = true;
@@ -145,6 +152,18 @@ namespace PeachBrackets.Html.Dom
 
             if (_layout is { } layout)
             {
+                // The formula's baseline is the one its elements sit on, which is not its bottom: what hangs below it hangs below the text's baseline too (MathML
+                // Core: the box is aligned on its baseline like an inline-block's). A box that asks to sit on the baseline is lowered by its descent, which the line
+                // then sizes itself from, as it does for any vertical-align length.
+                if (!_baselineLowered && layout.Descent > 0 && !IsOutOfFlow && DerivedStyle.ActualDisplay != Keywords.Block && VerticalAlign.Value is { IsValue: false, Keyword: VerticalAlignment.Baseline })
+                {
+                    var px = layout.Descent / (0.75 * (HtmlContainer?.RenderContext?.LayoutUnitsPerPoint ?? 1.0));
+                    VerticalAlign = CssKeywordOrValueParser.FromCssText<VerticalAlignment, LengthOrCalc>(
+                        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{-px:0.####}px"),
+                        Map.VerticalAlignments, CssValueParser.TryParseLengthOrCalc, VerticalAlignment.Baseline);
+                    _baselineLowered = true;
+                }
+
                 // An explicit CSS width/height overrides this box's own reported size per axis,
                 // independently - reusing CssLayoutEngine's own absolute-length resolution (the same one
                 // img/svg's intrinsic-size override uses) plus the same percentage-of-containing-block
@@ -159,8 +178,6 @@ namespace PeachBrackets.Html.Dom
                 _mathWord.Width = ResolveAxis(new CssLength(Width), naturalWidth, ContainingBlock.Size.Width, pixelsPerPoint);
                 _mathWord.Height = ResolveAxis(new CssLength(Height), naturalHeight, ContainingBlock.Size.Height, pixelsPerPoint);
             }
-
-            return ValueTask.CompletedTask;
         }
 
         static double ResolveAxis(CssLength length, double natural, double containingBlockSize, double pixelsPerPoint)
@@ -182,8 +199,41 @@ namespace PeachBrackets.Html.Dom
         /// </summary>
         internal CssRectMath MathWord => _mathWord;
 
+        /// <summary>
+        /// How far below the word's top the formula's content starts: the border and padding above it for an inline formula, whose word sits at the top of its border box; none for a
+        /// block formula, whose word is already at the top of its content (a block's line starts there).
+        /// </summary>
+        internal double ContentTopBelowWord => DerivedStyle.ActualDisplay == Keywords.Block ? 0 : ActualBorderTopWidth + ActualPaddingTop;
+
         /// <summary>The laid-out formula. Null only if <see cref="EnsureLayout"/> has not run yet.</summary>
         internal MathBox? Layout => _layout;
+
+        /// <summary>
+        /// How far from the content box's start the formula is drawn when the box is a block (MathML Core 3.1, <c>display: block math</c>): centered when it fits, "safely" - when it
+        /// does not, it is held to the start edge so that all of it can be reached by scrolling: the left under left-to-right, the right (the formula overflowing to the left)
+        /// under right-to-left. Zero for an inline formula, which is as wide as its content.
+        /// </summary>
+        internal double ContentOffsetX
+        {
+            get
+            {
+                if (_layout is not { } layout || DerivedStyle.ActualDisplay != Keywords.Block)
+                    return 0;
+
+                var available = Size.Width;
+                var free = available - layout.InlineSize;
+                var offset = free >= 0 ? free / 2 : Direction.Value == DirectionMode.Rtl ? free : 0;
+
+                // On a whole CSS pixel when the boxes are, as the corner of the formula's content is.
+                if (HtmlContainer is { SnapBoxDecorationsToCssPixels: true })
+                {
+                    var pixel = 0.75 * (HtmlContainer.RenderContext?.LayoutUnitsPerPoint ?? 1.0);
+                    offset = System.Math.Round(offset / pixel, System.MidpointRounding.AwayFromZero) * pixel;
+                }
+
+                return offset;
+            }
+        }
 
         /// <summary>
         /// The original <c>&lt;math&gt;</c> markup, re-serialized (see <see cref="MathMlSerializer"/>)
@@ -214,6 +264,7 @@ namespace PeachBrackets.Html.Dom
 
             // The root-relative units (rem/rex/rch/...) are the HTML root element's, found from this box; its size is in true points.
             _document.RootFonts = DerivedStyle;
+            _document.RightToLeft = Direction.Value == DirectionMode.Rtl;
             _document.RootFontSizePt = GetRemHeight();
             _layout = MathLayoutEngine.Layout(_document, g);
 
@@ -224,8 +275,278 @@ namespace PeachBrackets.Html.Dom
             // populating its own Rectangles/line-box bookkeeping, breaking this box's own background/
             // border/content positioning. Clearing them makes this box a true leaf (one phantom word,
             // no children), exactly like CssBoxSvg/CssBoxImage.
+            _elementBoxes = [.. Boxes];
             Boxes.Clear();
             _source = null;
+            CollectElementRects(_layout, 0, 0, _layout.Ascent);
+            foreach (var box in _elementBoxes)
+                LayOutOutOfFlow(box, sourceNode, g);
+            GiveElementsTheirSizes();
+        }
+
+        // An element's size is what a percentage of its own box, such as the origin of its transform, is of.
+        private void GiveElementsTheirSizes()
+        {
+            foreach (var (element, r) in _elementRects)
+            {
+                element.Size = new Size(r.Width, r.Height);
+                element.DerivedStyle.InvalidateTransform();
+            }
+        }
+
+        // An absolutely positioned element is out of its parent's layout and is sized by what it holds, as a formula of its own: laid out here, found by its rectangle
+        // like the others (the place its offsets give it is worked out when it is read).
+        private void LayOutOutOfFlow(CssBox box, IMathSourceNode formula, Canvas g)
+        {
+            if (box.IsAbsolutelyPositioned && box.DerivedStyle.ActualDisplay != Keywords.None)
+            {
+                var document = MathTreeBuilder.Build(new MathOutOfFlowRoot(formula, new CssBoxMathSourceNode(box)), HtmlContainer!.RenderContext);
+                document.RootFonts = DerivedStyle;
+                document.RootFontSizePt = GetRemHeight();
+                var layout = MathLayoutEngine.Layout(document, g);
+                CollectElementRects(layout, 0, 0, layout.Ascent);
+            }
+
+            foreach (var child in box.Boxes)
+                LayOutOutOfFlow(child, formula, g);
+        }
+
+        /// <summary>Gives the elements the formula holds as source the next ordinals, in document order (see <c>DomParser.NumberElements</c>).</summary>
+        internal void NumberSourceElements(int[] next)
+        {
+            if (_source is { } source)
+                NumberSource(source, next);
+        }
+
+        private static void NumberSource(MathSourceElement parent, int[] next)
+        {
+            foreach (var child in parent.ChildNodes)
+            {
+                if (child.Tag is { } tag)
+                {
+                    tag.SourceOrdinal = next[0]++;
+                    NumberSource(child, next);
+                }
+            }
+        }
+
+        /// <summary>What one element of the formula draws itself: the layout box that stands for it, where that box's own origin (its left edge on its baseline) is from the corner of the element's border box, and whether it is under a phantom.</summary>
+        internal readonly record struct ElementContent(MathBox Box, double AnchorX, double AnchorY, bool Invisible, double HtmlAnchorX = 0, double HtmlAnchorY = 0);
+
+        private readonly Dictionary<CssBox, ElementContent> _elementContent = new(ReferenceEqualityComparer.Instance as IEqualityComparer<CssBox>);
+
+        /// <summary>What <paramref name="element"/> draws itself, or false when it draws nothing of its own (it only wraps, or holds inline elements).</summary>
+        internal bool TryGetElementContent(CssBox element, out ElementContent content) => _elementContent.TryGetValue(element, out content);
+
+        /// <summary>Whether the formula gave <paramref name="element"/> a rectangle, so that it is painted as a fragment of its own.</summary>
+        internal bool HasElementRect(CssBox element) => _elementRects.ContainsKey(element);
+
+        /// <summary>Whether an element of the formula is out of its flow, so that it is drawn where its offsets put it whatever the formula's own size is.</summary>
+        internal bool HasOutOfFlowElements => _elementRects.Keys.Any(e => e.IsOutOfFlow);
+
+        private List<CssBox> _elementBoxes = [];
+        private readonly Dictionary<CssBox, (double X, double Y, double Width, double Height)> _elementRects = new(ReferenceEqualityComparer.Instance as IEqualityComparer<CssBox>);
+
+        /// <summary>The element boxes the formula was built from (the direct children it took out of <see cref="CssBox.Boxes"/>), so they can still be found.</summary>
+        internal IReadOnlyList<CssBox> ElementBoxes => _elementBoxes;
+
+        // Each element's rectangle in layout units (what a MathBox is measured in), relative to the formula's top left: the layout's boxes sit at offsets from the parent's origin on its baseline.
+        private void CollectElementRects(MathBox box, double x, double baselineY, double rootAscent, bool invisible = false)
+        {
+            invisible |= box.Invisible;
+            if (box.Node is { } node && (node.Origin is not null || node.SharedOrigins is not null))
+            {
+                // The element's own box is the border box: what the formula laid out around it, less the margin.
+                var (marginTop, marginRight, marginBottom, marginLeft) = box.Margin ?? default;
+                var rect = (x + marginLeft, baselineY - box.Ascent + marginTop + rootAscent,
+                    box.InlineSize - marginLeft - marginRight, box.Ascent + box.Descent - marginTop - marginBottom);
+                if (node.Origin is { } element && !ReferenceEquals(element, this))
+                {
+                    if (_elementRects.TryAdd(element, rect))
+                    {
+                        // Where what the element draws itself (its text, its rules, its glyphs) is anchored, from the corner of its border box.
+                        // What a token holds in HTML is drawn where the token itself is, inside what the formula put around it (its margin, border and padding are boxes
+                        // of their own around the token's).
+                        double htmlX = x, htmlY = baselineY;
+                        for (var inner = box; inner.Children.Count == 1; inner = inner.Children[0].Box)
+                        {
+                            htmlX += inner.Children[0].X;
+                            htmlY += inner.Children[0].Y;
+                        }
+
+                        _elementContent[element] = new ElementContent(box, x - rect.Item1, baselineY + rootAscent - rect.Item2, invisible, htmlX - rect.Item1, htmlY + rootAscent - rect.Item2);
+                        element.FormulaOwner = this;
+                    }
+
+                    if (node is MathTokenNode { HtmlSize: null })
+                        {
+                        // What the token's text takes is its content, which a box of its own (a width, a padding) may leave away from the start of the border box.
+                        if (box.Margin is not null && box.Children.Count == 1)
+                        {
+                            var content = box.Children[0];
+                            PlaceInlineChildren(element, x + content.X, baselineY + content.Y - content.Box.Ascent + rootAscent, content.Box.InlineSize, content.Box.Ascent + content.Box.Descent);
+                        }
+                        else
+                            PlaceInlineChildren(element, rect.Item1, rect.Item2, rect.Item3, rect.Item4);
+                    }
+                }
+
+                // An element that has no node of its own (mstyle, semantics, merror around an inferred row) is the box of the node it wraps.
+                if (node.SharedOrigins is { } shared)
+                {
+                    // What the element wraps has the margin of its own element: the one around it is the whole of the box it wraps.
+                    var around = box.Margin is null ? rect : (x, baselineY - box.Ascent + rootAscent, box.InlineSize, box.Ascent + box.Descent);
+                    foreach (var other in shared)
+                    {
+                        if (_elementRects.TryAdd(other, around))
+                            other.FormulaOwner = this;
+                    }
+                }
+            }
+
+            foreach (var child in box.Children)
+                CollectElementRects(child.Box, x + child.X, baselineY + child.Y, rootAscent, invisible);
+        }
+
+        // The inline elements a token holds (an HTML span inside an mi) are set one after the other along the token's text: each takes the share of its width
+        // that its text is of the whole, and the token's height.
+        private void PlaceInlineChildren(CssBox token, double x, double y, double width, double height)
+        {
+            static int Length(CssBox b) => b.HtmlTag is not null && (b.DerivedStyle.ActualDisplay == Keywords.None || b.IsOutOfFlow) ? 0 : b.Boxes.Count > 0 ? b.Boxes.Sum(Length) : b.Text?.Length ?? 0;
+
+            var total = System.Math.Max(1, token.Boxes.Sum(Length));
+            var offset = 0;
+            foreach (var child in token.Boxes)
+            {
+                var length = Length(child);
+                if (child.HtmlTag is not null)
+                {
+                    var childX = x + width * offset / total;
+                    var childWidth = width * length / total;
+                    if (_elementRects.TryAdd(child, (childX, y, childWidth, height)))
+                        child.FormulaOwner = this;
+
+                    PlaceInlineChildren(child, childX, y, childWidth, height);
+                }
+
+                offset += length;
+            }
+        }
+
+        /// <summary>
+        /// The elements the formula laid out with the rectangle each took relative to the formula's top left, in layout units, parents before their
+        /// children: the order their own backgrounds and borders are painted in, under the text.
+        /// </summary>
+        internal IEnumerable<(CssBox Element, Rect Rectangle)> ElementRectsInPaintOrder()
+        {
+            var offset = ContentOffsetX;
+            foreach (var (element, r) in _elementRects)
+                yield return (element, new Rect(r.X + offset, r.Y, r.Width, r.Height));
+        }
+
+        /// <summary>Where <paramref name="element"/> (a MathML element inside this formula) ended up, in layout units; false when the formula did not lay it out.</summary>
+        internal bool TryGetElementRect(CssBox element, out Rect rect)
+        {
+            if (!_elementRects.TryGetValue(element, out var r))
+            {
+                rect = default;
+                return false;
+            }
+
+            rect = new Rect(_mathWord.Left + ContentOffsetX + r.X, _mathWord.Top + r.Y, r.Width, r.Height);
+            return true;
+        }
+
+        /// <summary>
+        /// Where an absolutely or fixed positioned element of a formula sits: its <c>left</c> and <c>top</c> measured from the padding edge of its containing block (the
+        /// viewport's corner for a fixed one), as the box would be if the formula laid it out like any other box. An offset that is <c>auto</c> leaves its place in the formula.
+        /// </summary>
+        /// <param name="box">the element</param>
+        /// <param name="rect">where the formula put it</param>
+        /// <returns>the rectangle it occupies</returns>
+        internal static Rect PlaceOutOfFlow(CssBox box, Rect rect)
+        {
+            if (!box.IsAbsolutelyPositioned)
+                return rect;
+
+            var x = rect.X;
+            var y = rect.Y;
+            double originX, originY, width, height;
+            var container = box.HtmlContainer;
+            var containingBlock = box.Position.Value == PositionMode.Fixed ? null : PeachBrackets.Html.Utils.DomUtils.GetNearestPositionedAncestor(box);
+            if (containingBlock is not null && PeachBrackets.Html.Utils.DomUtils.FormsAbsoluteContainingBlock(containingBlock))
+            {
+                originX = containingBlock.Location.X + containingBlock.ActualBorderLeftWidth;
+                originY = containingBlock.Location.Y + containingBlock.ActualBorderTopWidth;
+                width = containingBlock.Size.Width;
+                height = containingBlock.Size.Height;
+            }
+            else
+            {
+                originX = container?.MarginLeft ?? 0;
+                originY = container?.MarginTop ?? 0;
+                width = container?.PageSize.Width ?? 0;
+                height = container?.PageSize.Height ?? 0;
+            }
+
+            if (box.Left.Value.IsValue)
+                x = originX + box.ActualMarginLeft + CssBox.ResolveOffsetOrZero(box.Left, width, box);
+            if (box.Top.Value.IsValue)
+                y = originY + box.ActualMarginTop + CssBox.ResolveOffsetOrZero(box.Top, height, box);
+
+            return new Rect(x, y, rect.Width, rect.Height);
+        }
+
+        /// <summary>Whether <paramref name="box"/> is inside a formula (a <c>math</c> element's descendant).</summary>
+        internal static bool IsInFormula(CssBox box)
+        {
+            for (var ancestor = box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
+            {
+                if (ancestor is CssBoxMath)
+                    return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// How far an element of the HTML a token holds is from where the box layout put it: that layout was made in a holder of its own, whose corner the formula then puts where
+        /// the token's content is drawn (the same place <c>MathElementFragmentPainter</c> draws the frozen content at).
+        /// </summary>
+        /// <param name="box">the element</param>
+        /// <param name="dx">what to add to its x</param>
+        /// <param name="dy">what to add to its y</param>
+        /// <returns>whether the element is inside the HTML of a token of a laid-out formula</returns>
+        internal static bool TryGetHtmlContentOffset(CssBox box, out double dx, out double dy)
+        {
+            dx = dy = 0;
+            for (var ancestor = box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
+            {
+                if (ancestor is CssBoxMath)
+                    return false;
+
+                if (ancestor.MathHtml is { } html && ancestor.FormulaOwner is { } math && math.TryGetElementRect(ancestor, out var rect) && math.TryGetElementContent(ancestor, out var content))
+                {
+                    dx = rect.X + content.HtmlAnchorX - html.OriginX;
+                    dy = rect.Y + content.HtmlAnchorY - html.Baseline - html.OriginY;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>The rectangle of <paramref name="box"/> when it is an element inside a laid-out formula.</summary>
+        internal static bool TryGetElementRectInFormula(CssBox box, out Rect rect)
+        {
+            for (var ancestor = box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
+            {
+                if (ancestor is CssBoxMath math)
+                    return math.TryGetElementRect(box, out rect);
+            }
+
+            rect = default;
+            return false;
         }
     }
 }

@@ -104,8 +104,22 @@ namespace PeachBrackets.Html
             var, address    { font-style: italic }
             pre, tt, code,
             kbd, samp       { font-family: monospace }
-            math            { font-family: math; math-style: compact }
-            math[display=block] { math-style: normal }
+            math            { font-family: math; math-style: compact; direction: ltr; text-indent: 0; letter-spacing: normal; line-height: normal; word-spacing: normal; font-style: normal; font-weight: normal }
+            math[display="block" i] { math-style: normal; display: block; text-align: center }
+            math[display="inline" i] { math-style: compact }
+            mphantom        { visibility: hidden }
+            math semantics > :not(:first-child), math maction > :not(:first-child) { display: none }
+            slot:-peachpdf-shadow-slot { display: contents }
+            mi              { text-transform: math-auto }
+            mtd             { padding: 0.5ex 0.4em; text-align: center }
+            merror          { border: 1px solid red; background-color: lightyellow }
+            math            { font-family: math }
+            mfrac           { padding-inline-start: 1px; padding-inline-end: 1px }
+            math[displaystyle="true" i]  { math-style: normal }
+            math[displaystyle="false" i] { math-style: compact }
+            /* MathML Core 3.1.3: a formula is laid out in the horizontal-tb writing mode whatever its elements ask for, and its elements do not float. */
+            math, math *    { writing-mode: horizontal-tb !important }
+            math *          { float: none }
             pre             { white-space: pre }
             button, textarea,
             input, select   { display: inline-block; line-height: normal }
@@ -223,6 +237,11 @@ namespace PeachBrackets.Html
             *[DIR="ltr"]    { direction: ltr; unicode-bidi: isolate }
             *[DIR="rtl"]    { direction: rtl; unicode-bidi: isolate }
 
+            /* MathML Core 2.1.4: dir on a MathML element is a presentational hint for direction. The attribute of a foreign element is matched
+               case-sensitively, so the rules above, which are spelt for HTML, do not reach it. */
+            math[dir="ltr" i], math *[dir="ltr" i] { direction: ltr }
+            math[dir="rtl" i], math *[dir="rtl" i] { direction: rtl }
+
             /* Redundant with the *[DIR=...] rule above now that both resolve to isolate - kept
                explicit (and at matching attribute-selector specificity, 0,1,1) so <bdi> keeps
                isolate on its own terms per the HTML Standard, independent of whatever value a
@@ -246,7 +265,7 @@ namespace PeachBrackets.Html
             }
 
             /* Not in the specification but necessary */
-            a               { color: #0055BB; text-decoration:underline }
+            a:any-link      { color: #0055BB; text-decoration:underline }
             table           { border-color:#dfdfdf; }
             td, th          { border-color:#dfdfdf; }
             pre             { font-size: 10pt; margin: 1em 0 }

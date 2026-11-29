@@ -142,7 +142,7 @@ namespace PeachBrackets.Html.Semantics
                 var referenced = new List<string>();
                 foreach (var id in ids.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
                 {
-                    if (_byElementId.TryGetValue(id, out var target) && Collapse(TextAlternative(target)) is { Length: > 0 } text)
+                    if (_byElementId.TryGetValue(ScopedId(box, id), out var target) && Collapse(TextAlternative(target)) is { Length: > 0 } text)
                         referenced.Add(text);
                 }
 
@@ -239,7 +239,7 @@ namespace PeachBrackets.Html.Semantics
         private string? LabelOf(CssBox control, HtmlTag tag)
         {
             var parts = new List<string>();
-            if (tag.TryGetAttribute("id") is { Length: > 0 } id && _labelsFor.TryGetValue(id, out var labels))
+            if (tag.TryGetAttribute("id") is { Length: > 0 } id && _labelsFor.TryGetValue(ScopedId(control, id), out var labels))
             {
                 foreach (var label in labels)
                 {
@@ -292,7 +292,7 @@ namespace PeachBrackets.Html.Semantics
                 var referenced = new List<string>();
                 foreach (var id in ids.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
                 {
-                    if (_byElementId.TryGetValue(id, out var target) && Collapse(TextAlternative(target)) is { Length: > 0 } text)
+                    if (_byElementId.TryGetValue(ScopedId(box, id), out var target) && Collapse(TextAlternative(target)) is { Length: > 0 } text)
                         referenced.Add(text);
                 }
 

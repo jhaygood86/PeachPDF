@@ -117,6 +117,7 @@ internal static class ArgumentParser
                 case "style": AddStyle(_options, RequireValue(name, inlineValue)); break;
                 case "no-default-style": _options.NoDefaultStyle = true; break;
                 case "no-author-style": _options.NoAuthorStyle = true; break;
+                case "tex-math": _options.TexMath = true; break;
                 case "enable-scripting": _options.EnableScripting = true; break;
                 case "max-passes":
                     if (RequireValue(name, inlineValue) is { } passes)

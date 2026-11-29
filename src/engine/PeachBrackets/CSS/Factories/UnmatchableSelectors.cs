@@ -76,8 +76,7 @@ namespace PeachBrackets.Css
                 PseudoClassNames.PopoverOpen,
                 PseudoClassNames.Modal,
 
-                // Shadow DOM — PeachPDF builds no shadow trees. `:host` is the one Tailwind v4 emits.
-                PseudoClassNames.Host,
+                // Shadow DOM: `:host` and the selectors that take an argument are matched (ShadowSelector); these are not.
                 PseudoClassNames.Shadow,
                 PseudoClassNames.Defined,
 
@@ -106,8 +105,6 @@ namespace PeachBrackets.Css
         public static readonly FrozenSet<string> FunctionalPseudoClasses =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
-                PseudoClassNames.Host,
-                PseudoClassNames.HostContext,
                 PseudoClassNames.State
             }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
@@ -136,8 +133,6 @@ namespace PeachBrackets.Css
         public static readonly FrozenSet<string> FunctionalPseudoElements =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
-                PseudoElementNames.Part,
-                PseudoElementNames.Slotted,
                 PseudoElementNames.Highlight,
                 PseudoElementNames.Cue,
                 PseudoElementNames.CueRegion,

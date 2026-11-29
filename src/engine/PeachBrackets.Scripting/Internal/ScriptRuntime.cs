@@ -33,7 +33,7 @@ internal sealed partial class ScriptRuntime
         {
             if (options.ScriptTimeout > TimeSpan.Zero) engine.TimeoutInterval(options.ScriptTimeout);
             if (options.MaxRecursionDepth > 0) engine.LimitRecursion(options.MaxRecursionDepth);
-            if (options.MemoryLimitBytes > 0) engine.LimitMemory(options.MemoryLimitBytes);
+            if (options.MemoryLimitBytes > 0) engine.Constraint(new ScriptMemoryConstraint(options.MemoryLimitBytes, () => Document.EngineWorkBytes));
             engine.CancellationToken(cancellationToken);
         });
 
@@ -72,6 +72,7 @@ internal sealed partial class ScriptRuntime
             ScriptNodeKind.Comment => CommentPrototype,
             ScriptNodeKind.ProcessingInstruction => ProcessingInstructionPrototype,
             ScriptNodeKind.DocumentType => DocumentTypePrototype,
+            ScriptNodeKind.ShadowRoot => ShadowRootPrototype,
             _ => FragmentPrototype,
         };
 
@@ -173,6 +174,7 @@ internal sealed partial class ScriptRuntime
     /// <summary>Runs the document's scripts, fires its load events and plays the timers until the page settles.</summary>
     public async ValueTask RunAsync()
     {
+        SnapshotSlots();
         // The host's scripts run first, whether or not the document's own do.
         foreach (var userScript in _options.UserScripts)
             Execute(userScript.Code, userScript.Name);

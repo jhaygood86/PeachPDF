@@ -52,6 +52,14 @@ public sealed class ScriptDocument
 
     internal CssBox RootBox { get; }
 
+    /// <summary>
+    /// Tells the document where a script asked the page to be scrolled to (<c>window.scrollTo</c>, <c>scrollBy</c>). A script runs before the document is laid out, so there is nothing yet to scroll:
+    /// the request is kept for the host to carry out (<see cref="HtmlDocument.RequestedScroll"/>).
+    /// </summary>
+    /// <param name="x">how far from the left of the page, in CSS pixels</param>
+    /// <param name="y">how far from the top of the page, in CSS pixels</param>
+    public void RequestScroll(double x, double y) => _container.ScriptScroll = (x, y);
+
     /// <summary>Whether the document is an HTML document: element names are matched without regard to case and made in lower case.</summary>
     public bool IsHtml { get; }
 
@@ -64,7 +72,7 @@ public sealed class ScriptDocument
     /// <param name="contentType">its MIME type, or null for the default of its kind</param>
     /// <returns>the document</returns>
     public ScriptDocument CreateDocument(bool html, bool withDocumentType, string? contentType = null) =>
-        new(_container, new CssBox(null, null), withDocumentType ? DocumentMode.NoQuirks : DocumentMode.Quirks, html, withDocumentType, contentType);
+        new(_container, new CssBox(null, null), withDocumentType ? DocumentMode.NoQuirks : DocumentMode.Quirks, html, withDocumentType, contentType) { Probe = Probe };
 
     /// <summary>Parses HTML into another document, as a browser parses a page.</summary>
     /// <param name="html">the markup</param>
@@ -72,8 +80,24 @@ public sealed class ScriptDocument
     public ScriptDocument ParseDocument(string html)
     {
         ArgumentNullException.ThrowIfNull(html);
-        var root = Html.Parse.HtmlParser.ParseDocument(html, out var mode, null, document: true, scripting: false);
-        return new ScriptDocument(_container, root, mode, html: true, declareDoctype: true);
+        // A script reads this document's DOM, so an inline <math> in it holds its elements as nodes (see HtmlParser.ParseMathAsBoxes).
+        var mathAsBoxes = Html.Parse.HtmlParser.ParseMathAsBoxes.Value;
+        var keepText = Html.Parse.HtmlParser.KeepMathTokenText.Value;
+        Html.Parse.HtmlParser.ParseMathAsBoxes.Value = true;
+        Html.Parse.HtmlParser.KeepMathTokenText.Value = true;
+        CssBox root;
+        DocumentMode mode;
+        try
+        {
+            root = Html.Parse.HtmlParser.ParseDocument(html, out mode, null, document: true, scripting: false);
+        }
+        finally
+        {
+            Html.Parse.HtmlParser.ParseMathAsBoxes.Value = mathAsBoxes;
+            Html.Parse.HtmlParser.KeepMathTokenText.Value = keepText;
+        }
+
+        return new ScriptDocument(_container, root, mode, html: true, declareDoctype: true) { Probe = Probe };
     }
 
     // A node that came from another document, and its descendants, now belong to this one.
@@ -99,6 +123,12 @@ public sealed class ScriptDocument
 
             foreach (var child in box.Boxes.ToArray())
                 Move(child);
+
+            if (box.ShadowRoot is { } shadow)
+                Move(shadow.Root);
+
+            if (box.TemplateContent is { } content)
+                Move(content);
         }
 
         Move(node.Box);
@@ -112,11 +142,30 @@ public sealed class ScriptDocument
     public ScriptNode AdoptNode(ScriptNode node)
     {
         ArgumentNullException.ThrowIfNull(node);
+        if (node.Kind == ScriptNodeKind.ShadowRoot)
+            throw new InvalidOperationException("A shadow root cannot be adopted.");
+
         Adopt(node);
         return node;
     }
 
-    internal Func<string, ValueTask<HtmlDocument>>? Probe { get; set; }
+    internal Func<CssBox, int, Func<CssBox, (double Width, double Height)?>?, ValueTask<HtmlDocument>>? Probe { get; set; }
+
+    private ScriptNode? _focused;
+
+    /// <summary>The element a script gave the focus, which matches <c>:focus</c> in the style the script reads; null when none has it.</summary>
+    public ScriptNode? FocusedElement
+    {
+        get => _focused;
+        set
+        {
+            if (ReferenceEquals(_focused, value))
+                return;
+
+            _focused = value;
+            _probeVersion = -1;
+        }
+    }
 
     internal Func<string, ValueTask<HtmlDocument>>? RenderProbeFactory { get; set; }
 
@@ -144,11 +193,6 @@ public sealed class ScriptDocument
     private HtmlDocument? _probe;
     private int _probeVersion = -1;
 
-    // The laid-out documents of the markups the tree has had, newest last: a script that adds an element, reads where it is and takes it away again (and does so for many
-    // elements that are the same) lays the same document out each time, which is only done once.
-    private readonly List<(string Markup, HtmlDocument Document)> _probes = [];
-    private const int MaxProbes = 8;
-
     // The document as it is now, laid out: loaded again from the tree when the tree has changed since.
     private HtmlDocument? CurrentProbe()
     {
@@ -157,33 +201,18 @@ public sealed class ScriptDocument
 
         if (_probe is null || _probeVersion != Version)
         {
-            var markup = Serialize();
-            var cached = _probes.FindIndex(p => string.Equals(p.Markup, markup, StringComparison.Ordinal));
-            if (cached >= 0)
+            _probe?.Dispose();
+            _probe = null;
+            try
             {
-                _probe = _probes[cached].Document;
-                var entry = _probes[cached];
-                _probes.RemoveAt(cached);
-                _probes.Add(entry);
+                // The scripts run inside a load that is already asynchronous; the probe's own load is of an in-memory tree.
+                var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+                _probe = Probe(RootBox, _focused is { IsConnected: true } focused ? OrdinalOf(focused) : -1, PlaceholderSizeOf).AsTask().GetAwaiter().GetResult();
+                EngineWorkBytes += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
             }
-            else
+            catch (HtmlRenderException)
             {
                 _probe = null;
-                try
-                {
-                    // The scripts run inside a load that is already asynchronous; the probe's own load is of an in-memory string.
-                    _probe = Probe(markup).AsTask().GetAwaiter().GetResult();
-                    _probes.Add((markup, _probe));
-                    while (_probes.Count > MaxProbes)
-                    {
-                        _probes[0].Document.Dispose();
-                        _probes.RemoveAt(0);
-                    }
-                }
-                catch (HtmlRenderException)
-                {
-                    _probe = null;
-                }
             }
 
             _probeVersion = Version;
@@ -191,6 +220,14 @@ public sealed class ScriptDocument
 
         return _probe;
     }
+
+    /// <summary>
+    /// What the engine itself allocated, on the scripts' thread, answering their layout reads: loading and laying out the document again. It is the document's
+    /// work and not the script's, so a host that limits what a script may allocate leaves it out.
+    /// </summary>
+    public long EngineWorkBytes { get; private set; }
+
+    private const int MaxProbes = 8;
 
     // The document as it is now, laid out for drawing from: what a picture of an element may show is less than what a script may measure (it leaves out images from other origins).
     private HtmlDocument? RenderProbe()
@@ -353,6 +390,58 @@ public sealed class ScriptDocument
         return ordinal < 0 || CurrentProbe() is not { } probe ? null : probe.ProbeComputedValue(ordinal, property);
     }
 
+    /// <summary>
+    /// Whether the engine takes this value for the property: false only when it knows the property and the value is not one it accepts, as a style declaration
+    /// that a browser drops. A property it does not know, a value with <c>var()</c> in it and the CSS-wide keywords are accepted.
+    /// </summary>
+    /// <param name="property">the property name</param>
+    /// <param name="value">the value</param>
+    /// <returns>true when it is, or may be, valid</returns>
+    public bool SupportsDeclaration(string property, string value)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        ArgumentNullException.ThrowIfNull(value);
+        var name = property.Trim().ToLowerInvariant();
+        var text = value.Trim();
+        if (!PeachBrackets.Html.Utils.CssPropertyRegistry.IsKnownProperty(name) || text.Contains("var(", StringComparison.OrdinalIgnoreCase)
+            || text.ToLowerInvariant() is "inherit" or "initial" or "unset" or "revert" or "revert-layer")
+        {
+            return true;
+        }
+
+        return PeachBrackets.Html.Utils.CssPropertyRegistry.SupportsDeclaration(_container.RenderContext, name, text);
+    }
+
+    /// <summary>Whether the engine has this CSS property (a longhand it can lay out or paint by): what <c>"color" in getComputedStyle(element)</c> asks.</summary>
+    /// <param name="property">the property name, as written in CSS</param>
+    /// <returns>true when it has it</returns>
+    public bool KnowsProperty(string property)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        return PeachBrackets.Html.Utils.CssPropertyRegistry.IsKnownProperty(property.Trim().ToLowerInvariant());
+    }
+
+    /// <summary>Whether the document's Content Security Policy (its <c>meta</c> elements) lets a <c>style</c> attribute with this value apply.</summary>
+    /// <param name="value">the attribute's value</param>
+    /// <returns>true when it is allowed, or the document sets no policy</returns>
+    public bool AllowsStyleAttribute(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        PeachBrackets.Html.Utils.ContentSecurityPolicy? policy = null;
+        foreach (var meta in Head?.ChildElements ?? [])
+        {
+            if (string.Equals(meta.TagName, "meta", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(meta.GetAttribute("http-equiv")?.Trim(), "content-security-policy", StringComparison.OrdinalIgnoreCase)
+                && meta.GetAttribute("content") is { } content)
+            {
+                policy ??= new PeachBrackets.Html.Utils.ContentSecurityPolicy();
+                policy.Add(content);
+            }
+        }
+
+        return policy is null || policy.AllowsStyleAttribute(value);
+    }
+
     internal void ReleaseProbe()
     {
         foreach (var (_, document) in _renderProbes)
@@ -360,10 +449,7 @@ public sealed class ScriptDocument
 
         _renderProbes.Clear();
         _renderProbe = null;
-        foreach (var (_, document) in _probes)
-            document.Dispose();
-
-        _probes.Clear();
+        _probe?.Dispose();
         _probe = null;
     }
 
@@ -384,6 +470,13 @@ public sealed class ScriptDocument
 
     /// <summary>Whatever the host wants to keep for this document between its calls (the host's script engine, say). The engine never reads it.</summary>
     public object? HostState { get; set; }
+
+    /// <summary>Raised when a click on a link was not cancelled and the link is not a script: the document asks to go to <see cref="ScriptNavigation.Url"/>.</summary>
+    public event Action<ScriptNavigation>? NavigationRequested;
+
+    /// <summary>Asks to go somewhere (a script host calls this for a link a click followed); raises <see cref="NavigationRequested"/>.</summary>
+    /// <param name="navigation">where to go</param>
+    public void RequestNavigation(ScriptNavigation navigation) => NavigationRequested?.Invoke(navigation);
 
     /// <summary>How many changes have been made to the tree so far. A host compares it to find out whether anything changed.</summary>
     public int Version { get; private set; }
@@ -700,11 +793,40 @@ public sealed class ScriptDocument
     /// </summary>
     /// <param name="html">the markup</param>
     /// <returns>the holder</returns>
-    public ScriptNode CreateFragment(string html)
+    public ScriptNode CreateFragment(string html) => CreateFragment(html, declarativeShadowRoots: false);
+
+    /// <summary>As <see cref="CreateFragment(string)"/>, with a choice of whether a <c>template</c> with a <c>shadowrootmode</c> attribute makes a shadow root of its parent.</summary>
+    /// <param name="html">the markup</param>
+    /// <param name="declarativeShadowRoots">whether such a template is a shadow root (the HTML*Unsafe methods) or stays a template (<c>innerHTML</c>)</param>
+    /// <returns>the holder</returns>
+    public ScriptNode CreateFragment(string html, bool declarativeShadowRoots)
     {
         ArgumentNullException.ThrowIfNull(html);
 
-        var holder = Html.Parse.HtmlParser.ParseDocument(html, out _, null, document: false, scripting: true);
+        var holder = Html.Parse.HtmlParser.ParseDocument(html, out _, null, document: false, scripting: true, allowDeclarativeShadowRoots: declarativeShadowRoots);
+        return Wrap(holder);
+    }
+
+    /// <summary>As <see cref="CreateFragment(string)"/>, parsing the markup as it is parsed for an element of the tree that it is going to be put in or next to.</summary>
+    /// <param name="html">the markup</param>
+    /// <param name="context">the element the markup goes into: in MathML, an element that closes itself (<c>&lt;mspace/&gt;</c>) is closed</param>
+    /// <returns>the holder</returns>
+    public ScriptNode CreateFragment(string html, ScriptNode context) => CreateFragment(html, context, declarativeShadowRoots: false);
+
+    /// <summary>As <see cref="CreateFragment(string, ScriptNode)"/>, with a choice of whether a <c>template</c> with a <c>shadowrootmode</c> attribute makes a shadow root of its parent.</summary>
+    /// <param name="html">the markup</param>
+    /// <param name="context">the element the markup goes into</param>
+    /// <param name="declarativeShadowRoots">whether such a template is a shadow root (the HTML*Unsafe methods) or stays a template (<c>innerHTML</c>)</param>
+    /// <returns>the holder</returns>
+    public ScriptNode CreateFragment(string html, ScriptNode context, bool declarativeShadowRoots)
+    {
+        ArgumentNullException.ThrowIfNull(html);
+        ArgumentNullException.ThrowIfNull(context);
+        // The markup was parsed inside the element it goes into; what it made is taken out of that into a holder of its own.
+        var holder = new CssBox(null, null);
+        foreach (var child in context.ParseFragmentInContext(html, declarativeShadowRoots).Boxes.ToArray())
+            child.ParentBox = holder;
+
         return Wrap(holder);
     }
 
@@ -1169,6 +1291,26 @@ public sealed class ScriptDocument
         }
     }
 
+    /// <summary>
+    /// The text <c>text-transform: math-auto</c> makes of a single character (MathML Core 4.2): the italic letter it is set in, as an <c>mi</c> holding it is drawn.
+    /// </summary>
+    /// <param name="text">the text of one character</param>
+    /// <param name="mapped">the transformed text</param>
+    /// <returns>whether the character has an italic form</returns>
+    public static bool TryTransformMathAuto(string text, out string mapped)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+
+        if (text.Length == 1 && PeachBrackets.MathML.MathItalicMappings.TryGetItalic(text[0], out var codePoint))
+        {
+            mapped = char.ConvertFromUtf32(codePoint);
+            return true;
+        }
+
+        mapped = text;
+        return false;
+    }
+
     /// <summary>Reads the text of a resource: an external script. It resolves against <see cref="BaseUri"/>.</summary>
     /// <param name="address">the address as written, absolute or relative</param>
     /// <returns>the text, or null when it could not be read</returns>
@@ -1203,7 +1345,7 @@ public sealed class ScriptDocument
         ArgumentNullException.ThrowIfNull(element);
 
         var index = 0;
-        foreach (var candidate in Descendants(Root))
+        foreach (var candidate in DescendantsInShadowIncludingOrder(Root))
         {
             if (ReferenceEquals(candidate, element))
                 return index;
@@ -1215,7 +1357,24 @@ public sealed class ScriptDocument
     }
 
     /// <summary>The elements of the document in source order, the position of each being its <see cref="OrdinalOf"/>.</summary>
-    internal List<ScriptNode> ElementsInOrder() => [.. Descendants(Root)];
+    internal List<ScriptNode> ElementsInOrder() => [.. DescendantsInShadowIncludingOrder(Root)];
+
+    // The order the engine numbers elements in (DomParser.NumberElements): an element, then the elements of its shadow tree, then its light children.
+    private IEnumerable<ScriptNode> DescendantsInShadowIncludingOrder(ScriptNode node)
+    {
+        var children = node.Box.ShadowRoot is { } shadow ? shadow.Root.Boxes.Concat(node.Box.Boxes).ToArray() : node.Box.Boxes.ToArray();
+        foreach (var child in children)
+        {
+            if (child.HtmlTag is null)
+                continue;
+
+            var wrapped = Wrap(child);
+            yield return wrapped;
+
+            foreach (var inner in DescendantsInShadowIncludingOrder(wrapped))
+                yield return inner;
+        }
+    }
 
     private IEnumerable<ScriptNode> Descendants(ScriptNode node)
     {
@@ -1238,6 +1397,9 @@ public sealed class ScriptDocument
         var markup = _placeholderSizes.Count == 0 ? ScriptSerializer.SerializeChildren(RootBox) : ScriptSerializer.SerializeChildren(RootBox, box => _placeholderSizes.TryGetValue(Wrap(box), out var size) ? size : null);
         return markup;
     }
+
+    // The size each canvas that stands in for an OffscreenCanvas is laid out at, or null when none does.
+    internal Func<CssBox, (double Width, double Height)?>? PlaceholderSizeOf => _placeholderSizes.Count == 0 ? null : box => _placeholderSizes.TryGetValue(Wrap(box), out var size) ? size : null;
 
     private readonly Dictionary<ScriptNode, (double Width, double Height)> _placeholderSizes = new(ReferenceEqualityComparer.Instance as IEqualityComparer<ScriptNode>);
 

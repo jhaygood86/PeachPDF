@@ -3,7 +3,7 @@
 // The MathML presentation-tree scene-graph model, mirroring how SvgElement models the SVG scene
 // graph: a plain, polymorphic data structure built once by MathTreeBuilder and then read by
 // MathLayoutEngine (never a CssBox, never participates in CSS layout). One concrete type per MathML
-// Core layout category (MathML 3 presentation markup elements MathML Core dropped - mfenced,
+// Core layout category (MathML 3 presentation markup elements MathML Core dropped -
 // elementary math, most of maction - are desugared/reduced at build time; see MathTreeBuilder).
 //
 #endregion
@@ -21,6 +21,9 @@ namespace PeachBrackets.MathML
         /// per MathML 3 §3.3.4's inheritance/override rules.</summary>
         public required bool DisplayStyle { get; init; }
 
+        /// <summary>Whether the element's own <c>font-size</c> was declared: its size is then the size it was given, and the scaling by <c>math-depth</c> does not apply to it.</summary>
+        public bool ExplicitFontSize { get; set; }
+
         /// <summary>The <c>scriptlevel</c> this node is laid out under - already resolved (absolute,
         /// not a raw <c>+n</c>/<c>-n</c> delta) by <c>MathTreeBuilder</c>.</summary>
         public required int ScriptLevel { get; init; }
@@ -36,6 +39,24 @@ namespace PeachBrackets.MathML
         /// <c>MathLayoutEngine</c>'s job, not this tree's - it needs the chosen math typeface, which
         /// isn't resolved yet when this tree is built.</summary>
         public required double FontSizePt { get; init; }
+
+        /// <summary>The element box this node was built from, when it was built from boxes.</summary>
+        public PeachBrackets.Html.Dom.CssBox? Origin { get; set; }
+
+        /// <summary>The other elements this node stands for: an <c>mstyle</c> or <c>semantics</c> around one child is that child's node, and has the same rectangle.</summary>
+        public System.Collections.Generic.List<PeachBrackets.Html.Dom.CssBox>? SharedOrigins { get; set; }
+
+        /// <summary>How this node's own font is resolved at a size, when its element has a font (face) other than its parent's: it and what it holds are laid out in it, with its MATH constants.</summary>
+        public System.Func<double, Font>? FontResolver { get; set; }
+
+        /// <summary>How a character the font of this node has no glyph for is resolved, for a node with a <see cref="FontResolver"/>: through the font stack of its own element, not its parent's.</summary>
+        public System.Func<double, System.Text.Rune, Font?>? FallbackResolver { get; set; }
+
+        /// <summary>Whether this node is set in the cramped style (<c>math-shift: compact</c>): its superscripts rise less.</summary>
+        public bool Cramped { get; set; }
+
+        /// <summary>The node this one is a child of, or null for the root: set once the tree is built (see <see cref="MathOperators.AssignParents"/>).</summary>
+        public MathNode? Parent { get; set; }
     }
 
     /// <summary>Horizontal grouping of a sequence of children (<c>mrow</c>), and MathML Core's implicit
@@ -44,6 +65,9 @@ namespace PeachBrackets.MathML
     internal sealed class MathRowNode : MathNode
     {
         public required IReadOnlyList<MathNode> Children { get; init; }
+
+        /// <summary>Whether the row stands for a scripted element, limit element, fraction or multiscripts with the wrong number of children: it is an embellished operator through its first child all the same.</summary>
+        public bool EmbellishedByFirstChild { get; init; }
     }
 
     /// <summary>One of MathML's token elements (<c>mi</c>/<c>mn</c>/<c>mo</c>/<c>mtext</c>/<c>ms</c>) -
@@ -52,6 +76,15 @@ namespace PeachBrackets.MathML
     {
         public required MathTokenKind Kind { get; init; }
         public required string Text { get; init; }
+
+        /// <summary>When the token holds HTML: the size the box layout gave it and the baseline of its first line (layout units); the formula sets it as one box of that size.</summary>
+        public (double Width, double Height, double Baseline)? HtmlSize { get; init; }
+
+        /// <summary>Whether the HTML the token holds is text and inline elements alone (see <see cref="HtmlSize"/>): the token is then as tall as the ink of its text.</summary>
+        public bool HtmlInline { get; init; }
+
+        /// <summary>Whether the HTML is text in the token's own style alone: the token is laid out and drawn as that text, as one run.</summary>
+        public bool HtmlUniform { get; init; }
 
         /// <summary><c>mathvariant</c>, e.g. <c>"italic"</c>/<c>"bold"</c>/<c>"double-struck"</c> - the
         /// raw keyword; mapping it to the corresponding Unicode Mathematical Alphanumeric Symbols
@@ -135,6 +168,9 @@ namespace PeachBrackets.MathML
         public required MathNode Base { get; init; }
         public required IReadOnlyList<MathScriptPair> PostScripts { get; init; }
         public required IReadOnlyList<MathScriptPair> PreScripts { get; init; }
+
+        /// <summary>The <c>mprescripts</c> element, as a node with nothing in it: a box of its own at the base's start, which the element's padding, border and margin make a size.</summary>
+        public MathNode? PrescriptsMarker { get; init; }
     }
 
     /// <summary>One cell of an <c>mtable</c> row (<c>mtd</c>) - multiple children are wrapped in an
@@ -144,6 +180,12 @@ namespace PeachBrackets.MathML
         public required MathNode Content { get; init; }
         public string? ColumnAlign { get; init; }
         public string? RowAlign { get; init; }
+
+        /// <summary>How many columns the cell spans (<c>columnspan</c>, at least 1).</summary>
+        public int ColumnSpan { get; init; } = 1;
+
+        /// <summary>How many rows the cell spans (<c>rowspan</c>); 0 is to the end of the table.</summary>
+        public int RowSpan { get; init; } = 1;
     }
 
     /// <summary>One row of an <c>mtable</c> (<c>mtr</c> or <c>mlabeledtr</c>).</summary>
@@ -170,6 +212,9 @@ namespace PeachBrackets.MathML
         public required MathLength Width { get; init; }
         public required MathLength Height { get; init; }
         public required MathLength Depth { get; init; }
+
+        /// <summary>The element's declared <c>line-height</c> in layout units, what an <c>lh</c> length is measured in; null when it declares none.</summary>
+        public double? LineHeight { get; init; }
     }
 
     /// <summary>Content whose size is reserved but which is never actually drawn (<c>mphantom</c>).</summary>

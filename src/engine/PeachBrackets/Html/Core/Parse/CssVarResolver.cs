@@ -113,6 +113,31 @@ namespace PeachBrackets.Html.Parse
 
                     i = envEnd;
                 }
+                else if (TryMatchCall(value, i, AttrCall, out var attrArgs, out var attrEnd) && IsSubstitutedAttr(SplitFirstTopLevelComma(value, attrArgs, attrEnd - 1)))
+                {
+                    // attr(<name> <type>, <fallback>?) (CSS Values 5): the element's attribute, read as the type says.
+                    var (head, attrFallback) = SplitFirstTopLevelComma(value, attrArgs, attrEnd - 1);
+                    if (TryReadTypedAttribute(node, head, context, out var attributeText, out var isString))
+                    {
+                        sb.Append(attributeText);
+                    }
+                    else if (attrFallback != null)
+                    {
+                        var fallbackResult = Substitute(node, attrFallback, resolvedCache, resolving, cyclic, context);
+                        if (!fallbackResult.Success) return new VarResolution(false, null);
+                        sb.Append(fallbackResult.Value);
+                    }
+                    else if (isString)
+                    {
+                        sb.Append("\"\"");
+                    }
+                    else
+                    {
+                        return new VarResolution(false, null); // invalid at computed-value time
+                    }
+
+                    i = attrEnd;
+                }
                 else if (TryMatchCall(value, i, SiblingIndexCall, out var indexArgs, out var indexEnd) && IsBlank(value, indexArgs, indexEnd - 1))
                 {
                     sb.Append(SiblingPosition(node).Index.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -140,6 +165,7 @@ namespace PeachBrackets.Html.Parse
         }
 
         private const string EnvCall = "env(";
+        private const string AttrCall = "attr(";
         private const string SiblingIndexCall = "sibling-index(";
         private const string SiblingCountCall = "sibling-count(";
 
@@ -150,12 +176,134 @@ namespace PeachBrackets.Html.Parse
         internal static bool NeedsSubstitution(string value) =>
             value.Contains("var(", StringComparison.OrdinalIgnoreCase) ||
             value.Contains(EnvCall, StringComparison.OrdinalIgnoreCase) ||
-            value.Contains("sibling-", StringComparison.OrdinalIgnoreCase);
+            value.Contains("sibling-", StringComparison.OrdinalIgnoreCase) ||
+            PeachBrackets.Css.SubstitutionFunctions.HasTypedAttr(value);
 
         /// <summary>Whether <paramref name="value"/> uses <c>sibling-index()</c> or <c>sibling-count()</c>, which make a style depend on the element's position.</summary>
         internal static bool UsesSiblingPosition(string value) =>
             value.Contains(SiblingIndexCall, StringComparison.OrdinalIgnoreCase) ||
             value.Contains(SiblingCountCall, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Reads the attribute an <c>attr(&lt;name&gt; &lt;type&gt;)</c> names off <paramref name="node"/> as that type: <c>raw-string</c> and
+        /// <c>type(&lt;string&gt;)</c> give it as a CSS string; <c>type(&lt;syntax&gt;)</c> gives it unchanged when it matches the syntax; <c>number</c>,
+        /// <c>%</c> or a unit give it as a number with that unit. False when the attribute is absent or is not what the type says;
+        /// <paramref name="isString"/> then says whether the type's own default (the empty string) stands in for it.
+        /// </summary>
+        private static bool TryReadTypedAttribute(ICssDomNode node, string head, VarContext? context, out string text, out bool isString)
+        {
+            text = string.Empty;
+            isString = false;
+
+            head = head.Trim();
+            var nameEnd = 0;
+            while (nameEnd < head.Length && !char.IsWhiteSpace(head[nameEnd]) && head[nameEnd] != '%')
+                nameEnd++;
+
+            var name = head[..nameEnd];
+            var type = head[nameEnd..].Trim();
+            if (name.Length == 0)
+                return false;
+
+            // No type is the string type.
+            if (type.Length == 0)
+                type = "raw-string";
+
+            var rawString = type.Equals("raw-string", StringComparison.OrdinalIgnoreCase);
+            var syntax = type.StartsWith("type(", StringComparison.OrdinalIgnoreCase) && type.EndsWith(')') ? type[5..^1].Trim() : null;
+            isString = rawString || syntax == "<string>";
+
+            // A pseudo-element reads the attribute of the element it belongs to.
+            var attribute = ReadAttribute(node is PeachBrackets.Html.Dom.CssBox box ? box.OriginatingElement : node, name);
+            if (attribute is null)
+                return false;
+
+            if (isString)
+            {
+                text = QuoteString(attribute);
+                return true;
+            }
+
+            var trimmed = attribute.Trim();
+            if (context is null || trimmed.Length == 0)
+                return false;
+
+            if (syntax is not null)
+            {
+                // The url type is left out: a url an attribute supplies would load whatever a document's data says.
+                if (syntax.Contains("<url>", StringComparison.OrdinalIgnoreCase) || !RegisteredProperty.MatchesSyntax(syntax, trimmed, context.ValueParser))
+                    return false;
+
+                text = trimmed;
+                return true;
+            }
+
+            string unit;
+            if (type == "%") unit = "%";
+            else if (type.Equals("number", StringComparison.OrdinalIgnoreCase)) unit = string.Empty;
+            else if (IsUnit(type)) unit = type;
+            else return false;
+
+            if (!RegisteredProperty.MatchesSyntax("<number>", trimmed, context.ValueParser))
+                return false;
+
+            text = trimmed + unit;
+            return true;
+        }
+
+        // An HTML element's attribute names are ASCII case-insensitive (and only ASCII: "Ø" is not "ø"); an element of foreign content (svg, math) keeps its case.
+        private static string? ReadAttribute(ICssDomNode element, string name)
+        {
+            if (element is not PeachBrackets.Html.Dom.CssBox { IsWithinForeignContent: false, HtmlTag.Attributes: { } attributes })
+                return element.GetAttribute(name);
+
+            foreach (var attribute in attributes)
+            {
+                if (attribute.Key.Length == name.Length && attribute.Key.AsSpan().Equals(name, StringComparison.OrdinalIgnoreCase)
+                    && IsAsciiCaseMatch(attribute.Key, name))
+                    return attribute.Value;
+            }
+
+            return null;
+        }
+
+        private static bool IsAsciiCaseMatch(string a, string b)
+        {
+            for (var i = 0; i < a.Length; i++)
+            {
+                if (a[i] != b[i] && !(char.IsAscii(a[i]) && char.IsAscii(b[i])))
+                    return false;
+            }
+
+            return true;
+        }
+
+        // A typed attr(), or one with a fallback: the bare attr(name) is left to the content engine.
+        private static bool IsSubstitutedAttr((string Name, string? Fallback) call) =>
+            call.Fallback != null || PeachBrackets.Css.SubstitutionFunctions.IsTypedAttrHead(call.Name);
+
+        private static bool IsUnit(string type)
+        {
+            foreach (var c in type)
+                if (!char.IsAsciiLetter(c))
+                    return false;
+
+            return type.Length > 0;
+        }
+
+        private static string QuoteString(string text)
+        {
+            var sb = new StringBuilder(text.Length + 2).Append('"');
+            foreach (var c in text)
+            {
+                if (c is '"' or '\\') sb.Append('\\').Append(c);
+                else if (c is '\n') sb.Append("\\a ");
+                else if (c is '\r') sb.Append("\\d ");
+                else sb.Append(c);
+            }
+
+            return sb.Append('"').ToString();
+        }
 
         private static bool IsEnvironmentVariable(string name) => name.ToLowerInvariant() is
             "safe-area-inset-top" or "safe-area-inset-right" or "safe-area-inset-bottom" or "safe-area-inset-left" or

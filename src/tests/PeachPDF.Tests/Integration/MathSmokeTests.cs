@@ -105,7 +105,7 @@ namespace PeachPDF.Tests.Integration
         }
 
         [Fact]
-        public async Task MfencedDesugars_RendersWithoutThrowing()
+        public async Task Mfenced_RendersAsAPlainRowWithoutThrowing()
         {
             var pdfText = await GetPdfText("<math><mfenced><mi>x</mi><mi>y</mi></mfenced></math>");
             Assert.Contains("/Type /Page", pdfText);

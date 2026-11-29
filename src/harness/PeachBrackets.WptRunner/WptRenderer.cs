@@ -80,6 +80,20 @@ internal sealed partial class WptRenderer(string wptRoot) : IReftestRenderer
         "LiberationMono-Regular", "LiberationMono-Bold", "LiberationMono-Italic", "LiberationMono-BoldItalic",
     ];
 
+    /// <summary>
+    /// Pins the <c>math</c> generic family to STIX Two Math, under the family the engine resolves it to first (Chromium's own choice, Latin Modern Math), so a
+    /// formula in the default font is set in the same face on every machine.
+    /// </summary>
+    public static async Task PinMathFontAsync(RasterRenderContext context)
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "fonts", "StixTwoMath-Regular.ttf");
+        if (!File.Exists(path))
+            return;
+
+        await using var stream = File.OpenRead(path);
+        await context.AddFont(stream, "Latin Modern Math");
+    }
+
     private static async Task PinGenericFontsAsync(RasterRenderContext context)
     {
         var directory = Path.Combine(AppContext.BaseDirectory, "fonts");
@@ -116,15 +130,19 @@ internal sealed partial class WptRenderer(string wptRoot) : IReftestRenderer
 
     public string FullPath(string wptPath) => Path.Combine(wptRoot, wptPath.Replace('/', Path.DirectorySeparatorChar));
 
+    /// <summary>The address of the empty page a reftest names as its reference (<c>&lt;link rel=match href=about:blank&gt;</c>).</summary>
+    public const string BlankPage = "about:blank";
+
     public async Task<RgbaImage> RenderAsync(string wptPath)
     {
         // The page as the server serves it: .sub. files substituted, and the headers of its .headers file (an XHTML content type among them) known.
         var server = new WptServer(wptRoot);
         var served = server.Handle(new ServerRequest("GET", new Uri(Origin + "/" + wptPath)));
-        var text = served.Status == 200 ? served.Text : await File.ReadAllTextAsync(FullPath(wptPath));
+        var text = wptPath == BlankPage ? "<!DOCTYPE html>" : served.Status == 200 ? served.Text : await File.ReadAllTextAsync(FullPath(wptPath));
         var source = Prepare(wptPath, text);
 
         var context = new RasterRenderContext { ResourceLoader = uri => LoadAsync(server, uri), PixelsPerPoint = 96.0 / 72.0 };
+        await PinMathFontAsync(context);
 
         // A browser resolves each generic family (`monospace`...) to its platform's real family; without this the raster context falls back to
         // whatever the font set finds first, and a reftest written with `font: 24px monospace` measures a different font than the browser's.
@@ -151,6 +169,7 @@ internal sealed partial class WptRenderer(string wptRoot) : IReftestRenderer
             {
                 ScriptTimeout = TimeSpan.FromSeconds(10),
                 MaxVirtualTime = TimeSpan.FromSeconds(10),
+                KeepAliveForInput = source.Contains("TestRendered", StringComparison.Ordinal),
             });
             options.MeasuringCanvasFactory = () => context.CreateCanvas(1, 1);
             options.ScriptNetwork = new ServerNetwork(server);
@@ -163,9 +182,22 @@ internal sealed partial class WptRenderer(string wptRoot) : IReftestRenderer
             await document.LayoutAsync(measuring);
         }
 
+        // The reftest harness tells the page it has been rendered once, and a test that changes itself then is shown as it ends up.
+        if (document.AcceptsScriptInput)
+        {
+            using var scripting = context.CreateCanvas(1, 1);
+            await document.DispatchScriptInputAsync(null, new PeachBrackets.ScriptHosting.ScriptInput("TestRendered"), scripting);
+        }
+
         // A browser shows the page through a viewport at scroll position 0, which is what makes `position: sticky` boxes stick; without one
         // the engine computes no sticky displacement at all.
-        document.SetViewport(document.Viewport);
+        // A script that scrolled the page (window.scrollTo) moved the viewport: the host reports its corner and draws the page moved by it.
+        var viewport = document.Viewport;
+        // A browser paints a scrolled page at a whole number of pixels, and never past the end of it: rounded down, not to the nearest.
+        var scroll = document.RequestedScroll is { } requested ? (X: Math.Floor((requested.X / 0.75) + 1e-6) * 0.75, Y: Math.Floor((requested.Y / 0.75) + 1e-6) * 0.75) : ((double X, double Y)?)null;
+        if (scroll is { } corner)
+            viewport = new Rect(corner.X, corner.Y, viewport.Width, viewport.Height);
+        document.SetViewport(viewport);
 
         // The layout unit is the point, so the canvas is scaled by 4/3 to make one CSS pixel one device pixel. (A surface declared as
         // 4/3 pixels per point instead was measured: it passes about a third fewer tests, with larger edge differences.)
@@ -173,6 +205,10 @@ internal sealed partial class WptRenderer(string wptRoot) : IReftestRenderer
         // and the engine's snapping of boxes and borders to whole CSS pixels lands on whole device pixels, as a browser's does.
         using var canvas = context.CreateCanvas(ViewportWidth, ViewportHeight);
         canvas.DrawRectangle(canvas.GetSolidBrush(PaintColor.FromArgb(255, 255, 255, 255)), 0, 0, ViewportWidth, ViewportHeight);
+        // One CSS pixel is 0.75 point, and the canvas is in CSS pixels.
+        if (scroll is { } scrolled)
+            canvas.PushTransform(System.Numerics.Matrix3x2.CreateTranslation((float)(-scrolled.X / 0.75), (float)(-scrolled.Y / 0.75)));
+
         await document.PaintPageAsync(0, canvas);
 
         var buffer = canvas.ToPixelBuffer();

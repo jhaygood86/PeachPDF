@@ -107,10 +107,11 @@ namespace PeachBrackets.Html
         /// </summary>
         private sealed class RuleSharing
         {
-            internal static readonly RuleSharing Plain = new(stable: true, null, usesInteractionState: false, stateOnSubjectOnly: false);
+            internal static readonly RuleSharing Plain = new(stable: true, null, usesInteractionState: false, stateOnSubjectOnly: false, mathScoped: false);
 
-            private RuleSharing(bool stable, CompoundSelector[]? boxCreatingSubjects, bool usesInteractionState, bool stateOnSubjectOnly)
+            private RuleSharing(bool stable, CompoundSelector[]? boxCreatingSubjects, bool usesInteractionState, bool stateOnSubjectOnly, bool mathScoped)
             {
+                MathScoped = mathScoped;
                 Stable = stable;
                 BoxCreatingSubjects = boxCreatingSubjects;
                 UsesInteractionState = usesInteractionState;
@@ -129,6 +130,12 @@ namespace PeachBrackets.Html
             /// document has such state two otherwise identical siblings do not take the same style from such a rule.
             /// </summary>
             internal bool UsesInteractionState { get; }
+
+            /// <summary>
+            /// Whether its selector can match only inside a formula: it starts with the <c>math</c> element and a descendant combinator (the user-agent sheet's rules for
+            /// <c>semantics</c> and <c>maction</c>). An element that is not in a formula is not a candidate for it, so it does not keep that element from sharing a style.
+            /// </summary>
+            internal bool MathScoped { get; }
 
             /// <summary>Whether its selector matches every sibling of the same tag and attributes alike (<see cref="SelectorSiblingStability"/>).</summary>
             internal bool Stable { get; }
@@ -149,7 +156,9 @@ namespace PeachBrackets.Html
 
                 var subjectOnly = stateful && text.AsSpan().IndexOfAny(" \t\r\n>+~()&[],") < 0;
 
-                return stable && subjects.Count == 0 && !stateful ? Plain : new RuleSharing(stable, subjects.Count > 0 ? [.. subjects] : null, stateful, subjectOnly);
+                var mathScoped = text.StartsWith("math ", StringComparison.OrdinalIgnoreCase);
+
+                return stable && subjects.Count == 0 && !stateful ? Plain : new RuleSharing(stable, subjects.Count > 0 ? [.. subjects] : null, stateful, subjectOnly, mathScoped);
             }
         }
 
@@ -176,6 +185,14 @@ namespace PeachBrackets.Html
         private Dictionary<string, List<IndexedRule>>? _classIndex;
         private Dictionary<string, List<IndexedRule>>? _idIndex;
         private List<IndexedRule>? _universalRules;
+
+        // The rules whose subject is :host, ::slotted() or ::part() (also in the buckets above, where they match nothing): what styles across a shadow tree's boundary.
+        private List<IndexedRule>? _hostRules;
+        private List<IndexedRule>? _slottedRules;
+        private List<IndexedRule>? _partRules;
+        private List<IndexedRule>? _indexHostRules;
+        private List<IndexedRule>? _indexSlottedRules;
+        private List<IndexedRule>? _indexPartRules;
 
         // The rules of the indexes above that declare a property other than the purely visual ones (see AnyConsequentialRuleMatches),
         // which are few: a stylesheet's rules mostly set sizes, fonts and spacing.
@@ -274,6 +291,9 @@ namespace PeachBrackets.Html
             var layerRegistry = new LayerRegistry();
             var order = 0;
             var hasFirstLineRules = false;
+            _indexHostRules = [];
+            _indexSlottedRules = [];
+            _indexPartRules = [];
             _indexSawSelectionRule = false;
             _indexSawStatefulSpecialPseudo = false;
             _indexSawStartingStyle = false;
@@ -293,6 +313,9 @@ namespace PeachBrackets.Html
             _tagIndex = tagIndex;
             _classIndex = classIndex;
             _idIndex = idIndex;
+            _hostRules = _indexHostRules;
+            _slottedRules = _indexSlottedRules;
+            _partRules = _indexPartRules;
             _universalRules = universal;
         }
 
@@ -427,6 +450,14 @@ namespace PeachBrackets.Html
 
                         if (!_indexSawStatefulSpecialPseudo && indexedRule.Sharing.UsesInteractionState && TargetsPseudoElementOtherThanGeneratedContent(styleRule.Selector.Text))
                             _indexSawStatefulSpecialPseudo = true;
+
+                        var shadowKinds = ShadowStyleMatching.SubjectKindsOf(styleRule.Selector);
+                        if (shadowKinds != ShadowStyleMatching.SubjectKinds.None)
+                        {
+                            if (shadowKinds.HasFlag(ShadowStyleMatching.SubjectKinds.Host)) _indexHostRules!.Add(indexedRule);
+                            if (shadowKinds.HasFlag(ShadowStyleMatching.SubjectKinds.Slotted)) _indexSlottedRules!.Add(indexedRule);
+                            if (shadowKinds.HasFlag(ShadowStyleMatching.SubjectKinds.Part)) _indexPartRules!.Add(indexedRule);
+                        }
 
                         keys.Clear();
                         CollectIndexKeys(styleRule.Selector, keys);
@@ -931,6 +962,69 @@ namespace PeachBrackets.Html
         /// </summary>
         private List<IndexedRule> GatherMatchedRules(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes = null, string pseudoName = PseudoElementNames.FirstLine, int statefulMode = 0)
         {
+            // A box in a shadow tree is matched by that tree's rules, which is what :host means in them (a rule of this tree can name the host as an ancestor).
+            if (node is CssBox { TreeScope: { } treeScope })
+            {
+                var saved = ShadowStyleMatching.State;
+                ShadowStyleMatching.State = new ShadowMatchState { RuleScope = treeScope };
+                try
+                {
+                    return GatherMatchedRulesCore(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode);
+                }
+                finally
+                {
+                    ShadowStyleMatching.State = saved;
+                }
+            }
+
+            return GatherMatchedRulesCore(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode);
+        }
+
+        /// <summary>
+        /// The rules of this style sheet that style <paramref name="subject"/> across a shadow tree's boundary, for the cascade of its own tree: the rules
+        /// of a shadow tree's sheet whose subject is <c>:host</c> (the subject is the host), whose subject is <c>::slotted()</c> (the subject is the
+        /// slot, and <paramref name="state"/> says which node is the one styled) or the rules of the sheet of the tree a host is in whose subject is
+        /// <c>::part()</c> (the subject is the host).
+        /// </summary>
+        internal (List<LayeredStyleRule> Normal, List<LayeredStyleRule> Important) GetShadowRulesForCascade(
+            MediaQueryContext media, CssBox subject, ShadowStyleMatching.SubjectKinds kind, ShadowMatchState state, ContainerQuerySizes? containerSizes = null)
+        {
+            EnsureIndex();
+            var candidates = kind switch
+            {
+                ShadowStyleMatching.SubjectKinds.Host => _hostRules!,
+                ShadowStyleMatching.SubjectKinds.Slotted => _slottedRules!,
+                _ => _partRules!,
+            };
+
+            if (candidates.Count == 0)
+                return ([], []);
+
+            var matched = new List<IndexedRule>();
+            var saved = ShadowStyleMatching.State;
+            ShadowStyleMatching.State = state;
+            try
+            {
+                foreach (var indexed in candidates)
+                {
+                    if (indexed.IsUserAgent || (indexed.IsStartingStyle && !_startingStylePass)) continue;
+                    if (!MediaQueryMatcher.Matches(indexed.EnclosingMedia, media)) continue;
+                    if (indexed.EnclosingContainers is not null && !ContainerQueryMatcher.Matches(indexed.EnclosingContainers, subject, containerSizes)) continue;
+                    if (DoesRuleSelectorMatch(indexed.Rule.Selector, subject))
+                        matched.Add(indexed);
+                }
+            }
+            finally
+            {
+                ShadowStyleMatching.State = saved;
+            }
+
+            var normal = SortForCascade(matched, importantOrder: false, subject);
+            return (normal, HasCascadeLayers ? SortForCascade(matched, importantOrder: true, subject) : normal);
+        }
+
+        private List<IndexedRule> GatherMatchedRulesCore(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes, string pseudoName, int statefulMode)
+        {
             EnsureIndex();
 
             // Rules matched via the index below can, in rare cases (a comma-separated selector list
@@ -1088,6 +1182,10 @@ namespace PeachBrackets.Html
             if (indexed.QuirksOnly && box.HtmlContainer?.DocumentMode != DocumentMode.Quirks) return true;
 
             var sharing = indexed.Sharing;
+
+            // A rule that is for formulas alone is no rule at all for an element that is not in one.
+            if (sharing.MathScoped && !box.IsWithinForeignContent) return true;
+
             if (sharing.UsesInteractionState) box.NoteStatefulCandidate(sharing.StateOnSubjectOnly);
             if (!sharing.Stable) return false;
 
@@ -1106,10 +1204,11 @@ namespace PeachBrackets.Html
         }
 
         /// <summary>
-        /// Whether any rule applies to <paramref name="node"/> that declares a property other than a purely visual one of its own
-        /// box (fonts, spacing, borders, backgrounds, sizes: see <see cref="DeclaresAConsequentialProperty"/>). Asked of the elements
-        /// of an inline <c>&lt;math&gt;</c> by the cascade (see <c>CssBoxMath.SettleSource</c>): such an element is never laid out or
-        /// painted as a box, so a rule that only styles one does nothing, while a colour, generated content, a counter, a named
+        /// Whether any rule applies to <paramref name="node"/> that declares a property the formula reads or paints an element by
+        /// (see <see cref="DeclaresAConsequentialProperty"/>). Asked of the elements of an inline <c>&lt;math&gt;</c> by the cascade
+        /// (see <c>CssBoxMath.SettleSource</c>): an element has a box of its own, with its margin, border, padding, background and
+        /// size, only when a rule or attribute can give it any; a rule that only sets a font family or a text property does nothing
+        /// to it, while those, a colour, generated content, a counter, a named
         /// string, a bookmark and the like are read from it by the rest of the pipeline. It errs towards yes: a rule for
         /// <c>::before</c>, <c>::after</c> or <c>::marker</c> counts for its element without its other conditions being tested.
         /// It reads only the few rules that declare such a property, not every rule an element could match.
@@ -1348,10 +1447,11 @@ namespace PeachBrackets.Html
         }
 
         /// <summary>
-        /// Whether the rule declares anything but properties that only change how the element's own box looks or is sized. The
-        /// allowlist is of the families authors write for MathML tokens and for resets: font, text, spacing, border, background,
-        /// outline, size and custom properties. <c>color</c> is deliberately not among them, nor is <c>display</c>, <c>content</c>,
-        /// the counter, string and bookmark properties, <c>all</c>, or an unfamiliar name.
+        /// Whether the rule declares anything but properties no element of a formula is laid out or painted by. The allowlist is of
+        /// the families authors write for MathML tokens: text and custom properties, the ones a formula ignores (the writing mode and float: it is laid out horizontally and its elements do not float), and a few that only change how a line of
+        /// text is set; a font is not among them, since an element is set in its own font. The box model (margin, padding, border, background, outline, sizes, shadow, opacity) is not among them, since
+        /// an element is a box with all of it; nor is <c>color</c>, <c>display</c>, <c>visibility</c>, <c>content</c>, the counter,
+        /// string and bookmark properties, <c>all</c>, or an unfamiliar name.
         /// </summary>
         private static bool DeclaresAConsequentialProperty(IStyleRule rule)
         {
@@ -1360,15 +1460,12 @@ namespace PeachBrackets.Html
                 var name = property.Name;
                 if (name.StartsWith("--", StringComparison.Ordinal)) continue;
 
-                if (name.StartsWith("font", StringComparison.Ordinal) || name.StartsWith("text-", StringComparison.Ordinal)
-                    || name.StartsWith("margin", StringComparison.Ordinal) || name.StartsWith("padding", StringComparison.Ordinal)
-                    || name.StartsWith("border", StringComparison.Ordinal) || name.StartsWith("background", StringComparison.Ordinal)
-                    || name.StartsWith("outline", StringComparison.Ordinal) || name.StartsWith("min-", StringComparison.Ordinal)
-                    || name.StartsWith("max-", StringComparison.Ordinal))
+                if (name.StartsWith("text-", StringComparison.Ordinal))
                     continue;
 
-                if (name is "line-height" or "letter-spacing" or "word-spacing" or "box-sizing" or "box-shadow" or "width" or "height"
-                    or "vertical-align" or "white-space" or "white-space-collapse" or "text-wrap" or "text-wrap-mode" or "text-wrap-style" or "opacity" or "cursor")
+                if (name is "line-height" or "letter-spacing" or "word-spacing" or "white-space" or "white-space-collapse" or "text-wrap" or "text-wrap-mode"
+                    or "text-wrap-style" or "cursor"
+                    or "writing-mode" or "float")
                     continue;
 
                 return true;
@@ -1476,6 +1573,7 @@ namespace PeachBrackets.Html
                 MatchesSelector matchesSelector => DoesSelectorMatch(matchesSelector, node),
                 HasSelector hasSelector => DoesSelectorMatch(hasSelector, node),
                 LangSelector langSelector => DoesSelectorMatch(langSelector, node),
+                ShadowSelector shadowSelector => ShadowStyleMatching.Matches(shadowSelector, node, DoesSelectorMatch),
                 _ => false
             };
         }
@@ -2126,6 +2224,10 @@ namespace PeachBrackets.Html
 
             if (name == PseudoClassNames.QuirkBlank)
                 return node is CssBox { HtmlTag: not null } blankBox && QuirkSiblings.IsBlank(blankBox);
+
+            // A slot of a shadow tree that is attached to a host (ShadowTrees.Flatten marks it); one anywhere else is an element like any other.
+            if (name == PseudoClassNames.ShadowSlot)
+                return node is CssBox { IsShadowSlot: true };
 
             // :placeholder-shown is the one form-control state a generated PDF can answer: it is
             // fixed by the source attributes at generation time. It deliberately does not try to

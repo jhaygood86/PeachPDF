@@ -387,7 +387,8 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
 
     private static void CollectSlotBoxes(CssBox box, List<CssBox> result)
     {
-        if (box.HtmlTag?.Name.Equals("slot", StringComparison.OrdinalIgnoreCase) == true)
+        // A slot of a shadow tree in the fragment takes the host's children; only the others are holes the caller fills.
+        if (box.HtmlTag?.Name.Equals("slot", StringComparison.OrdinalIgnoreCase) == true && !box.IsShadowSlot)
             result.Add(box);
 
         foreach (var child in box.Boxes.ToArray())

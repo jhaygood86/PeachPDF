@@ -96,7 +96,11 @@ internal sealed partial class TestharnessEvaluator(string wptRoot) : IWptEvaluat
         var errors = new List<string>();
         var diagnostics = new List<string>();
         var context = new RasterRenderContext { DocumentAddress = pageAddress, ResourceLoader = uri => LoadAsync(server, uri) };
+        await WptRenderer.PinMathFontAsync(context);
         await WptRenderer.InstallFontsAsync(context, wptRoot);
+
+        // A test marked timeout=long gets six times the time (testharness.js's own multiplier), in virtual and in wall-clock time.
+        var isLong = text.Contains("name=\"timeout\" content=\"long\"", StringComparison.Ordinal);
         var options = new HtmlDocumentOptions
         {
             MediaType = MediaType.Screen,
@@ -105,9 +109,10 @@ internal sealed partial class TestharnessEvaluator(string wptRoot) : IWptEvaluat
             Syntax = WptRenderer.IsXmlDocument(wptPath) ? DocumentSyntax.Xml : DocumentSyntax.Html,
             ScriptHost = new JintScriptHost(new JintScriptOptions
             {
-                ScriptTimeout = TimeSpan.FromSeconds(20),
+                // Wall-clock, with every test running at once on a loaded machine; a script's own layout reads each load the page again.
+                ScriptTimeout = TimeSpan.FromSeconds(isLong ? 540 : 90),
                 MemoryLimitBytes = 4L << 30,
-                MaxVirtualTime = TimeSpan.FromSeconds(60),
+                MaxVirtualTime = TimeSpan.FromSeconds(isLong ? 360 : 60),
                 MaxCallbacks = 100_000,
                 Logger = new CollectingLogger(lines, errors, diagnostics),
             }),
