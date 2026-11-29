@@ -1,0 +1,11 @@
+# A style cache keyed on the rules that matched cannot see what a declaration reads from the tree
+
+`MatchedPropertiesCache` lets an element take the computed style of an earlier one when the same rules matched it, with the same tag and attributes, the same inherited starting style and the same kind of parent. That is only sound when the style is a function of that key. A declaration whose **value** is worked out from where the element sits is not: two elements the same rules matched get different values from the same declarations.
+
+**Measured symptom.** `PeachBrackets.Tests.ValueFunctionPaintTests.SiblingIndexMakesEachSiblingADifferentSize` painted every sibling the colour of the first: `Expected (0, 0, 255), Actual (255, 255, 255)`. It failed in Debug and in Release alike. `sibling-index()` and `sibling-count()` are the ones that exist today (`CssVarResolver.UsesSiblingPosition` sets `CssBox.UsesSiblingPosition` while the declaration is applied), and the cache refuses to store a box that set it. `var()` is out through the custom-property checks, `env()` is the same for the whole document, `attr()` reads the tag's attributes, which are in the key.
+
+**Rules this puts on a change.**
+
+- A new function whose value depends on the element's place or surroundings must set `UsesSiblingPosition` (or its own flag, and the store condition in `DomParser.CascadeApplyStylesAlongPath` must read it), or the cache will hand its first result to every look-alike.
+- The parent enters the key only as "is a flex or grid container" (`NormalizeFlexOrGridItem` reads nothing else of it). A new apply step that reads more of the parent, or of an ancestor, has to put it in the key or exclude the tag: that is why `table`, `td`, `th` (presentational hints read the table and legacy `center`) and `position: fixed` (containment above) are left out.
+- **Verify with every project that references the engine, not the ones that look relevant.** The cache's own verification corpus (the whole engine suite, in verify mode: `PEACHBRACKETS_VERIFY_RULESET=1`) had no `sibling-index()`; the failing test was in `PeachBrackets.Tests`, a project this change had not been run against until a Release run of all of them. `src/tests` has the list of projects that reference `PeachBrackets.csproj`.
