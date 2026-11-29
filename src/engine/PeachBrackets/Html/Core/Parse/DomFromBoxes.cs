@@ -129,7 +129,7 @@ namespace PeachBrackets.Html.Parse
         }
 
         // The standard's "adjust foreign attributes": a few prefixed names of SVG and MathML elements are in a namespace of their own.
-        private static (string? Namespace, string? Prefix, string Local) AdjustForeignAttribute(string name)
+        internal static (string? Namespace, string? Prefix, string Local) AdjustForeignAttribute(string name)
         {
             if (name.StartsWith("xlink:", StringComparison.OrdinalIgnoreCase) && name.Length > 6)
             {

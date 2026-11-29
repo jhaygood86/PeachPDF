@@ -287,6 +287,11 @@ public abstract class Node
         _children.Add(child);
     }
 
+    internal void InsertQuietly(Node child, Node? before)
+    {
+        InsertNodes([child], before);
+    }
+
     internal void DetachQuietly(Node child)
     {
         _children!.Remove(child);

@@ -161,6 +161,109 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
             Assert.Equal("a&bc", Assert.IsAssignableFrom<PeachBrackets.Dom.Text>(Assert.Single(paragraph.ChildNodes)).Data);
         }
 
+        // The shape of a tree: every node with its kind, namespace, name, attributes (namespace, local name, value) and what is in it, shadow roots and template content too.
+        private static string Dump(Node node)
+        {
+            var text = new System.Text.StringBuilder();
+            Write(node, text, 0);
+            return text.ToString();
+
+            static void Write(Node node, System.Text.StringBuilder text, int depth)
+            {
+                text.Append(' ', depth * 2).Append(node.NodeType);
+                switch (node)
+                {
+                    case Element element:
+                        text.Append(' ').Append(element.NamespaceURI).Append(' ').Append(element.LocalName);
+                        foreach (var attribute in element.Attributes)
+                            text.Append(" [").Append(attribute.NamespaceURI).Append('|').Append(attribute.Prefix).Append('|').Append(attribute.LocalName).Append('=').Append(attribute.Value).Append(']');
+                        text.AppendLine();
+                        if (element.AttachedShadowRoot is { } shadow)
+                        {
+                            text.Append(' ', depth * 2 + 1).Append("shadow ").Append(shadow.Mode).Append(shadow.DelegatesFocus).Append(shadow.Clonable).Append(shadow.Serializable).Append(shadow.SlotAssignment).AppendLine();
+                            foreach (var child in shadow.ChildNodes) Write(child, text, depth + 2);
+                        }
+
+                        if (element.Content is { } content)
+                        {
+                            text.Append(' ', depth * 2 + 1).AppendLine("content");
+                            foreach (var child in content.ChildNodes) Write(child, text, depth + 2);
+                        }
+
+                        foreach (var child in element.ChildNodes) Write(child, text, depth + 1);
+                        break;
+                    case CharacterData data:
+                        text.Append(' ').Append(data.Data.ReplaceLineEndings("\\n")).AppendLine();
+                        break;
+                    case DocumentType type:
+                        text.Append(' ').Append(type.Name).Append('|').Append(type.PublicId).Append('|').Append(type.SystemId).AppendLine();
+                        break;
+                    default:
+                        text.AppendLine();
+                        foreach (var child in node.ChildNodes) Write(child, text, depth + 1);
+                        break;
+                }
+            }
+        }
+
+        // The box parser drops comments, so the trees are compared without them.
+        private static void RemoveComments(Node node)
+        {
+            foreach (var child in node.ChildNodes.ToArray())
+            {
+                if (child is Comment) node.RemoveChild(child);
+                else RemoveComments(child);
+            }
+
+            // Text that a comment separated is one run once the comment is gone.
+            foreach (var child in node.ChildNodes.ToArray())
+            {
+                if (child is PeachBrackets.Dom.Text { NodeType: NodeType.Text } text && text.PreviousSibling is PeachBrackets.Dom.Text { NodeType: NodeType.Text } previous)
+                {
+                    previous.AppendData(text.Data);
+                    node.RemoveChild(text);
+                }
+            }
+
+            if (node is Element element)
+            {
+                if (element.Content is { } content) RemoveComments(content);
+                if (element.AttachedShadowRoot is { } shadow) RemoveComments(shadow);
+            }
+        }
+
+        [Theory]
+        [MemberData(nameof(Corpus))]
+        public void TheDomParserBuildsWhatTheBoxParserDoes(string source)
+        {
+            var expected = HtmlParser.ParseToDom(source);
+            var actual = HtmlDomParser.ParseDocument(source);
+            RemoveComments(actual);
+
+            Assert.Equal(Dump(expected), Dump(actual));
+            Assert.Equal(expected.Mode, actual.Mode);
+        }
+
+        [Fact]
+        public void TheDomParserKeepsComments()
+        {
+            var document = HtmlDomParser.ParseDocument("<!-- before --><!DOCTYPE html><html><!-- in html --><body><p>a<!-- in p -->b</body></html><!-- after -->");
+
+            Assert.Equal(["before", "in html", "in p", "after"], Comments(document));
+
+            static List<string> Comments(Node node)
+            {
+                var found = new List<string>();
+                foreach (var child in node.ChildNodes)
+                {
+                    if (child is Comment comment) found.Add(comment.Data.Trim());
+                    else found.AddRange(Comments(child));
+                }
+
+                return found;
+            }
+        }
+
         // PEACH_DOM_CORPUS=<dir of .html files>: every file is read both ways, the way the showcase documents are checked before a parser change.
         [Fact]
         public void EveryFileOfTheCorpusDirectoryWritesBackAsTheBoxesDo()
@@ -175,13 +278,19 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
             foreach (var file in Directory.EnumerateFiles(directory, "*.html").OrderBy(f => f, StringComparer.Ordinal))
             {
                 var source = File.ReadAllText(file);
-                if (BoxesToHtml(source) != DomToHtml(source))
+                var expected = HtmlParser.ParseToDom(source);
+                var actual = HtmlDomParser.ParseDocument(source);
+                RemoveComments(actual);
+                if (BoxesToHtml(source) != DomToHtml(source) || Dump(expected) != Dump(actual) || expected.Mode != actual.Mode)
                 {
-                    failures.Add(Path.GetFileName(file));
+                    var left = Dump(expected).Split(Environment.NewLine);
+                    var right = Dump(actual).Split(Environment.NewLine);
+                    var at = Enumerable.Range(0, Math.Min(left.Length, right.Length)).FirstOrDefault(i => left[i] != right[i], Math.Min(left.Length, right.Length));
+                    failures.Add($"{Path.GetFileName(file)} line {at}: expected [{(at < left.Length ? left[at].Trim() : "(end)")}] actual [{(at < right.Length ? right[at].Trim() : "(end)")}]");
                 }
             }
 
-            Assert.True(failures.Count == 0, string.Join(", ", failures));
+            Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
         }
     }
 }

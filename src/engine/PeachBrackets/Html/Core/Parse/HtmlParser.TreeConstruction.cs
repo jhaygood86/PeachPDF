@@ -924,7 +924,7 @@ namespace PeachBrackets.Html.Parse
         /// not named <c>html</c>, or carries one of the legacy identifiers, and in limited-quirks mode for the transitional XHTML 1.0 and HTML 4.01
         /// ones; the caller skips comments and whitespace, and any other token with no DOCTYPE before it is quirks mode.
         /// </summary>
-        private static DocumentMode DeterminesMode(HtmlToken token)
+        internal static DocumentMode DeterminesMode(HtmlToken token)
         {
             if (token is not HtmlDocTypeToken doctype)
                 return DocumentMode.Quirks;
