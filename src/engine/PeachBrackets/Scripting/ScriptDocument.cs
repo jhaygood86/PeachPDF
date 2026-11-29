@@ -183,6 +183,13 @@ public sealed class ScriptDocument
         if (Probe is null)
             return null;
 
+        if (_probe is not null && _probeVersion >= 0 && _probeVersion != LayoutVersion && TryUpdateProbe())
+        {
+            _probeVersion = LayoutVersion;
+            ResetPendingStyleChanges();
+            return _probe;
+        }
+
         if (_probe is null || _probeVersion != LayoutVersion)
         {
             _probe?.Dispose();
@@ -203,10 +210,71 @@ public sealed class ScriptDocument
             }
 
             _probeVersion = LayoutVersion;
+            ResetPendingStyleChanges();
         }
 
         return _probe;
     }
+
+    // The changes since the probe was made that it can follow without being made again: a script writing the style attribute of an element that is in the document.
+    private readonly List<Element> _styleChanged = [];
+    private int _styleChanges;
+
+    private void ResetPendingStyleChanges()
+    {
+        _styleChanged.Clear();
+        _styleChanges = 0;
+    }
+
+    private void NoteForProbe(MutationRecord record)
+    {
+        if (record is { Kind: MutationKind.Attributes, Target: Element element } && string.Equals(record.AttributeName, "style", StringComparison.OrdinalIgnoreCase) && element.IsConnected)
+        {
+            _styleChanges++;
+            if (!_styleChanged.Contains(element))
+                _styleChanged.Add(element);
+        }
+    }
+
+    // Brings the probe up to date by applying the style changes to its boxes, when they are all there is to apply (what moved the layout version is exactly them).
+    private bool TryUpdateProbe()
+    {
+        if (_styleChanges == 0 || LayoutVersion - _probeVersion != _styleChanges || _probe is null)
+            return false;
+
+        var changes = new List<(int Ordinal, string? Style)>(_styleChanged.Count);
+        foreach (var element in _styleChanged)
+        {
+            var ordinal = element.IsConnected ? OrdinalOf(Wrap(element)) : -1;
+            if (ordinal < 0)
+                return false;
+
+            changes.Add((ordinal, element.GetAttribute("style")));
+        }
+
+        try
+        {
+            var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (_container.MeasuringCanvasFactory is not { } canvasFactory)
+                return false;
+
+            var applied = _probe.TryApplyStyleAttributeChangesAsync(changes, canvasFactory).AsTask().GetAwaiter().GetResult();
+            EngineWorkBytes += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+            ProbeTime += System.Diagnostics.Stopwatch.GetElapsedTime(started);
+            if (applied)
+                ProbeUpdates++;
+
+            return applied;
+        }
+        catch (HtmlRenderException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>How many times the laid-out copy of the document was brought up to date by applying a script's style changes to it, instead of being made again.</summary>
+    public int ProbeUpdates { get; private set; }
 
     /// <summary>
     /// What the engine itself allocated, on the scripts' thread, answering their layout reads: loading and laying out the document again. It is the document's
@@ -485,6 +553,7 @@ public sealed class ScriptDocument
     // The DOM says what changed in its own terms; the host is told in the handle's.
     private void OnDomMutated(MutationRecord record)
     {
+        NoteForProbe(record);
         if (Mutated is not { } handler || SuppressMutations != 0)
             return;
 

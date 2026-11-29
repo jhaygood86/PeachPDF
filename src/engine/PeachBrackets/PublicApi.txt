@@ -1212,6 +1212,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   property IReadOnlyList<ScriptApi> Apis { get; }
   property IReadOnlyList<ScriptNode> Scripts { get; }
   property Int32 ProbeBuilds { get; }
+  property Int32 ProbeUpdates { get; }
   property Int32 Version { get; }
   property Int64 EngineWorkBytes { get; }
   property Object HostState { get; set; }

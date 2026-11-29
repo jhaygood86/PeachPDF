@@ -248,6 +248,59 @@ public class JintScriptHostTests
         Assert.Equal("absolute|fixed", document.GetAttribute(document.GetElement("out")!, "data-r"));
     }
 
+    private const string StyleWriteSheet = "<style>#a { width: 120px; height: 30px; margin-left: 5px } #b { width: 50%; height: 10px } p { color: red }</style>";
+    private const string StyleWriteBody = "<div id=a>box</div><div id=b></div><p id=c>a paragraph of text that wraps around inside the box</p><div id=wrap style='width:200px'><span id=s>inline text</span><div id=in>x</div></div><div id=out></div>";
+    private const string RectsScript = @"var r = function (id) { var b = document.getElementById(id).getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };
+            var all = ['a', 'b', 'c', 'wrap', 's', 'in'].map(r).join(' | ');";
+
+    [Fact]
+    public async Task StyleWrites_AreAppliedToTheLaidOutCopy_AndReadBackAsAFreshLoadWould()
+    {
+        // The reads come between the writes, so each one is answered after a change of the style attribute.
+        var (reporter, _, document) = await RunAsync(StyleWriteSheet + StyleWriteBody + @"<script>" + RectsScript + @"
+            var first = all;
+            document.getElementById('a').style.width = '200px';
+            document.getElementById('b').style.height = '40px';
+            var second = r('a') + ' ' + r('b') + ' ' + r('c');
+            document.getElementById('a').style.marginLeft = '30px';
+            document.getElementById('a').style.removeProperty('width');
+            document.getElementById('wrap').style.width = '100px';
+            document.getElementById('in').style.paddingTop = '9px';
+            document.getElementById('c').style.color = 'blue';
+            document.getElementById('out').setAttribute('data-r', first + ' || ' + second + ' || ' + ['a', 'b', 'c', 'wrap', 's', 'in'].map(r).join(' | '));
+        </script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+
+        // The same document with the final styles in its markup, read once: what each read must have answered at the end.
+        var (fresh, _, freshDocument) = await RunAsync(StyleWriteSheet
+            + "<div id=a style='margin-left:30px'>box</div><div id=b style='height:40px'></div><p id=c style='color:blue'>a paragraph of text that wraps around inside the box</p><div id=wrap style='width:100px'><span id=s>inline text</span><div id=in style='padding-top:9px'>x</div></div><div id=out></div><script>"
+            + RectsScript + @"document.getElementById('out').setAttribute('data-r', all);</script>");
+        Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+        var written = document.GetAttribute(document.GetElement("out")!, "data-r")!;
+        var expected = freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r")!;
+        Assert.EndsWith(expected, written);
+        var pending = string.Join(" ", reporter.Logger.Entries.Where(e => e.Id == ScriptLogEvents.PendingWork).Select(e => e.Text));
+        Assert.Contains("loaded the document again 1 times and brought it up to date", pending);
+        Assert.DoesNotContain("brought it up to date 0 times", pending);
+    }
+
+    [Fact]
+    public async Task StyleWrites_ThatChangeWhatBoxesThereAre_LoadTheCopyAgain()
+    {
+        // display, position and float build boxes: the copy is made again, and the answers are the ones a fresh load gives.
+        var (reporter, _, document) = await RunAsync(StyleWriteSheet + StyleWriteBody + @"<script>
+            var before = document.getElementById('s').getBoundingClientRect().width;
+            document.getElementById('s').style.display = 'block';
+            document.getElementById('a').style.position = 'absolute';
+            var s = document.getElementById('s').getBoundingClientRect(), a = document.getElementById('a').getBoundingClientRect();
+            document.getElementById('out').setAttribute('data-r', [Math.round(before) > 0, Math.round(s.width), Math.round(a.top)].join('|'));
+        </script>");
+
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+        Assert.StartsWith("true|200|", document.GetAttribute(document.GetElement("out")!, "data-r"));
+    }
+
     [Fact]
     public async Task InnerHtml_OfATablePart_ParsesItsCellsAndRows()
     {

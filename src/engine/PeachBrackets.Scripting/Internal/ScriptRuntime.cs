@@ -244,8 +244,8 @@ internal sealed partial class ScriptRuntime
         await PlayTimersAsync();
         if (phase.ElapsedMilliseconds >= 500)
             WriteLog(LogLevel.Information, ScriptLogEvents.PendingWork, $"Timers took {phase.ElapsedMilliseconds} ms");
-        if (Document.ProbeBuilds > 0)
-            WriteLog(LogLevel.Information, ScriptLogEvents.PendingWork, $"Layout reads loaded the document again {Document.ProbeBuilds} times, {Document.ProbeTime.TotalMilliseconds:F0} ms in all");
+        if (Document.ProbeBuilds > 0 || Document.ProbeUpdates > 0)
+            WriteLog(LogLevel.Information, ScriptLogEvents.PendingWork, $"Layout reads loaded the document again {Document.ProbeBuilds} times and brought it up to date {Document.ProbeUpdates} times, {Document.ProbeTime.TotalMilliseconds:F0} ms in all");
         ReportPendingWork();
     }
 

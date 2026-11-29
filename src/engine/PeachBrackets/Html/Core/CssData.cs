@@ -30,7 +30,7 @@ namespace PeachBrackets.Html
     /// <remarks>
     /// To learn more about CSS blocks visit CSS spec: http://www.w3.org/TR/CSS21/syndata.html#block
     /// </remarks>
-    internal sealed class CssData
+    internal sealed partial class CssData
     {
         public List<Stylesheet> Stylesheets { get; } = [];
 
@@ -224,6 +224,18 @@ namespace PeachBrackets.Html
 
         private bool _hasSelectionRules;
         private bool _indexSawSelectionRule;
+        private bool _indexReadsStyleAttributeOrHas;
+        private bool _readsStyleAttributeOrHas;
+
+        // An attribute selector on style: [style], [ style*=...], [*|style]. The type selector `style` is not one.
+        [System.Text.RegularExpressions.GeneratedRegex(@"\[\s*(?:[\w-]*\|)?style", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+        private static partial System.Text.RegularExpressions.Regex StyleAttributeSelector();
+
+        /// <summary>
+        /// Whether some rule could match differently when an element's <c>style</c> attribute changes: its selector mentions <c>style</c> (an attribute selector) or
+        /// <c>:has()</c>. When none does, a change to the attribute changes the style of that element and what inherits from it, and nothing else.
+        /// </summary>
+        internal bool ReadsStyleAttributeOrHas => _readsStyleAttributeOrHas;
         private bool _hasStatefulSpecialPseudo;
         private bool _indexSawStatefulSpecialPseudo;
 
@@ -295,6 +307,7 @@ namespace PeachBrackets.Html
             _indexSlottedRules = [];
             _indexPartRules = [];
             _indexSawSelectionRule = false;
+            _indexReadsStyleAttributeOrHas = false;
             _indexSawStatefulSpecialPseudo = false;
             _indexSawStartingStyle = false;
             _indexInStartingStyle = false;
@@ -308,6 +321,7 @@ namespace PeachBrackets.Html
             HasCascadeLayers = _layerRanks.Count > 0;
             HasFirstLineRules = hasFirstLineRules;
             _hasSelectionRules = _indexSawSelectionRule;
+            _readsStyleAttributeOrHas = _indexReadsStyleAttributeOrHas;
             _hasStatefulSpecialPseudo = _indexSawStatefulSpecialPseudo;
             _hasStartingStyleRules = _indexSawStartingStyle;
             _tagIndex = tagIndex;
@@ -447,6 +461,10 @@ namespace PeachBrackets.Html
 
                         if (!_indexSawSelectionRule && CouldEndInHighlightPseudo(styleRule.Selector))
                             _indexSawSelectionRule = true;
+
+                        if (!_indexReadsStyleAttributeOrHas && styleRule.Selector.Text is { } selectorText
+                            && (StyleAttributeSelector().IsMatch(selectorText) || selectorText.Contains(":has", StringComparison.OrdinalIgnoreCase)))
+                            _indexReadsStyleAttributeOrHas = true;
 
                         if (!_indexSawStatefulSpecialPseudo && indexedRule.Sharing.UsesInteractionState && TargetsPseudoElementOtherThanGeneratedContent(styleRule.Selector.Text))
                             _indexSawStatefulSpecialPseudo = true;
