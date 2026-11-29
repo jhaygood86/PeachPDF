@@ -417,8 +417,18 @@ public sealed class ScriptNode
     {
         if (Kind == ScriptNodeKind.ShadowRoot)
             throw new NotSupportedException("A shadow root cannot be cloned.");
-        if (Kind == ScriptNodeKind.Document)
-            throw new NotSupportedException("A document cannot be cloned here.");
+        // A copy of a document is a holder of copies of what it holds (what the host has always given a script for it).
+        if (DomNode is Document document)
+        {
+            var holder = document.CreateDocumentFragment();
+            if (deep)
+            {
+                foreach (var child in document.ChildNodes)
+                    holder.AppendChildQuietly(child.CloneNode(deep: true));
+            }
+
+            return OwnerDocument.Wrap(holder);
+        }
 
         var copy = DomNode.CloneNode(deep);
         return OwnerDocument.Wrap(copy);

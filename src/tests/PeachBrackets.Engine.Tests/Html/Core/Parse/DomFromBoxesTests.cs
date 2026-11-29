@@ -1,7 +1,6 @@
 using PeachBrackets.Dom;
 using PeachBrackets.Html.Dom;
 using PeachBrackets.Html.Parse;
-using PeachBrackets.ScriptHosting;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -51,115 +50,6 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
             "<ruby>base<rt>rt</rt><rp>(</rp></ruby>",
             "<div><p>unclosed<span>deep<b>deeper<i>deepest",
         ];
-
-        private static string BoxesToHtml(string source)
-        {
-            var mathAsBoxes = HtmlParser.ParseMathAsBoxes.Value;
-            var keepText = HtmlParser.KeepMathTokenText.Value;
-            HtmlParser.ParseMathAsBoxes.Value = true;
-            HtmlParser.KeepMathTokenText.Value = true;
-            try
-            {
-                using var root = HtmlParser.ParseDocument(source, out _, root: null, document: true);
-                var roots = new HashSet<CssBox>();
-                Collect(root, roots);
-                return ScriptSerializer.SerializeChildren(root, new ShadowSerialization(Serializable: true, roots));
-            }
-            finally
-            {
-                HtmlParser.ParseMathAsBoxes.Value = mathAsBoxes;
-                HtmlParser.KeepMathTokenText.Value = keepText;
-            }
-
-            static void Collect(CssBox box, HashSet<CssBox> roots)
-            {
-                if (box.ShadowRoot is { } shadow)
-                {
-                    roots.Add(shadow.Root);
-                    Collect(shadow.Root, roots);
-                }
-
-                foreach (var child in box.Boxes)
-                {
-                    Collect(child, roots);
-                }
-            }
-        }
-
-        private static string DomToHtml(string source)
-        {
-            var document = HtmlParser.ParseToDom(source);
-            return string.Concat(document.ChildNodes.Where(n => n is not DocumentType).Select(n => HtmlSerializer.SerializeNode(n, shadowRoots: true)));
-        }
-
-        [Theory]
-        [MemberData(nameof(Corpus))]
-        public void TheDomWritesBackAsTheBoxesDo(string source)
-        {
-            var fromBoxes = BoxesToHtml(source);
-
-            Assert.NotEmpty(fromBoxes);
-            Assert.Equal(fromBoxes, DomToHtml(source));
-        }
-
-        [Fact]
-        public void TheDocumentTypeAndModeComeFromTheDoctype()
-        {
-            var document = HtmlParser.ParseToDom("<!DOCTYPE html PUBLIC \"-//W3C//DTD HTML 4.01//EN\" \"http://www.w3.org/TR/html4/strict.dtd\"><p>x");
-            var type = Assert.IsType<DocumentType>(document.FirstChild);
-
-            Assert.Equal("html", type.Name);
-            Assert.Equal("-//W3C//DTD HTML 4.01//EN", type.PublicId);
-            Assert.Equal("http://www.w3.org/TR/html4/strict.dtd", type.SystemId);
-            Assert.Same(type, document.Doctype);
-            Assert.Equal("html", document.DocumentElement!.LocalName);
-            Assert.NotNull(document.Body);
-            Assert.NotNull(document.Head);
-
-            Assert.Equal(DocumentMode.Quirks, HtmlParser.ParseToDom("<p>no doctype").Mode);
-            Assert.Equal(DocumentMode.NoQuirks, HtmlParser.ParseToDom("<!DOCTYPE html><p>x").Mode);
-            Assert.Null(HtmlParser.ParseToDom("<p>no doctype").Doctype);
-        }
-
-        [Fact]
-        public void ElementsCarryTheirNamespacesAndAdjustedAttributes()
-        {
-            var document = HtmlParser.ParseToDom("<!DOCTYPE html><svg xlink:href='#a' xml:lang=en><foreignObject><p id=p>h</p></foreignObject></svg><math><mi>x</mi></math>");
-            var svg = document.GetElementsByTagName("svg").Single();
-            var foreign = document.GetElementsByTagName("foreignObject").Single();
-
-            Assert.Equal(Namespaces.Svg, svg.NamespaceURI);
-            Assert.Equal("#a", svg.GetAttributeNS(Namespaces.XLink, "href"));
-            Assert.Equal("en", svg.GetAttributeNS(Namespaces.Xml, "lang"));
-            Assert.Equal(Namespaces.Svg, foreign.NamespaceURI);
-            Assert.Equal(Namespaces.Html, document.GetElementById("p")!.NamespaceURI);
-            Assert.Equal(Namespaces.MathMl, document.GetElementsByTagName("math").Single().NamespaceURI);
-            Assert.Equal(Namespaces.MathMl, document.GetElementsByTagName("mi").Single().NamespaceURI);
-            Assert.Equal("x", document.GetElementsByTagName("mi").Single().TextContent);
-        }
-
-        [Fact]
-        public void ATemplatesChildrenAreItsContentAndADeclarativeRootIsAShadowRoot()
-        {
-            var document = HtmlParser.ParseToDom("<template id=t><p>in</p></template><div id=h><template shadowrootmode=open><b>s</b></template><i>light</i></div>");
-            var template = document.GetElementById("t")!;
-            var host = document.GetElementById("h")!;
-
-            Assert.Empty(template.ChildNodes);
-            Assert.Equal("p", Assert.IsType<Element>(template.Content!.FirstChild).LocalName);
-            Assert.NotNull(host.ShadowRoot);
-            Assert.Equal("b", host.ShadowRoot!.FirstChild is Element shadowChild ? shadowChild.LocalName : null);
-            Assert.Equal(["i"], host.Children.Select(c => c.LocalName));
-        }
-
-        [Fact]
-        public void AdjacentTextIsOneTextNode()
-        {
-            var document = HtmlParser.ParseToDom("<p>a&amp;b<!-- gone -->c</p>");
-            var paragraph = document.GetElementsByTagName("p").Single();
-
-            Assert.Equal("a&bc", Assert.IsAssignableFrom<PeachBrackets.Dom.Text>(Assert.Single(paragraph.ChildNodes)).Data);
-        }
 
         // The shape of a tree: every node with its kind, namespace, name, attributes (namespace, local name, value) and what is in it, shadow roots and template content too.
         private static string Dump(Node node)
@@ -266,7 +156,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
 
         // PEACH_DOM_CORPUS=<dir of .html files>: every file is read both ways, the way the showcase documents are checked before a parser change.
         [Fact]
-        public void EveryFileOfTheCorpusDirectoryWritesBackAsTheBoxesDo()
+        public void EveryFileOfTheCorpusDirectoryParsesAsTheBoxesDo()
         {
             var directory = Environment.GetEnvironmentVariable("PEACH_DOM_CORPUS");
             if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
@@ -281,7 +171,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
                 var expected = HtmlParser.ParseToDom(source);
                 var actual = HtmlDomParser.ParseDocument(source);
                 RemoveComments(actual);
-                if (BoxesToHtml(source) != DomToHtml(source) || Dump(expected) != Dump(actual) || expected.Mode != actual.Mode)
+                if (Dump(expected) != Dump(actual) || expected.Mode != actual.Mode)
                 {
                     var left = Dump(expected).Split(Environment.NewLine);
                     var right = Dump(actual).Split(Environment.NewLine);

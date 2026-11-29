@@ -131,6 +131,10 @@ namespace PeachBrackets.Html.Parse
                             }
 
                             break;
+                        default:
+                            // A comment between two runs of text keeps them two boxes, as the parser that dropped it did.
+                            previousText = null;
+                            break;
                     }
                 }
             }
