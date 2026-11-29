@@ -45,7 +45,7 @@ public class IndexedRuleSetEquivalenceTests
             ICssDomNode node = box;
             foreach (bool? ua in new bool?[] { null, true, false })
             {
-                var old = Orders(data.GatherMatchedRules(media, node, ua, firstLineOnly: false));
+                var old = Orders(data.GatherMatchedRulesLegacy(media, node, ua, firstLineOnly: false));
                 var indexed = Orders(data.GatherMatchedRulesIndexed(media, node, ua, firstLineOnly: false));
                 Assert.True(old.SetEquals(indexed), $"{label}: <{node.TagName} id={node.GetAttribute("id")} class={node.GetAttribute("class")}> ua={ua}: old [{string.Join(",", old.Order())}] vs indexed [{string.Join(",", indexed.Order())}]");
 

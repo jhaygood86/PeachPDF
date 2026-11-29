@@ -3,6 +3,7 @@ using PeachBrackets.Html.Dom;
 using PeachBrackets.Html.Utils;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace PeachBrackets.Html
 {
@@ -382,6 +383,63 @@ namespace PeachBrackets.Html
 
                 return mask;
             }
+        }
+
+        /// <summary>Whether the cascade finds rules through the indexed rule set (true) or the string-keyed index it replaced (false, kept as the oracle).</summary>
+        internal static bool UseIndexedRuleSet { get; set; } = true;
+
+        /// <summary>
+        /// Runs both gathers for every box and throws when they find different rules. A hook for the test suite and for checking a corpus
+        /// (set the environment variable <c>PEACHBRACKETS_VERIFY_RULESET</c> to <c>1</c>); too slow, and double-matching, for anything else.
+        /// </summary>
+        internal static bool VerifyIndexedRuleSet { get; set; } = Environment.GetEnvironmentVariable("PEACHBRACKETS_VERIFY_RULESET") == "1";
+
+        // The ancestor filter of the box the cascade is gathering rules for, which the gather reads without every caller between having to carry it.
+        [ThreadStatic] private static ulong _ancestorMask;
+        [ThreadStatic] private static bool _ancestorMaskSet;
+
+        /// <summary>
+        /// Makes <paramref name="mask"/> (the <see cref="AncestorBloomFilter.MaskForMatching"/> of the path above the box being styled) available to
+        /// the rule gather, until the returned scope is disposed.
+        /// </summary>
+        internal static AncestorMaskScope BeginAncestorMask(ulong mask) => new(mask);
+
+        /// <summary>Makes an ancestor mask visible to the rule gather until disposed, then puts back the one that was.</summary>
+        internal readonly ref struct AncestorMaskScope
+        {
+            private readonly ulong _savedMask;
+            private readonly bool _savedSet;
+
+            internal AncestorMaskScope(ulong mask)
+            {
+                _savedMask = _ancestorMask;
+                _savedSet = _ancestorMaskSet;
+                _ancestorMask = mask;
+                _ancestorMaskSet = true;
+            }
+
+            public void Dispose()
+            {
+                _ancestorMask = _savedMask;
+                _ancestorMaskSet = _savedSet;
+            }
+        }
+
+        private List<IndexedRule> GatherMatchedRules(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes = null, string pseudoName = PseudoElementNames.FirstLine, int statefulMode = 0)
+        {
+            if (!UseIndexedRuleSet)
+                return GatherMatchedRulesLegacy(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode);
+
+            var mask = _ancestorMaskSet ? _ancestorMask : ulong.MaxValue;
+            var indexed = GatherMatchedRulesIndexed(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode, mask);
+            if (!VerifyIndexedRuleSet) return indexed;
+
+            var legacy = GatherMatchedRulesLegacy(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode);
+            var expected = new HashSet<int>(legacy.Select(r => r.DocumentOrder));
+            var actual = new HashSet<int>(indexed.Select(r => r.DocumentOrder));
+            if (!expected.SetEquals(actual))
+                throw new InvalidOperationException($"The indexed rule set and the string-keyed index disagree on <{node.TagName} id='{node.GetAttribute("id")}' class='{node.GetAttribute("class")}'>: legacy [{string.Join(",", expected.Order())}] vs indexed [{string.Join(",", actual.Order())}] (ancestor mask {mask:x16}).");
+            return indexed;
         }
 
         [ThreadStatic] private static List<uint>? _attributeHashScratch;

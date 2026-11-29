@@ -995,7 +995,7 @@ namespace PeachBrackets.Html
             return true;
         }
 
-        internal List<IndexedRule> GatherMatchedRules(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes = null, string pseudoName = PseudoElementNames.FirstLine, int statefulMode = 0)
+        internal List<IndexedRule> GatherMatchedRulesLegacy(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes = null, string pseudoName = PseudoElementNames.FirstLine, int statefulMode = 0)
         {
             // A box in a shadow tree is matched by that tree's rules, which is what :host means in them (a rule of this tree can name the host as an ancestor).
             if (node is CssBox { TreeScope: { } treeScope })

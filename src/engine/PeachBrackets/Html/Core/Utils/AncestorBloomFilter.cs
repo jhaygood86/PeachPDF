@@ -35,6 +35,15 @@ namespace PeachBrackets.Html.Utils
         /// <summary>The bits currently set.</summary>
         internal ulong Mask { get; private set; }
 
+        /// <summary>
+        /// Whether this is the default value, which holds nothing and says nothing: for a caller that starts below the root and has not seeded the
+        /// path above it. <see cref="MaskForMatching"/> of it is all ones, so no rule is ruled out.
+        /// </summary>
+        internal readonly bool IsUnknown => _counters.IsEmpty;
+
+        /// <summary>The mask a matcher should test rules against: <see cref="Mask"/>, or all ones when the path is not known.</summary>
+        internal readonly ulong MaskForMatching => _counters.IsEmpty ? ulong.MaxValue : Mask;
+
         /// <summary>The two bits an identifier hash sets.</summary>
         internal static ulong BitsOf(uint hash)
         {
@@ -45,7 +54,7 @@ namespace PeachBrackets.Html.Utils
         /// <summary>Counts an identifier of an element that was entered.</summary>
         internal void Add(uint hash)
         {
-            if (hash == 0) return;
+            if (hash == 0 || _counters.IsEmpty) return;
             Increment((int)(hash & 63));
             Increment((int)((hash * 0x9E3779B1u) >> 26));
         }
@@ -53,7 +62,7 @@ namespace PeachBrackets.Html.Utils
         /// <summary>Uncounts an identifier of an element that was left.</summary>
         internal void Remove(uint hash)
         {
-            if (hash == 0) return;
+            if (hash == 0 || _counters.IsEmpty) return;
             Decrement((int)(hash & 63));
             Decrement((int)((hash * 0x9E3779B1u) >> 26));
         }
@@ -62,7 +71,23 @@ namespace PeachBrackets.Html.Utils
         /// Whether every bit of <paramref name="required"/> is set, so the path <b>may</b> hold all the identifiers the mask was built from.
         /// False proves it does not.
         /// </summary>
-        internal readonly bool MayContain(ulong required) => (Mask & required) == required;
+        internal readonly bool MayContain(ulong required) => (MaskForMatching & required) == required;
+
+        /// <summary>Counts the tag, id and class identifiers of an element that was entered.</summary>
+        internal void Enter(uint tagHash, uint idHash, uint[] classHashes)
+        {
+            Add(IdentHash.Salted(tagHash, IdentHash.TagSalt));
+            Add(IdentHash.Salted(idHash, IdentHash.IdSalt));
+            foreach (var hash in classHashes) Add(IdentHash.Salted(hash, IdentHash.ClassSalt));
+        }
+
+        /// <summary>Uncounts what <see cref="Enter"/> counted.</summary>
+        internal void Leave(uint tagHash, uint idHash, uint[] classHashes)
+        {
+            Remove(IdentHash.Salted(tagHash, IdentHash.TagSalt));
+            Remove(IdentHash.Salted(idHash, IdentHash.IdSalt));
+            foreach (var hash in classHashes) Remove(IdentHash.Salted(hash, IdentHash.ClassSalt));
+        }
 
         private void Increment(int slot)
         {
