@@ -52,7 +52,8 @@ namespace PeachBrackets.Html.Parse
         /// <param name="scripting">whether scripting is enabled for the document: <c>&lt;noscript&gt;</c> content is then raw text and the text of a
         /// <c>&lt;script&gt;</c> element is kept as the element's child instead of being dropped</param>
         /// <param name="allowDeclarativeShadowRoots">whether a <c>&lt;template shadowrootmode&gt;</c> makes a shadow root of its parent (a document's parse does; the parse of <c>innerHTML</c> does not)</param>
-        public static CssBox ParseDocument(string source, out DocumentMode mode, CssBox? root = null, bool document = false, bool scripting = false, bool allowDeclarativeShadowRoots = true)
+        /// <param name="onDocumentType">told the name, public identifier and system identifier of the DOCTYPE of a whole document, when it has one</param>
+        public static CssBox ParseDocument(string source, out DocumentMode mode, CssBox? root = null, bool document = false, bool scripting = false, bool allowDeclarativeShadowRoots = true, Action<string, string, string>? onDocumentType = null)
         {
             root ??= CssBox.CreateBlock();
 
@@ -131,6 +132,8 @@ namespace PeachBrackets.Html.Parse
                             break;
                         }
                     case HtmlTokenKind.DocType:
+                        if (document && token is HtmlDocTypeToken doctypeToken)
+                            onDocumentType?.Invoke(doctypeToken.Name ?? string.Empty, doctypeToken.PublicIdentifier ?? string.Empty, doctypeToken.SystemIdentifier ?? string.Empty);
                         break;
                     case HtmlTokenKind.ScriptData:
                         // The text of a <script> element is what a script host runs; without one it is dropped, as it always was.
@@ -152,6 +155,32 @@ namespace PeachBrackets.Html.Parse
             return root;
         }
 
+
+        /// <summary>
+        /// Parses a whole document to its DOM. The parse is the one that builds boxes, read back as nodes (<see cref="DomFromBoxes"/>); an inline
+        /// <c>&lt;math&gt;</c> is parsed to elements and text of its own, as a script reads it, rather than to the compact form layout alone uses.
+        /// </summary>
+        /// <param name="source">the HTML source</param>
+        /// <param name="scripting">whether scripting is enabled for the document (see <see cref="ParseDocument(string, out DocumentMode, CssBox?, bool, bool, bool, Action{string, string, string}?)"/>)</param>
+        /// <returns>the document</returns>
+        public static PeachBrackets.Dom.Document ParseToDom(string source, bool scripting = false)
+        {
+            var mathAsBoxes = ParseMathAsBoxes.Value;
+            var keepText = KeepMathTokenText.Value;
+            ParseMathAsBoxes.Value = true;
+            KeepMathTokenText.Value = true;
+            try
+            {
+                (string, string, string)? doctype = null;
+                using var root = ParseDocument(source, out var mode, root: null, document: true, scripting, allowDeclarativeShadowRoots: true, (name, publicId, systemId) => doctype = (name, publicId, systemId));
+                return DomFromBoxes.Build(root, mode, doctype);
+            }
+            finally
+            {
+                ParseMathAsBoxes.Value = mathAsBoxes;
+                KeepMathTokenText.Value = keepText;
+            }
+        }
 
         #region Private methods
 

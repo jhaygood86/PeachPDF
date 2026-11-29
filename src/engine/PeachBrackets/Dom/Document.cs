@@ -387,6 +387,9 @@ public sealed class Document : Node
         return (prefix, local);
     }
 
+    // The element a parser makes for a tag: no name validation, as the standard's "create an element for a token" has none.
+    internal Element CreateParsedElement(string? namespaceUri, string localName) => NewElement(namespaceUri, null, localName);
+
     private Element NewElement(string? namespaceUri, string? prefix, string localName)
     {
         var element = new Element(this, namespaceUri, prefix, localName);
