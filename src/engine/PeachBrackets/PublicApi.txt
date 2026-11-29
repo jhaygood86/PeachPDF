@@ -494,6 +494,202 @@ PeachBrackets.DocumentPaintLayer : enum Int32
 PeachBrackets.DocumentSyntax : enum Int32
   Html = 0
   Xml = 1
+PeachBrackets.Dom.Attr : sealed class
+  property Element OwnerElement { get; }
+  property String LocalName { get; }
+  property String Name { get; }
+  property String NamespaceURI { get; }
+  property String Prefix { get; }
+  property String Value { get; set; }
+PeachBrackets.Dom.CDataSection : sealed class
+  property NodeType NodeType { get; }
+  property String NodeName { get; }
+PeachBrackets.Dom.CharacterData : abstract class
+  method String SubstringData(Int32 offset, Int32 count)
+  method Void AppendData(String data)
+  method Void ReplaceData(Int32 offset, Int32 count, String data)
+  property Int32 Length { get; }
+  property String Data { get; set; }
+  property String TextContent { get; set; }
+PeachBrackets.Dom.Comment : sealed class
+  ctor(String data)
+  property NodeType NodeType { get; }
+  property String NodeName { get; }
+PeachBrackets.Dom.Document : sealed class
+  ctor(Boolean isHtml = True)
+  method CDataSection CreateCDataSection(String data)
+  method Comment CreateComment(String data)
+  method DocumentFragment CreateDocumentFragment()
+  method DocumentType CreateDocumentType(String name, String publicId = , String systemId = )
+  method Element CreateElement(String localName)
+  method Element CreateElementNS(String namespaceUri, String qualifiedName)
+  method Element GetElementById(String elementId)
+  method IReadOnlyList<Element> GetElementsByTagName(String qualifiedName)
+  method Node AdoptNode(Node node)
+  method Node ImportNode(Node node, Boolean deep = False)
+  method ProcessingInstruction CreateProcessingInstruction(String target, String data)
+  method Text CreateTextNode(String data)
+  property Boolean IsHtml { get; }
+  property DocumentMode Mode { get; set; }
+  property DocumentType Doctype { get; }
+  property Element Body { get; }
+  property Element DocumentElement { get; }
+  property Element Head { get; }
+  property Int32 Version { get; }
+  property NodeType NodeType { get; }
+  property String CompatMode { get; }
+  property String ContentType { get; set; }
+  property String NodeName { get; }
+  property String TextContent { get; set; }
+PeachBrackets.Dom.DocumentFragment : class
+  ctor()
+  method Element GetElementById(String elementId)
+  property NodeType NodeType { get; }
+  property String NodeName { get; }
+PeachBrackets.Dom.DocumentType : sealed class
+  property NodeType NodeType { get; }
+  property String Name { get; }
+  property String NodeName { get; }
+  property String PublicId { get; }
+  property String SystemId { get; }
+  property String TextContent { get; set; }
+PeachBrackets.Dom.DomException : sealed class
+  ctor(String name, String message)
+  field const String HierarchyRequestError
+  field const String InvalidCharacterError
+  field const String InvalidStateError
+  field const String NamespaceError
+  field const String NotFoundError
+  field const String NotSupportedError
+  property String Name { get; }
+PeachBrackets.Dom.Element : class
+  method Attr GetAttributeNode(String name)
+  method Boolean HasAttribute(String name)
+  method Boolean ToggleAttribute(String name, Boolean? force = null)
+  method IReadOnlyList<Element> GetElementsByClassName(String classNames)
+  method IReadOnlyList<Element> GetElementsByTagName(String qualifiedName)
+  method IReadOnlyList<String> GetAttributeNames()
+  method ShadowRoot AttachShadow(ShadowRootInit init)
+  method String GetAttribute(String name)
+  method String GetAttributeNS(String namespaceUri, String localName)
+  method Void RemoveAttribute(String name)
+  method Void RemoveAttributeNS(String namespaceUri, String localName)
+  method Void SetAttribute(String name, String value)
+  method Void SetAttributeNS(String namespaceUri, String qualifiedName, String value)
+  property Boolean HasAttributes { get; }
+  property Boolean IsHtmlElement { get; }
+  property DocumentFragment Content { get; }
+  property Element FirstElementChild { get; }
+  property Element LastElementChild { get; }
+  property Element NextElementSibling { get; }
+  property Element PreviousElementSibling { get; }
+  property IReadOnlyList<Attr> Attributes { get; }
+  property IReadOnlyList<Element> Children { get; }
+  property Int32 ChildElementCount { get; }
+  property NodeType NodeType { get; }
+  property ShadowRoot ShadowRoot { get; }
+  property String ClassName { get; set; }
+  property String Id { get; set; }
+  property String LocalName { get; }
+  property String NamespaceURI { get; }
+  property String NodeName { get; }
+  property String Prefix { get; }
+  property String QualifiedName { get; }
+  property String TagName { get; }
+PeachBrackets.Dom.MutationKind : enum Int32
+  Attributes = 0
+  CharacterData = 1
+  ChildList = 2
+PeachBrackets.Dom.MutationRecord : sealed class
+  ctor(MutationKind Kind, Node Target, IReadOnlyList<Node> AddedNodes, IReadOnlyList<Node> RemovedNodes, Node PreviousSibling = null, Node NextSibling = null, String AttributeName = null, String AttributeNamespace = null, String OldValue = null)
+  method MutationRecord <Clone>$()
+  method Void Deconstruct(out MutationKind Kind, out Node Target, out IReadOnlyList<Node> AddedNodes, out IReadOnlyList<Node> RemovedNodes, out Node PreviousSibling, out Node NextSibling, out String AttributeName, out String AttributeNamespace, out String OldValue)
+  method virtual Boolean Equals(MutationRecord other)
+  method virtual Boolean Equals(Object obj)
+  method virtual Int32 GetHashCode()
+  method virtual String ToString()
+  property IReadOnlyList<Node> AddedNodes { get; init; }
+  property IReadOnlyList<Node> RemovedNodes { get; init; }
+  property MutationKind Kind { get; init; }
+  property Node NextSibling { get; init; }
+  property Node PreviousSibling { get; init; }
+  property Node Target { get; init; }
+  property String AttributeName { get; init; }
+  property String AttributeNamespace { get; init; }
+  property String OldValue { get; init; }
+PeachBrackets.Dom.Namespaces : static class
+  field const String Html
+  field const String MathMl
+  field const String Svg
+  field const String XLink
+  field const String Xml
+  field const String Xmlns
+PeachBrackets.Dom.Node : abstract class
+  method Boolean Contains(Node other)
+  method Int32 CompareDocumentPosition(Node other)
+  method Node AppendChild(Node node)
+  method Node CloneNode(Boolean deep = False)
+  method Node GetRootNode(Boolean composed = False)
+  method Node InsertBefore(Node node, Node child)
+  method Node RemoveChild(Node child)
+  method Node ReplaceChild(Node node, Node oldChild)
+  method Void Remove()
+  property Boolean HasChildNodes { get; }
+  property Boolean IsConnected { get; }
+  property Document OwnerDocument { get; }
+  property Element ParentElement { get; }
+  property IReadOnlyList<Node> ChildNodes { get; }
+  property Node FirstChild { get; }
+  property Node LastChild { get; }
+  property Node NextSibling { get; }
+  property Node ParentNode { get; }
+  property Node PreviousSibling { get; }
+  property NodeType NodeType { get; }
+  property String NodeName { get; }
+  property String TextContent { get; set; }
+PeachBrackets.Dom.NodeType : enum Int32
+  CDataSection = 4
+  Comment = 8
+  Document = 9
+  DocumentFragment = 11
+  DocumentType = 10
+  Element = 1
+  ProcessingInstruction = 7
+  Text = 3
+PeachBrackets.Dom.ProcessingInstruction : sealed class
+  property NodeType NodeType { get; }
+  property String NodeName { get; }
+  property String Target { get; }
+PeachBrackets.Dom.ShadowRoot : sealed class
+  property Boolean Clonable { get; }
+  property Boolean DelegatesFocus { get; }
+  property Boolean Serializable { get; }
+  property Element Host { get; }
+  property ShadowRootMode Mode { get; }
+  property SlotAssignmentMode SlotAssignment { get; }
+PeachBrackets.Dom.ShadowRootInit : struct
+  ctor(ShadowRootMode Mode)
+  method Void Deconstruct(out ShadowRootMode Mode)
+  method virtual Boolean Equals(Object obj)
+  method virtual Boolean Equals(ShadowRootInit other)
+  method virtual Int32 GetHashCode()
+  method virtual String ToString()
+  property Boolean Clonable { get; init; }
+  property Boolean DelegatesFocus { get; init; }
+  property Boolean Serializable { get; init; }
+  property ShadowRootMode Mode { get; init; }
+  property SlotAssignmentMode SlotAssignment { get; init; }
+PeachBrackets.Dom.ShadowRootMode : enum Int32
+  Closed = 1
+  Open = 0
+PeachBrackets.Dom.SlotAssignmentMode : enum Int32
+  Manual = 1
+  Named = 0
+PeachBrackets.Dom.Text : class
+  ctor(String data)
+  property NodeType NodeType { get; }
+  property String NodeName { get; }
+  property String WholeText { get; }
 PeachBrackets.FontDefaults : static class
   method static IReadOnlyList<AxisSetting> ToAxisSettings(String encoded, Double sizeInPixels)
   property static Double DefaultSizePoints { get; }
@@ -1014,6 +1210,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   property Func<ScriptNode, TimeSpan?> LiveMediaPosition { get; set; }
   property IReadOnlyList<ScriptApi> Apis { get; }
   property IReadOnlyList<ScriptNode> Scripts { get; }
+  property Int32 ProbeBuilds { get; }
   property Int32 Version { get; }
   property Int64 EngineWorkBytes { get; }
   property Object HostState { get; set; }
@@ -1026,6 +1223,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   property String CompatMode { get; }
   property String ContentType { get; }
   property String Title { get; }
+  property TimeSpan ProbeTime { get; }
   property Uri BaseAddress { get; }
   property Uri BaseUri { get; }
 PeachBrackets.ScriptHosting.ScriptElementPicture : sealed class

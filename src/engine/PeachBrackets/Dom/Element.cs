@@ -1,0 +1,489 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+using System.Collections.Frozen;
+
+namespace PeachBrackets.Dom;
+
+/// <summary>The namespace names of the DOM standard that documents use.</summary>
+public static class Namespaces
+{
+    /// <summary>The HTML namespace.</summary>
+    public const string Html = "http://www.w3.org/1999/xhtml";
+
+    /// <summary>The SVG namespace.</summary>
+    public const string Svg = "http://www.w3.org/2000/svg";
+
+    /// <summary>The MathML namespace.</summary>
+    public const string MathMl = "http://www.w3.org/1998/Math/MathML";
+
+    /// <summary>The XML namespace (<c>xml:</c> attributes).</summary>
+    public const string Xml = "http://www.w3.org/XML/1998/namespace";
+
+    /// <summary>The namespace of <c>xmlns</c> attributes.</summary>
+    public const string Xmlns = "http://www.w3.org/2000/xmlns/";
+
+    /// <summary>The XLink namespace (<c>xlink:href</c>).</summary>
+    public const string XLink = "http://www.w3.org/1999/xlink";
+}
+
+/// <summary>An attribute of an <see cref="Element"/>, the standard's <see href="https://developer.mozilla.org/docs/Web/API/Attr">Attr</see>.</summary>
+public sealed class Attr
+{
+    internal Attr(Element owner, string? namespaceUri, string? prefix, string localName, string value)
+    {
+        OwnerElement = owner;
+        NamespaceURI = namespaceUri;
+        Prefix = prefix;
+        LocalName = localName;
+        _value = value;
+    }
+
+    private string _value;
+
+    /// <summary>The element the attribute is on.</summary>
+    public Element OwnerElement { get; }
+
+    /// <summary>The namespace of the attribute, or null.</summary>
+    public string? NamespaceURI { get; }
+
+    /// <summary>The prefix of the attribute's name, or null.</summary>
+    public string? Prefix { get; }
+
+    /// <summary>The name without the prefix.</summary>
+    public string LocalName { get; }
+
+    /// <summary>The qualified name: <c>prefix:localName</c>, or the local name when there is no prefix.</summary>
+    public string Name => Prefix is null ? LocalName : Prefix + ":" + LocalName;
+
+    /// <summary>The value. Setting it raises a <see cref="MutationKind.Attributes"/> record.</summary>
+    public string Value
+    {
+        get => _value;
+        set
+        {
+            value ??= string.Empty;
+            if (value == _value)
+            {
+                return;
+            }
+
+            var old = _value;
+            _value = value;
+            OwnerElement.AttributeChanged(this, old);
+        }
+    }
+}
+
+/// <summary>What <see cref="Element.AttachShadow"/> is told about the shadow root it makes.</summary>
+/// <param name="Mode">whether the host's <see cref="Element.ShadowRoot"/> returns the root</param>
+public readonly record struct ShadowRootInit(ShadowRootMode Mode)
+{
+    /// <summary>Whether focusing the inside of the host moves the focus to the first focusable part instead of the host.</summary>
+    public bool DelegatesFocus { get; init; }
+
+    /// <summary>Whether cloning the host clones its shadow tree as well.</summary>
+    public bool Clonable { get; init; }
+
+    /// <summary>Whether the tree is written out by the serialization that includes shadow roots.</summary>
+    public bool Serializable { get; init; }
+
+    /// <summary>How the children of the host are assigned to slots.</summary>
+    public SlotAssignmentMode SlotAssignment { get; init; }
+}
+
+/// <summary>Whether a shadow root's host can be asked for the tree.</summary>
+public enum ShadowRootMode
+{
+    /// <summary>The host's <see cref="Element.ShadowRoot"/> returns the tree.</summary>
+    Open,
+
+    /// <summary>The host's <see cref="Element.ShadowRoot"/> is null.</summary>
+    Closed,
+}
+
+/// <summary>How the children of a shadow host are assigned to the slots of its shadow tree.</summary>
+public enum SlotAssignmentMode
+{
+    /// <summary>By the <c>slot</c> attribute of each child and the <c>name</c> of each slot.</summary>
+    Named,
+
+    /// <summary>By script, with <c>slot.assign()</c>.</summary>
+    Manual,
+}
+
+/// <summary>
+/// An element, the standard's <see href="https://developer.mozilla.org/docs/Web/API/Element">Element</see>: a name in a namespace, a list of
+/// attributes, and children.
+/// </summary>
+public class Element : Node
+{
+    // The elements a shadow root can be attached to (DOM Standard, "valid shadow host name"); a valid custom element name is the other kind.
+    private static readonly FrozenSet<string> ShadowHostNames = new[]
+    {
+        "article", "aside", "blockquote", "body", "div", "footer", "h1", "h2", "h3", "h4", "h5", "h6", "header", "main", "nav", "p", "section", "span",
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    private readonly List<Attr> _attributes = [];
+
+    internal Element(Document? ownerDocument, string? namespaceUri, string? prefix, string localName) : base(ownerDocument)
+    {
+        NamespaceURI = namespaceUri;
+        Prefix = prefix;
+        LocalName = localName;
+    }
+
+    /// <summary>The namespace of the element, or null.</summary>
+    public string? NamespaceURI { get; }
+
+    /// <summary>The prefix of the element's name, or null.</summary>
+    public string? Prefix { get; }
+
+    /// <summary>The name without the prefix, as it was made (an HTML element's is lower case).</summary>
+    public string LocalName { get; }
+
+    /// <summary>The qualified name: <c>prefix:localName</c>.</summary>
+    public string QualifiedName => Prefix is null ? LocalName : Prefix + ":" + LocalName;
+
+    /// <summary>The standard's <c>tagName</c>: the qualified name, in upper case for an HTML element in an HTML document.</summary>
+    public string TagName => IsHtmlInHtmlDocument ? QualifiedName.ToUpperInvariant() : QualifiedName;
+
+    /// <inheritdoc/>
+    public override string NodeName => TagName;
+
+    /// <inheritdoc/>
+    public override NodeType NodeType => NodeType.Element;
+
+    /// <summary>Whether the element is in the HTML namespace.</summary>
+    public bool IsHtmlElement => NamespaceURI == Namespaces.Html;
+
+    internal override bool AllowsChildren => true;
+
+    private bool IsHtmlInHtmlDocument => IsHtmlElement && OwnerDocument is { IsHtml: true };
+
+    /// <summary>The attributes, in the order they were added.</summary>
+    public IReadOnlyList<Attr> Attributes => _attributes;
+
+    /// <summary>Whether the element has any attributes.</summary>
+    public bool HasAttributes => _attributes.Count > 0;
+
+    /// <summary>The <c>id</c> attribute ("" when it has none).</summary>
+    public string Id
+    {
+        get => GetAttribute("id") ?? string.Empty;
+        set => SetAttribute("id", value);
+    }
+
+    /// <summary>The <c>class</c> attribute ("" when it has none).</summary>
+    public string ClassName
+    {
+        get => GetAttribute("class") ?? string.Empty;
+        set => SetAttribute("class", value);
+    }
+
+    /// <summary>The child elements, without the other kinds of child.</summary>
+    public IReadOnlyList<Element> Children => [.. ChildNodes.OfType<Element>()];
+
+    /// <summary>The number of child elements.</summary>
+    public int ChildElementCount => ChildNodes.Count(c => c is Element);
+
+    /// <summary>The first child that is an element, or null.</summary>
+    public Element? FirstElementChild => ChildNodes.OfType<Element>().FirstOrDefault();
+
+    /// <summary>The last child that is an element, or null.</summary>
+    public Element? LastElementChild => ChildNodes.OfType<Element>().LastOrDefault();
+
+    /// <summary>The closest earlier sibling that is an element, or null.</summary>
+    public Element? PreviousElementSibling
+    {
+        get
+        {
+            for (var node = PreviousSibling; node is not null; node = node.PreviousSibling)
+            {
+                if (node is Element element)
+                {
+                    return element;
+                }
+            }
+
+            return null;
+        }
+    }
+
+    /// <summary>The closest later sibling that is an element, or null.</summary>
+    public Element? NextElementSibling
+    {
+        get
+        {
+            for (var node = NextSibling; node is not null; node = node.NextSibling)
+            {
+                if (node is Element element)
+                {
+                    return element;
+                }
+            }
+
+            return null;
+        }
+    }
+
+    /// <summary>The shadow root attached to this element when it is open, else null (a closed root is not reachable this way).</summary>
+    public ShadowRoot? ShadowRoot => AttachedShadowRoot is { Mode: ShadowRootMode.Open } open ? open : null;
+
+    /// <summary>The shadow root attached to this element, whatever its mode: for the engine and for the script host, not for page script.</summary>
+    internal ShadowRoot? AttachedShadowRoot { get; private set; }
+
+    /// <summary>The content of a <c>template</c> element in the HTML namespace (the fragment its children were parsed into); null for any other element.</summary>
+    public DocumentFragment? Content { get; internal set; }
+
+    /// <summary>The value of an attribute, found by its qualified name, or null when there is none.</summary>
+    /// <param name="name">the name (matched without regard to case for an HTML element in an HTML document)</param>
+    /// <returns>the value, or null</returns>
+    public string? GetAttribute(string name) => FindAttribute(name)?.Value;
+
+    /// <summary>The value of an attribute, found by its namespace and local name, or null when there is none.</summary>
+    /// <param name="namespaceUri">the attribute's namespace, or null for none</param>
+    /// <param name="localName">the name without the prefix</param>
+    /// <returns>the value, or null</returns>
+    public string? GetAttributeNS(string? namespaceUri, string localName) =>
+        _attributes.FirstOrDefault(a => a.NamespaceURI == NullIfEmpty(namespaceUri) && a.LocalName == localName)?.Value;
+
+    /// <summary>Whether the element has an attribute of that qualified name.</summary>
+    /// <param name="name">the name</param>
+    /// <returns>true when it has</returns>
+    public bool HasAttribute(string name) => FindAttribute(name) is not null;
+
+    /// <summary>The qualified names of the attributes, in order.</summary>
+    /// <returns>the names</returns>
+    public IReadOnlyList<string> GetAttributeNames() => [.. _attributes.Select(a => a.Name)];
+
+    /// <summary>The attribute node of that qualified name, or null.</summary>
+    /// <param name="name">the name</param>
+    /// <returns>the attribute, or null</returns>
+    public Attr? GetAttributeNode(string name) => FindAttribute(name);
+
+    /// <summary>Sets an attribute by its qualified name, adding it when the element has none of that name.</summary>
+    /// <param name="name">the name (made lower case for an HTML element in an HTML document)</param>
+    /// <param name="value">the value</param>
+    /// <exception cref="DomException">the name is not a valid XML name</exception>
+    public void SetAttribute(string name, string value)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        CheckName(name);
+        value ??= string.Empty;
+        if (FindAttribute(name) is { } existing)
+        {
+            existing.Value = value;
+            return;
+        }
+
+        AddAttribute(null, null, IsHtmlInHtmlDocument ? name.ToLowerInvariant() : name, value);
+    }
+
+    /// <summary>Sets an attribute by its namespace and qualified name.</summary>
+    /// <param name="namespaceUri">the attribute's namespace, or null</param>
+    /// <param name="qualifiedName">the name, with its prefix if it has one</param>
+    /// <param name="value">the value</param>
+    /// <exception cref="DomException">the name is not valid, or the prefix does not agree with the namespace</exception>
+    public void SetAttributeNS(string? namespaceUri, string qualifiedName, string value)
+    {
+        ArgumentNullException.ThrowIfNull(qualifiedName);
+        var (prefix, local) = Document.ValidateAndExtract(namespaceUri, qualifiedName);
+        value ??= string.Empty;
+        var ns = NullIfEmpty(namespaceUri);
+        if (_attributes.FirstOrDefault(a => a.NamespaceURI == ns && a.LocalName == local) is { } existing)
+        {
+            existing.Value = value;
+            return;
+        }
+
+        AddAttribute(ns, prefix, local, value);
+    }
+
+    /// <summary>Removes the attribute of that qualified name, if the element has it.</summary>
+    /// <param name="name">the name</param>
+    public void RemoveAttribute(string name)
+    {
+        if (FindAttribute(name) is { } attribute)
+        {
+            Remove(attribute);
+        }
+    }
+
+    /// <summary>Removes the attribute of that namespace and local name, if the element has it.</summary>
+    /// <param name="namespaceUri">the attribute's namespace, or null</param>
+    /// <param name="localName">the name without the prefix</param>
+    public void RemoveAttributeNS(string? namespaceUri, string localName)
+    {
+        var ns = NullIfEmpty(namespaceUri);
+        if (_attributes.FirstOrDefault(a => a.NamespaceURI == ns && a.LocalName == localName) is { } attribute)
+        {
+            Remove(attribute);
+        }
+    }
+
+    /// <summary>Adds the attribute when it is absent and removes it when it is present, or as <paramref name="force"/> says.</summary>
+    /// <param name="name">the name</param>
+    /// <param name="force">true to make sure it is there, false to make sure it is not; null to flip it</param>
+    /// <returns>whether the element has the attribute afterwards</returns>
+    public bool ToggleAttribute(string name, bool? force = null)
+    {
+        var has = HasAttribute(name);
+        if (has && force != true)
+        {
+            RemoveAttribute(name);
+            return false;
+        }
+
+        if (!has && force != false)
+        {
+            SetAttribute(name, string.Empty);
+            return true;
+        }
+
+        return has;
+    }
+
+    /// <summary>Attaches a shadow root to this element.</summary>
+    /// <param name="init">the options of the root</param>
+    /// <returns>the new root</returns>
+    /// <exception cref="DomException">the element cannot be a shadow host, or already is one</exception>
+    public ShadowRoot AttachShadow(ShadowRootInit init)
+    {
+        if (!CanBeShadowHost)
+        {
+            throw new DomException(DomException.NotSupportedError, "This element does not support attachShadow.");
+        }
+
+        if (AttachedShadowRoot is not null)
+        {
+            throw new DomException(DomException.NotSupportedError, "Shadow root cannot be created on a host which already hosts a shadow tree.");
+        }
+
+        AttachedShadowRoot = new ShadowRoot(OwnerDocument, this, init);
+        OwnerDocument?.NoteChanged();
+        return AttachedShadowRoot;
+    }
+
+    /// <summary>The elements below this one, in tree order, that have the given tag name (<c>*</c> for all of them).</summary>
+    /// <param name="qualifiedName">the qualified name to match</param>
+    /// <returns>the matching descendants</returns>
+    public IReadOnlyList<Element> GetElementsByTagName(string qualifiedName) =>
+        [.. DescendantElements().Where(e => qualifiedName == "*" || e.QualifiedName == qualifiedName || (e.IsHtmlInHtmlDocument && e.QualifiedName == qualifiedName.ToLowerInvariant()))];
+
+    /// <summary>The elements below this one, in tree order, that have all of the given classes.</summary>
+    /// <param name="classNames">the class names, separated by white space</param>
+    /// <returns>the matching descendants</returns>
+    public IReadOnlyList<Element> GetElementsByClassName(string classNames)
+    {
+        var wanted = classNames.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (wanted.Length == 0)
+        {
+            return [];
+        }
+
+        return [.. DescendantElements().Where(e => wanted.All(w => e.ClassName.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Contains(w, StringComparer.Ordinal)))];
+    }
+
+    internal bool CanBeShadowHost =>
+        IsHtmlElement && (ShadowHostNames.Contains(LocalName) || IsValidCustomElementName(LocalName));
+
+    internal IEnumerable<Element> DescendantElements()
+    {
+        foreach (var child in ChildNodes)
+        {
+            if (child is Element element)
+            {
+                yield return element;
+                foreach (var inner in element.DescendantElements())
+                {
+                    yield return inner;
+                }
+            }
+        }
+    }
+
+    internal void AttributeChanged(Attr attribute, string? oldValue) =>
+        OwnerDocument?.RaiseMutation(new MutationRecord(MutationKind.Attributes, this, [], [], AttributeName: attribute.LocalName, AttributeNamespace: attribute.NamespaceURI, OldValue: oldValue));
+
+    internal override Node CloneSelf()
+    {
+        var copy = new Element(OwnerDocument, NamespaceURI, Prefix, LocalName);
+        CopyStateTo(copy);
+        return copy;
+    }
+
+    internal void CopyStateTo(Element copy)
+    {
+        foreach (var attribute in _attributes)
+        {
+            copy._attributes.Add(new Attr(copy, attribute.NamespaceURI, attribute.Prefix, attribute.LocalName, attribute.Value));
+        }
+
+        if (Content is { } content)
+        {
+            copy.Content = (DocumentFragment)content.CloneNode(deep: true);
+        }
+
+        if (AttachedShadowRoot is { Clonable: true } shadow)
+        {
+            var init = new ShadowRootInit(shadow.Mode)
+            {
+                DelegatesFocus = shadow.DelegatesFocus,
+                Clonable = true,
+                Serializable = shadow.Serializable,
+                SlotAssignment = shadow.SlotAssignment,
+            };
+            var clone = copy.AttachShadow(init);
+            foreach (var child in shadow.ChildNodes)
+            {
+                clone.AppendChildQuietly(child.CloneNode(deep: true));
+            }
+        }
+    }
+
+    internal Attr AddAttribute(string? namespaceUri, string? prefix, string localName, string value)
+    {
+        var attribute = new Attr(this, namespaceUri, prefix, localName, value);
+        _attributes.Add(attribute);
+        AttributeChanged(attribute, null);
+        return attribute;
+    }
+
+    private void Remove(Attr attribute)
+    {
+        _attributes.Remove(attribute);
+        AttributeChanged(attribute, attribute.Value);
+    }
+
+    private Attr? FindAttribute(string name)
+    {
+        var key = IsHtmlInHtmlDocument ? name.ToLowerInvariant() : name;
+        foreach (var attribute in _attributes)
+        {
+            if (attribute.Name == key)
+            {
+                return attribute;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
+
+    private static void CheckName(string name)
+    {
+        if (!Document.IsValidName(name))
+        {
+            throw new DomException(DomException.InvalidCharacterError, "The string contains invalid characters.");
+        }
+    }
+
+    // A valid custom element name (HTML Standard): a lower-case letter first, a hyphen somewhere, and not one of the reserved names.
+    private static bool IsValidCustomElementName(string name) =>
+        name.Length > 0 && name[0] is >= 'a' and <= 'z' && name.Contains('-')
+        && name.All(c => c is '-' or '.' or '_' or (>= '0' and <= '9') or (>= 'a' and <= 'z') || c > 0xB6)
+        && name is not ("annotation-xml" or "color-profile" or "font-face" or "font-face-src" or "font-face-uri" or "font-face-format" or "font-face-name" or "missing-glyph");
+}
