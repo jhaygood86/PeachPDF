@@ -207,8 +207,11 @@ public sealed class ScriptDocument
             {
                 // The scripts run inside a load that is already asynchronous; the probe's own load is of an in-memory tree.
                 var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+                var started = System.Diagnostics.Stopwatch.GetTimestamp();
+                ProbeBuilds++;
                 _probe = Probe(RootBox, _focused is { IsConnected: true } focused ? OrdinalOf(focused) : -1, PlaceholderSizeOf).AsTask().GetAwaiter().GetResult();
                 EngineWorkBytes += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+                ProbeTime += System.Diagnostics.Stopwatch.GetElapsedTime(started);
             }
             catch (HtmlRenderException)
             {
@@ -226,6 +229,12 @@ public sealed class ScriptDocument
     /// work and not the script's, so a host that limits what a script may allocate leaves it out.
     /// </summary>
     public long EngineWorkBytes { get; private set; }
+
+    /// <summary>How many times the document was loaded and laid out again to answer a layout read, and the time that took in all.</summary>
+    public int ProbeBuilds { get; private set; }
+
+    /// <summary>See <see cref="ProbeBuilds"/>.</summary>
+    public TimeSpan ProbeTime { get; private set; }
 
     private const int MaxProbes = 8;
 

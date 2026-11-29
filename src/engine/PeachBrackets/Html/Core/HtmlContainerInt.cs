@@ -2864,6 +2864,7 @@ namespace PeachBrackets.Html
         /// </summary>
         private async ValueTask FinishLayout(Canvas g)
         {
+            using var finishActivity = EngineTelemetry.Source.StartActivity("layout.finish");
             // Recompute after layout in case pseudo-element reapplication added any out-of-flow boxes.
             // Every box's size is final now, so it's safe to also compute HasStackingHoistCandidates.
             (HasFloatedBoxes, HasOutOfFlowBoxes, HasStackingHoistCandidates) =
@@ -3487,6 +3488,7 @@ namespace PeachBrackets.Html
         /// </remarks>
         private async ValueTask LayoutDocument(Canvas g, FragmentEmitter? resumeEmitter = null, int resumeSlot = 0, BreakToken? resumeToken = null)
         {
+            using var passActivity = EngineTelemetry.Source.StartActivity("layout.pass");
             // A resumed layout (TryResumeLayoutAt) continues the one that is already there: the same emitter, whose slots before
             // resumeSlot are frozen and still describe the document, and the pass entries and stamps of the passes before it.
             var resuming = resumeEmitter is not null;
