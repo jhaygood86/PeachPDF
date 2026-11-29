@@ -223,6 +223,19 @@ public class JintScriptHostTests
     }
 
     [Fact]
+    public async Task ComputedDisplay_IsTheCascadedValue_NotWhatBoxGenerationMadeOfIt()
+    {
+        // A span with a block in it is split into line pieces and block pieces by box generation, and an image that is a block gets a wrapper: neither changes what the cascade computed.
+        var (reporter, _, document) = await RunAsync(@"<style>#img { display: block }</style><span id=s>a<div>b</div>c</span><img id=img width=4 height=4 src='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%224%22 height=%224%22/%3E'><div id=out></div><script>
+            var d = function (id) { return getComputedStyle(document.getElementById(id)).display; };
+            document.getElementById('out').setAttribute('data-r', d('s') + '|' + d('img'));
+        </script>");
+
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+        Assert.Equal("inline|block", document.GetAttribute(document.GetElement("out")!, "data-r"));
+    }
+
+    [Fact]
     public async Task InnerHtml_OfATablePart_ParsesItsCellsAndRows()
     {
         var (reporter, _, document) = await RunAsync(@"<table><tbody id=b></tbody></table><table><tr id=r></tr></table><script>

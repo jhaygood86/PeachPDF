@@ -1828,6 +1828,22 @@ namespace PeachBrackets.Html.Dom
         /// Whether an absolutely positioned box was block-level before CSS 2.1 section 9.7 blockified it (null until that has been decided). Its static position
         /// among inline content is then where a block would be: the start of the line after what precedes it, not the point on the line it was passed at.
         /// </summary>
+        /// <summary>
+        /// The <c>display</c> the cascade computed for the element (blockification, <c>display: contents</c> and the other computed-value rules included), which is
+        /// what <c>getComputedStyle</c> reports. <see cref="CssBox.Display"/> is what box generation made of it for this box: an inline element that holds a block is
+        /// split and its pieces are blocks, an image that is a block stands inside a wrapper as an inline, a table column's children are not displayed.
+        /// </summary>
+        internal CssProperty<DisplayMode> ComputedDisplay => _rare?.CascadedDisplay ?? Display;
+
+        /// <summary>Changes the display of this box for box generation, and keeps the cascaded one (see <see cref="ComputedDisplay"/>) as it was.</summary>
+        /// <param name="display">what the box generation needs this box to be</param>
+        internal void SetGeneratedDisplay(CssProperty<DisplayMode> display)
+        {
+            _rare ??= new BoxRareState();
+            _rare.CascadedDisplay ??= Display;
+            Display = display;
+        }
+
         internal bool? WasBlockLevelBeforeBlockification { get; set; }
 
         /// <summary>

@@ -47,6 +47,7 @@ namespace PeachBrackets.Html.Dom
         internal CssBox? FirstLetterOriginatingBox;
         internal bool FirstLetterProcessed;
         internal bool MatchesFirstLetterSelector;
+        internal CssProperty<DisplayMode>? CascadedDisplay;
         internal CssBox? ResolvedFirstLineStyle;
         internal CssBox? FirstLineInlineStyle;
         internal double HangingFirstWidth;

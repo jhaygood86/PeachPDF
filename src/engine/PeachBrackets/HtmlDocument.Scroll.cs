@@ -468,7 +468,9 @@ public sealed partial class HtmlDocument
         if (BoxOfOrdinal(ordinal) is not { } box)
             return null;
 
-        var value = PeachBrackets.Html.Utils.CssUtils.GetPropertyValue(box, property);
+        var value = property.Equals("display", StringComparison.OrdinalIgnoreCase) && !box.ComputedDisplay.IsGlobalValue
+            ? box.ComputedDisplay.ToString()
+            : PeachBrackets.Html.Utils.CssUtils.GetPropertyValue(box, property);
         return ComputedForm(box, property, value ?? string.Empty) is var form && (value is not null || form.Length > 0) ? form : null;
     }
 

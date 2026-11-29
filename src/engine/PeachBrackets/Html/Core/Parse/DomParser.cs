@@ -2938,7 +2938,7 @@ namespace PeachBrackets.Html.Parse
             // MarginBoxContentFragmentBuilder included - actually reads) would stay at their unset default
             // forever otherwise. Forcing Block here is safe: the source has already been fully detached
             // and never renders at its original inline position again.
-            sourceBox.Display = CssProperty<DisplayMode>.FromValue(Keywords.Block, DisplayMode.Block);
+            sourceBox.SetGeneratedDisplay(CssProperty<DisplayMode>.FromValue(Keywords.Block, DisplayMode.Block));
 
             var markerBox = new CssBoxFootnoteMarker(sourceBox, callBox);
             sourceBox.Boxes.Remove(markerBox);
@@ -4484,7 +4484,7 @@ namespace PeachBrackets.Html.Parse
                     var block = CssBox.CreateBlock(childBox.ParentBox!, null, childBox);
                     block.IsReplacedBlockWrapper = true;
                     childBox.ParentBox = block;
-                    childBox.Display = CssProperty<DisplayMode>.FromValue(Keywords.Inline, DisplayMode.Inline);
+                    childBox.SetGeneratedDisplay(CssProperty<DisplayMode>.FromValue(Keywords.Inline, DisplayMode.Inline));
                 }
                 else
                 {
@@ -4656,7 +4656,7 @@ namespace PeachBrackets.Html.Parse
             if (box.DerivedStyle.ActualDisplay == Keywords.Inline)
             {
                 box.IsInlineBoxSplitByBlock = true;
-                box.Display = CssProperty<DisplayMode>.FromValue(Keywords.Block, DisplayMode.Block);
+                box.SetGeneratedDisplay(CssProperty<DisplayMode>.FromValue(Keywords.Block, DisplayMode.Block));
             }
 
             if (box.Boxes.Count > 1 || box.Boxes[0].Boxes.Count > 1)
@@ -4688,7 +4688,7 @@ namespace PeachBrackets.Html.Parse
             else if (box.Boxes[0].DerivedStyle.ActualDisplay == Keywords.Inline)
             {
                 box.Boxes[0].IsInlineBoxSplitByBlock = true;
-                box.Boxes[0].Display = CssProperty<DisplayMode>.FromValue(Keywords.Block, DisplayMode.Block);
+                box.Boxes[0].SetGeneratedDisplay(CssProperty<DisplayMode>.FromValue(Keywords.Block, DisplayMode.Block));
             }
 
             return null;
@@ -4758,7 +4758,7 @@ namespace PeachBrackets.Html.Parse
             {
                 splitBox.SetBeforeBox(parentBox.Boxes[1]);
                 if (splitBox.HtmlTag is { Name: "br" } && (leftbox != null || leftBlock.Boxes.Count > 1))
-                    splitBox.Display = CssProperty<DisplayMode>.FromValue(Keywords.Inline, DisplayMode.Inline);
+                    splitBox.SetGeneratedDisplay(CssProperty<DisplayMode>.FromValue(Keywords.Inline, DisplayMode.Inline));
             }
         }
 
@@ -4802,7 +4802,7 @@ namespace PeachBrackets.Html.Parse
                 if (skipped)
                 {
                     foreach (var child in box.Boxes)
-                        child.Display = CssProperty<DisplayMode>.FromValue(Keywords.None, DisplayMode.None);
+                        child.SetGeneratedDisplay(CssProperty<DisplayMode>.FromValue(Keywords.None, DisplayMode.None));
 
                     return;
                 }
@@ -4829,7 +4829,7 @@ namespace PeachBrackets.Html.Parse
                     {
                         child.ParentBox = slot;
                         if (closed)
-                            child.Display = CssProperty<DisplayMode>.FromValue(Keywords.None, DisplayMode.None);
+                            child.SetGeneratedDisplay(CssProperty<DisplayMode>.FromValue(Keywords.None, DisplayMode.None));
                     }
                 }
             }
@@ -5267,7 +5267,7 @@ namespace PeachBrackets.Html.Parse
                 // (Tailwind's preflight gives every image `vertical-align: middle`) must not lift it off the top of the wrapper that stands for it.
                 if (box is CssBoxImage)
                 {
-                    box.Display = CssProperty<DisplayMode>.FromValue(Keywords.Block, DisplayMode.Block);
+                    box.SetGeneratedDisplay(CssProperty<DisplayMode>.FromValue(Keywords.Block, DisplayMode.Block));
                     box.VerticalAlign = CssProperty<CssKeywordOrValue<VerticalAlignment, LengthOrCalc>>.FromValue(
                         Keywords.Baseline, new CssKeywordOrValue<VerticalAlignment, LengthOrCalc>(VerticalAlignment.Baseline, null));
                 }
@@ -5473,7 +5473,7 @@ namespace PeachBrackets.Html.Parse
                     if (EngineTrace.Enabled) Console.WriteLine($"dom: set child box {childBox.Id} of table-column parent {box.Id} to display: none");
 #endif
 
-                    childBox.Display = CssProperty<DisplayMode>.FromValue(Keywords.None, DisplayMode.None);
+                    childBox.SetGeneratedDisplay(CssProperty<DisplayMode>.FromValue(Keywords.None, DisplayMode.None));
                 }
             }
 
@@ -5484,7 +5484,7 @@ namespace PeachBrackets.Html.Parse
                 if (EngineTrace.Enabled) Console.WriteLine($"dom: set child box {box.Id} to display:none if parent is table-column-group and child is not table-column");
 #endif
 
-                box.Display = CssProperty<DisplayMode>.FromValue(Keywords.None, DisplayMode.None);
+                box.SetGeneratedDisplay(CssProperty<DisplayMode>.FromValue(Keywords.None, DisplayMode.None));
             }
 
             // 1.3 This is handled via CorrectTextBoxes above
