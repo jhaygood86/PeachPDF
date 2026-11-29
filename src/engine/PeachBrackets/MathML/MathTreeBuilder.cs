@@ -147,7 +147,7 @@ namespace PeachBrackets.MathML
 
             // An element whose content was laid out as boxes of its own (an annotation with a display) is one box of the formula, as a token with HTML in it is.
             var built = node.HtmlContentSize is not null && node.Name is not ("mi" or "mo" or "mn" or "mtext" or "ms") ? BuildIsland(node, context)
-                : invalid ? BuildRow(node, context) : node.Name switch
+                : invalid ? BuildRow(node, context, node.Name is "mfrac" or "msub" or "msup" or "msubsup" or "munder" or "mover" or "munderover" or "mmultiscripts") : node.Name switch
             {
                 "mrow" => BuildRow(node, context),
                 "mi" => BuildToken(node, context, MathTokenKind.Identifier),
@@ -226,8 +226,9 @@ namespace PeachBrackets.MathML
             || IsSet(element.MaxWidth) || IsSet(element.MaxHeight)
             || element.AppliesSizeContainment;
 
-        static MathNode BuildRow(IMathSourceNode node, MathBuildContext context) => new MathRowNode
+        static MathNode BuildRow(IMathSourceNode node, MathBuildContext context, bool embellishedByFirstChild = false) => new MathRowNode
         {
+            EmbellishedByFirstChild = embellishedByFirstChild,
             DisplayStyle = context.DisplayStyle,
             ScriptLevel = context.ScriptLevel,
             PaintColor = ResolveColor(node, context),

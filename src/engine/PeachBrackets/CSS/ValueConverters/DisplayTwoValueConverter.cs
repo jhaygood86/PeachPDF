@@ -18,12 +18,15 @@ namespace PeachBrackets.Css
         {
             ["flow"] = Keywords.Block, ["flow-root"] = "flow-root", ["flex"] = Keywords.Flex, ["grid"] = Keywords.Grid,
             ["grid-lanes"] = Keywords.GridLanes, ["table"] = Keywords.Table,
+            // MathML Core 3.1.1: the inner display type of a formula; the box it makes is laid out by the formula, whatever it is called here.
+            ["math"] = Keywords.Block,
         };
 
         private static readonly Dictionary<string, string> Inline = new(StringComparer.OrdinalIgnoreCase)
         {
             ["flow"] = Keywords.Inline, ["flow-root"] = Keywords.InlineBlock, ["flex"] = Keywords.InlineFlex, ["grid"] = Keywords.InlineGrid,
             ["grid-lanes"] = Keywords.InlineGridLanes, ["table"] = Keywords.InlineTable,
+            ["math"] = Keywords.InlineBlock,
         };
 
         public IPropertyValue Convert(IReadOnlyList<Token> value)

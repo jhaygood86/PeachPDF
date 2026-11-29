@@ -533,6 +533,15 @@ public sealed partial class HtmlDocument
             _ => null,
         };
 
+        // overflow resolves to its two axes: one keyword when they agree.
+        if (property.Equals("overflow", StringComparison.OrdinalIgnoreCase))
+        {
+            var x = PeachBrackets.Html.Utils.CssUtils.GetPropertyValue(box, "overflow-x");
+            var y = PeachBrackets.Html.Utils.CssUtils.GetPropertyValue(box, "overflow-y");
+            if (!string.IsNullOrEmpty(x) && !string.IsNullOrEmpty(y))
+                return string.Equals(x, y, StringComparison.OrdinalIgnoreCase) ? x : $"{x} {y}";
+        }
+
         // A shorthand of the four sides resolves to the four values, in the shortest form that says them.
         if (property.ToLowerInvariant() is "border-width" or "border-color" or "border-style")
         {

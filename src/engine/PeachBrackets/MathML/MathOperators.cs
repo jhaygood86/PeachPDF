@@ -101,6 +101,8 @@ namespace PeachBrackets.MathML
                     return CoreOperator(ms.Base);
                 case MathFractionNode frac:
                     return CoreOperator(frac.Numerator);
+                case MathRowNode { EmbellishedByFirstChild: true } byFirst:
+                    return byFirst.Children.Count > 0 ? CoreOperator(byFirst.Children[0]) : null;
                 case MathRowNode row:
                     return SoleNotSpaceLike(row.Children) is { } only ? CoreOperator(only) : null;
                 case MathPaddedNode padded:
@@ -134,6 +136,7 @@ namespace PeachBrackets.MathML
             MathUnderOverNode uo => uo.Base,
             MathMultiscriptsNode ms => ms.Base,
             MathFractionNode frac => frac.Numerator,
+            MathRowNode { EmbellishedByFirstChild: true } byFirst => byFirst.Children.Count > 0 ? byFirst.Children[0] : null,
             MathRowNode row => SoleNotSpaceLike(row.Children),
             MathPaddedNode padded => padded.Content,
             MathPhantomNode phantom => phantom.Content,
@@ -206,7 +209,11 @@ namespace PeachBrackets.MathML
             // An operator that holds elements as well as text has no dictionary entry: its content is not a string of characters (MathML Core 3.2.4.2), so the default properties apply.
             var key = core.HtmlSize is not null ? string.Empty : core.Text;
             var entry = MathOperatorDictionary.Classify(key, form);
-            if (!explicitForm && !MathOperatorDictionary.TryClassify(key, form, out _))
+            // A vertical line or a tilde operator between operands is the dictionary's ForceDefault (MathML Core B.1): it is not looked up under another form.
+            // The character it is classified by: itself, or the one a combining overlay is set on.
+            var classified = key.Length == 1 ? key[0] : key.Length == 2 && key[1] is '̸' or '⃒' ? key[0] : ' ';
+            var forceDefault = form == "infix" && classified is '|' or '∼';
+            if (!explicitForm && !forceDefault && !MathOperatorDictionary.TryClassify(key, form, out _))
             {
                 // A form that came from position and found nothing: the standard tries infix, then postfix, then prefix.
                 foreach (var alternative in new[] { "infix", "postfix", "prefix" })

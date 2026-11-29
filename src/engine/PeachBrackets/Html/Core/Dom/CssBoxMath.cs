@@ -394,9 +394,11 @@ namespace PeachBrackets.Html.Dom
                 // An element that has no node of its own (mstyle, semantics, merror around an inferred row) is the box of the node it wraps.
                 if (node.SharedOrigins is { } shared)
                 {
+                    // What the element wraps has the margin of its own element: the one around it is the whole of the box it wraps.
+                    var around = box.Margin is null ? rect : (x, baselineY - box.Ascent + rootAscent, box.InlineSize, box.Ascent + box.Descent);
                     foreach (var other in shared)
                     {
-                        if (_elementRects.TryAdd(other, rect))
+                        if (_elementRects.TryAdd(other, around))
                             other.FormulaOwner = this;
                     }
                 }

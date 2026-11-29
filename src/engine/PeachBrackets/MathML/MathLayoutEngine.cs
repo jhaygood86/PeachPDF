@@ -701,8 +701,8 @@ namespace PeachBrackets.MathML
             var total = ascent + descent;
             if (total <= 0 && props.MinSize is not null && minSize > 0)
             {
-                // A target of no size is taken as minsize split in two around the middle (MathML Core 3.2.4.3), centered on the axis when the operator is symmetric.
-                ascent = (minSize / 2) + (props.Symmetric ? axis : 0);
+                // A target of no size is taken as minsize split in two around the middle (MathML Core 3.2.4.3), which is the math axis.
+                ascent = (minSize / 2) + axis;
                 descent = minSize - ascent;
                 total = minSize;
             }

@@ -65,6 +65,9 @@ namespace PeachBrackets.MathML
     internal sealed class MathRowNode : MathNode
     {
         public required IReadOnlyList<MathNode> Children { get; init; }
+
+        /// <summary>Whether the row stands for a scripted element, limit element, fraction or multiscripts with the wrong number of children: it is an embellished operator through its first child all the same.</summary>
+        public bool EmbellishedByFirstChild { get; init; }
     }
 
     /// <summary>One of MathML's token elements (<c>mi</c>/<c>mn</c>/<c>mo</c>/<c>mtext</c>/<c>ms</c>) -
