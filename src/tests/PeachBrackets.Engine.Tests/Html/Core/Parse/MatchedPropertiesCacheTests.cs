@@ -119,6 +119,22 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
         }
 
         [Fact]
+        public async Task ARuleWhoseAncestorsCannotMatch_MakesNoGeneratedBox_OnTheElementItsSubjectWouldMatch()
+        {
+            // `.nose div:hover ::before` is `.nose div:hover *::before`: the universal subject matches every element, and matching a pseudo-element subject
+            // makes the box. Checked in the order subject first, then ancestors, it left an empty generated box on every element the rule then rejected for
+            // lacking a .nose above it (Acid2 got thirteen in its <head>). The ancestor filter turns the rule away before its subject is asked.
+            var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                "<style>.nose div:hover ::before { color: red } p::before { content: 'x' }</style><p id='p'>text</p><div id='d'>div</div><span id='s'>span</span>"));
+
+            var generated = LayoutHarness.Descendants(root).Where(b => b.IsPseudoElement).ToList();
+
+            // Only the one a rule really applies to: p::before.
+            Assert.Single(generated);
+            Assert.Equal("p", generated[0].ParentBox?.HtmlTag?.Name);
+        }
+
+        [Fact]
         public void TheCache_CountsHitsAndMisses_AndMatchesOnEveryPartOfTheKey()
         {
             var cache = new MatchedPropertiesCache();
