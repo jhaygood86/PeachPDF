@@ -2071,7 +2071,9 @@ namespace PeachBrackets.Html
         private static StringComparison ClassAndIdComparison(ICssDomNode node) =>
             node is CssBox { IsWithinForeignContent: false } box
                 ? box.HtmlContainer?.DocumentMode == DocumentMode.Quirks ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal
-                : node.NameComparison;
+                : node is PeachBrackets.Dom.Element { IsHtmlElement: true } element
+                    ? element.OwnerDocument?.Mode == DocumentMode.Quirks ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal
+                    : node.NameComparison;
 
         /// <summary>
         /// The quirk of the Quirks Mode Standard 4.1: in quirks mode a compound selector of nothing but <c>:hover</c> and <c>:active</c> (no type,
@@ -2195,7 +2197,7 @@ namespace PeachBrackets.Html
                 // (standalone/inline) SVG fragment, which is any element node with no parent element.
                 if (node?.TagName is null) return false;
                 if (GetNearestParentElement(node) is not null) return false;
-                return node is not CssBox
+                return node is not (CssBox or PeachBrackets.Dom.Element { OwnerDocument.IsHtml: true })
                     || node.TagName.Equals("html", StringComparison.OrdinalIgnoreCase);
             }
 
@@ -2211,7 +2213,7 @@ namespace PeachBrackets.Html
             // matches an SVG node; IsClickable is CssBox-only.
             if (name == PseudoClassNames.Link || name == PseudoClassNames.AnyLink)
             {
-                return node is CssBox { IsClickable: true };
+                return node is CssBox { IsClickable: true } || node is PeachBrackets.Dom.Element link && PeachBrackets.Dom.ElementStates.IsLink(link);
             }
 
             // The three the quirks-mode margin rules of the user-agent sheet are written with (HTML Standard 15.3.9). They are the standard's own
@@ -2235,7 +2237,7 @@ namespace PeachBrackets.Html
             // appearance-state equivalent for that transition.
             if (name == PseudoClassNames.PlaceholderShown)
             {
-                return node is CssBox box && FormFieldMapper.IsPlaceholderShown(box);
+                return node is CssBox box && FormFieldMapper.IsPlaceholderShown(box) || node is PeachBrackets.Dom.Element field && PeachBrackets.Dom.ElementStates.IsPlaceholderShown(field);
             }
 
             // :hover, :active, :focus, :focus-visible and :focus-within answer only when a host drives the state of the document
@@ -2249,7 +2251,7 @@ namespace PeachBrackets.Html
 
             // :checked, :disabled, :enabled, :required, :optional, :read-only and :read-write follow the attributes the document has now.
             if (FormStateSelectors.Handles(name))
-                return node is CssBox formBox && FormStateSelectors.Matches(name, formBox);
+                return node is CssBox formBox && FormStateSelectors.Matches(name, formBox) || node is PeachBrackets.Dom.Element formElement && PeachBrackets.Dom.ElementStates.Matches(name, formElement);
 
             // :dir(ltr | rtl) (Selectors 4 §8.1) matches by the element's directionality: its own dir attribute (a dir="auto" or <bdi> was
             // already resolved to ltr or rtl by the pre-pass, DomParser.ResolveAutoDirectionality), else its parent's, and ltr at the root.

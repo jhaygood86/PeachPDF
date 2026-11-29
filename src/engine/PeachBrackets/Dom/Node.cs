@@ -16,7 +16,7 @@ namespace PeachBrackets.Dom;
 /// <see cref="IReadOnlyList{T}"/> for the children, and a <see cref="DomException"/> where the standard throws a <c>DOMException</c>. A tree is
 /// not thread-safe.
 /// </remarks>
-public abstract class Node
+public abstract partial class Node
 {
     private List<Node>? _children;
 

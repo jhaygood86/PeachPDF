@@ -389,6 +389,30 @@ public class Element : Node
     /// <summary>The first box made for this element in the layout tree (an element can have more: a block inside an inline splits it), or null before one was made.</summary>
     internal PeachBrackets.Html.Dom.CssBox? PrimaryBox { get; set; }
 
+    /// <summary>Whether the element is a popover that is showing (<c>:popover-open</c>); a script host keeps it up to date.</summary>
+    internal bool PopoverOpen { get; set; }
+
+    /// <summary>Whether a <c>script</c> element has run or was made by the fragment parser, so that it does not run (again).</summary>
+    internal bool ScriptAlreadyStarted { get; set; }
+
+    /// <summary>The custom properties the cascade gave this element, read by <c>var()</c> (see <c>ICssDomNode</c>).</summary>
+    internal Dictionary<string, string>? CustomProperties { get; set; }
+
+    // The value of an attribute for a selector: HTML names match without regard to case, and an SVG or MathML element's names are exact.
+    internal string? SelectorAttribute(string name)
+    {
+        var exact = !IsHtmlElement;
+        foreach (var attribute in _attributes)
+        {
+            if (string.Equals(attribute.Name, name, exact ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase))
+            {
+                return attribute.Value;
+            }
+        }
+
+        return null;
+    }
+
     internal bool CanBeShadowHost =>
         IsHtmlElement && (ShadowHostNames.Contains(LocalName) || IsValidCustomElementName(LocalName));
 
