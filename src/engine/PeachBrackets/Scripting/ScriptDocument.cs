@@ -44,6 +44,7 @@ public sealed class ScriptDocument
         _baseLayoutVersion = dom.LayoutVersion;
         Root = Wrap(dom);
         dom.Mutated += OnDomMutated;
+        dom.LayoutChanged += OnLayoutChanged;
     }
 
     /// <summary>The DOM the scripts change: the document as it is now.</summary>
@@ -216,40 +217,64 @@ public sealed class ScriptDocument
         return _probe;
     }
 
-    // The changes since the probe was made that it can follow without being made again: a script writing the style attribute of an element that is in the document.
-    private readonly List<Element> _styleChanged = [];
-    private int _styleChanges;
+    // What changed the layout since the probe was made, as the DOM named it: the node and, for an announced change, its record. A change no node can be named
+    // for is held as a pair of nulls; past a few hundred the probe is made again whatever they were.
+    private readonly List<(Node? Target, MutationRecord? Record)> _pending = [];
+    private const int MaxPendingChanges = 256;
 
-    private void ResetPendingStyleChanges()
+    private void OnLayoutChanged(Node? target, MutationRecord? record)
     {
-        _styleChanged.Clear();
-        _styleChanges = 0;
+        if (_probe is null || _pending.Count > MaxPendingChanges)
+            return;
+
+        _pending.Add((target, record));
     }
 
-    private void NoteForProbe(MutationRecord record)
-    {
-        if (record is { Kind: MutationKind.Attributes, Target: Element element } && string.Equals(record.AttributeName, "style", StringComparison.OrdinalIgnoreCase) && element.IsConnected)
-        {
-            _styleChanges++;
-            if (!_styleChanged.Contains(element))
-                _styleChanged.Add(element);
-        }
-    }
+    private void ResetPendingStyleChanges() => _pending.Clear();
 
-    // Brings the probe up to date by applying the style changes to its boxes, when they are all there is to apply (what moved the layout version is exactly them).
+    // Brings the probe up to date by applying what changed to its boxes, when that is all of a kind it can follow: a script writing the style or class attribute of an
+    // element in the document, or the text of an element that holds nothing else (the checks on the boxes are made by HtmlDocument.TryApplyChangesAsync).
     private bool TryUpdateProbe()
     {
-        if (_styleChanges == 0 || LayoutVersion - _probeVersion != _styleChanges || _probe is null)
+        if (_pending.Count == 0 || _pending.Count > MaxPendingChanges || _probe is null)
             return false;
 
-        var changes = new List<(int Ordinal, string? Style)>(_styleChanged.Count);
-        foreach (var element in _styleChanged)
+        var attributes = new List<(Element Element, string Name)>();
+        var textOwners = new List<Element>();
+        var sheetsChanged = false;
+        foreach (var (target, record) in _pending)
         {
-            var ordinal = element.IsConnected ? OrdinalOf(Wrap(element)) : -1;
-            if (ordinal < 0)
+            if (record is { Kind: MutationKind.Attributes, Target: Element element } && record.AttributeName is { } name && record.AttributeNamespace is null or "")
+            {
+                var lower = name.ToLowerInvariant();
+                if (element.IsConnected && !attributes.Contains((element, lower)))
+                    attributes.Add((element, lower));
+
+                if (element.IsHtmlElement && element.LocalName is "style" or "link")
+                    sheetsChanged = true;
+
+                continue;
+            }
+
+            // What the text of an element may have changed through: its text node's data, its children, a child taken out quietly.
+            var owner = record switch
+            {
+                { Kind: MutationKind.CharacterData, Target: PeachBrackets.Dom.Text { ParentNode: Element parent } } => parent,
+                { Kind: MutationKind.ChildList, Target: Element parent } => parent,
+                null => target as Element,
+                _ => null,
+            };
+
+            if (owner is null)
                 return false;
 
-            changes.Add((ordinal, element.GetAttribute("style")));
+            // The elements that hold style sheets: one added or taken out, or the text of one changed.
+            if (record is { Kind: MutationKind.ChildList } && (HoldsSheets(record.AddedNodes) || HoldsSheets(record.RemovedNodes)) || owner.IsHtmlElement && owner.LocalName == "style")
+                sheetsChanged = true;
+
+            // One that is no longer in the document says nothing about the document: the change that took it out is its parent's.
+            if (owner.IsConnected && !textOwners.Contains(owner))
+                textOwners.Add(owner);
         }
 
         try
@@ -259,7 +284,9 @@ public sealed class ScriptDocument
             if (_container.MeasuringCanvasFactory is not { } canvasFactory)
                 return false;
 
-            var applied = _probe.TryApplyStyleAttributeChangesAsync(changes, canvasFactory).AsTask().GetAwaiter().GetResult();
+            var applied = _probe.TryApplyChangesAsync(attributes, textOwners, sheetsChanged, canvasFactory).AsTask().GetAwaiter().GetResult();
+            if (!applied)
+                NoteRefusal(_probe.ProbeRefusal ?? "a change the style of the boxes cannot take");
             EngineWorkBytes += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
             ProbeTime += System.Diagnostics.Stopwatch.GetElapsedTime(started);
             if (applied)
@@ -272,6 +299,16 @@ public sealed class ScriptDocument
             return false;
         }
     }
+
+    // Whether a node, or an element under it, is a style or a link.
+    private static bool HoldsSheets(IReadOnlyList<Node> nodes) => nodes.Any(node => node is Element { IsHtmlElement: true, LocalName: "style" or "link" } || node is Element element && HoldsSheets(element.ChildNodes));
+
+    private readonly Dictionary<string, int> _refusals = [];
+
+    private void NoteRefusal(string why) => _refusals[why] = _refusals.GetValueOrDefault(why) + 1;
+
+    /// <summary>Why the laid-out copy of the document was made again instead of being brought up to date, and how many times each.</summary>
+    public string ProbeRefusals => string.Join("; ", _refusals.OrderByDescending(each => each.Value).Select(each => $"{each.Key} (x{each.Value})"));
 
     /// <summary>How many times the laid-out copy of the document was brought up to date by applying a script's style changes to it, instead of being made again.</summary>
     public int ProbeUpdates { get; private set; }
@@ -553,7 +590,6 @@ public sealed class ScriptDocument
     // The DOM says what changed in its own terms; the host is told in the handle's.
     private void OnDomMutated(MutationRecord record)
     {
-        NoteForProbe(record);
         if (Mutated is not { } handler || SuppressMutations != 0)
             return;
 

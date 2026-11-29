@@ -1,0 +1,60 @@
+# Class and text writes update the laid-out copy in place
+
+A script that writes the `class` attribute of an element, or the text of an element that holds only text, no longer makes the layout probe load the document again. It follows [style writes updating the probe](2026-11-29-style-writes-update-the-probe-in-place.md): `HtmlDocument.TryApplyChangesAsync` changes the boxes, lays out again, and answers the layout read from the same tree.
+
+## What carries it
+
+- **The DOM names what changed.** `Document.LayoutChanged` is raised for every move of `LayoutVersion` with the node and, when the change was announced, its record; a node taken out quietly (`DetachQuietly`) names its parent, and `NoteChanged` names nothing. `ScriptDocument` keeps these as a list since the probe was made. Counting records against the version delta (the first version of the style slice) broke down as soon as `textContent = ...` was involved: it detaches each old child quietly, so the version moves by more than the records. A list of what changed cannot disagree with itself, and anything it cannot place (a change no node can be named for, another attribute, a change to a node that is not an element's child) makes the probe load again.
+- **Class changes** restyle the element and what is under it, or everything under its parent when some rule uses `+` or `~` (`CssData.HasSiblingCombinator`; descendants and later siblings are all a class can reach once `:has()` and `style` selectors are excluded). They are refused when a rule on a pseudo-element names a class, id or attribute, or `:nth-child(... of S)` is used (`CssData.ClassChangeReachesBoxes`): that rule can add or remove a box, which the update cannot.
+- **The baseline run.** Cascading a box again undoes what the load did to it afterwards (an inline holding blocks made a block, a flex item blockified). Writing the new attribute and cascading once would make every such box look changed. So the scope is cascaded first with the old attribute, and a box takes `InteractionRestyler.StateDelta(kept, baseline, new)`: the new value only in the areas that differ between the two runs. This is the same trick the hover restyle uses; the style slice did without it and refused whenever such a box was in scope.
+- **Text** is only handled for the narrowest shape that is still common: a block element (`ProbeTextOwners`) whose one child box is one plain text box, plain ASCII before and after, left-to-right, no `pre`, no rule reading text (`CssData.ReadsText`: `:empty`, `::first-letter`, `::first-line`, `:placeholder-shown`...). The box gets the new `Text`, its per-character arrays (bidi levels, scripts, joining forms) set to null, and `ParseToWords`. Anything else, including non-ASCII text, loads again: those arrays are what the load resolves from the text, and null is the right answer only where every character resolves the same way.
+
+## Found by running it
+
+- A test that read `var all = ...` once at the top and used it after the writes compared the first layout with the last. The probe was right; the test was not.
+- Both slices answer the layout read from a copy that is laid out again, so a wrong update shows only as a wrong rectangle. Every test compares the rectangles after the writes with those of a document that has the final markup in it.
+
+## Child-list changes remake the boxes of one block
+
+`innerHTML`, `appendChild`, `replaceChildren` and the like on a connected block make the probe remake just that block's boxes (`HtmlDocument.RebuildContents`, `DomParser.RebuildContents`): the children are built from the live DOM by `LayoutTreeBuilder.BuildContents` (the builder the load uses, made reachable for one element), numbered from the owner's ordinal, cascaded one by one with the owner already in place (so `:nth-child`, inheritance and sibling sharing see the real parent), and run through the same correction passes the load runs, over the owner alone. The elements after it are renumbered by shifting (`ShiftOrdinals`), not by numbering the tree again: the load numbers before the passes reshape the tree, and a second numbering in box order would not agree with the DOM's for a tree the passes moved things in.
+
+Who may be remade is deliberately narrow, because every passed condition is a thing the rest of the document does not read:
+
+- the owner is a plain block box (`CssBox`, not inline, not in an inline, no shadow tree, not split) whose tag is on `ProbeContentElements`, and the boxes it holds now and the DOM it will hold are made of that list only (no `img`, `input`, `svg`, `video`, table parts, `q`, `details`, `template`...), at most 500 elements, an `li` only in a `ul`/`ol`;
+- its old elements are numbered one after another from its own ordinal (`CollectContentOrdinals`): a gap means something outside the DOM's order is in there;
+- no author rule ties elements to the rest of the document: counters, quotes, footnotes, page floats, `string-set`, `target-*`, running elements, `content` that reads another element, `container-type`, `@container`, `display: contents`, sticky/fixed, columns (`CssData.SharesDocumentState`; the user agent sheet's own rules are left out, which is why it must test `isUserAgent`: it declares counters and quotes itself);
+- nothing reads text (`ReadsText`), `style` attributes or `:has()`, and no animation clock holds the old boxes.
+
+Several owners in one batch are done in source order and each is looked up by its ordinal **after** those before it were remade: the ordinals a batch carries are the DOM's, which already count every owner's new size, so a box looked up by one before the earlier owners were remade is another element. (The first version resolved them all up front and remade an `li` where it meant the `ul`.) An owner inside another one is covered by the outer.
+
+Evidence: the equality tests compare every rectangle after the writes with a document that has the final markup in it, for 17 cases (inline holding a block, floats, absolute boxes, flex, inline-block, nested lists, whitespace, comments, plus the refusals: tables, `svg`, `q`, counters, `:empty`, `::first-letter`, `dir`).
+
+## Other attributes, and text in inline elements
+
+- Attributes besides `style` and `class` follow the class path when the element is on `ProbeContentElements` and the name is on `IsProbeAttribute` (`id`, `data-*`, `aria-*`, `title`, `role`, `tabindex`, `hidden`, `align`, `width`, `height`, `bgcolor`, `href`, `target`, `name`). Rules that name them are all the change reaches; a `hidden` that turns `display` off is refused by the property diff like any other change that builds boxes.
+- A child-list or text change in an inline element makes the **nearest block ancestor** that holds it be remade: white space collapses across inline boundaries, so the inline's own boxes are not a unit. An ancestor already remade covers the owners inside it.
+
+## Tables, images, form controls, inline graphics, shadow trees, dir and lang
+
+The list of what a remade block may hold grew to those (`ProbeRichElements`, `ProbeGraphicElements`): the boxes are the load's own, made by the same builder and the same passes, and an image only loads when the layout reaches it, so nothing is registered anywhere that the old boxes would leave behind. Findings that were not obvious:
+
+- **The old ordinals have gaps.** An inline graphic's elements are numbered and then not kept as boxes, so "the owner's elements are numbered one after another" is false for any block holding an `svg`. What follows the owner is the first number beyond it that a box outside it has (`FirstOrdinalAfter`), not the owner's number plus its count.
+- **`script` and `style` elements sit in the block** (a body holds both). A `script` is inert in the copy and allowed. A `style` is allowed only when it is one of the elements the old boxes already had (`existing`): its rules are already in the cascade, whereas a new one would need the sheets collected again.
+- **A shadow tree** in what is made gets what the load gives one: its own sheets collected (`CascadeParseStyles` over the shadow root, from `HtmlContainerInt.ScopeBaseDataAsync`, which is the user agent and host sheets the load started from, not the document's), adopted sheets parsed, fonts and `@property`/`@keyframes` registries merged, and `ShadowTrees.Flatten(owner)` before anything is cascaded. A shadow tree in the **old** content costs nothing, since nothing outside the boxes holds it. An owner that is a host, is assigned to a slot or sits inside a host is refused: its boxes are in the flat tree, not where its element is in the DOM.
+- **`dir` and `lang`** on an element remake the block around it (the parent's content): the direction is resolved and the words cut with the language when the boxes are made, and the element's own style is part of what is remade.
+- An owner may be `body` (a page's scripts change it all the time), and a `td`/`th` by text.
+
+## Everything else a script changes
+
+The restyle is now the **fast path**, not the only one: owners are found by element (`BoxOfElement`), not by ordinal, and when the restyle refuses (a `display` toggle, an attribute the boxes read when they are made such as `src`, `value`, `size`, `width` on an image, a `rel`...) the block around the element is remade from the DOM, which already has the change. A `display: none` toggle, the commonest script action, takes that route.
+
+- **Players and formulas** (`video`, `audio`, `iframe`, `canvas`, `object`, `math`) are remade like images: their boxes come from the same builder, and nothing is registered anywhere that the old ones would leave behind. `CorrectForeignObjectContent` and `CorrectMathTokenContent` run over the block as the load runs them.
+- **Style sheets.** `DomParser.PrepareStyleSheetsAsync` is the part of the load that collects sheets and everything read from them (policy, `@font-face`, page rules, the `@property`/`@keyframes` registries); the load calls it, and so does `RecollectStyleSheetsAsync` when a script adds, takes out or changes a `style` or `link` (or an attribute of one: `media`, `disabled`). The cascade then runs over the whole tree under the old sheets (the baseline) and the new, and boxes take the difference (`AdoptStyleDelta`, shared with the attribute restyle), refused if it builds boxes. Refused too when the rules **on pseudo-elements** differ between the two sheets (`CssData.PseudoElementRulesFingerprint`): the restyle creates no box, and a new `::before` would need one. The text of a `style` or `script` is set by building its children again (it is never laid out), and `head` may be a remade owner. A shadow tree anywhere in the document still refuses, because the flat tree no longer says which sheet is which tree's.
+- **Counters and quotes** resolve again over the whole tree after a remake (`DomParser.RefreshGeneratedContent`), since what follows a block has other numbers; `display: contents` shells under the block are taken out of the container's list before and the new ones lifted after (`FlattenDisplayContents` over only the added ones); page floats are found again (`CollectPageFloats`).
+- **Container queries** need no code: layout loads the document again from the DOM when it finds size containers (`PerformLayoutConvergedAsync`), so an in-place update followed by that load is the answer a fresh load gives.
+- **Shadow hosts.** A change in or under a host (shadow or light tree) remakes the block the outermost host is in (`OutsideHosts`); a host itself is never remade alone, because its flat tree holds the slots' assigned light children.
+- **Why a copy is made again** is now said: `ScriptDocument.ProbeRefusals` is "reason (xN)" for each, written to the log beside the counts. Read it first when a page still reloads: it names the rule or the element.
+
+## Not done
+
+Footnotes (`float: footnote` is numbered through the document when the bodies are detached, and the detach has no scope), `string-set`, running elements and `target-*` still make the copy load again, as does a document with a shadow tree when a style sheet changes.

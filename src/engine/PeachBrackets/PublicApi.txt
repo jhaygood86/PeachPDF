@@ -1224,6 +1224,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   property ScriptNode Root { get; }
   property String CompatMode { get; }
   property String ContentType { get; }
+  property String ProbeRefusals { get; }
   property String Title { get; }
   property TimeSpan ProbeTime { get; }
   property Uri BaseAddress { get; }

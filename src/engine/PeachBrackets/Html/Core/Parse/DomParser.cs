@@ -224,158 +224,10 @@ namespace PeachBrackets.Html.Parse
 
             var metadata = ExtractMetadata(root);
 
-            const bool cssDataChanged = false;
-
-            // What a shadow tree's own style sheets are added to: the user agent's and the host's, not the document's author sheets, which do not reach into it.
-            var scopeBaseData = cssData;
-            var shadowRoots = hasShadowTrees ? ShadowTrees.Roots(root) : [];
-            foreach (var shadowRoot in shadowRoots)
-                shadowRoot.StyleData = scopeBaseData;
-
-            htmlContainer.StylePolicy = FindContentSecurityPolicy(root);
-
-            // PdfGenerateConfig.IgnoreAuthorStyleSheets (--no-author-style): skip collecting the
-            // document's own <style>/<link> author sheets entirely, so only the UA default styles and
-            // any caller-supplied cssData apply. Inline style="" attributes are unaffected (they're
-            // applied later in CascadeApplyStyles, not here).
-            if (!htmlContainer.IgnoreAuthorStyleSheets)
-            {
-                // Root is only assigned once this method returns, so the tree being built is handed to the container for the length of the
-                // collection: a <link>/@import stylesheet resolves against the document's <base href>, not only the host's base address.
-                htmlContainer.ParsingRoot = root;
-                try
-                {
-                    using (EngineTelemetry.Source.StartActivity("css.collect"))
-                        await PrefetchStylesheetsAsync(root, htmlContainer);
-                    (cssData, _) = await CascadeParseStyles(root, htmlContainer, cssData, cssDataChanged);
-
-                    // Each shadow tree's own <style> and <link> elements are its style sheets, collected from the tree as the DOM has it.
-                    foreach (var shadowRoot in shadowRoots)
-                        (shadowRoot.StyleData, _) = await CascadeParseStyles(shadowRoot.Root, htmlContainer, scopeBaseData, cssDataChanged: false);
-
-                    // Constructed style sheets a script adopted come after the ones the tree holds.
-                    if (root.AdoptedCss is { Count: > 0 } adoptedDocument)
-                    {
-                        cssData = cssData.Clone();
-                        foreach (var text in adoptedDocument)
-                            await _cssParser.ParseStyleSheet(cssData, text);
-                    }
-
-                    foreach (var shadowRoot in shadowRoots)
-                    {
-                        if (shadowRoot.Root.AdoptedCss is not { Count: > 0 } adopted)
-                            continue;
-
-                        var data = shadowRoot.StyleData!.Clone();
-                        foreach (var text in adopted)
-                            await _cssParser.ParseStyleSheet(data, text);
-
-                        shadowRoot.StyleData = data;
-                    }
-                }
-                finally
-                {
-                    htmlContainer.ParsingRoot = null;
-                }
-            }
-
+            cssData = await PrepareStyleSheetsAsync(root, htmlContainer, cssData, hasShadowTrees);
             var mediaType = string.IsNullOrEmpty(htmlContainer.Media) ? "print" : htmlContainer.Media;
             var media = MediaQueryContext.FromContainer(htmlContainer, mediaType);
-
-            // Every selector in the sheets, the ones written inside another rule (`.card { &:hover { } }`) as well as the top-level ones.
-            var scanActivity = EngineTelemetry.Source.StartActivity("css.scan");
-            var selectors = new List<string>();
-            void CollectSelectors(IEnumerable<IRule> rules)
-            {
-                foreach (var rule in rules)
-                {
-                    if (rule is not IStyleRule styleRule)
-                        continue;
-
-                    selectors.Add(styleRule.SelectorText);
-                    if (styleRule.NestedRules.Count > 0)
-                        CollectSelectors(cssData.FlattenRules(styleRule.NestedRules));
-                }
-            }
-
-            CollectSelectors(cssData.EnumerateRulesRecursive());
-            foreach (var shadowData in shadowRoots.Select(shadow => shadow.StyleData!).Where(data => !ReferenceEquals(data, scopeBaseData)).Distinct())
-                CollectSelectors(shadowData.EnumerateRulesRecursive());
-            htmlContainer.PointerPseudoClassesInUse = selectors.Any(text =>
-                text.Contains(":hover", StringComparison.OrdinalIgnoreCase) || text.Contains(":active", StringComparison.OrdinalIgnoreCase));
-            htmlContainer.FocusPseudoClassesInUse = selectors.Any(text => text.Contains(":focus", StringComparison.OrdinalIgnoreCase));
-            htmlContainer.FormStatePseudoClassesInUse = selectors.Any(text =>
-                text.Contains(":checked", StringComparison.OrdinalIgnoreCase) || text.Contains(":disabled", StringComparison.OrdinalIgnoreCase)
-                || text.Contains(":enabled", StringComparison.OrdinalIgnoreCase) || text.Contains(":required", StringComparison.OrdinalIgnoreCase)
-                || text.Contains(":optional", StringComparison.OrdinalIgnoreCase) || text.Contains(":read-only", StringComparison.OrdinalIgnoreCase)
-                || text.Contains(":read-write", StringComparison.OrdinalIgnoreCase));
-            scanActivity?.Dispose();
-
             var cssValueParser = new CssValueParser(htmlContainer.RenderContext);
-
-            // The tree is not the container's Root yet; expose it so a <base href> is part of the document base the inline sheets' fonts resolve against.
-            htmlContainer.ParsingRoot = root;
-            Uri? documentBaseUri;
-            try
-            {
-                documentBaseUri = htmlContainer.DocumentBaseUri;
-            }
-            finally
-            {
-                htmlContainer.ParsingRoot = null;
-            }
-
-            using (EngineTelemetry.Source.StartActivity("fonts"))
-            {
-                await CascadeApplyStyleFonts(cssData, htmlContainer.RenderContext, htmlContainer.SynchronousOnly, documentBaseUri);
-
-                // A face a shadow tree's sheet declares is the document's: font families are not scoped.
-                foreach (var shadowData in shadowRoots.Select(shadow => shadow.StyleData!).Where(data => !ReferenceEquals(data, scopeBaseData)).Distinct())
-                    await CascadeApplyStyleFonts(shadowData, htmlContainer.RenderContext, htmlContainer.SynchronousOnly, documentBaseUri);
-            }
-
-            // Screen media has no pages: @page (size, margins, borders, named pages, margin boxes) only describes a page box, which a
-            // continuous surface does not have, and browsers ignore it there. The container keeps no page rules, so every page
-            // lookup falls back to the geometry the host configured.
-            if (!htmlContainer.Continuous)
-            {
-                CascadeApplyPageStyles(htmlContainer, root, cssData);
-                htmlContainer.PageRules = [.. cssData.EnumerateRulesRecursive().OfType<PageRule>()];
-            }
-
-            // Collect @property registrations before the cascade runs — InheritStyle (step 2) and var()
-            // resolution both consult the registry. (Shared with the standalone-SVG loader via BuildRegistry.)
-            htmlContainer.RegisteredProperties = RegisteredProperty.BuildRegistry(cssData, cssValueParser);
-
-            // Collect @font-palette-values registrations (consulted when resolving font-palette:<dashed-ident>).
-            htmlContainer.FontPaletteValues = RegisteredFontPalette.BuildRegistry(cssData, cssValueParser);
-
-            // Collect @keyframes (read by AnimationApplier mid-cascade); nothing consults them unless animations
-            // are being sampled, so a document pays nothing for them otherwise.
-            htmlContainer.Keyframes = htmlContainer.AnimationProgress is not null || htmlContainer.AnimationsEnabled
-                ? RegisteredKeyframes.BuildRegistry(cssData, media)
-                : [with(StringComparer.Ordinal)];
-            htmlContainer.KeyframesUseRevert = htmlContainer.Keyframes.Values.Any(set => set.UsesRevert);
-
-            // Collect @counter-style rules (consulted when formatting a counter()/list marker).
-            htmlContainer.CounterStyles = CounterStyles.CounterStyleRegistry.BuildRegistry(cssData);
-
-            // Collect @font-feature-values registrations (consulted when resolving font-variant-alternates
-            // functions like styleset(<ident>)).
-            htmlContainer.FontFeatureValues = RegisteredFontFeatureValues.BuildRegistry(cssData);
-
-            // What a shadow tree's sheets register is the document's: @property, @keyframes and the like are not scoped. A name the document registers keeps its
-            // own definition. (@counter-style is not merged: see the accepted gap.)
-            foreach (var shadowData in shadowRoots.Select(shadow => shadow.StyleData!).Where(data => !ReferenceEquals(data, scopeBaseData)).Distinct())
-            {
-                htmlContainer.RegisteredProperties = MergeRegistry(htmlContainer.RegisteredProperties, RegisteredProperty.BuildRegistry(shadowData, cssValueParser));
-                htmlContainer.FontPaletteValues = MergeRegistry(htmlContainer.FontPaletteValues, RegisteredFontPalette.BuildRegistry(shadowData, cssValueParser));
-                htmlContainer.FontFeatureValues = MergeRegistry(htmlContainer.FontFeatureValues, RegisteredFontFeatureValues.BuildRegistry(shadowData));
-                if (htmlContainer.AnimationProgress is not null || htmlContainer.AnimationsEnabled)
-                    htmlContainer.Keyframes = MergeRegistry(htmlContainer.Keyframes, RegisteredKeyframes.BuildRegistry(shadowData, media));
-            }
-
-            htmlContainer.KeyframesUseRevert = htmlContainer.Keyframes.Values.Any(set => set.UsesRevert);
 
             // The style sheets are collected from the tree as the DOM has it; from here on the tree is the one layout builds boxes from, which has the
             // shadow trees in the places of their hosts' children.
@@ -2493,6 +2345,193 @@ namespace PeachBrackets.Html.Parse
         }
 
         /// <summary>
+        /// Collects the document's style sheets again from the tree as it is now (after a script added, took out or changed a <c>style</c> or <c>link</c> element), with what
+        /// the load reads from them: the fonts, the page rules and the registries. The caller styles the boxes again with what this returns.
+        /// </summary>
+        internal async ValueTask<CssData> RecollectStyleSheetsAsync(HtmlContainerInt container)
+        {
+            var root = container.Root!;
+            var cssData = await PrepareStyleSheetsAsync(root, container, await container.ScopeBaseDataAsync(), hasShadowTrees: false);
+            var htmlBox = DomUtils.GetBoxByTagName(root, "html");
+            container.RootWritingMode = htmlBox?.WritingMode.Value ?? WritingMode.HorizontalTb;
+            if (htmlBox is not null && !container.Continuous)
+            {
+                var rootFontPt = htmlBox.GetEmHeight();
+                if (container.PageLengthContext is not { } captured || Math.Abs(captured.RemPt - rootFontPt) > 0.001)
+                    CascadeApplyPageStyles(container, root, cssData, rootFontPt: rootFontPt);
+            }
+
+            return cssData;
+        }
+
+        /// <summary>
+        /// Collects the document's style sheets (and each shadow tree's) from the tree and everything that is read from them before a box is styled: the content security policy,
+        /// the fonts, the page rules and the registries of <c>@property</c>, <c>@keyframes</c> and the like. The load runs it once; a script that changed the sheets runs it again.
+        /// </summary>
+        /// <param name="root">the root of the tree, in which the elements that hold the sheets are</param>
+        /// <param name="htmlContainer">the document</param>
+        /// <param name="cssData">the sheets the document starts from (the user agent's and the host's), not those it has collected</param>
+        /// <param name="hasShadowTrees">whether some element of the tree has a shadow root</param>
+        /// <returns>the starting sheets with the document's added</returns>
+        internal async ValueTask<CssData> PrepareStyleSheetsAsync(CssBox root, HtmlContainerInt htmlContainer, CssData cssData, bool hasShadowTrees)
+        {
+            const bool cssDataChanged = false;
+
+            // What a shadow tree's own style sheets are added to: the user agent's and the host's, not the document's author sheets, which do not reach into it.
+            var scopeBaseData = cssData;
+            var shadowRoots = hasShadowTrees ? ShadowTrees.Roots(root) : [];
+            foreach (var shadowRoot in shadowRoots)
+                shadowRoot.StyleData = scopeBaseData;
+
+            htmlContainer.StylePolicy = FindContentSecurityPolicy(root);
+
+            // PdfGenerateConfig.IgnoreAuthorStyleSheets (--no-author-style): skip collecting the
+            // document's own <style>/<link> author sheets entirely, so only the UA default styles and
+            // any caller-supplied cssData apply. Inline style="" attributes are unaffected (they're
+            // applied later in CascadeApplyStyles, not here).
+            if (!htmlContainer.IgnoreAuthorStyleSheets)
+            {
+                // Root is only assigned once this method returns, so the tree being built is handed to the container for the length of the
+                // collection: a <link>/@import stylesheet resolves against the document's <base href>, not only the host's base address.
+                htmlContainer.ParsingRoot = root;
+                try
+                {
+                    using (EngineTelemetry.Source.StartActivity("css.collect"))
+                        await PrefetchStylesheetsAsync(root, htmlContainer);
+                    (cssData, _) = await CascadeParseStyles(root, htmlContainer, cssData, cssDataChanged);
+
+                    // Each shadow tree's own <style> and <link> elements are its style sheets, collected from the tree as the DOM has it.
+                    foreach (var shadowRoot in shadowRoots)
+                        (shadowRoot.StyleData, _) = await CascadeParseStyles(shadowRoot.Root, htmlContainer, scopeBaseData, cssDataChanged: false);
+
+                    // Constructed style sheets a script adopted come after the ones the tree holds.
+                    if (root.AdoptedCss is { Count: > 0 } adoptedDocument)
+                    {
+                        cssData = cssData.Clone();
+                        foreach (var text in adoptedDocument)
+                            await _cssParser.ParseStyleSheet(cssData, text);
+                    }
+
+                    foreach (var shadowRoot in shadowRoots)
+                    {
+                        if (shadowRoot.Root.AdoptedCss is not { Count: > 0 } adopted)
+                            continue;
+
+                        var data = shadowRoot.StyleData!.Clone();
+                        foreach (var text in adopted)
+                            await _cssParser.ParseStyleSheet(data, text);
+
+                        shadowRoot.StyleData = data;
+                    }
+                }
+                finally
+                {
+                    htmlContainer.ParsingRoot = null;
+                }
+            }
+
+            var mediaType = string.IsNullOrEmpty(htmlContainer.Media) ? "print" : htmlContainer.Media;
+            var media = MediaQueryContext.FromContainer(htmlContainer, mediaType);
+
+            // Every selector in the sheets, the ones written inside another rule (`.card { &:hover { } }`) as well as the top-level ones.
+            var scanActivity = EngineTelemetry.Source.StartActivity("css.scan");
+            var selectors = new List<string>();
+            void CollectSelectors(IEnumerable<IRule> rules)
+            {
+                foreach (var rule in rules)
+                {
+                    if (rule is not IStyleRule styleRule)
+                        continue;
+
+                    selectors.Add(styleRule.SelectorText);
+                    if (styleRule.NestedRules.Count > 0)
+                        CollectSelectors(cssData.FlattenRules(styleRule.NestedRules));
+                }
+            }
+
+            CollectSelectors(cssData.EnumerateRulesRecursive());
+            foreach (var shadowData in shadowRoots.Select(shadow => shadow.StyleData!).Where(data => !ReferenceEquals(data, scopeBaseData)).Distinct())
+                CollectSelectors(shadowData.EnumerateRulesRecursive());
+            htmlContainer.PointerPseudoClassesInUse = selectors.Any(text =>
+                text.Contains(":hover", StringComparison.OrdinalIgnoreCase) || text.Contains(":active", StringComparison.OrdinalIgnoreCase));
+            htmlContainer.FocusPseudoClassesInUse = selectors.Any(text => text.Contains(":focus", StringComparison.OrdinalIgnoreCase));
+            htmlContainer.FormStatePseudoClassesInUse = selectors.Any(text =>
+                text.Contains(":checked", StringComparison.OrdinalIgnoreCase) || text.Contains(":disabled", StringComparison.OrdinalIgnoreCase)
+                || text.Contains(":enabled", StringComparison.OrdinalIgnoreCase) || text.Contains(":required", StringComparison.OrdinalIgnoreCase)
+                || text.Contains(":optional", StringComparison.OrdinalIgnoreCase) || text.Contains(":read-only", StringComparison.OrdinalIgnoreCase)
+                || text.Contains(":read-write", StringComparison.OrdinalIgnoreCase));
+            scanActivity?.Dispose();
+
+            var cssValueParser = new CssValueParser(htmlContainer.RenderContext);
+
+            // The tree is not the container's Root yet; expose it so a <base href> is part of the document base the inline sheets' fonts resolve against.
+            htmlContainer.ParsingRoot = root;
+            Uri? documentBaseUri;
+            try
+            {
+                documentBaseUri = htmlContainer.DocumentBaseUri;
+            }
+            finally
+            {
+                htmlContainer.ParsingRoot = null;
+            }
+
+            using (EngineTelemetry.Source.StartActivity("fonts"))
+            {
+                await CascadeApplyStyleFonts(cssData, htmlContainer.RenderContext, htmlContainer.SynchronousOnly, documentBaseUri);
+
+                // A face a shadow tree's sheet declares is the document's: font families are not scoped.
+                foreach (var shadowData in shadowRoots.Select(shadow => shadow.StyleData!).Where(data => !ReferenceEquals(data, scopeBaseData)).Distinct())
+                    await CascadeApplyStyleFonts(shadowData, htmlContainer.RenderContext, htmlContainer.SynchronousOnly, documentBaseUri);
+            }
+
+            // Screen media has no pages: @page (size, margins, borders, named pages, margin boxes) only describes a page box, which a
+            // continuous surface does not have, and browsers ignore it there. The container keeps no page rules, so every page
+            // lookup falls back to the geometry the host configured.
+            if (!htmlContainer.Continuous)
+            {
+                CascadeApplyPageStyles(htmlContainer, root, cssData);
+                htmlContainer.PageRules = [.. cssData.EnumerateRulesRecursive().OfType<PageRule>()];
+            }
+
+            // Collect @property registrations before the cascade runs — InheritStyle (step 2) and var()
+            // resolution both consult the registry. (Shared with the standalone-SVG loader via BuildRegistry.)
+            htmlContainer.RegisteredProperties = RegisteredProperty.BuildRegistry(cssData, cssValueParser);
+
+            // Collect @font-palette-values registrations (consulted when resolving font-palette:<dashed-ident>).
+            htmlContainer.FontPaletteValues = RegisteredFontPalette.BuildRegistry(cssData, cssValueParser);
+
+            // Collect @keyframes (read by AnimationApplier mid-cascade); nothing consults them unless animations
+            // are being sampled, so a document pays nothing for them otherwise.
+            htmlContainer.Keyframes = htmlContainer.AnimationProgress is not null || htmlContainer.AnimationsEnabled
+                ? RegisteredKeyframes.BuildRegistry(cssData, media)
+                : [with(StringComparer.Ordinal)];
+            htmlContainer.KeyframesUseRevert = htmlContainer.Keyframes.Values.Any(set => set.UsesRevert);
+
+            // Collect @counter-style rules (consulted when formatting a counter()/list marker).
+            htmlContainer.CounterStyles = CounterStyles.CounterStyleRegistry.BuildRegistry(cssData);
+
+            // Collect @font-feature-values registrations (consulted when resolving font-variant-alternates
+            // functions like styleset(<ident>)).
+            htmlContainer.FontFeatureValues = RegisteredFontFeatureValues.BuildRegistry(cssData);
+
+            // What a shadow tree's sheets register is the document's: @property, @keyframes and the like are not scoped. A name the document registers keeps its
+            // own definition. (@counter-style is not merged: see the accepted gap.)
+            foreach (var shadowData in shadowRoots.Select(shadow => shadow.StyleData!).Where(data => !ReferenceEquals(data, scopeBaseData)).Distinct())
+            {
+                htmlContainer.RegisteredProperties = MergeRegistry(htmlContainer.RegisteredProperties, RegisteredProperty.BuildRegistry(shadowData, cssValueParser));
+                htmlContainer.FontPaletteValues = MergeRegistry(htmlContainer.FontPaletteValues, RegisteredFontPalette.BuildRegistry(shadowData, cssValueParser));
+                htmlContainer.FontFeatureValues = MergeRegistry(htmlContainer.FontFeatureValues, RegisteredFontFeatureValues.BuildRegistry(shadowData));
+                if (htmlContainer.AnimationProgress is not null || htmlContainer.AnimationsEnabled)
+                    htmlContainer.Keyframes = MergeRegistry(htmlContainer.Keyframes, RegisteredKeyframes.BuildRegistry(shadowData, media));
+            }
+
+            htmlContainer.KeyframesUseRevert = htmlContainer.Keyframes.Values.Any(set => set.UsesRevert);
+
+            return cssData;
+        }
+
+        /// <summary>
         /// Cascades <paramref name="box"/> and everything under it again, against the document's style sheets, as it stands in the tree now. A
         /// structural edit (splitting a paragraph, joining two) changes which structural selectors (<c>:first-child</c>, <c>:last-child</c>,
         /// <c>:nth-child()</c>, sibling combinators) match the boxes around it, and a box copied from another only has the style the other had.
@@ -2506,6 +2545,100 @@ namespace PeachBrackets.Html.Parse
             var valueParser = new CssValueParser(container.RenderContext);
             CascadeApplyStyles(valueParser, box, cssData, media);
             return true;
+        }
+
+        /// <summary>
+        /// Makes the boxes under <paramref name="owner"/> again from the DOM the document is made from, by the passes the load runs, run over them alone. What is above
+        /// and beside them is as it was: the caller has checked that nothing there reads what they are (see <c>HtmlDocument.TryApplyChangesAsync</c>).
+        /// </summary>
+        /// <param name="container">the document</param>
+        /// <param name="owner">the box of the element, whose children are made again</param>
+        /// <param name="firstOrdinal">the source ordinal the first element under it takes</param>
+        /// <returns>how many elements are under it now; the caller renumbers what follows</returns>
+        internal async ValueTask<int> RebuildContentsAsync(HtmlContainerInt container, CssBox owner, int firstOrdinal)
+        {
+            var cssData = container.CssData!;
+            var media = MediaQueryContext.FromContainer(container, container.Media);
+            var valueParser = new CssValueParser(container.RenderContext);
+            var sizes = container.PreviousPassContainerSizes;
+
+            owner.Boxes.Clear();
+            container.BuildContentsFromSource(owner.HtmlTag!.Node!, owner);
+
+            var next = new[] { firstOrdinal };
+            foreach (var child in owner.Boxes)
+            {
+                NumberElements(child, next);
+                SeedTextAreaValues(child);
+            }
+
+            // A shadow tree in what is made has the style sheets of its own tree, collected as the load collects them, and is flattened before anything is styled.
+            var shadowRoots = ShadowTrees.Roots(owner);
+            if (shadowRoots.Count > 0)
+            {
+                var scopeBase = await container.ScopeBaseDataAsync();
+                foreach (var shadowRoot in shadowRoots)
+                    shadowRoot.StyleData = scopeBase;
+
+                foreach (var shadowRoot in shadowRoots)
+                {
+                    (shadowRoot.StyleData, _) = await CascadeParseStyles(shadowRoot.Root, container, scopeBase, cssDataChanged: false);
+                    if (shadowRoot.Root.AdoptedCss is { Count: > 0 } adopted)
+                    {
+                        var data = shadowRoot.StyleData!.Clone();
+                        foreach (var text in adopted)
+                            await _cssParser.ParseStyleSheet(data, text);
+
+                        shadowRoot.StyleData = data;
+                    }
+                }
+
+                var documentBaseUri = container.DocumentBaseUri;
+                foreach (var shadowData in shadowRoots.Select(shadow => shadow.StyleData!).Where(data => !ReferenceEquals(data, scopeBase)).Distinct())
+                {
+                    await CascadeApplyStyleFonts(shadowData, container.RenderContext, container.SynchronousOnly, documentBaseUri);
+                    container.RegisteredProperties = MergeRegistry(container.RegisteredProperties, RegisteredProperty.BuildRegistry(shadowData, valueParser));
+                    container.FontPaletteValues = MergeRegistry(container.FontPaletteValues, RegisteredFontPalette.BuildRegistry(shadowData, valueParser));
+                    container.FontFeatureValues = MergeRegistry(container.FontFeatureValues, RegisteredFontFeatureValues.BuildRegistry(shadowData));
+                    if (container.AnimationProgress is not null || container.AnimationsEnabled)
+                        container.Keyframes = MergeRegistry(container.Keyframes, RegisteredKeyframes.BuildRegistry(shadowData, media));
+                }
+
+                ShadowTrees.Flatten(owner);
+            }
+
+            foreach (var child in owner.Boxes.ToArray())
+                ResolveAutoDirectionality(child);
+
+            // The shells of what was here are the caller's to have taken out of the list; the ones recorded from here are lifted as the load lifts them.
+            var shellsBefore = container.DisplayContentsShells.Count;
+            foreach (var child in owner.Boxes.ToArray())
+                CascadeApplyStyles(valueParser, child, cssData, media, sizes, container.DisplayContentsShells, null, cssData);
+
+            EnsureListItemMarkers(valueParser, owner, cssData, media, sizes);
+            CssBidiParagraphResolver.AssignBidiLevels(owner);
+            FlattenDisplayContents(container.DisplayContentsShells.Skip(shellsBefore).ToList(), valueParser);
+            SkipHiddenContents(owner);
+            CorrectTextBoxes(owner);
+            WrapDetailsContents(owner);
+            CorrectReplacedElementBoxes(owner);
+            CorrectLineBreaksBlocks(owner);
+            CorrectInlineBoxesParent(owner);
+            CorrectAbsolutelyPositionedInlineElements(owner);
+            CorrectBlockInsideInline(owner);
+            CorrectInlineBoxesParent(owner);
+            CollapseWhitespaceAcrossInlineBoundaries(owner);
+            CorrectAnonymousTables(owner);
+            HoistNestedColumnSpanners(owner);
+            CorrectForeignObjectContent(owner);
+            CorrectMathTokenContent(owner);
+
+            // The page floats are found again over the tree, as nothing about one is kept but where it is.
+            container.PageFloats.Clear();
+            if (container.Root is { } documentRoot)
+                CollectPageFloats(documentRoot, container);
+
+            return next[0] - firstOrdinal;
         }
 
         /// <summary>

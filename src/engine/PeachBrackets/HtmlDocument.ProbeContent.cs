@@ -1,0 +1,419 @@
+using PeachBrackets.Html.Dom;
+using PeachBrackets.Html.Updates;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+namespace PeachBrackets;
+
+public sealed partial class HtmlDocument
+{
+    // The elements that hold a single run of text and are block boxes the rules do not look into: a text box in them is set to the new text and its words made again.
+    private static readonly HashSet<string> ProbeTextOwners = [with(StringComparer.OrdinalIgnoreCase),
+        "div", "p", "h1", "h2", "h3", "h4", "h5", "h6", "td", "th", "dd", "dt", "section", "article", "header", "footer", "main", "nav", "aside", "blockquote", "figcaption", "address",
+    ];
+
+    // The elements a block's boxes may be made again around, and the ones that matter to an attribute change: no element that plays a video or a frame, takes its content
+    // from elsewhere (q, details, template, slot...), is a canvas or a formula, or numbers anything but a list.
+    private static readonly HashSet<string> ProbeContentElements = [with(StringComparer.OrdinalIgnoreCase),
+        "div", "p", "span", "a", "b", "i", "em", "strong", "u", "s", "small", "sub", "sup", "code", "mark", "abbr", "cite", "q", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6",
+        "ul", "ol", "li", "dl", "dd", "dt", "blockquote", "section", "article", "header", "footer", "nav", "main", "aside", "address", "figcaption",
+        "script", "title", "meta",
+    ];
+
+    // Besides those: tables, images, and the controls of a form. The boxes of these are the load's, made by the same builder.
+    private static readonly HashSet<string> ProbeRichElements = [with(StringComparer.OrdinalIgnoreCase),
+        "table", "caption", "colgroup", "col", "thead", "tbody", "tfoot", "tr", "td", "th", "img", "input", "button", "select", "option", "optgroup", "textarea", "label",
+        "fieldset", "legend", "svg", "form",
+    ];
+
+    // What an inline graphic may hold: shapes and text and what they are painted with, none that reads another part of the document (use, image, foreignObject, style, script).
+    private static readonly HashSet<string> ProbeGraphicElements = [with(StringComparer.OrdinalIgnoreCase),
+        "svg", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "tspan", "defs", "linearGradient", "radialGradient", "stop", "clipPath", "title", "desc",
+    ];
+
+    // Players, frames, canvases, plug-ins and formulas: each is a box the builder makes of its element, like an image.
+    private static readonly HashSet<string> ProbeMediaElements = [with(StringComparer.OrdinalIgnoreCase),
+        "video", "audio", "source", "track", "iframe", "canvas", "object", "embed", "param", "math",
+    ];
+
+    // Whether the change being applied added, took out or changed an element that holds style sheets: one in the new content is then one the sheets are collected from.
+    private bool _sheetsChanged;
+
+    private const string SvgNamespace = "http://www.w3.org/2000/svg";
+    private const string MathNamespace = "http://www.w3.org/1998/Math/MathML";
+
+    private static bool IsRemadeTag(string name) => ProbeContentElements.Contains(name) || ProbeRichElements.Contains(name) || ProbeGraphicElements.Contains(name) || ProbeMediaElements.Contains(name);
+
+    // The elements whose children changed, in document order: each has its text set or the boxes of the block that holds it made again.
+    private async ValueTask<bool> ApplyContentsAsync(IReadOnlyList<PeachBrackets.Dom.Element> changed, List<PeachBrackets.Dom.Element> remade, PeachBrackets.Html.CssData cssData)
+    {
+        // A host's tree is flat in the boxes (its slots hold what is assigned to them), so what changes in or under one is made again from the block the outermost host is in.
+        var elevated = new List<PeachBrackets.Dom.Element>();
+        foreach (var element in changed)
+        {
+            var target = OutsideHosts(element);
+            if (target is null)
+                return Refuse("a shadow host has no parent element to remake");
+
+            if (!elevated.Contains(target))
+                elevated.Add(target);
+        }
+
+        // An owner under another is made again with it.
+        var owners = elevated.Where(each => !elevated.Any(other => !ReferenceEquals(other, each) && other.Contains(each))).ToList();
+        owners.Sort((a, b) => a.CompareDocumentPosition(b) is var position && (position & 4) != 0 ? -1 : (position & 2) != 0 ? 1 : 0);
+
+        foreach (var element in owners)
+        {
+            if (remade.Any(block => block.Contains(element)))
+                continue;
+
+            if (BoxOfElement(element) is not { HtmlTag: { } tag } box)
+                return Refuse($"<{element.LocalName}> has no box in the copy");
+
+            // The text of a style or a script is not laid out: its box is given the new text, and the style sheets are collected again from it when it is one.
+            if (tag.Name is "style" or "script" or "title" && box.Boxes.All(child => child.HtmlTag is null))
+            {
+                box.Boxes.Clear();
+                _container.BuildContentsFromSource(element, box);
+                continue;
+            }
+
+            if (ApplyText(box, cssData))
+                continue;
+
+            if (tag.SourceOrdinal >= 0 && await RebuildContentsAsync(tag.SourceOrdinal, box, cssData))
+            {
+                remade.Add(element);
+                continue;
+            }
+
+            // An inline's text runs into what is around it (white space collapses across it), so what is made again is the block that holds it.
+            if (!box.IsInline)
+                return false;
+
+            var block = box.ParentBox;
+            while (block is { IsInline: true } or { HtmlTag: null })
+                block = block.ParentBox;
+
+            if (block is not { HtmlTag: { Node: { } blockElement, SourceOrdinal: >= 0 } blockTag })
+                return Refuse("an inline has no block around it");
+
+            if (!await RebuildContentsAsync(blockTag.SourceOrdinal, block, cssData))
+                return false;
+
+            remade.Add(blockElement);
+        }
+
+        return true;
+    }
+
+    // The element whose children are to be made again for a change to the children of this one: itself, or, when it is a host or in the tree of one (shadow or light), the
+    // parent of the outermost host. Null when there is none.
+    private static PeachBrackets.Dom.Element? OutsideHosts(PeachBrackets.Dom.Element element)
+    {
+        PeachBrackets.Dom.Element? outermost = null;
+        for (PeachBrackets.Dom.Node? node = element; node is not null; node = node is PeachBrackets.Dom.ShadowRoot root ? root.Host : node.ParentNode)
+        {
+            if (node is PeachBrackets.Dom.Element { AttachedShadowRoot: not null } host)
+                outermost = host;
+        }
+
+        return outermost is null ? element : outermost.ParentNode as PeachBrackets.Dom.Element;
+    }
+
+    // The box that was made of an element, the first when it has several (a split inline, a repeated group). The boxes are walked once for each state of the tree.
+    private PeachBrackets.Html.Dom.CssBox? BoxOfElement(PeachBrackets.Dom.Element element)
+    {
+        var root = _container.Root;
+        if (root is null)
+            return null;
+
+        if (!ReferenceEquals(_elementBoxesRoot, root) || _elementBoxes is null)
+        {
+            var map = new Dictionary<PeachBrackets.Dom.Element, CssBox>(ReferenceEqualityComparer.Instance);
+            IndexElements(root, map);
+            _elementBoxes = map;
+            _elementBoxesRoot = root;
+        }
+
+        return _elementBoxes.TryGetValue(element, out var box) ? box : null;
+    }
+
+    private Dictionary<PeachBrackets.Dom.Element, PeachBrackets.Html.Dom.CssBox>? _elementBoxes;
+    private PeachBrackets.Html.Dom.CssBox? _elementBoxesRoot;
+
+    private static void IndexElements(CssBox box, Dictionary<PeachBrackets.Dom.Element, CssBox> map)
+    {
+        if (box.HtmlTag is { Node: { } element })
+            map.TryAdd(element, box);
+
+        if (box.ShadowRoot is { } shadow)
+        {
+            foreach (var child in shadow.Root.Boxes)
+                IndexElements(child, map);
+        }
+
+        foreach (var child in box.Boxes)
+            IndexElements(child, map);
+
+        if (box is CssBoxMath math)
+        {
+            foreach (var child in math.ElementBoxes)
+                IndexElements(child, map);
+        }
+    }
+
+    // The attributes of a plain element that only the rules and the presentational translation read: not the ones that change what boxes there are or what is in them.
+    private static bool IsProbeAttribute(string name) =>
+        name.StartsWith("data-", StringComparison.OrdinalIgnoreCase) || name.StartsWith("aria-", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("id", StringComparison.OrdinalIgnoreCase) || name.Equals("title", StringComparison.OrdinalIgnoreCase) || name.Equals("role", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("tabindex", StringComparison.OrdinalIgnoreCase) || name.Equals("hidden", StringComparison.OrdinalIgnoreCase) || name.Equals("align", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("width", StringComparison.OrdinalIgnoreCase) || name.Equals("height", StringComparison.OrdinalIgnoreCase) || name.Equals("bgcolor", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("href", StringComparison.OrdinalIgnoreCase) || name.Equals("target", StringComparison.OrdinalIgnoreCase) || name.Equals("name", StringComparison.OrdinalIgnoreCase);
+
+    // An element that holds one text node, in a block that holds one text box: the box is set to the new text and its words made again.
+    private static bool ApplyText(CssBox owner, PeachBrackets.Html.CssData cssData)
+    {
+        if (cssData.ReadsText || cssData.HasFirstLineRules || owner.HtmlTag is not { Node: { } element } tag)
+            return false;
+
+        var content = element.ChildNodes.Where(c => c is not PeachBrackets.Dom.Comment).ToList();
+        if (content.Count != 1 || content[0] is not PeachBrackets.Dom.Text { Data: { } text })
+            return false;
+
+        // Only text that every layer treats the same without the arrays the load resolved per character (bidi, script, joining): plain ASCII in a left-to-right box.
+        if (owner.TreeScope is not null || !ProbeTextOwners.Contains(tag.Name)
+            || owner.IsInline || owner.IsPseudoElement || owner.Boxes.Count != 1 || owner.Boxes[0] is not { } child || child.GetType() != typeof(CssBox)
+            || child.HtmlTag is not null || child.IsPseudoElement || child.Text is not { Length: > 0 } old || child.PreservesSpaces || child.PreservesBreaks
+            || owner.Direction.Value == PeachBrackets.Css.DirectionMode.Rtl || text.Length == 0 || !IsPlain(text) || !IsPlain(old)
+            || string.IsNullOrWhiteSpace(text) || string.IsNullOrWhiteSpace(old))
+            return false;
+
+        child.Text = text;
+        child.BidiLevels = null;
+        child.CharScripts = null;
+        child.JoiningForms = null;
+        child.UseCategories = null;
+        child.KhmerCategories = null;
+        child.LeadingWhitespaceCollapsed = false;
+        child.ParseToWords();
+        InteractionRestyler.InvalidatePaintCaches(child);
+        return true;
+
+        static bool IsPlain(string s)
+        {
+            foreach (var c in s)
+            {
+                if (c >= (char)0x7f || c < ' ' && c is not ((char)9 or (char)10 or (char)13))
+                    return false;
+            }
+
+            return true;
+        }
+    }
+
+    // The boxes under a block are made again from the DOM and put in its place, the elements after them numbered anew. What is refused is what reaches beyond the block:
+    // a rule that ties an element to the rest of the document, a block that sits in an inline, content the builder does not make the same way, a shadow host that the
+    // block is in, or boxes it already holds that something else keeps.
+    private async ValueTask<bool> RebuildContentsAsync(int ordinal, CssBox owner, PeachBrackets.Html.CssData cssData)
+    {
+        if (cssData.SharesDocumentState)
+            return Refuse("a rule ties elements to the rest of the document (footnotes, page floats, running elements, strings, container queries)");
+
+        if (cssData.ReadsText || cssData.HasFirstLineRules)
+            return Refuse("a rule reads the text of elements (:empty, ::first-letter, ::first-line)");
+
+        if (cssData.ReadsStyleAttributeOrHas)
+            return Refuse("a rule reads the style attribute or uses :has()");
+
+        if (_container.AnimationClock is not null)
+            return Refuse("the document is animated");
+
+        if (owner.HtmlTag is not { Node: { } element } tag)
+            return Refuse("the block has no element");
+
+        if (owner.TreeScope is not null || owner.ShadowRoot is not null || owner.AssignedSlot is not null)
+            return Refuse($"<{tag.Name}> is in or holds a shadow tree");
+
+        if (owner.GetType() != typeof(CssBox) || owner.IsInline || owner.IsPseudoElement || owner.IsInlineBoxSplitByBlock)
+            return Refuse($"<{tag.Name}> is not a plain block box");
+
+        var display = owner.DerivedStyle.ActualDisplay;
+        if (!((ProbeContentElements.Contains(tag.Name) || tag.Name == "body") && display == PeachBrackets.Css.Keywords.Block
+              || tag.Name == "head" && display == PeachBrackets.Css.Keywords.None
+              || tag.Name is "td" or "th" && display == PeachBrackets.Css.Keywords.TableCell))
+            return Refuse($"<{tag.Name}> with display {display} is not a block whose content is made again");
+
+        for (var ancestor = owner.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
+        {
+            if (ancestor.IsInline || ancestor.IsDisplayContentsShell || ancestor.TreeScope is not null || ancestor.ShadowRoot is not null || ancestor.AssignedSlot is not null)
+                return Refuse($"<{tag.Name}> is inside an inline, a shell or a shadow host");
+        }
+
+        // What is under it now: only boxes of the kinds the builder makes from the elements above, and the elements numbered after the owner's. What follows it is the first
+        // number in the tree beyond it: an inline graphic's elements are numbered and then not kept as boxes, so they are not counted by what is left.
+        var existing = new HashSet<PeachBrackets.Dom.Element>();
+        var shells = new HashSet<CssBox>();
+        if (CollectContentBoxes(owner, existing, shells) is { } oldReason)
+            return Refuse(oldReason);
+
+        if (_container.Root is not { } documentRoot)
+            return Refuse("the document has no boxes");
+
+        var firstAfter = FirstOrdinalAfter(documentRoot, owner, ordinal);
+
+        // What will be: elements of the kinds above in the HTML namespace (a graphic's in the SVG one), a shadow tree made of the same, and an li only in a list.
+        var elements = 0;
+        if (ArePlainContents(element, existing, ref elements) is { } newReason)
+            return Refuse(newReason);
+
+        if (elements > 500)
+            return Refuse("more than 500 elements are made again");
+
+        var oldCount = firstAfter == int.MaxValue ? 0 : firstAfter - (ordinal + 1);
+        _container.DisplayContentsShells.RemoveAll(shells.Contains);
+        var newCount = await new PeachBrackets.Html.Parse.DomParser(_container.CssParser).RebuildContentsAsync(_container, owner, ordinal + 1);
+
+        if (firstAfter != int.MaxValue && newCount != oldCount)
+            ShiftOrdinals(documentRoot, owner, firstAfter, newCount - oldCount);
+
+        // What is numbered or nested by an author's rules has other numbers after what was added or taken out.
+        if (cssData.UsesCounters)
+            PeachBrackets.Html.Parse.DomParser.RefreshGeneratedContent(documentRoot);
+
+        _ordinalBoxes = null;
+        _ordinalRoot = null;
+        _elementBoxes = null;
+        _elementBoxesRoot = null;
+        return true;
+    }
+
+    /// <summary>Why the copy of the document that scripts' layout reads are answered from was last made again instead of brought up to date, or null.</summary>
+    internal string? ProbeRefusal { get; private set; }
+
+    private bool Refuse(string why)
+    {
+        ProbeRefusal ??= why;
+        return false;
+    }
+
+    // Null when the boxes under this one are all of kinds the builder makes from the elements it knows.
+    private static string? CollectContentBoxes(CssBox box, HashSet<PeachBrackets.Dom.Element> existing, HashSet<CssBox> shells)
+    {
+        foreach (var child in box.Boxes)
+        {
+            if (child.GetType() != typeof(CssBox) && child is not (CssBoxMarker or CssBoxImage or CssBoxFormField or CssBoxSvg or CssBoxVideo or CssBoxFrame or CssBoxCanvas or CssBoxObject or CssBoxMath))
+                return $"the block holds a {child.GetType().Name}";
+
+            // A style element that is there is not made again with the rest: its rules are already in the cascade.
+            if (child.HtmlTag is { } tag && (!(IsRemadeTag(tag.Name) || tag.Name is "style" or "link" or "slot") || tag.Node is null))
+                return $"the block holds <{tag.Name}>";
+
+            if (child.IsDisplayContentsShell)
+                shells.Add(child);
+
+            if (child.HtmlTag is { Node: { } known })
+                existing.Add(known);
+
+            if (CollectContentBoxes(child, existing, shells) is { } reason)
+                return reason;
+        }
+
+        return null;
+    }
+
+    // The first number a box outside the owner has that is beyond the owner's own, or int.MaxValue when none is.
+    private static int FirstOrdinalAfter(CssBox box, CssBox except, int ordinal)
+    {
+        if (ReferenceEquals(box, except))
+            return int.MaxValue;
+
+        var first = box.HtmlTag is { } tag && tag.SourceOrdinal > ordinal ? tag.SourceOrdinal : int.MaxValue;
+        if (box.ShadowRoot is { } shadow)
+        {
+            foreach (var child in shadow.Root.Boxes)
+                first = Math.Min(first, FirstOrdinalAfter(child, except, ordinal));
+        }
+
+        foreach (var child in box.Boxes)
+            first = Math.Min(first, FirstOrdinalAfter(child, except, ordinal));
+
+        if (box is CssBoxMath math)
+        {
+            foreach (var child in math.ElementBoxes)
+                first = Math.Min(first, FirstOrdinalAfter(child, except, ordinal));
+        }
+
+        return first;
+    }
+
+    // Null when every element is one the builder makes the boxes of the same way as the load does.
+    private string? ArePlainContents(PeachBrackets.Dom.Node parent, HashSet<PeachBrackets.Dom.Element> existing, ref int elements, bool inGraphic = false, bool inShadow = false, bool inMath = false)
+    {
+        foreach (var child in parent.ChildNodes)
+        {
+            if (child is not PeachBrackets.Dom.Element element)
+                continue;
+
+            var graphic = inGraphic || element is { IsHtmlElement: false, NamespaceURI: SvgNamespace, LocalName: "svg" };
+            var formula = inMath || element is { IsHtmlElement: false, NamespaceURI: MathNamespace, LocalName: "math" };
+            var allowed = inMath
+                ? element.NamespaceURI == MathNamespace && element.LocalName != "annotation-xml"
+                : formula
+                ? true
+                : inGraphic
+                ? element.NamespaceURI == SvgNamespace && ProbeGraphicElements.Contains(element.LocalName)
+                : graphic
+                    ? element.NamespaceURI == SvgNamespace
+                    : element.IsHtmlElement && (ProbeContentElements.Contains(element.LocalName) || ProbeRichElements.Contains(element.LocalName) && element.LocalName != "svg"
+                        || ProbeMediaElements.Contains(element.LocalName)
+                        || element.LocalName is "style" or "link" && (inShadow || _sheetsChanged || existing.Contains(element)) || inShadow && element.LocalName == "slot");
+
+            if (!allowed)
+                return $"the content has <{element.LocalName}>";
+
+            if (element.Content is not null)
+                return $"the content has <{element.LocalName}> with template content";
+
+            if (element.LocalName == "li" && parent is not PeachBrackets.Dom.Element { LocalName: "ul" or "ol" })
+                return "the content has an li outside a list";
+
+            elements++;
+            if (ArePlainContents(element, existing, ref elements, graphic, inShadow, formula) is { } reason)
+                return reason;
+
+            // A shadow tree is made of the same plain elements, and may carry its own style sheet; what it adopts is parsed with it.
+            if (element.AttachedShadowRoot is { } shadow && ArePlainContents(shadow, existing, ref elements, false, true) is { } shadowReason)
+                return shadowReason;
+        }
+
+        return null;
+    }
+
+    private static void ShiftOrdinals(CssBox box, CssBox except, int from, int by)
+    {
+        if (ReferenceEquals(box, except))
+            return;
+
+        if (box.HtmlTag is { } tag && tag.SourceOrdinal >= from)
+            tag.SourceOrdinal += by;
+
+        if (box.ShadowRoot is { } shadow)
+        {
+            foreach (var child in shadow.Root.Boxes)
+                ShiftOrdinals(child, except, from, by);
+        }
+
+        foreach (var child in box.Boxes)
+            ShiftOrdinals(child, except, from, by);
+
+        if (box is CssBoxMath math)
+        {
+            foreach (var child in math.ElementBoxes)
+                ShiftOrdinals(child, except, from, by);
+        }
+    }
+}

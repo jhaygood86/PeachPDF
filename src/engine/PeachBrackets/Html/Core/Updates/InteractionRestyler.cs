@@ -436,7 +436,7 @@ namespace PeachBrackets.Html.Updates
 
         // Says why the box's new style cannot be kept (null when it can), and which properties differ.
         // The properties whose value reads back differently under the two styles, with the value under the second.
-        private static List<(string Name, string? Value)> ChangedProperties(CssBox box, ComputedStyle first, ComputedStyle second)
+        internal static List<(string Name, string? Value)> ChangedProperties(CssBox box, ComputedStyle first, ComputedStyle second)
         {
             var current = box.ComputedStyle;
             Dictionary<string, string?> before, after;
@@ -464,7 +464,7 @@ namespace PeachBrackets.Html.Updates
 
         // The style a box has after a change of state: the style the new state cascades to in every area that differs from what the old state cascades to,
         // and what the box already has everywhere else (the two text areas always: see the caller).
-        private static ComputedStyle StateDelta(ComputedStyle current, ComputedStyle underOldState, ComputedStyle underNewState)
+        internal static ComputedStyle StateDelta(ComputedStyle current, ComputedStyle underOldState, ComputedStyle underNewState)
         {
             static T Pick<T>(T have, T before, T after) => EqualityComparer<T>.Default.Equals(before, after) ? have : after;
 

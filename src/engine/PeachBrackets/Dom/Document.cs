@@ -327,7 +327,10 @@ public sealed class Document : Node
 
         // What happens to a node that is in no document (a script builds a subtree before it inserts it) changes nothing that is laid out.
         if (record.Target.IsConnected)
+        {
             LayoutVersion++;
+            LayoutChanged?.Invoke(record.Target, record);
+        }
 
         Mutated?.Invoke(record);
     }
@@ -336,9 +339,20 @@ public sealed class Document : Node
     {
         Version++;
         LayoutVersion++;
+        LayoutChanged?.Invoke(null, null);
     }
 
-    internal void NoteLayoutChanged() => LayoutVersion++;
+    internal void NoteLayoutChanged(Node target)
+    {
+        LayoutVersion++;
+        LayoutChanged?.Invoke(target, null);
+    }
+
+    /// <summary>
+    /// Raised for each change that moves <see cref="LayoutVersion"/>: with the node it happened to and, when the change was announced, its record; with neither for a change
+    /// no node can be named for. A node taken out of its parent without a record of its own (see <see cref="Node.DetachQuietly"/>) names the parent.
+    /// </summary>
+    internal event Action<Node?, MutationRecord?>? LayoutChanged;
 
     /// <summary>
     /// Counts the changes that can change how the document is laid out: those to nodes in the document (a shadow tree counts through its host), and the ones

@@ -228,7 +228,7 @@ namespace PeachBrackets.Html
         private bool _readsStyleAttributeOrHas;
 
         // An attribute selector on style: [style], [ style*=...], [*|style]. The type selector `style` is not one.
-        [System.Text.RegularExpressions.GeneratedRegex(@"\[\s*(?:[\w-]*\|)?style", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+        [System.Text.RegularExpressions.GeneratedRegex(@"\[\s*(?:[\w-]*\|)?style", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
         private static partial System.Text.RegularExpressions.Regex StyleAttributeSelector();
 
         /// <summary>
@@ -236,6 +236,90 @@ namespace PeachBrackets.Html
         /// <c>:has()</c>. When none does, a change to the attribute changes the style of that element and what inherits from it, and nothing else.
         /// </summary>
         internal bool ReadsStyleAttributeOrHas => _readsStyleAttributeOrHas;
+
+        private bool _indexClassChangeReachesBoxes;
+        private bool _classChangeReachesBoxes;
+        private bool _indexHasSiblingCombinator;
+        private bool _hasSiblingCombinator;
+        private bool _indexReadsText;
+        private bool _readsText;
+        private bool _indexSharesDocumentState;
+        private bool _sharesDocumentState;
+
+        // Footnotes are numbered through the document, strings and targets read other parts of it, and running elements are taken out of it: a rule that names one is a
+        // rule the content of one element cannot be remade without. (A page float is only found again, and a container query makes the layout load the document again
+        // from the DOM, which is the same answer.)
+        [System.Text.RegularExpressions.GeneratedRegex(@"footnote|string-set|running|\btarget-|\bcontent\s*:[^;]*\b(string|leader|target|element)", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+        private static partial System.Text.RegularExpressions.Regex SharesDocumentStateDeclaration();
+
+        /// <summary>Whether some rule ties an element to the rest of the document in a way that rebuilding the boxes of one element's content cannot follow (see <see cref="SharesDocumentStateDeclaration"/>).</summary>
+        internal bool SharesDocumentState => _sharesDocumentState;
+
+        [System.Text.RegularExpressions.GeneratedRegex(@"::?(before|after|marker|first-letter|first-line|placeholder|selection|backdrop)", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+        private static partial System.Text.RegularExpressions.Regex PseudoElementRuleSelector();
+
+        /// <summary>
+        /// The rules on pseudo-elements, as text. Two sheets with the same ones add the same boxes to a document (a <c>::before</c> that has content, a marker, a first
+        /// letter), so a change of sheets with the same text here can be followed by styling the boxes that are there.
+        /// </summary>
+        internal string PseudoElementRulesFingerprint()
+        {
+            var rules = new List<string>();
+            foreach (var rule in EnumerateRulesRecursive())
+            {
+                if (rule is IStyleRule style && PseudoElementRuleSelector().IsMatch(style.SelectorText))
+                    rules.Add(style.SelectorText + "{" + style.Style.CssText + "}");
+            }
+
+            rules.Sort(StringComparer.Ordinal);
+            return string.Join("\n", rules);
+        }
+
+        private bool _indexUsesCounters;
+        private bool _usesCounters;
+
+        [System.Text.RegularExpressions.GeneratedRegex(@"counter-|\bquotes\b|\bcontent\s*:[^;]*\b(counter|quote)", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+        private static partial System.Text.RegularExpressions.Regex UsesCountersDeclaration();
+
+        /// <summary>Whether an author rule numbers or nests anything (counters, quotes): what follows an element that is added or taken out then has other numbers, and its generated content is resolved again.</summary>
+        internal bool UsesCounters => _usesCounters;
+
+        [System.Text.RegularExpressions.GeneratedRegex(@":empty|first-letter|first-line|:placeholder-shown|:blank|:has|::selection|::highlight|:read-only|:read-write", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+        private static partial System.Text.RegularExpressions.Regex ReadsTextSelector();
+
+        /// <summary>Whether some rule reads the text of the elements it matches or styles part of it (<c>:empty</c>, <c>::first-letter</c>, <c>::first-line</c>...): a change to the text of an element can then change more than the text.</summary>
+        internal bool ReadsText => _readsText;
+
+        /// <summary>Whether some rule uses the adjacent or general sibling combinator, so that a change to an element can restyle the elements after it.</summary>
+        internal bool HasSiblingCombinator => _hasSiblingCombinator;
+
+        // A + or ~ outside brackets and parentheses (an attribute operator, an an+b, and a :not() list are not combinators).
+        private static bool ContainsSiblingCombinator(string selector)
+        {
+            var depth = 0;
+            foreach (var c in selector)
+            {
+                if (c is '(' or '[')
+                    depth++;
+                else if (c is ')' or ']')
+                    depth--;
+                else if (depth == 0 && c is '+' or '~')
+                    return true;
+            }
+
+            return false;
+        }
+
+        // :nth-child(2n of .x): the class of a sibling decides the position.
+        [System.Text.RegularExpressions.GeneratedRegex(@":nth-[\w-]+\([^)]*\sof\s", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+        private static partial System.Text.RegularExpressions.Regex ClassChangeReachesBoxesSelector();
+
+        /// <summary>
+        /// Whether some rule could add, remove or mark a box, or change what a sibling counts as, when an element's <c>class</c> or <c>id</c> changes: a rule on a
+        /// pseudo-element (<c>::before</c>, <c>::first-letter</c>...) that also names a class, id or attribute, or <c>:nth-child(... of S)</c>. When none does, a change to the
+        /// attribute restyles the element, what inherits from it and the elements the rules reach through it (its descendants and following siblings), and nothing else.
+        /// </summary>
+        internal bool ClassChangeReachesBoxes => _classChangeReachesBoxes;
         private bool _hasStatefulSpecialPseudo;
         private bool _indexSawStatefulSpecialPseudo;
 
@@ -308,6 +392,11 @@ namespace PeachBrackets.Html
             _indexPartRules = [];
             _indexSawSelectionRule = false;
             _indexReadsStyleAttributeOrHas = false;
+            _indexClassChangeReachesBoxes = false;
+            _indexHasSiblingCombinator = false;
+            _indexReadsText = false;
+            _indexSharesDocumentState = false;
+            _indexUsesCounters = false;
             _indexSawStatefulSpecialPseudo = false;
             _indexSawStartingStyle = false;
             _indexInStartingStyle = false;
@@ -322,6 +411,11 @@ namespace PeachBrackets.Html
             HasFirstLineRules = hasFirstLineRules;
             _hasSelectionRules = _indexSawSelectionRule;
             _readsStyleAttributeOrHas = _indexReadsStyleAttributeOrHas;
+            _classChangeReachesBoxes = _indexClassChangeReachesBoxes;
+            _hasSiblingCombinator = _indexHasSiblingCombinator;
+            _readsText = _indexReadsText;
+            _sharesDocumentState = _indexSharesDocumentState;
+            _usesCounters = _indexUsesCounters;
             _hasStatefulSpecialPseudo = _indexSawStatefulSpecialPseudo;
             _hasStartingStyleRules = _indexSawStartingStyle;
             _tagIndex = tagIndex;
@@ -465,6 +559,26 @@ namespace PeachBrackets.Html
                         if (!_indexReadsStyleAttributeOrHas && styleRule.Selector.Text is { } selectorText
                             && (StyleAttributeSelector().IsMatch(selectorText) || selectorText.Contains(":has", StringComparison.OrdinalIgnoreCase)))
                             _indexReadsStyleAttributeOrHas = true;
+
+                        if (!_indexUsesCounters && !isUserAgent && UsesCountersDeclaration().IsMatch(styleRule.Style.CssText))
+                            _indexUsesCounters = true;
+
+                        if (!_indexSharesDocumentState && !isUserAgent && SharesDocumentStateDeclaration().IsMatch(styleRule.Style.CssText))
+                            _indexSharesDocumentState = true;
+
+                        if (!_indexReadsText && styleRule.Selector.Text is { } textSelector && ReadsTextSelector().IsMatch(textSelector))
+                            _indexReadsText = true;
+
+                        if (!_indexHasSiblingCombinator && styleRule.Selector.Text is { } combinatorText && ContainsSiblingCombinator(combinatorText))
+                            _indexHasSiblingCombinator = true;
+
+                        if (!_indexClassChangeReachesBoxes && styleRule.Selector.Text is { } classSelectorText
+                            && (ClassChangeReachesBoxesSelector().IsMatch(classSelectorText)
+                                || classSelectorText.Contains("::", StringComparison.Ordinal) && classSelectorText.AsSpan().IndexOfAny('.', '#', '[') >= 0
+                                || classSelectorText.Contains(":before", StringComparison.OrdinalIgnoreCase) && classSelectorText.AsSpan().IndexOfAny('.', '#', '[') >= 0
+                                || classSelectorText.Contains(":after", StringComparison.OrdinalIgnoreCase) && classSelectorText.AsSpan().IndexOfAny('.', '#', '[') >= 0
+                                || classSelectorText.Contains(":first-", StringComparison.OrdinalIgnoreCase) && classSelectorText.AsSpan().IndexOfAny('.', '#', '[') >= 0))
+                            _indexClassChangeReachesBoxes = true;
 
                         if (!_indexSawStatefulSpecialPseudo && indexedRule.Sharing.UsesInteractionState && TargetsPseudoElementOtherThanGeneratedContent(styleRule.Selector.Text))
                             _indexSawStatefulSpecialPseudo = true;

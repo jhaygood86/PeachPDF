@@ -1687,6 +1687,16 @@ namespace PeachBrackets.Html
             (Root, CssData, DocumentMetadata) = await parser.GenerateCssTreeFromRoot(boxes, Parse.LayoutTreeBuilder.ModeOf(source), this, CssData, containerSizes);
         }
 
+        /// <summary>Takes the style sheets the document was collected again from as the ones it is styled by.</summary>
+        internal void ReplaceCssData(CssData data) => CssData = data;
+
+        /// <summary>The style sheets a shadow tree's own are added to: the user agent's and the host's, as the load had them before it collected the document's.</summary>
+        internal async ValueTask<CssData> ScopeBaseDataAsync() => _lastBaseCssData ?? await DefaultCssDataCache.GetAsync(RenderContext);
+
+        /// <summary>Makes the boxes of an element's children from the DOM this document is made from, as the load makes them.</summary>
+        internal void BuildContentsFromSource(PeachBrackets.Dom.Element element, CssBox box) =>
+            Parse.LayoutTreeBuilder.BuildContents(element, box, new Parse.LayoutTreeOptions { KeepTokenText = true, CanvasSubtrees = LayoutCanvasSubtrees, PlaceholderSizeOf = _placeholderSizeOf, Scripted = true });
+
         // The DOM the document is made from when it is not what its markup says: the one the scripts changed.
         private PeachBrackets.Dom.Document? _documentSource;
         private Func<PeachBrackets.Dom.Element, (double Width, double Height)?>? _placeholderSizeOf;

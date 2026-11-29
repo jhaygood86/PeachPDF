@@ -384,7 +384,7 @@ public abstract partial class Node
     {
         // Taking a node out of the document changes what is laid out even when the change is not announced (a node moved by replaceChildren).
         if ((this as Document ?? OwnerDocument) is { } owner && IsConnected)
-            owner.NoteLayoutChanged();
+            owner.NoteLayoutChanged(this);
 
         _children!.Remove(child);
         child.ParentNode = null;

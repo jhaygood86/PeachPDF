@@ -285,6 +285,384 @@ public class JintScriptHostTests
         Assert.DoesNotContain("brought it up to date 0 times", pending);
     }
 
+    private const string ClassWriteSheet = "<style>.wide { width: 220px } .tall { height: 40px } .pad { padding-top: 11px } #wrap .tall { height: 70px } .on + p { margin-left: 17px } .red { color: red }</style>";
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("<style>.x { color: blue }</style>")]
+    public async Task ClassWrites_AreAppliedToTheLaidOutCopy_AndReadBackAsAFreshLoadWould(string extra)
+    {
+        var (reporter, _, document) = await RunAsync(extra + ClassWriteSheet
+            + "<div id=a>box</div><div id=wrap><div id=in>x</div><div id=on>on</div><p id=after>after the one that is on</p></div><div id=out></div><script>" + RectsScript2 + @"
+            var first = all;
+            document.getElementById('a').className = 'wide';
+            document.getElementById('in').classList.add('tall');
+            var second = r('a') + ' ' + r('in');
+            document.getElementById('a').classList.add('pad');
+            document.getElementById('wrap').classList.add('red');
+            document.getElementById('on').classList.add('on');
+            document.getElementById('out').setAttribute('data-r', first + ' || ' + second + ' || ' + ['a', 'wrap', 'in', 'on', 'after'].map(r).join(' | '));
+        </script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+
+        var (fresh, _, freshDocument) = await RunAsync(extra + ClassWriteSheet
+            + "<div id=a class='wide pad'>box</div><div id=wrap class=red><div id=in class=tall>x</div><div id=on class=on>on</div><p id=after>after the one that is on</p></div><div id=out></div><script>"
+            + RectsScript2 + @"document.getElementById('out').setAttribute('data-r', all);</script>");
+        Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+        var written = document.GetAttribute(document.GetElement("out")!, "data-r")!;
+        var expected = freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r")!;
+        Assert.EndsWith(expected, written);
+        var pending = string.Join(" ", reporter.Logger.Entries.Where(e => e.Id == ScriptLogEvents.PendingWork).Select(e => e.Text));
+        Assert.DoesNotContain("brought it up to date 0 times", pending);
+    }
+
+    private const string RectsScript2 = @"var r = function (id) { var b = document.getElementById(id).getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };
+            var all = ['a', 'wrap', 'in', 'on', 'after'].map(r).join(' | ');";
+
+    private const string TextSheet = "<style>#box { width: 150px } #head { text-transform: uppercase } #pre { white-space: pre }</style>";
+    private const string TextRects = @"var r = function (id) { var b = document.getElementById(id).getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };
+            var all = ['box', 'head', 'below', 'pre'].map(r).join(' | ');";
+
+    [Fact]
+    public async Task TextWrites_AreAppliedToTheLaidOutCopy_AndReadBackAsAFreshLoadWould()
+    {
+        var (reporter, _, document) = await RunAsync(TextSheet
+            + "<div id=box>short</div><h2 id=head>a heading</h2><div id=below>below</div><div id=pre>x  y</div><div id=out></div><script>" + TextRects + @"
+            var first = all;
+            document.getElementById('box').textContent = 'a much longer run of text that has to wrap onto several lines inside the box';
+            var second = r('box') + ' ' + r('below');
+            document.getElementById('head').firstChild.data = 'another heading, longer than before';
+            document.getElementById('out').setAttribute('data-r', first + ' || ' + second + ' || ' + ['box', 'head', 'below', 'pre'].map(r).join(' | '));
+        </script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+
+        var (fresh, _, freshDocument) = await RunAsync(TextSheet
+            + "<div id=box>a much longer run of text that has to wrap onto several lines inside the box</div><h2 id=head>another heading, longer than before</h2><div id=below>below</div><div id=pre>x  y</div><div id=out></div><script>"
+            + TextRects + @"document.getElementById('out').setAttribute('data-r', all);</script>");
+        Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+        var written = document.GetAttribute(document.GetElement("out")!, "data-r")!;
+        var expected = freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r")!;
+        Assert.EndsWith(expected, written);
+        var pending = string.Join(" ", reporter.Logger.Entries.Where(e => e.Id == ScriptLogEvents.PendingWork).Select(e => e.Text));
+        Assert.DoesNotContain("brought it up to date 0 times", pending);
+    }
+
+    private const string RebuildSheet = "<style>#list { width: 300px } li { margin: 2px } .big { font-size: 24px } p { margin: 4px 0 } #last { height: 20px }</style>";
+    private const string RebuildFirst = "<div id=pre>before</div><div id=list><p id=old>old paragraph</p></div><div id=mid>middle</div><ul id=ul><li id=l1>one</li></ul><div id=last>last</div>";
+    private const string RebuildIds = "['pre', 'list', 'mid', 'ul', 'last']";
+
+    private const string TinyPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+    [Theory]
+    [InlineData("<table id=t><thead><tr><th>head</th><th>other</th></tr></thead><tbody><tr><td>cell</td><td>another cell with more text</td></tr><tr><td colspan=2>wide</td></tr></tbody></table><p id=p2>after the table</p>")]
+    [InlineData("<img id=t src=\"" + TinyPng + "\" style=\"width:40px;height:30px\"><p id=p2>after the image</p>")]
+    [InlineData("<p id=t><input type=text value=abc> <button>go</button> <select><option>a</option><option selected>b</option></select></p><textarea id=p2>hello there</textarea>")]
+    [InlineData("<svg id=t width=60 height=40><rect width=30 height=20 fill=red></rect><circle cx=40 cy=20 r=10></circle></svg><p id=p2>after the graphic</p>")]
+    [InlineData("<fieldset id=t><legend>legend</legend><label>name <input></label></fieldset><p id=p2>x</p>")]
+    public async Task ChildListWrites_WithTablesImagesFormsAndGraphics_ReadBackAsAFreshLoadWould(string markup)
+    {
+        var read = @"var r = function (id) { var b = document.getElementById(id).getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };
+            var ids = ['pre', 'list', 'mid', 'ul', 'last', 't', 'p2'];";
+        var (reporter, _, document) = await RunAsync(RebuildSheet + RebuildFirst + "<div id=out></div><script>" + read
+            + "var m = document.getElementById('mid').getBoundingClientRect().top; document.getElementById('list').innerHTML = '" + markup.Replace("'", "\\'")
+            + @"'; document.getElementById('out').setAttribute('data-r', ids.map(r).join(' | '));</script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+
+        var (fresh, _, freshDocument) = await RunAsync(RebuildSheet
+            + "<div id=pre>before</div><div id=list>" + markup + "</div><div id=mid>middle</div><ul id=ul><li id=l1>one</li></ul><div id=last>last</div><div id=out></div><script>" + read
+            + "document.getElementById('out').setAttribute('data-r', ids.map(r).join(' | '));</script>");
+        Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+        Assert.Equal(freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r"), document.GetAttribute(document.GetElement("out")!, "data-r"));
+        var pending = string.Join(" ", reporter.Logger.Entries.Where(e => e.Id == ScriptLogEvents.PendingWork).Select(e => e.Text));
+        Assert.Contains("loaded the document again 1 times", pending);
+    }
+
+    [Theory]
+    [InlineData("<style>#list p::before { content: counter(c) '. '; counter-increment: c } #last::before { content: counter(c); display: block }</style>", "<p id=t>one</p><p id=p2>two</p><p>three</p>")]
+    [InlineData("<style>q { quotes: '<' '>' }</style>", "<p id=t>a <q>quote</q> and <q>another</q></p><p id=p2>x</p>")]
+    [InlineData("<style>.c { display: contents } .c > span { margin-left: 9px }</style>", "<div class=c><span id=t>inside contents</span><span id=p2>second</span></div><p>after</p>")]
+    [InlineData("<style>.box { container-type: inline-size } @container (min-width: 100px) { .in { margin-left: 20px; color: red } }</style>", "<div class=box id=t><p class=in id=p2>in a container</p></div>")]
+    [InlineData("", "<div id=t style=\"float:top; width:100px\">top float</div><p id=p2>after the float</p>")]
+    [InlineData("", "<video id=t width=120 height=60></video><p id=p2>after the video</p>")]
+    [InlineData("", "<iframe id=t width=100 height=50></iframe><p id=p2>after the frame</p>")]
+    [InlineData("", "<canvas id=t width=100 height=40></canvas><p id=p2>after the canvas</p>")]
+    [InlineData("", "<object id=t data=\"data:text/html,x\" width=60 height=30></object><p id=p2>after</p>")]
+    [InlineData("", "<math id=t><mfrac><mi>a</mi><mn>2</mn></mfrac></math><p id=p2>after the formula</p>")]
+    public async Task ChildListWrites_WithCountersContentsAndPlayers_ReadBackAsAFreshLoadWould(string extra, string markup)
+    {
+        var read = @"var r = function (id) { var b = document.getElementById(id).getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };
+            var ids = ['pre', 'list', 'mid', 'ul', 'last', 't', 'p2'];";
+        var (reporter, _, document) = await RunAsync(extra + RebuildSheet + RebuildFirst.Replace("<div id=last>last</div>", "<div id=last><p>numbered after</p></div>") + "<div id=out></div><script>" + read
+            + "var m = document.getElementById('mid').getBoundingClientRect().top; document.getElementById('list').innerHTML = '" + markup.Replace("'", "\\'")
+            + @"'; document.getElementById('out').setAttribute('data-r', ids.map(r).join(' | '));</script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+
+        var (fresh, _, freshDocument) = await RunAsync(extra + RebuildSheet
+            + "<div id=pre>before</div><div id=list>" + markup + "</div><div id=mid>middle</div><ul id=ul><li id=l1>one</li></ul><div id=last><p>numbered after</p></div><div id=out></div><script>" + read
+            + "document.getElementById('out').setAttribute('data-r', ids.map(r).join(' | '));</script>");
+        Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+        Assert.Equal(freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r"), document.GetAttribute(document.GetElement("out")!, "data-r"));
+        Assert.Contains("loaded the document again 1 times", string.Join(" ", reporter.Logger.Entries.Where(e => e.Id == ScriptLogEvents.PendingWork).Select(e => e.Text)));
+    }
+
+    [Theory]
+    [InlineData("head")]
+    [InlineData("body")]
+    public async Task StyleSheetWrites_CollectTheSheetsAgain_AndReadBackAsAFreshLoadWould(string where)
+    {
+        const string read = @"var r = function (id) { var b = document.getElementById(id).getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };
+            var ids = ['a', 'b', 'c', 'd', 'last'];";
+        const string body = "<div id=a class=a>first</div><div id=b class=b>second block of text</div><p id=c class=c>third paragraph of some text</p><div id=d>fourth</div><div id=last>last</div><div id=out></div>";
+        var (reporter, _, document) = await RunAsync("<style id=s1>.a { width: 100px } .c { color: red }</style>" + body + "<script>" + read + @"
+            var first = ids.map(r).join(' | ');
+            var s = document.createElement('style');
+            s.textContent = '.b { width: 220px; margin-left: 10px } .c { margin-top: 12px; width: 150px }';
+            document." + where + @".appendChild(s);
+            var second = ids.map(r).join(' | ');
+            document.getElementById('s1').textContent = '.a { width: 60px; height: 30px } .d { color: blue }';
+            document.getElementById('d').className = 'd';
+            document.getElementById('out').setAttribute('data-r', first + ' || ' + second + ' || ' + ids.map(r).join(' | '));
+        </script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+
+        var (fresh, _, freshDocument) = await RunAsync("<style>.a { width: 60px; height: 30px } .d { color: blue }</style>"
+            + body.Replace("<div id=d>", "<div id=d class=d>") + "<style>.b { width: 220px; margin-left: 10px } .c { margin-top: 12px; width: 150px }</style><script>" + read
+            + "document.getElementById('out').setAttribute('data-r', ids.map(r).join(' | '));</script>");
+        Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+        var written = document.GetAttribute(document.GetElement("out")!, "data-r")!;
+        Assert.EndsWith(freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r")!, written);
+        var pending = string.Join(" ", reporter.Logger.Entries.Where(e => e.Id == ScriptLogEvents.PendingWork).Select(e => e.Text));
+        Assert.Contains("loaded the document again 1 times", pending);
+    }
+
+    [Fact]
+    public async Task ShadowTreeWrites_RemakeTheBoxesOfTheBlock_AndReadBackAsAFreshLoadWould()
+    {
+        const string shadow = "<style>:host { display: block; width: 150px; border: 2px solid } p { color: red; margin: 7px } ::slotted(span) { font-size: 22px }</style><p id=in>shadow text that is long enough to wrap in the host</p><slot></slot>";
+        const string read = @"var r = function (el) { var b = el.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };
+            var g = function (id) { return document.getElementById(id); };
+            var all = function () { return [g('pre'), g('list'), g('mid'), g('t'), g('l'), g('t').shadowRoot.getElementById('in'), g('last')].map(r).join(' | '); };";
+        var (reporter, _, document) = await RunAsync(RebuildSheet + RebuildFirst + "<div id=out></div><script>" + read + @"
+            var host = document.createElement('div'); host.id = 't';
+            var root = host.attachShadow({ mode: 'open' });
+            root.innerHTML = '" + shadow + @"';
+            host.innerHTML = '<span id=l>light child</span>';
+            g('list').appendChild(host);
+            document.getElementById('out').setAttribute('data-r', all());
+        </script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+
+        var (fresh, _, freshDocument) = await RunAsync(RebuildSheet
+            + "<div id=pre>before</div><div id=list><p id=old>old paragraph</p><div id=t><template shadowrootmode=open>" + shadow + "</template><span id=l>light child</span></div></div><div id=mid>middle</div><ul id=ul><li id=l1>one</li></ul><div id=last>last</div><div id=out></div><script>"
+            + read + "document.getElementById('out').setAttribute('data-r', all());</script>");
+        Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+        Assert.Equal(freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r"), document.GetAttribute(document.GetElement("out")!, "data-r"));
+        Assert.Contains("loaded the document again 1 times", string.Join(" ", reporter.Logger.Entries.Where(e => e.Id == ScriptLogEvents.PendingWork).Select(e => e.Text)));
+    }
+
+    [Fact]
+    public async Task DisplayToggles_AndFormAndHostChanges_ReadBackAsAFreshLoadWould()
+    {
+        const string sheet = "<style>.gone { display: none } #card { width: 160px } p { margin: 3px 0 }</style>";
+        var ids = "['a', 'b', 'c', 'f', 'i', 'im', 'card', 'lc', 'last']";
+        const string read = @"var r = function (id) { var b = document.getElementById(id).getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };";
+        var shadow = "<style>p { color: red; margin: 5px }</style><p>in the shadow</p><slot></slot>";
+        var (reporter, _, document) = await RunAsync(sheet
+            + "<div id=a>first</div><div id=b>second block of text</div><p id=c>third</p><form id=f><input id=i value=a> <img id=im src=\"" + TinyPng + "\" width=10 height=10></form>"
+            + "<div id=card><template shadowrootmode=open>" + shadow + "</template><span id=lc>light</span></div><div id=last>last</div><div id=out></div><script>" + read + @"
+            var ids = " + ids + @";
+            document.getElementById('b').classList.add('gone');
+            var s1 = ids.filter(function (i) { return i != 'b'; }).map(r).join(' | ');
+            document.getElementById('b').style.display = 'block';
+            document.getElementById('b').classList.remove('gone');
+            document.getElementById('a').style.display = 'none';
+            var s2 = ids.filter(function (i) { return i != 'a'; }).map(r).join(' | ');
+            document.getElementById('a').style.display = '';
+            document.getElementById('i').setAttribute('size', '30');
+            document.getElementById('im').setAttribute('width', '40');
+            var lc = document.createElement('b'); lc.textContent = 'more light content in the host'; document.getElementById('card').appendChild(lc);
+            document.getElementById('out').setAttribute('data-r', ids.map(r).join(' | '));
+        </script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+
+        var (fresh, _, freshDocument) = await RunAsync(sheet
+            + "<div id=a>first</div><div id=b style=\"display:block\">second block of text</div><p id=c>third</p><form id=f><input id=i value=a size=30> <img id=im src=\"" + TinyPng + "\" width=40 height=10></form>"
+            + "<div id=card><template shadowrootmode=open>" + shadow + "</template><span id=lc>light</span><b>more light content in the host</b></div><div id=last>last</div><div id=out></div><script>" + read
+            + "document.getElementById('out').setAttribute('data-r', " + ids + ".map(r).join(' | '));</script>");
+        Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+        Assert.Equal(freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r"), document.GetAttribute(document.GetElement("out")!, "data-r"));
+        Assert.Contains("loaded the document again 1 times", string.Join(" ", reporter.Logger.Entries.Where(e => e.Id == ScriptLogEvents.PendingWork).Select(e => e.Text)));
+    }
+
+    [Fact]
+    public async Task CellTextDirAndLangWrites_ReadBackAsAFreshLoadWould()
+    {
+        const string sheet = "<style>td { padding: 2px } #w { width: 120px }</style>";
+        const string read = @"var r = function (id) { var b = document.getElementById(id).getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };
+            var ids = ['tbl', 'c1', 'c2', 'w', 'after'];";
+        var (reporter, _, document) = await RunAsync(sheet + "<table id=tbl><tr><td id=c1>one</td><td id=c2>two</td></tr></table><div id=w>a some text to wrap in the box</div><div id=after>after</div><div id=out></div><script>" + read + @"
+            var first = ids.map(r).join(' | ');
+            document.getElementById('c1').textContent = 'a much longer cell of text';
+            var second = ids.map(r).join(' | ');
+            document.getElementById('w').setAttribute('dir', 'rtl');
+            document.getElementById('after').setAttribute('lang', 'de');
+            document.getElementById('out').setAttribute('data-r', first + ' || ' + second + ' || ' + ids.map(r).join(' | '));
+        </script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+
+        var (fresh, _, freshDocument) = await RunAsync(sheet + "<table id=tbl><tr><td id=c1>a much longer cell of text</td><td id=c2>two</td></tr></table><div id=w dir=rtl>a some text to wrap in the box</div><div id=after lang=de>after</div><div id=out></div><script>" + read
+            + "document.getElementById('out').setAttribute('data-r', ids.map(r).join(' | '));</script>");
+        Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+        var written = document.GetAttribute(document.GetElement("out")!, "data-r")!;
+        Assert.EndsWith(freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r")!, written);
+        var pending = string.Join(" ", reporter.Logger.Entries.Where(e => e.Id == ScriptLogEvents.PendingWork).Select(e => e.Text));
+        Assert.Contains("loaded the document again 1 times", pending);
+    }
+
+    [Theory]
+    [InlineData("", "<table><tr><td id=t>cell</td></tr></table><p id=p2>after the table</p>")]
+    [InlineData("", "<svg width=40 height=30 id=t></svg><p id=p2>after the graphic</p>")]
+    [InlineData("", "<p id=t>a <q>quote</q> in a paragraph</p><p id=p2>second</p>")]
+    [InlineData("<style>#list p::before { content: counter(c); counter-increment: c }</style>", "<p id=t>one</p><p id=p2>two</p>")]
+    [InlineData("<style>#list:empty { height: 50px }</style>", "<p id=t>one</p><p id=p2>two</p>")]
+    [InlineData("<style>p:first-letter { font-size: 2em }</style>", "<p id=t>one</p><p id=p2>two</p>")]
+    [InlineData("", "<p id=t dir=rtl>one two</p><p id=p2 dir=auto>two</p>")]
+    public async Task ChildListWrites_TheBlockIsNotPlainEnoughFor_LoadTheCopyAgainAndReadBackAsAFreshLoadWould(string extra, string markup)
+    {
+        var read = @"var r = function (id) { var b = document.getElementById(id).getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };
+            var ids = ['pre', 'list', 'mid', 'ul', 'last', 't', 'p2'];";
+        var (reporter, _, document) = await RunAsync(extra + RebuildSheet + RebuildFirst + "<div id=out></div><script>" + read
+            + "var m = document.getElementById('mid').getBoundingClientRect().top; document.getElementById('list').innerHTML = '" + markup.Replace("'", "\\'")
+            + @"'; document.getElementById('out').setAttribute('data-r', ids.map(r).join(' | '));</script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+
+        var (fresh, _, freshDocument) = await RunAsync(extra + RebuildSheet
+            + "<div id=pre>before</div><div id=list>" + markup + "</div><div id=mid>middle</div><ul id=ul><li id=l1>one</li></ul><div id=last>last</div><div id=out></div><script>" + read
+            + "document.getElementById('out').setAttribute('data-r', ids.map(r).join(' | '));</script>");
+        Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+        Assert.Equal(freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r"), document.GetAttribute(document.GetElement("out")!, "data-r"));
+    }
+
+    [Theory]
+    [InlineData("<span id=t>inline <div id=p2>block in inline</div> tail</span>")]
+    [InlineData("text directly <b id=t>bold</b> <i>it</i> more <br> text<hr><p id=p2>x</p>")]
+    [InlineData("<ul id=t><li>a<ul><li>nested</li></ul></li><li>b</li></ul><p id=p2>after</p>")]
+    [InlineData("   <p id=t>  leading   spaces   </p>  <p id=p2>x</p>  ")]
+    [InlineData("<div id=t style=\"float:left;width:50px\">float</div><p id=p2>text wraps around the float for a while and a while more</p>")]
+    [InlineData("<div id=t style=\"position:absolute;top:5px;left:5px\">abs</div><p id=p2>x</p>")]
+    [InlineData("<p id=t style=\"display:flex\"><span>a</span><span>b</span></p><p id=p2>x</p>")]
+    [InlineData("<p id=t style=\"display:inline-block;width:100px\">inline block</p> and <span id=p2>text</span>")]
+    [InlineData("<p id=t>one</p><!-- a comment --><p id=p2>two</p>")]
+    public async Task ChildListWrites_ThatAreRemade_ReadBackAsAFreshLoadWould(string markup)
+    {
+        var read = @"var r = function (id) { var b = document.getElementById(id).getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };
+            var ids = ['pre', 'list', 'mid', 'ul', 'last', 't', 'p2'];";
+        var (reporter, _, document) = await RunAsync(RebuildSheet + RebuildFirst + "<div id=out></div><script>" + read
+            + "var m = document.getElementById('mid').getBoundingClientRect().top; document.getElementById('list').innerHTML = '" + markup.Replace("'", "\\'")
+            + @"'; document.getElementById('out').setAttribute('data-r', ids.map(r).join(' | '));</script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+
+        var (fresh, _, freshDocument) = await RunAsync(RebuildSheet
+            + "<div id=pre>before</div><div id=list>" + markup + "</div><div id=mid>middle</div><ul id=ul><li id=l1>one</li></ul><div id=last>last</div><div id=out></div><script>" + read
+            + "document.getElementById('out').setAttribute('data-r', ids.map(r).join(' | '));</script>");
+        Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+        Assert.Equal(freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r"), document.GetAttribute(document.GetElement("out")!, "data-r"));
+    }
+
+    [Fact]
+    public async Task AttributeWrites_AndInlineTextWrites_ReadBackAsAFreshLoadWould()
+    {
+        const string sheet = "<style>[data-wide] { width: 240px } #moved { margin-left: 30px } p { margin: 3px 0 } b { font-size: 20px }</style>";
+        const string read = @"var r = function (id) { var b = document.getElementById(id).getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };
+            var ids = ['a', 'p1', 'bold', 'p2', 'last'];";
+        var (reporter, _, document) = await RunAsync(sheet + "<div id=a>box</div><p id=p1>some text <b id=bold>bold</b> and more text after it</p><p id=p2>second</p><div id=last>last</div><div id=out></div><script>" + read + @"
+            var first = ids.map(r).join(' | ');
+            document.getElementById('a').setAttribute('data-wide', '');
+            document.getElementById('p2').id = 'moved';
+            var second = ids.map(function (i) { return i == 'p2' ? r('moved') : r(i); }).join(' | ');
+            document.getElementById('bold').textContent = 'a much longer bold run';
+            document.getElementById('moved').id = 'p2';
+            document.getElementById('out').setAttribute('data-r', first + ' || ' + second + ' || ' + ids.map(r).join(' | '));
+        </script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+
+        var (fresh, _, freshDocument) = await RunAsync(sheet + "<div id=a data-wide>box</div><p id=p1>some text <b id=bold>a much longer bold run</b> and more text after it</p><p id=p2>second</p><div id=last>last</div><div id=out></div><script>" + read
+            + "document.getElementById('out').setAttribute('data-r', ids.map(r).join(' | '));</script>");
+        Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+        var written = document.GetAttribute(document.GetElement("out")!, "data-r")!;
+        Assert.EndsWith(freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r")!, written);
+        var pending = string.Join(" ", reporter.Logger.Entries.Where(e => e.Id == ScriptLogEvents.PendingWork).Select(e => e.Text));
+        Assert.Contains("loaded the document again 1 times", pending);
+    }
+
+    [Fact]
+    public async Task ChildListWrites_RemakeTheBoxesOfTheBlock_AndReadBackAsAFreshLoadWould()
+    {
+        var (reporter, _, document) = await RunAsync(RebuildSheet + RebuildFirst + "<div id=out></div><script>"
+            + @"var r = function (id) { var b = document.getElementById(id).getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };
+            var ids = " + RebuildIds + @";
+            var first = ids.map(r).join(' | ');
+            document.getElementById('list').innerHTML = '<p class=big id=a>a larger paragraph of text that wraps inside the list box because it is long</p><p id=b>second <b>bold</b> and <i>italic</i> text</p><div id=c><span id=d>x</span><br>y</div>';
+            var second = ids.map(r).join(' | ') + ' ' + r('a') + ' ' + r('b') + ' ' + r('c');
+            document.getElementById('ul').innerHTML = '<li id=m1>one</li><li id=m2>two two two</li><li id=m3>three</li>';
+            var p = document.createElement('p'); p.id = 'e'; p.textContent = 'appended';
+            document.getElementById('list').appendChild(p);
+            document.getElementById('out').setAttribute('data-r', first + ' || ' + second + ' || ' + ids.concat(['a', 'b', 'c', 'd', 'e', 'm1', 'm2', 'm3']).map(r).join(' | '));
+        </script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+
+        var (fresh, _, freshDocument) = await RunAsync(RebuildSheet
+            + "<div id=pre>before</div><div id=list><p class=big id=a>a larger paragraph of text that wraps inside the list box because it is long</p><p id=b>second <b>bold</b> and <i>italic</i> text</p><div id=c><span id=d>x</span><br>y</div><p id=e>appended</p></div><div id=mid>middle</div><ul id=ul><li id=m1>one</li><li id=m2>two two two</li><li id=m3>three</li></ul><div id=last>last</div><div id=out></div><script>"
+            + @"var r = function (id) { var b = document.getElementById(id).getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };
+            document.getElementById('out').setAttribute('data-r', " + RebuildIds + @".concat(['a', 'b', 'c', 'd', 'e', 'm1', 'm2', 'm3']).map(r).join(' | '));</script>");
+        Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+        var written = document.GetAttribute(document.GetElement("out")!, "data-r")!;
+        var expected = freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r")!;
+        Assert.EndsWith(expected, written);
+        var pending = string.Join(" ", reporter.Logger.Entries.Where(e => e.Id == ScriptLogEvents.PendingWork).Select(e => e.Text));
+        Assert.Contains("loaded the document again 1 times", pending);
+    }
+
+    [Fact]
+    public async Task TextWrites_ThatAddElementsOrNonAsciiText_LoadTheCopyAgain()
+    {
+        var (reporter, _, document) = await RunAsync(TextSheet + "<div id=box>short</div><div id=below>below</div><div id=out></div><script>"
+            + @"var t = document.getElementById('below').getBoundingClientRect().top;
+            document.getElementById('box').innerHTML = 'one<br>two<br>three';
+            var u = document.getElementById('below').getBoundingClientRect().top;
+            document.getElementById('box').textContent = 'עברית עברית';
+            var v = document.getElementById('below').getBoundingClientRect().top;
+            document.getElementById('out').setAttribute('data-r', (u > t) + '|' + (v < u));</script>");
+
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+        Assert.Equal("true|true", document.GetAttribute(document.GetElement("out")!, "data-r"));
+    }
+
+    [Fact]
+    public async Task ClassWrites_ThatARuleOnAPseudoElementReads_LoadTheCopyAgain()
+    {
+        var (reporter, _, document) = await RunAsync("<style>.gen::before { content: 'generated text '; display: block; height: 30px }</style><div id=a>box</div><div id=b>after</div><div id=out></div><script>"
+            + @"var t = document.getElementById('b').getBoundingClientRect().top;
+            document.getElementById('a').className = 'gen';
+            var u = document.getElementById('b').getBoundingClientRect().top;
+            document.getElementById('out').setAttribute('data-r', (u - t > 29) + '');</script>");
+
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+        Assert.Equal("true", document.GetAttribute(document.GetElement("out")!, "data-r"));
+    }
+
     [Fact]
     public async Task StyleWrites_ThatChangeWhatBoxesThereAre_LoadTheCopyAgain()
     {

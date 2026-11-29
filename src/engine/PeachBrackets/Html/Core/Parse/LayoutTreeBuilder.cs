@@ -94,6 +94,23 @@ namespace PeachBrackets.Html.Parse
             }
         }
 
+        /// <summary>Makes the boxes of an element's children and puts them in <paramref name="box"/>, the box that was made of the element.</summary>
+        /// <param name="element">the element, as the DOM has it now</param>
+        /// <param name="box">its box, which holds no child</param>
+        /// <param name="options">what the tree is for</param>
+        public static void BuildContents(Element element, CssBox box, LayoutTreeOptions options)
+        {
+            CssBox.CanvasSubtreesWanted = options.CanvasSubtrees;
+            try
+            {
+                new Builder(options).AppendChildren(element.Content ?? (Node)element, box);
+            }
+            finally
+            {
+                CssBox.CanvasSubtreesWanted = false;
+            }
+        }
+
         private sealed class Builder(LayoutTreeOptions options)
         {
             // The boxes made for the nodes a manual slot assignment names.
