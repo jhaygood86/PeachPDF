@@ -1486,6 +1486,34 @@ namespace PeachBrackets.Html.Parse
 
             /// <summary>How many of them were an element's, shared with a sibling (<see cref="Verified"/> counts the text and anonymous boxes').</summary>
             internal int VerifiedElements;
+
+            /// <summary>How many of them an element took from the matched-properties cache (<see cref="MatchedPropertiesCache"/>).</summary>
+            internal int VerifiedMatched;
+
+            /// <summary>The names of the tags whose elements took a style from the matched-properties cache.</summary>
+            internal HashSet<string> MatchedTags { get; } = [with(StringComparer.OrdinalIgnoreCase)];
+        }
+
+        /// <summary>Makes every element apply its own declarations, as before a style could be taken from the matched-properties cache. For tests that check the two agree.</summary>
+        internal static readonly System.Threading.AsyncLocal<bool> DisableMatchedPropertiesCache = new();
+
+        /// <summary>
+        /// Whether the style <paramref name="box"/> ends up with is a function of what <see cref="MatchedPropertiesCache"/> keys on. Not when it has an inline
+        /// style (parsed per element), custom properties above or on it (each box takes its own copy), is animated, is foreign content (case-sensitive attribute
+        /// names), is generated, or is a <c>table</c>, <c>td</c> or <c>th</c> (presentational hints read the table's attributes and legacy <c>center</c> ancestors).
+        /// </summary>
+        private static bool CanUseMatchedProperties(CssBox box, HtmlTag tag, CssBox parent)
+        {
+            if (DisableMatchedPropertiesCache.Value || box.IsPseudoElement || box.IsWithinForeignContent) return false;
+            if (tag.HasAttribute("style")) return false;
+            if (parent.ComputedStyle.CustomProperties is { Count: > 0 }) return false;
+
+            var container = box.HtmlContainer;
+            if (container?.AnimationProgress is not null || container?.AnimationClock is not null) return false;
+
+            return !(tag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase)
+                || tag.Name.Equals(HtmlConstants.Td, StringComparison.OrdinalIgnoreCase)
+                || tag.Name.Equals(HtmlConstants.Th, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>Makes every element take its own cascade, as before siblings could share a style. For tests that check the two agree.</summary>
@@ -1826,6 +1854,45 @@ namespace PeachBrackets.Html.Parse
             if (box.HtmlTag is not null && (box.ShadowRoot is not null || box.AssignedSlot is not null || box.TreeScope is not null))
                 (authorNormal, authorImportant) = AddShadowRules(media, box, documentData ?? cssData, containerSizes, authorNormal, authorImportant);
 
+            // The style an element gets is made from the rules that matched it, its tag and attributes, the style it came in with and its parent's: when
+            // an element anywhere in the document had the same of each, it ended up with the style that one got, and applying the declarations again
+            // would only make it again (MatchedPropertiesCache). What the apply steps below read of other boxes - a table's attributes for a cell, a
+            // legacy <center> for a table - is the reason those tags are left out; CanUseMatchedProperties lists the rest.
+            MatchedPropertiesCache.Entry? matchedEntry = null;
+            ComputedStyle? matchedBefore = null;
+            ComputedStyle? matchedParentStyle = null;
+            var matchedHash = 0;
+            var matchedEligible = false;
+            var verifyingMatched = false;
+            var matchedBoxes = 0;
+            var matchedShells = 0;
+            var matchedFirstLetter = false;
+            if (box.HtmlTag is { } matchedTag && box.ParentBox is { } matchedParent && box.ShadowRoot is null && box.AssignedSlot is null && box.TreeScope is null && CanUseMatchedProperties(box, matchedTag, matchedParent))
+            {
+                matchedEligible = true;
+                matchedBefore = box.ComputedStyle;
+                matchedParentStyle = matchedParent.ComputedStyle;
+                matchedHash = MatchedPropertiesCache.HashOf(matchedTag, box.GetType(), matchedBefore, matchedParentStyle, uaRules, authorNormal);
+                matchedEntry = valueParser.MatchedProperties.Find(matchedHash, matchedTag, box.GetType(), matchedBefore, matchedParentStyle, uaRules, authorNormal);
+                if (matchedEntry is not null)
+                {
+                    if (VerifySharedStyles.Value is not null || CssData.VerifyIndexedRuleSet)
+                    {
+                        verifyingMatched = true;
+                    }
+                    else
+                    {
+                        box.AdoptComputedStyle(matchedEntry.Style);
+                        box.WasBlockLevelBeforeBlockification = matchedEntry.WasBlockLevel;
+                        goto styleSettled;
+                    }
+                }
+
+                matchedBoxes = box.Boxes.Count;
+                matchedShells = displayContentsShells?.Count ?? 0;
+                matchedFirstLetter = box.MatchesFirstLetterSelector;
+            }
+
             // Inline style is parsed up front - parsing is pure text -> rule with no cascade side
             // effects, so hoisting it here (ahead of TranslateAttributes, which still runs at its
             // original point below) doesn't change behavior, and lets RulesUseRevertKeyword below
@@ -1994,6 +2061,27 @@ namespace PeachBrackets.Html.Parse
 
             // line-height computes to an absolute length here, once font-size is final (CSS 2.1 §10.8.1).
             box.ResolveDeclaredLineHeight();
+
+            if (verifyingMatched)
+            {
+                if (!StylesEquivalent(matchedEntry!.Style, box) || box.Boxes.Count != matchedBoxes
+                    || (displayContentsShells?.Count ?? 0) != matchedShells || box.MatchesFirstLetterSelector != matchedFirstLetter
+                    || box.WasBlockLevelBeforeBlockification != matchedEntry.WasBlockLevel)
+                    throw new InvalidOperationException($"A style taken from the matched-properties cache differs from the one the cascade made: tag {box.HtmlTag?.Name} boxes {matchedBoxes}->{box.Boxes.Count} shells {matchedShells}->{displayContentsShells?.Count ?? 0}");
+                if (VerifySharedStyles.Value is { } matchedCheck)
+                {
+                    matchedCheck.VerifiedMatched++;
+                    matchedCheck.MatchedTags.Add(box.HtmlTag!.Name);
+                }
+            }
+            else if (matchedEligible && matchedEntry is null && box.Boxes.Count == matchedBoxes
+                && (displayContentsShells?.Count ?? 0) == matchedShells && box.MatchesFirstLetterSelector == matchedFirstLetter
+                && box.CustomProperties is not { Count: > 0 } && !box.HasLogicalProperties && box.Position.Value != PositionMode.Fixed)
+            {
+                // Not kept for a box whose result is not all in its style: custom properties (a copy of the dictionary per box), a logical longhand
+                // (turned physical after the cascade), a fixed box (whose containing block is an ancestor's containment, NormalizeFixedInContainment).
+                valueParser.MatchedProperties.Add(matchedHash, box.HtmlTag!, box.GetType(), matchedBefore!, matchedParentStyle!, uaRules, authorNormal, box.ComputedStyle, box.WasBlockLevelBeforeBlockification);
+            }
 
             if (verifyingInheritedOnly)
             {
