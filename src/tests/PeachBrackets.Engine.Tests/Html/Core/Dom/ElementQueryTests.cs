@@ -255,6 +255,72 @@ public class ElementQueryTests
         }
     }
 
+    private static List<string> IdsOrNumbers(IEnumerable<ICssDomNode> nodes) =>
+        nodes.Select(n => (n.TagName ?? "?") + "#" + (n.GetAttribute("id") ?? n.GetAttribute("data-n") ?? "")).ToList();
+
+    private static List<string> QueryBothWays(ICssDomNode scope, string selector, out List<string> generic)
+    {
+        ElementQuery.UseBoxWalk = true;
+        var boxWalk = IdsOrNumbers(ElementQuery.QuerySelectorAll(scope, selector));
+        try
+        {
+            ElementQuery.UseBoxWalk = false;
+            generic = IdsOrNumbers(ElementQuery.QuerySelectorAll(scope, selector));
+        }
+        finally
+        {
+            ElementQuery.UseBoxWalk = true;
+        }
+
+        return boxWalk;
+    }
+
+    [Theory]
+    // Inline content beside a block makes layout wrap it in anonymous boxes, at more than one depth.
+    [InlineData("<div id='w'>t <b id='i'>b</b> <span id='s'>s <em id='e'>e</em></span><p id='p'>p <i id='j'>i</i></p>tail <u id='u'>u</u></div>")]
+    // Foreign content: an inline SVG's elements and an inline MathML tree, the second of which keeps its elements outside the box tree.
+    [InlineData("<p id='a'>text <svg width='10' height='10'><g id='g'><rect id='r' width='5' height='5'/></g></svg> more</p>")]
+    [InlineData("<p id='a'>text <math id='m'><mrow id='mr'><mi id='x'>x</mi><mo id='o'>+</mo><mn id='n'>1</mn></mrow></math> more <b id='b'>b</b></p>")]
+    [InlineData("<ul id='l'><li id='1'>a</li><li id='2'>b<ul id='k'><li id='3'>c</li></ul></li></ul><table id='t'><tr id='r1'><td id='c1'>x</td><td id='c2'>y</td></tr></table>")]
+    public async Task TheBoxWalkAndTheInterfaceWalk_FindTheSameElements_InTheSameOrder(string markup)
+    {
+        var (root, body) = await LoadAsync(markup);
+
+        foreach (var selector in new[] { "*", "b, i, em, span, u", "div *", "div > *", "p > i, p b", "svg *, svg", "math *, math", "mi, mo, mn", "math > mrow > *", "li", "ul li li", "td", "tr > td:first-child", ":scope > *", "b + span", "span ~ p", "div :not(span)" })
+        {
+            foreach (var scope in new CssBox[] { body, root }.Concat(LayoutHarness.Descendants(root).Where(b => b.HtmlTag is not null && b.GetAttribute("id") is { Length: > 0 })))
+            {
+                var boxWalk = QueryBothWays(scope, selector, out var generic);
+                Assert.True(boxWalk.SequenceEqual(generic), $"scope <{scope.HtmlTag?.Name}> selector '{selector}': box walk [{string.Join(",", boxWalk)}] vs interface walk [{string.Join(",", generic)}]");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task TheBoxWalkAndTheInterfaceWalk_AgreeOnGeneratedDocuments()
+    {
+        var rng = new Random(20260131);
+
+        for (var round = 0; round < 15; round++)
+        {
+            var markup = new StringBuilder();
+            var counter = 0;
+            RandomTree(rng, markup, 0, ref counter);
+            var (root, body) = await LoadAsync(markup.ToString());
+            var elements = LayoutHarness.Descendants(root).Where(b => b.HtmlTag is not null).ToList();
+
+            for (var i = 0; i < 30; i++)
+            {
+                var selector = RandomSelector(rng);
+                foreach (var scope in new[] { body, elements[elements.Count / 2] })
+                {
+                    var boxWalk = QueryBothWays(scope, selector, out var generic);
+                    Assert.True(boxWalk.SequenceEqual(generic), $"round {round}, selector '{selector}': box walk [{string.Join(",", boxWalk)}] vs interface walk [{string.Join(",", generic)}]");
+                }
+            }
+        }
+    }
+
     private static string Pick(Random rng, string[] values) => values[rng.Next(values.Length)];
 
     private static string RandomCompound(Random rng)

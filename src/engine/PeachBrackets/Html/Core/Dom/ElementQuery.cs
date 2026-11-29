@@ -1,9 +1,8 @@
 using PeachBrackets.Css;
-using PeachBrackets.Html.Utils;
+using PeachBrackets.Html.Dom;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace PeachBrackets.Html
 {
@@ -14,18 +13,32 @@ namespace PeachBrackets.Html
     /// <summary>
     /// <c>querySelector</c>, <c>querySelectorAll</c>, <c>matches</c> and <c>closest</c> over any <see cref="ICssDomNode"/> tree: the box tree of an HTML
     /// document, or an SVG one. A selector list is parsed and compiled once (see <see cref="Compile"/>) and matched by the same flat, right-to-left
-    /// chains the cascade uses, so a query is answered with hash comparisons before any compound is asked in full, and the walk keeps an
-    /// <see cref="AncestorBloomFilter"/> so a selector that needs an ancestor the path does not have costs no walk up the tree.
+    /// chains the cascade uses, so an element that cannot match is turned away by comparing the hashes of its tag, id and classes, before any compound is
+    /// asked in full.
     /// </summary>
     /// <remarks>
-    /// Elements are walked in document order through <see cref="ICssDomNode.Children"/>, which looks through the anonymous boxes layout wraps content in.
-    /// Matching is against the whole document, not the subtree: <c>div p</c> queried on a <c>p</c>'s parent <c>section</c> still finds a <c>p</c> whose
-    /// <c>div</c> is above the <c>section</c>. <c>:scope</c> is the element the query was made on.
+    /// <para>
+    /// Elements are walked in document order, looking through the anonymous boxes layout wraps content in. Matching is against the whole document, not the
+    /// subtree: <c>div p</c> queried on a <c>p</c>'s parent <c>section</c> still finds a <c>p</c> whose <c>div</c> is above the <c>section</c>.
+    /// <c>:scope</c> is the element the query was made on.
+    /// </para>
+    /// <para>
+    /// No ancestor filter (<see cref="PeachBrackets.Html.Utils.AncestorBloomFilter"/>) is kept while walking, though the cascade keeps one. It was tried and measured:
+    /// a query asks one selector of each element, and the filter's cost per element (counting its names in and out) was more than the ancestor walk it saved
+    /// (roughly 0.5 ms of 2 ms over 19,000 elements for <c>h2 + ul li</c>), where the cascade asks thousands of rules of each element and shares the one filter.
+    /// </para>
     /// </remarks>
     internal static class ElementQuery
     {
         // A page asks for a handful of selectors, over and over; a script that builds selectors from data could ask for endlessly many.
         private const int CacheLimit = 512;
+
+        /// <summary>
+        /// Whether a query over a box tree walks the boxes themselves (true) or goes through <see cref="ICssDomNode.Children"/> at every level (false). The
+        /// two find the same elements; the first looks through anonymous boxes itself and reads each tag's cached identifiers directly, so it costs
+        /// no interface call per element. The switch is for the tests and the benchmark that compare them.
+        /// </summary>
+        internal static bool UseBoxWalk { get; set; } = true;
 
         private static readonly ConcurrentDictionary<string, CompiledQuery> Cache = new(StringComparer.Ordinal);
 
@@ -34,26 +47,33 @@ namespace PeachBrackets.Html
         private static readonly object ParserLock = new();
 
         /// <summary>A parsed and compiled selector list.</summary>
-        internal sealed class CompiledQuery
+        internal sealed class CompiledQuery(CssData.CompiledSelector[] alternatives)
         {
-            internal CompiledQuery(CssData.CompiledSelector[] alternatives)
-            {
-                Alternatives = alternatives;
-                NeedsAncestors = alternatives.Any(a => a.AncestorMask != 0);
-            }
+            internal CssData.CompiledSelector[] Alternatives { get; } = alternatives;
 
-            internal CssData.CompiledSelector[] Alternatives { get; }
-
-            /// <summary>Whether any alternative needs a particular ancestor, so the walk has a use for the ancestor filter; a selector of the element's own names does not.</summary>
-            internal bool NeedsAncestors { get; }
-
-            /// <summary>Whether <paramref name="node"/> matches any alternative. <paramref name="ancestorMask"/> is the filter of the path above it, all ones when unknown.</summary>
-            internal bool Matches(ICssDomNode node, ulong ancestorMask)
+            /// <summary>Whether <paramref name="node"/> matches any alternative.</summary>
+            internal bool Matches(ICssDomNode node)
             {
                 foreach (var alternative in Alternatives)
                 {
-                    if ((ancestorMask & alternative.AncestorMask) == alternative.AncestorMask && CssData.MatchesChain(alternative.Chain, node))
-                        return true;
+                    if (CssData.MatchesChain(alternative.Chain, node)) return true;
+                }
+
+                return false;
+            }
+
+            /// <summary>
+            /// Whether the element of <paramref name="box"/> matches any alternative, the subject's identifiers being asked of its tag's own cache before
+            /// anything else is. The same answer as <see cref="Matches(ICssDomNode)"/>.
+            /// </summary>
+            internal bool Matches(CssBox box, HtmlTag.TagIdents idents)
+            {
+                foreach (var alternative in Alternatives)
+                {
+                    var chain = alternative.Chain;
+                    if (chain.Length > 0 && !chain[0].MayMatch(idents)) continue;
+
+                    if (CssData.MatchesChain(chain, box, subjectPrefiltered: true)) return true;
                 }
 
                 return false;
@@ -70,6 +90,7 @@ namespace PeachBrackets.Html
             ISelector? parsed;
             lock (ParserLock) parsed = SelectorParser.ParseSelector(selectors);
             if (parsed is null) throw new SelectorSyntaxException(selectors);
+
             var compiled = new CompiledQuery(CssData.CompileForQuery(parsed));
             if (Cache.Count < CacheLimit) Cache.TryAdd(selectors, compiled);
             return compiled;
@@ -82,7 +103,7 @@ namespace PeachBrackets.Html
         {
             if (element.TagName is null) return false;
             using var scope = CssData.BindScope(element);
-            return query.Matches(element, ulong.MaxValue);
+            return query.Matches(element);
         }
 
         /// <summary>The closest element at or above <paramref name="element"/> that the selector list matches, with <c>:scope</c> being <paramref name="element"/>.</summary>
@@ -92,7 +113,7 @@ namespace PeachBrackets.Html
             using var scope = CssData.BindScope(element);
             for (var node = element; node is not null; node = node.Parent)
             {
-                if (node.TagName is not null && query.Matches(node, ulong.MaxValue)) return node;
+                if (node.TagName is not null && query.Matches(node)) return node;
             }
 
             return null;
@@ -117,22 +138,46 @@ namespace PeachBrackets.Html
             var results = new List<ICssDomNode>();
             if (query.Alternatives.Length == 0) return results;
 
-            // The filter holds the names of everything above the node being asked about: seeded with the scope and its ancestors, then kept as the walk goes
-            // down and back up. The scope's own ancestors count for a selector that reaches above it.
-            Span<byte> counters = stackalloc byte[AncestorBloomFilter.CounterCount];
-            var filter = new AncestorBloomFilter(counters);
-            for (var ancestor = scope; ancestor is not null; ancestor = ancestor.Parent)
-                filter.Enter(ancestor.TagHash, ancestor.IdHash, ancestor.ClassHashes);
-
             using var binding = CssData.BindScope(scope);
-            if (query.NeedsAncestors)
-                WalkWithFilter(scope, query, ref filter, firstOnly, results);
+            if (UseBoxWalk && scope is CssBox box and not CssBoxMath)
+                WalkBoxes(box, query, firstOnly, results);
             else
                 Walk(scope, query, firstOnly, results);
             return results;
         }
 
-        // A selector that asks only about the element itself needs no path, so the walk does not keep one.
+        // The walk over a box tree: an element is a box with a source element; an anonymous box holding boxes (what layout wraps inline content in)
+        // is looked through, its boxes standing where the wrapper does; anything else (text, a generated box, an empty anonymous one) is no element
+        // and has none below it. This is what ICssDomNode.Children makes of the same boxes (SelectorChildrenView), without building or checking
+        // the view. An inline <math> keeps its elements outside the box tree and is walked through the interface.
+        private static bool WalkBoxes(CssBox parent, CompiledQuery query, bool firstOnly, List<ICssDomNode> results)
+        {
+            PeachBrackets.Utilities.StackGuard.Ensure();
+
+            var boxes = parent.Boxes;
+            for (var i = 0; i < boxes.Count; i++)
+            {
+                var child = boxes[i];
+                if (child.HtmlTag is not { } tag)
+                {
+                    if (child.IsAnonymousWrapper && WalkBoxes(child, query, firstOnly, results)) return true;
+                    continue;
+                }
+
+                if (query.Matches(child, tag.Idents))
+                {
+                    results.Add(child);
+                    if (firstOnly) return true;
+                }
+
+                if (child is CssBoxMath ? Walk(child, query, firstOnly, results) : WalkBoxes(child, query, firstOnly, results))
+                    return true;
+            }
+
+            return false;
+        }
+
+        // The walk through ICssDomNode.Children, for a tree that is not a box tree (an SVG document) and for an inline <math>.
         private static bool Walk(ICssDomNode parent, CompiledQuery query, bool firstOnly, List<ICssDomNode> results)
         {
             PeachBrackets.Utilities.StackGuard.Ensure();
@@ -143,46 +188,13 @@ namespace PeachBrackets.Html
                 var child = children[i];
                 if (child.TagName is null) continue;
 
-                if (query.Matches(child, ulong.MaxValue))
+                if (query.Matches(child))
                 {
                     results.Add(child);
                     if (firstOnly) return true;
                 }
 
                 if (Walk(child, query, firstOnly, results)) return true;
-            }
-
-            return false;
-        }
-
-        private static bool WalkWithFilter(ICssDomNode parent, CompiledQuery query, ref AncestorBloomFilter filter, bool firstOnly, List<ICssDomNode> results)
-        {
-            PeachBrackets.Utilities.StackGuard.Ensure();
-
-            var children = parent.Children;
-            for (var i = 0; i < children.Count; i++)
-            {
-                var child = children[i];
-                if (child.TagName is null) continue;
-
-                if (query.Matches(child, filter.MaskForMatching))
-                {
-                    results.Add(child);
-                    if (firstOnly) return true;
-                }
-
-                var tag = child.TagHash;
-                var id = child.IdHash;
-                var classes = child.ClassHashes;
-                filter.Enter(tag, id, classes);
-                try
-                {
-                    if (WalkWithFilter(child, query, ref filter, firstOnly, results)) return true;
-                }
-                finally
-                {
-                    filter.Leave(tag, id, classes);
-                }
             }
 
             return false;

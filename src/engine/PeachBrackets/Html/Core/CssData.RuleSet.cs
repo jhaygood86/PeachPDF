@@ -58,6 +58,22 @@ namespace PeachBrackets.Html
 
             internal bool EndsWithPseudoElement { get; }
 
+            /// <summary>
+            /// <see cref="MayMatch(ICssDomNode)"/> for a box with a source element, from the identifiers its tag already holds, with no call through the interface.
+            /// </summary>
+            internal bool MayMatch(HtmlTag.TagIdents idents)
+            {
+                if (TagHash != 0 && idents.TagHash != TagHash) return false;
+                if (IdHash != 0 && idents.IdHash != IdHash) return false;
+                if (ClassHashes is { } classes)
+                {
+                    foreach (var hash in classes)
+                        if (!idents.HasClass(hash)) return false;
+                }
+
+                return true;
+            }
+
             /// <summary>Whether <paramref name="node"/> carries every identifier the compound requires. False proves no match; true proves nothing.</summary>
             internal bool MayMatch(ICssDomNode node)
             {
@@ -125,12 +141,10 @@ namespace PeachBrackets.Html
             }
         }
 
-        /// <summary>One selector alternative of a <c>querySelector</c> argument, compiled to a chain and the ancestors it needs (see <see cref="ElementQuery"/>).</summary>
-        internal sealed class CompiledSelector(SelectorStep[] chain, ulong ancestorMask)
+        /// <summary>One selector alternative of a <c>querySelector</c> argument, compiled to a chain (see <see cref="ElementQuery"/>).</summary>
+        internal sealed class CompiledSelector(SelectorStep[] chain)
         {
             internal SelectorStep[] Chain { get; } = chain;
-
-            internal ulong AncestorMask { get; } = ancestorMask;
         }
 
         // The element a selector's :scope stands for while a query runs (Selectors 4 §6.1: the element the query was made on); null everywhere else, where
@@ -164,23 +178,26 @@ namespace PeachBrackets.Html
             var alternatives = new List<CompiledSelector>();
             foreach (var alternative in selector is ListSelector list ? list : [selector])
             {
-                var (chain, unmatchable) = RuleSet.CompileAlternative(alternative);
+                var (chain, unmatchable) = RuleSet.CompileAlternative(alternative, forElementsOnly: true);
                 if (unmatchable || chain.Any(step => step.EndsWithPseudoElement)) continue;
-                alternatives.Add(new CompiledSelector(chain, RuleSet.AncestorMaskOf(chain)));
+                alternatives.Add(new CompiledSelector(chain));
             }
 
             return [.. alternatives];
         }
 
         /// <summary>The right-to-left match of a flat chain, with the same meaning as <see cref="DoesSelectorMatch(ComplexSelector, ICssDomNode?)"/>.</summary>
-        internal static bool MatchesChain(SelectorStep[] chain, ICssDomNode node)
+        /// <param name="chain">The steps from the subject toward the ancestors.</param>
+        /// <param name="node">The element to match.</param>
+        /// <param name="subjectPrefiltered">Whether the caller has already checked the subject's identifiers (<see cref="SelectorStep.MayMatch(HtmlTag.TagIdents)"/>).</param>
+        internal static bool MatchesChain(SelectorStep[] chain, ICssDomNode node, bool subjectPrefiltered = false)
         {
             if (chain.Length == 0) return true;
 
             ICssDomNode? currentRef = node;
 
             ref readonly var subject = ref chain[0];
-            if (!subject.MayMatch(node) || !DoesSelectorMatch(subject.Compound, node)) return false;
+            if ((!subjectPrefiltered && !subject.MayMatch(node)) || !DoesSelectorMatch(subject.Compound, node)) return false;
 
             // See the same step of the tree matcher: once a pseudo-element box has matched, the owner it stands for is the reference node.
             if (currentRef is CssBox { IsPseudoElement: true } pseudoRef && subject.EndsWithPseudoElement)
@@ -356,9 +373,9 @@ namespace PeachBrackets.Html
                 }
             }
 
-            internal static (SelectorStep[] Chain, bool Unmatchable) CompileAlternative(ISelector alternative) => Compile(alternative);
+            internal static (SelectorStep[] Chain, bool Unmatchable) CompileAlternative(ISelector alternative, bool forElementsOnly) => Compile(alternative, forElementsOnly);
 
-            private static (SelectorStep[] Chain, bool Unmatchable) Compile(ISelector alternative)
+            private static (SelectorStep[] Chain, bool Unmatchable) Compile(ISelector alternative, bool forElementsOnly = false)
             {
                 if (alternative is ComplexSelector complex)
                 {
@@ -369,16 +386,23 @@ namespace PeachBrackets.Html
                         // Entry j holds the combinator between entry j and entry j+1; the step at chain index k = length-1-j is reached from k-1 through it.
                         var entry = complex[length - 1 - i];
                         if (entry.Selector is null) return ([], true);
-                        chain[i] = StepOf(entry.Selector, i == 0 ? null : entry.Delimiter);
+                        chain[i] = StepOf(entry.Selector, i == 0 ? null : entry.Delimiter, forElementsOnly);
                     }
 
                     return (chain, false);
                 }
 
-                return ([StepOf(alternative, null)], false);
+                return ([StepOf(alternative, null, forElementsOnly)], false);
             }
 
-            private static SelectorStep StepOf(ISelector compound, string? combinator)
+            /// <param name="compound">The compound selector of this step.</param>
+            /// <param name="combinator">The combinator that leads to this step from the one nearer the subject; null for the subject.</param>
+            /// <param name="forElementsOnly">
+            /// Whether the nodes the chain will be asked about are all real elements (a query), never a box generated for a pseudo-element, whose own tag is
+            /// null and which a compound with <c>:first-child</c> is matched against through its owner. Then the tag, id and class of such a compound are
+            /// necessary conditions like any other's.
+            /// </param>
+            private static SelectorStep StepOf(ISelector compound, string? combinator, bool forElementsOnly)
             {
                 uint tag = 0, id = 0;
                 List<uint>? classes = null;
@@ -388,7 +412,8 @@ namespace PeachBrackets.Html
                 {
                     switch (member)
                     {
-                        case PseudoElementSelector or FirstChildSelector:
+                        case PseudoElementSelector:
+                        case FirstChildSelector when !forElementsOnly:
                             // These match through the owning box, whose own names are not the ones the compound's other members read.
                             skip = true;
                             break;

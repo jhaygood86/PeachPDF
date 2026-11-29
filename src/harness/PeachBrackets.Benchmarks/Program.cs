@@ -149,19 +149,20 @@ if (args.Length >= 1 && (args[0] == "--quick" || args[0] == "--check"))
     }
 
     Collect(queryRoot);
-    Console.WriteLine($"querySelectorAll over {everyElement.Count} elements (least of 15 runs, ms)");
+    Console.WriteLine($"querySelectorAll over {everyElement.Count} elements (least of 80 runs, ms)");
     var stylesheetParser = new PeachBrackets.Css.StylesheetParser();
     foreach (var selector in new[] { ".c3", "section.s3 li > a", "li:nth-child(odd) a.a1", "h2.t1 + ul li", "#p17", "ul:not(.l1) > li:first-child", "li[data-k='1']" })
     {
         var parsed = stylesheetParser.ParseSelector(selector)!;
         var scanned = new List<double>();
         var queried = new List<double>();
+        var viaInterface = new List<double>();
         var scannedCount = 0;
         var queriedCount = 0;
 
         // Every element asked in turn, wherever it sits in the box tree: what a query is meant to find.
         var truthCount = everyElement.Count(element => CssData.SelectorMatches(parsed, element));
-        for (var run = 0; run < 15; run++)
+        for (var run = 0; run < 80; run++)
         {
             var start = System.Diagnostics.Stopwatch.GetTimestamp();
             scannedCount = OldQuery(queryRoot, parsed);
@@ -170,9 +171,20 @@ if (args.Length >= 1 && (args[0] == "--quick" || args[0] == "--check"))
             start = System.Diagnostics.Stopwatch.GetTimestamp();
             queriedCount = ElementQuery.QuerySelectorAll(queryRoot, selector).Count;
             queried.Add(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+
+            ElementQuery.UseBoxWalk = false;
+            start = System.Diagnostics.Stopwatch.GetTimestamp();
+            var interfaceCount = ElementQuery.QuerySelectorAll(queryRoot, selector).Count;
+            viaInterface.Add(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            ElementQuery.UseBoxWalk = true;
+            if (interfaceCount != queriedCount)
+            {
+                Console.Error.WriteLine("  MISMATCH: the box walk and the interface walk found different numbers of elements");
+                return 1;
+            }
         }
 
-        Console.WriteLine($"  {selector,-34} old walk {scanned.Min(),7:F2} ms ({scannedCount} found)   ElementQuery {queried.Min(),7:F2} ms ({queriedCount} found)   every element asked: {truthCount}");
+        Console.WriteLine($"  {selector,-34} old walk {scanned.Min(),7:F2} ms ({scannedCount} found)   ElementQuery {queried.Min(),7:F2} ms ({queriedCount} found)   via interface {viaInterface.Min(),7:F2} ms   every element asked: {truthCount}");
 
         // The old walk did not look inside the anonymous boxes layout wraps inline content in, so it may find fewer; ElementQuery must find exactly them all.
         if (queriedCount != truthCount || scannedCount > truthCount)
