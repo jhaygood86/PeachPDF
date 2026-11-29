@@ -962,6 +962,68 @@ namespace PeachBrackets.Html
         /// </summary>
         private List<IndexedRule> GatherMatchedRules(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes = null, string pseudoName = PseudoElementNames.FirstLine, int statefulMode = 0)
         {
+            // Matching only says which pseudo-elements the element has (the requests collect in order); the boxes are made here once the rules are known,
+            // so what matching reads is the element's own tree and not one it is adding to.
+            var outer = _pseudoRequests is null;
+            if (outer) _pseudoRequests = [];
+            try
+            {
+                var matched = GatherMatchedRulesScoped(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode);
+                if (outer && _pseudoRequests is { Count: > 0 } requests) CreatePseudoElementBoxes(requests);
+                return matched;
+            }
+            finally
+            {
+                if (outer) _pseudoRequests = null;
+            }
+        }
+
+        [ThreadStatic]
+        private static List<(CssBox Box, string Name)>? _pseudoRequests;
+
+        private static void CreatePseudoElementBoxes(List<(CssBox Box, string Name)> requests)
+        {
+            foreach (var (box, name) in requests) CreatePseudoElementBox(box, name);
+        }
+
+        private static void CreatePseudoElementBox(CssBox box, string name)
+        {
+            {
+                switch (name)
+                {
+                    case PseudoElementNames.Before when !box.Boxes.Any(b => b.IsBeforePseudoElement):
+                        {
+                            var pseudo = new CssBox(box, null) { IsBeforePseudoElement = true };
+                            pseudo.InheritStyle(box);
+                            box.Boxes.Remove(pseudo);
+                            box.Boxes.Insert(0, pseudo);
+                            break;
+                        }
+                    case PseudoElementNames.After when !box.Boxes.Any(b => b.IsAfterPseudoElement):
+                        {
+                            var pseudo = new CssBox(box, null) { IsAfterPseudoElement = true };
+                            pseudo.InheritStyle(box);
+                            box.Boxes.Remove(pseudo);
+                            box.Boxes.Add(pseudo);
+                            break;
+                        }
+                    case PseudoElementNames.Marker when !box.Boxes.Any(b => b.IsMarkerPseudoElement):
+                        {
+                            var pseudo = new CssBoxMarker(box);
+                            pseudo.InheritStyle(box);
+                            box.Boxes.Remove(pseudo);
+                            box.Boxes.Insert(0, pseudo);
+                            break;
+                        }
+                    case PseudoElementNames.FirstLetter:
+                        box.MatchesFirstLetterSelector = true;
+                        break;
+                }
+            }
+        }
+
+        private List<IndexedRule> GatherMatchedRulesScoped(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes, string pseudoName, int statefulMode)
+        {
             // A box in a shadow tree is matched by that tree's rules, which is what :host means in them (a rule of this tree can name the host as an ancestor).
             if (node is CssBox { TreeScope: { } treeScope })
             {
@@ -1958,70 +2020,11 @@ namespace PeachBrackets.Html
                     return false;
                 }
 
-                switch (pseudoElementSelector.Name)
-                {
-                    case PseudoElementNames.Before when !box.Boxes.Any(b => b.IsBeforePseudoElement):
-                        {
-                            var beforePseudoBox = new CssBox(box, null)
-                            {
-                                IsBeforePseudoElement = true
-                            };
-
-                            beforePseudoBox.InheritStyle(box);
-                            box.Boxes.Remove(beforePseudoBox);
-                            box.Boxes.Insert(0, beforePseudoBox);
-                            break;
-                        }
-                    case PseudoElementNames.After when !box.Boxes.Any(b => b.IsAfterPseudoElement):
-                        {
-                            var afterPseudoBox = new CssBox(box, null)
-                            {
-                                IsAfterPseudoElement = true
-                            };
-
-                            afterPseudoBox.InheritStyle(box);
-                            box.Boxes.Remove(afterPseudoBox);
-                            box.Boxes.Add(afterPseudoBox);
-                            break;
-                        }
-                    // Same Remove-then-Insert synthesis pattern as Before/After above, and the
-                    // same "only create it once, even if matched again by a rule from a later
-                    // cascade origin/phase" guard - a box already present here just gets picked
-                    // up normally by that later phase's own cascade, layering its declarations on
-                    // top per the usual UA/author/inline precedence rather than creating a sibling
-                    // duplicate. No "is this actually a list-item" gate here (unlike the full CSS
-                    // Lists spec) - which elements this fires for is left entirely to the selector
-                    // itself (e.g. the UA stylesheet's "li::marker" rule already only ever matches
-                    // real <li> elements via its own type-selector part, the same way "li::before"
-                    // would). Gating on box.Display == list-item here doesn't work: rule matching
-                    // for a whole cascade pass happens before any of that same pass's declarations
-                    // (including "li { display: list-item }" itself) are applied, so Display isn't
-                    // reliably resolved yet at match time. Unlike Before/After, this only covers the
-                    // common tag-selector-matched case (e.g. the UA "li::marker" rule) - an element
-                    // that only reaches Display: list-item via computed style (not matched by any
-                    // ::marker selector) still gets one too, via DomParser's separate post-cascade
-                    // EnsureListItemMarkers pass, since selector matching can't key off a computed
-                    // Display value. See CssBoxMarker for how the marker box owns its own content
-                    // resolution, sizing, and painting from here on.
-                    case PseudoElementNames.Marker when !box.Boxes.Any(b => b.IsMarkerPseudoElement):
-                        {
-                            var markerPseudoBox = new CssBoxMarker(box);
-
-                            markerPseudoBox.InheritStyle(box);
-                            box.Boxes.Remove(markerPseudoBox);
-                            box.Boxes.Insert(0, markerPseudoBox);
-                            break;
-                        }
-                    // Unlike Before/After/Marker, no box is synthesized here directly - the actual
-                    // descendant-text split is deferred to a post-cascade pass (see
-                    // CssBox.MatchesFirstLetterSelector's doc comment and
-                    // DomParser.ApplyFirstLetterPseudoElements) since it needs to know which of this
-                    // box's descendants are block-level, which isn't reliably resolved until each
-                    // descendant's own cascade pass has run.
-                    case PseudoElementNames.FirstLetter:
-                        box.MatchesFirstLetterSelector = true;
-                        break;
-                }
+                // Not made here: the request is kept and GatherMatchedRules makes the box once every rule has been matched (a marker is the UA
+                // stylesheet's li::marker, a first-letter is resolved after the cascade - see CssBox.MatchesFirstLetterSelector and
+                // DomParser.ApplyFirstLetterPseudoElements; neither needs the box to exist while matching).
+                if (_pseudoRequests is { } requests) requests.Add((box, pseudoElementSelector.Name));
+                else CreatePseudoElementBox(box, pseudoElementSelector.Name);
             }
 
             return false;
