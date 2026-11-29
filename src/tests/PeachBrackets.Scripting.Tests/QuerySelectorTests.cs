@@ -86,17 +86,17 @@ public class QuerySelectorTests
     }
 
     [Fact]
-    public async Task AnInlineMathTree_IsNotReachedByAScript_AndDoesNotBreakAQuery()
+    public async Task AnInlineMathTree_IsFoundLikeAnyOther_AndDoesNotBreakAQuery()
     {
-        // The elements of inline MathML are not boxes, so a script cannot hold them; a query that passes through one must still answer for the rest.
+        // A script holds boxes: the elements of inline MathML are boxes while it runs (it materializes them), and are found like any others.
         var log = await LogAsync(ids + """
-            console.log(ids(document.querySelectorAll('p, b')));
+            console.log(ids(document.querySelectorAll('p, b, mi, mo')));
             console.log(document.querySelectorAll('*').length > 3);
             console.log(document.querySelector('math') !== null);
             console.log(document.querySelector(':is(mi, b)').id);
             console.log(document.getElementById('m').querySelectorAll('*').length);
-            """, "<p id='p'>text <math id='m'><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow></math> <b id='b'>b</b></p>");
+            """, "<p id='p'>text <math id='m'><mrow><mi id='x'>x</mi><mo id='o'>+</mo><mn>1</mn></mrow></math> <b id='b'>b</b></p>");
 
-        Assert.Equal(["p,b", "true", "true", "b", "0"], log);
+        Assert.Equal(["p,x,o,b", "true", "true", "x", "4"], log);
     }
 }

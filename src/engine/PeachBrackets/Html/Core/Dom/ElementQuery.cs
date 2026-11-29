@@ -42,6 +42,9 @@ namespace PeachBrackets.Html
 
         private static readonly ConcurrentDictionary<string, CompiledQuery> Cache = new(StringComparer.Ordinal);
 
+        /// <summary>How many compiled selectors are cached now.</summary>
+        internal static int CachedCount => Cache.Count;
+
         // One parser for every query, used under its lock: a parser holds the state of the text it is reading.
         private static readonly StylesheetParser SelectorParser = new();
         private static readonly object ParserLock = new();
@@ -92,7 +95,9 @@ namespace PeachBrackets.Html
             if (parsed is null) throw new SelectorSyntaxException(selectors);
 
             var compiled = new CompiledQuery(CssData.CompileForQuery(parsed));
-            if (Cache.Count < CacheLimit) Cache.TryAdd(selectors, compiled);
+            // Full: start again rather than stop caching, so a host that has seen many selectors still keeps the ones it uses now.
+            if (Cache.Count >= CacheLimit) Cache.Clear();
+            Cache.TryAdd(selectors, compiled);
             return compiled;
         }
 
@@ -142,11 +147,8 @@ namespace PeachBrackets.Html
             var results = new List<ICssDomNode>();
             if (query.Alternatives.Length == 0) return results;
 
-            // The elements below an inline <math> are not boxes, so there is nothing for a boxes-only query to find in one.
-            if (boxesOnly && scope is CssBoxMath) return results;
-
             using var binding = CssData.BindScope(scope);
-            if (UseBoxWalk && scope is CssBox box and not CssBoxMath)
+            if (UseBoxWalk && scope is CssBox box && (boxesOnly || box is not CssBoxMath))
                 WalkBoxes(box, query, firstOnly, boxesOnly, results);
             else
                 Walk(scope, query, firstOnly, results);
@@ -177,9 +179,11 @@ namespace PeachBrackets.Html
                     if (firstOnly) return true;
                 }
 
-                if (child is CssBoxMath)
+                // An inline <math> that still holds its source keeps its elements outside the box tree: a boxes-only query takes the boxes it has (none
+                // then; the elements of a math a script has materialized are boxes) and any other walks the source through the interface.
+                if (child is CssBoxMath && !boxesOnly)
                 {
-                    if (!boxesOnly && Walk(child, query, firstOnly, results)) return true;
+                    if (Walk(child, query, firstOnly, results)) return true;
                 }
                 else if (WalkBoxes(child, query, firstOnly, boxesOnly, results))
                 {

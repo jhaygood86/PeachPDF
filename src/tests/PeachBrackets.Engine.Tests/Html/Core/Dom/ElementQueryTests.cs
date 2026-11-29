@@ -196,7 +196,8 @@ public class ElementQueryTests
     [Fact]
     public async Task ASelectorIsCompiledOnce_AndTheCacheIsBounded()
     {
-        Assert.Same(ElementQuery.Compile("section > p.x"), ElementQuery.Compile("section > p.x"));
+        // The cache is process-wide and other tests query in parallel, so no one selector can be expected to still be in it; what can be said is that
+        // the same text always compiles to a query that answers the same, and that the cache does not grow without limit.
         Assert.NotSame(ElementQuery.Compile("section > p.x"), ElementQuery.Compile("section > p.y"));
 
         // More distinct selectors than the cache keeps still all work.
@@ -204,6 +205,7 @@ public class ElementQueryTests
         for (var i = 0; i < 700; i++)
             Assert.Empty(ElementQuery.QuerySelectorAll(body, $".never{i}"));
         Assert.Equal("b,d,f,h", Ids(ElementQuery.QuerySelectorAll(body, "p")));
+        Assert.True(ElementQuery.CachedCount < 1024, $"{ElementQuery.CachedCount} selectors cached");
     }
 
     [Fact]
@@ -271,14 +273,14 @@ public class ElementQueryTests
             seen.Add(Ids(ElementQuery.QuerySelectorAll(body, query)));
             seen.Add(Ids(ElementQuery.QuerySelectorAll(math, "mi, mo")));
 
-            // For one that holds boxes only, the math tree is not there to find; what is a box is found as before.
+            // For one that holds boxes only: at this point the math's elements are boxes (a script materializes them), so they are found like any other.
             seen.Add(Ids(ElementQuery.QuerySelectorAll(body, query, boxesOnly: true)));
             seen.Add(ElementQuery.QuerySelector(body, ElementQuery.Compile(":is(mi, b)"), boxesOnly: true)?.GetAttribute("id") ?? "null");
             seen.Add(ElementQuery.QuerySelectorAll(math, ElementQuery.Compile("*"), boxesOnly: true).Count.ToString());
             seen.Add(ElementQuery.QuerySelector(math, ElementQuery.Compile("*"), boxesOnly: true)?.GetAttribute("id") ?? "null");
         });
 
-        Assert.Equal(["p,x,o,b", "x,o", "p,b", "b", "0", "null"], seen);
+        Assert.Equal(["p,x,o,b", "x,o", "p,x,o,b", "x", "3", "mr"], seen);
     }
 
     private static List<string> IdsOrNumbers(IEnumerable<ICssDomNode> nodes) =>
