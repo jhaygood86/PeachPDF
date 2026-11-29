@@ -765,18 +765,41 @@ namespace PeachBrackets.MathML
 
             var wanted = mathTable.Constants.DisplayOperatorMinHeight;
             var variant = construction.Variants.FirstOrDefault(v => v.GlyphId != glyphId && v.AdvanceMeasurement >= wanted);
+            var scale = sizePt / font.FontUnitsPerEm * metrics.PixelsPerPoint;
+            // A symmetric operator is centered on the math axis; one that is not sits on the baseline (MathML Core 3.2.4.3).
+            var axis = MathOperators.PropertiesOf(token).Symmetric ? metrics.AxisHeight(sizePt) : double.NaN;
+
+            // No variant is tall enough: the parts of the font's assembly, as many as the height asks for, are what a large operator is (MathML Core 3.2.4.3).
+            if (variant == default && construction.Assembly is { } assembly
+                && MathGlyphAssemblyShaper.Shape(assembly, mathTable.Variants.MinConnectorOverlap, wanted) is { } shaped)
+            {
+                var assembled = new StretchedGlyphResult(shaped.Parts, shaped.SizeDesignUnits, IsAssembly: true, shaped.Parts.Max(p => font.GetGlyphAdvanceWidthDesignUnits(p.GlyphId)));
+                var half = assembled.SizeDesignUnits * scale / 2;
+                if (double.IsNaN(axis)) axis = half;
+                return new MathBox
+                {
+                    InlineSize = assembled.AdvanceWidthDesignUnits > 0 ? assembled.AdvanceWidthDesignUnits * scale : metrics.Graphics.MeasureString(GlyphText(token, metrics), font).Width,
+                    Ascent = axis + half,
+                    Descent = half - axis,
+                    ItalicCorrection = assembly.ItalicsCorrection * scale,
+                    Children = [],
+                    PaintKind = MathPaintKind.Glyphs,
+                    Font = font,
+                    Glyphs = PositionStretchedGlyphs(assembled, half - axis, scale, font, axis),
+                    PaintColor = token.PaintColor,
+                };
+            }
+
             if (variant == default)
                 variant = construction.Variants.LastOrDefault(v => v.GlyphId != glyphId);
             if (variant == default)
                 return null;
-
-            var scale = sizePt / font.FontUnitsPerEm * metrics.PixelsPerPoint;
-            var axis = metrics.AxisHeight(sizePt);
             var width = font.GetGlyphAdvanceWidthDesignUnits(variant.GlyphId);
 
             // The glyph's ink is what is centered on the axis, so it is drawn lower or higher than its own baseline by how far its center is from the axis.
             var ink = InkExtent(font, variant.GlyphId, scale);
             var halfGlyph = ink is { } extent ? (extent.Ascent + extent.Descent) / 2 : variant.AdvanceMeasurement * scale / 2;
+            if (double.IsNaN(axis)) axis = halfGlyph;
             var drop = ink is { } e ? ((e.Ascent - e.Descent) / 2) - axis : 0;
 
             return new MathBox
@@ -784,6 +807,7 @@ namespace PeachBrackets.MathML
                 InlineSize = width > 0 ? width * scale : metrics.Graphics.MeasureString(GlyphText(token, metrics), font).Width,
                 Ascent = axis + halfGlyph,
                 Descent = halfGlyph - axis,
+                ItalicCorrection = mathTable.GlyphInfo.GetItalicsCorrection(variant.GlyphId) * scale,
                 Children = [],
                 PaintKind = MathPaintKind.Glyphs,
                 Font = font,
@@ -1154,16 +1178,16 @@ namespace PeachBrackets.MathML
             var x = baseBox.InlineSize;
             var scriptsWidth = 0.0;
 
-            // The superscript starts after the base's italic correction; the subscript right at its advance.
+            // The superscript starts right at the base's advance; the subscript is brought back by the base's italic correction, which is how far the two are apart.
             if (supBox is not null)
             {
-                children.Add(new MathPositionedBox(supBox, x + baseBox.ItalicCorrection, -supShift));
-                scriptsWidth = Math.Max(scriptsWidth, baseBox.ItalicCorrection + supBox.InlineSize);
+                children.Add(new MathPositionedBox(supBox, x, -supShift));
+                scriptsWidth = Math.Max(scriptsWidth, supBox.InlineSize);
             }
             if (subBox is not null)
             {
-                children.Add(new MathPositionedBox(subBox, x, subShift));
-                scriptsWidth = Math.Max(scriptsWidth, subBox.InlineSize);
+                children.Add(new MathPositionedBox(subBox, x - baseBox.ItalicCorrection, subShift));
+                scriptsWidth = Math.Max(scriptsWidth, subBox.InlineSize - baseBox.ItalicCorrection);
             }
 
             var ascent = Math.Max(baseBox.Ascent, supBox is null ? 0 : supBox.Ascent + supShift);
@@ -1358,7 +1382,10 @@ namespace PeachBrackets.MathML
             if (ms.PrescriptsMarker is { } marker)
             {
                 var markerBox = LayoutNode(marker, metrics);
-                children.Add(new MathPositionedBox(markerBox, x, (markerBox.Ascent - markerBox.Descent) / 2 - (baseBox.Ascent - baseBox.Descent) / 2));
+                // Its border box is what is centered: a margin of its own does not move it.
+                var (markerMarginTop, _, markerMarginBottom, _) = markerBox.Margin ?? default;
+                var markerCenter = ((markerBox.Ascent - markerMarginTop) - (markerBox.Descent - markerMarginBottom)) / 2;
+                children.Add(new MathPositionedBox(markerBox, x, markerCenter - (baseBox.Ascent - baseBox.Descent) / 2));
             }
 
             x += baseBox.InlineSize;
@@ -1490,7 +1517,7 @@ namespace PeachBrackets.MathML
             {
                 InlineSize = totalWidth,
                 Ascent = Math.Max(0, totalAscent),
-                Descent = Math.Max(0, totalDescent),
+                Descent = totalDescent,
                 Children = children,
                 PaintColor = table.PaintColor,
             };

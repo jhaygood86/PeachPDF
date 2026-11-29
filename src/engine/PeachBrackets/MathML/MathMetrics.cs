@@ -124,8 +124,8 @@ namespace PeachBrackets.MathML
         public double SuperscriptShiftUp(double sizePt) => Val(c => c.SuperscriptShiftUp, 0.36, sizePt);
         public double SuperscriptShiftUp(double sizePt, bool cramped) =>
             cramped ? Val(c => c.SuperscriptShiftUpCramped, 0.289, sizePt) : SuperscriptShiftUp(sizePt);
-        public double SubscriptBaselineDropMin(double sizePt) => Val(c => c.SubscriptBaselineDropMin, 0.05, sizePt);
-        public double SuperscriptBaselineDropMax(double sizePt) => Val(c => c.SuperscriptBaselineDropMax, 0.386, sizePt);
+        public double SubscriptBaselineDropMin(double sizePt) => _constants is null ? ShiftFallback(sizePt, 0.05) : Val(c => c.SubscriptBaselineDropMin, 0.05, sizePt);
+        public double SuperscriptBaselineDropMax(double sizePt) => _constants is null ? ShiftFallback(sizePt, 0.386) : Val(c => c.SuperscriptBaselineDropMax, 0.386, sizePt);
         public double SuperscriptBottomMin(double sizePt) => Val(c => c.SuperscriptBottomMin, 0.108, sizePt);
         public double SuperscriptBottomMaxWithSubscript(double sizePt) => Val(c => c.SuperscriptBottomMaxWithSubscript, 0.4, sizePt);
         public double SpaceAfterScript(double sizePt) => Val(c => c.SpaceAfterScript, 0.056, sizePt);
