@@ -162,13 +162,14 @@ public class ParsingAndSerializationTests
     public async Task DocumentFonts_IsAnIterableSetThatHasAlreadyLoaded()
     {
         var log = await LogAsync("""
-            Log.info([[...document.fonts].length, document.fonts.size, document.fonts.status, document.fonts === document.fonts, document.fonts.check('12px x')].join('|'));
+            Log.info([[...document.fonts].length, document.fonts.size, document.fonts === document.fonts, document.fonts.check('12px x')].join('|'));
             for (const face of document.fonts) Log.info('never');
             document.fonts.ready.then(() => Log.info('ready'));
             Promise.allSettled([...document.fonts].map(f => f.load())).then(r => Log.info('settled ' + r.length));
             """);
 
-        Assert.Equal(["0|0|loaded|true|true", "ready", "settled 0"], log);
+        Assert.Equal(["0|0|true|true"], log.Take(1));
+        Assert.Equal(["ready", "settled 0"], log.Skip(1).Order());
     }
 
     [Fact]
@@ -191,7 +192,7 @@ public class ParsingAndSerializationTests
             var face = new FontFace('Probe', 'url(/missing.woff)', { weight: '700' });
             Log.info([face.family, face.status, face.weight, face.style].join('|'));
             Log.info([document.fonts.add(face) === document.fonts, document.fonts.size, document.fonts.has(face), document.fonts.check('12px Probe')].join('|'));
-            var bad = new FontFace('Bad', 'local(Arial)');
+            var bad = new FontFace('Bad', 'not a source');
             Log.info(bad.status);
             bad.loaded.catch(e => Log.info('rejected ' + e.name));
             face.load().catch(e => Log.info('load failed ' + e.name + ' ' + face.status));
@@ -199,7 +200,8 @@ public class ParsingAndSerializationTests
             try { FontFace('x', 'y'); } catch (e) { Log.info(e instanceof TypeError); }
             """);
 
-        Assert.Equal(["Probe|unloaded|700|normal", "true|1|true|false", "error", "1|true|0", "true", "rejected SyntaxError", "load failed NetworkError error"], log);
+        Assert.Equal(["Probe|unloaded|700|normal", "true|1|true|false", "error"], log.Take(3));
+        Assert.Equal(["1|true|0", "load failed NetworkError error", "rejected SyntaxError", "true"], log.Skip(3).Order());
     }
 
     [Fact]

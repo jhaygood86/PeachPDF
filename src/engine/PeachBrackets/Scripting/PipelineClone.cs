@@ -42,11 +42,22 @@ internal static class PipelineClone
     }
 
     /// <summary>Copies the document's tree under a new block root.</summary>
-    public static CssBox Clone(CssBox liveRoot)
+    public static CssBox Clone(CssBox liveRoot, bool canvasSubtrees, Func<CssBox, (double Width, double Height)?>? placeholderSizeOf = null)
     {
         var root = CssBox.CreateBlock();
         root.AdoptedCss = liveRoot.AdoptedCss is { } adopted ? [.. adopted] : null;
-        CopyChildren(liveRoot, root);
+
+        // The boxes are made here, before they belong to a container, so what they need of it is said as the parser says it.
+        CssBox.CanvasSubtreesWanted = canvasSubtrees;
+        try
+        {
+            CopyChildren(liveRoot, root, placeholderSizeOf);
+        }
+        finally
+        {
+            CssBox.CanvasSubtreesWanted = false;
+        }
+
         return root;
     }
 
@@ -78,7 +89,7 @@ internal static class PipelineClone
         }
     }
 
-    private static void CopyChildren(CssBox source, CssBox target)
+    private static void CopyChildren(CssBox source, CssBox target, Func<CssBox, (double Width, double Height)?>? placeholderSizeOf)
     {
         PeachBrackets.Utilities.StackGuard.Ensure();
 
@@ -91,7 +102,14 @@ internal static class PipelineClone
                 var copy = CssBox.CreateBox(new HtmlTag(tag.Name, tag.IsSingle || (!target.IsWithinForeignContent && HtmlUtils.IsSingleTag(tag.Name.ToLowerInvariant())), attributes), target);
                 // Whether it is foreign content follows from where it is put, as it does for a parser: the element a script made says nothing of it (it was
                 // made on its own and appended later).
-                CopyChildren(child, copy);
+                // A canvas that stands in for an OffscreenCanvas is laid out at the size of its bitmap, whatever its attributes say.
+                if (placeholderSizeOf is not null && attributes is not null && string.Equals(tag.Name, "canvas", StringComparison.OrdinalIgnoreCase) && placeholderSizeOf(child) is { } size)
+                {
+                    attributes["width"] = size.Width.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+                    attributes["height"] = size.Height.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+                }
+
+                CopyChildren(child, copy, placeholderSizeOf);
 
                 // A shadow tree is not among the host's children; the copy of the host has its own copy of it.
                 if (child.ShadowRoot is { } shadow)
@@ -102,7 +120,7 @@ internal static class PipelineClone
                     shadowCopy.Serializable = shadow.Serializable;
                     shadowCopy.ManualSlotAssignment = shadow.ManualSlotAssignment;
                     shadowCopy.Root.AdoptedCss = shadow.Root.AdoptedCss is { } shadowAdopted ? [.. shadowAdopted] : null;
-                    CopyChildren(shadow.Root, shadowCopy.Root);
+                    CopyChildren(shadow.Root, shadowCopy.Root, placeholderSizeOf);
                     CopyManualAssignments(shadow, shadowCopy, child, copy);
                 }
 
@@ -127,7 +145,7 @@ internal static class PipelineClone
             else if (child.Text is null)
             {
                 // A fragment-like box with no tag and no text: its children belong where it is.
-                CopyChildren(child, target);
+                CopyChildren(child, target, placeholderSizeOf);
             }
         }
     }

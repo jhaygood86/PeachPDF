@@ -505,8 +505,8 @@ internal sealed partial class ScriptRuntime
             return data;
         });
 
-        Js.Method(Engine, p, "getBoundingClientRect", 0, (self, _) => RectObject(LayoutOf(Sn(self))));
-        Js.Method(Engine, p, "getClientRects", 0, (self, _) => Js.Array(Engine, [RectObject(LayoutOf(Sn(self)))]));
+        Js.Method(Engine, p, "getBoundingClientRect", 0, (self, _) => RectObject(PageRectOf(Sn(self))));
+        Js.Method(Engine, p, "getClientRects", 0, (self, _) => Js.Array(Engine, [RectObject(PageRectOf(Sn(self)))]));
         Js.Accessor(Engine, p, "offsetWidth", self => Js.Num(Math.Round(LayoutOf(Sn(self)).Width)));
         Js.Accessor(Engine, p, "offsetHeight", self => Js.Num(Math.Round(LayoutOf(Sn(self)).Height)));
         Js.Accessor(Engine, p, "offsetLeft", self => Js.Num(Math.Round(LayoutOf(Sn(self)).X)));
@@ -623,7 +623,7 @@ internal sealed partial class ScriptRuntime
         Js.Accessor(Engine, p, "forms", self => WrapLive(D(self), () => ElementsByTagName(D(self).Root, "form"), true));
         Js.Accessor(Engine, p, "images", self => WrapLive(D(self), () => ElementsByTagName(D(self).Root, "img"), true));
         Js.Accessor(Engine, p, "links", self => WrapLive(D(self), () => D(self).QuerySelectorAll("a[href], area[href]"), true));
-        Js.Accessor(Engine, p, "fonts", self => FontApi().Get("set"));
+        Js.Accessor(Engine, p, "fonts", self => FontFaceSet());
         Js.Accessor(Engine, p, "styleSheets", self => Js.Array(Engine, []));
         Js.Method(Engine, p, "createElement", 1, (self, args) =>
         {
@@ -686,9 +686,8 @@ internal sealed partial class ScriptRuntime
         Js.Method(Engine, p, "adoptNode", 1, (self, args) => AdoptNode(D(self), NodeArg(args, 0)));
         Js.Method(Engine, p, "hasFocus", 0, (self, _) => JsBoolean.True);
         Js.Method(Engine, p, "elementFromPoint", 2, (self, args) =>
-            WrapOrNull(ElementsAt(D(self), TypeConverter.ToNumber(Js.Arg(args, 0)), TypeConverter.ToNumber(Js.Arg(args, 1))).FirstOrDefault()));
-        Js.Method(Engine, p, "elementsFromPoint", 2, (self, args) =>
-            Js.Array(Engine, [.. ElementsAt(D(self), TypeConverter.ToNumber(Js.Arg(args, 0)), TypeConverter.ToNumber(Js.Arg(args, 1))).Select(Wrap)]));
+            Document.CanMeasure ? WrapOrNull(ElementsAtPoint(Num(args, 0), Num(args, 1)).FirstOrDefault()) : WrapOrNull(D(self).Body));
+        Js.Method(Engine, p, "elementsFromPoint", 2, (self, args) => Js.Array(Engine, ElementsAtPoint(Num(args, 0), Num(args, 1)).Select(e => (JsValue)Wrap(e)).ToArray()));
         Js.Method(Engine, p, "createEvent", 1, (self, args) => CreateLegacyEvent(Js.AsText(Js.Arg(args, 0))));
         Js.Method(Engine, p, "write", 1, (self, args) => WriteToDocument(D(self), string.Concat(args.Select(Js.AsText))));
         Js.Method(Engine, p, "writeln", 1, (self, args) => WriteToDocument(D(self), string.Concat(args.Select(Js.AsText)) + '\n'));
@@ -717,32 +716,6 @@ internal sealed partial class ScriptRuntime
         });
     }
 
-    // The elements whose box holds the point, the one painted last first: what comes later in the document, and what is deeper in it, is on top. An element
-    // that is not displayed, is not visible or takes no pointer events is not hit. The boxes are the layout's, so a document that cannot be laid out has none.
-    private static IEnumerable<ScriptNode> ElementsAt(ScriptDocument document, double x, double y)
-    {
-        if (!document.CanMeasure || document.DocumentElement is not { } root)
-            return [];
-
-        var hits = new List<ScriptNode>();
-        void Visit(ScriptNode element)
-        {
-            if (document.GetLayoutBox(element) is { } box && x >= box.X && x < box.X + box.Width && y >= box.Y && y < box.Y + box.Height
-                && document.GetComputedValue(element, "visibility") is not ("hidden" or "collapse")
-                && document.GetComputedValue(element, "pointer-events") is not "none")
-            {
-                hits.Add(element);
-            }
-
-            foreach (var child in element.ChildElements)
-                Visit(child);
-        }
-
-        Visit(root);
-        hits.Reverse();
-        return hits;
-    }
-
     private readonly Dictionary<ScriptDocument, System.Text.StringBuilder> _openWrites = [];
 
     private JsValue WriteToDocument(ScriptDocument document, string text)
@@ -754,27 +727,6 @@ internal sealed partial class ScriptRuntime
             body.AppendChild(document.CreateFragment(text));
 
         return JsValue.Undefined;
-    }
-
-    private ObjectInstance? _fontApi;
-
-    /// <summary>
-    /// <c>document.fonts</c>, <c>FontFace</c> and <c>FontFaceSet</c> (see <see cref="FontScripts"/>), made the first time one is named. A face's load
-    /// waits for the font (the script is waiting for the answer, as for a synchronous request) and gives it to the render context.
-    /// </summary>
-    private ObjectInstance FontApi()
-    {
-        if (_fontApi is not null)
-            return _fontApi;
-
-        var native = Js.NewObject(Engine);
-        Js.Method(Engine, native, "register", 2, (_, args) =>
-            Js.Bool(Document.AddFontAsync(Js.AsText(Js.Arg(args, 0)), Js.AsText(Js.Arg(args, 1))).AsTask().GetAwaiter().GetResult()));
-        Js.Method(Engine, native, "registerBytes", 2, (_, args) =>
-            Js.Bool(Document.AddFontAsync(Js.AsText(Js.Arg(args, 0)), System.Text.Encoding.Latin1.GetBytes(Js.AsText(Js.Arg(args, 1)))).AsTask().GetAwaiter().GetResult()));
-
-        var factory = Engine.Evaluate(FontScripts.Source);
-        return _fontApi = (ObjectInstance)factory.Call(JsValue.Undefined, [native]);
     }
 
     private ObjectInstance? _typedOm;
@@ -797,21 +749,7 @@ internal sealed partial class ScriptRuntime
         }
     }
 
-    private void InstallFontGlobals()
-    {
-        InstallTypedOmGlobals();
-        foreach (var name in new[] { "FontFace", "FontFaceSet" })
-        {
-            var captured = name;
-            var getter = Js.Function(Engine, "get " + captured, 0, (_, _) => FontApi().Get(captured));
-            var setter = Js.Function(Engine, "set " + captured, 1, (_, args) =>
-            {
-                Engine.Global.FastSetProperty(captured, new PropertyDescriptor(Js.Arg(args, 0), PropertyFlag.Writable | PropertyFlag.Configurable));
-                return JsValue.Undefined;
-            });
-            Engine.Global.FastSetProperty(captured, new GetSetPropertyDescriptor(getter, setter, enumerable: false, configurable: true));
-        }
-    }
+    private JsValue FontFaceSet() => FontsObject();
 
     private void InstallStyle()
     {

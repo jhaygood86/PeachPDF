@@ -48,7 +48,7 @@ namespace PeachBrackets.Html.Fragmentation
             // Floats and absolutely positioned boxes are children like any other: layout placed them, and the painter orders them
             // (CSS 2.1 Appendix E) with this tree's root as the ordering scope. A page float has no page to float to here.
             // An absolutely positioned box is clipped only by an overflow clipper on its containing-block chain, not by one
-            // that merely sits between it and its containing block (css-overflow-3 section 3).
+            // that merely sits between it and its containing block (css-overflow-3 §3).
             var ownClip = forChildren is not null && !ReferenceEquals(forChildren, clip);
             var children = box.Boxes
                 .Where(b => b.DerivedStyle.ActualDisplay != Keywords.None && !b.IsPageFloated && !b.IsRunningPositioned)

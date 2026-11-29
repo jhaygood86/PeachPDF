@@ -53,6 +53,78 @@ internal static class ScriptSerializer
         WriteChildren(box.TemplateContent ?? box, text, shadow);
     }
 
+    /// <summary>
+    /// The children of <paramref name="box"/> as markup in which a media element that is playing somewhere is told where: its <c>src</c> (and that of its
+    /// <c>source</c> children) gets a media fragment (<c>#t=seconds</c>) for the position <paramref name="positionOf"/> reports, so a copy of the document
+    /// that has its own player shows the picture the live element shows.
+    /// </summary>
+    public static string SerializeChildren(CssBox box, Func<CssBox, TimeSpan?> positionOf)
+    {
+        var previous = s_positionOf;
+        s_positionOf = positionOf;
+        try
+        {
+            return SerializeChildren(box);
+        }
+        finally
+        {
+            s_positionOf = previous;
+        }
+    }
+
+    /// <summary>
+    /// The children of <paramref name="box"/> as markup in which a <c>canvas</c> that stands in for an OffscreenCanvas has the size <paramref name="sizeOf"/> reports, whatever its
+    /// <c>width</c> and <c>height</c> attributes have come to say (a copy of the document lays it out at the size of its bitmap).
+    /// </summary>
+    public static string SerializeChildren(CssBox box, Func<CssBox, (double Width, double Height)?> sizeOf)
+    {
+        var previous = s_sizeOf;
+        s_sizeOf = sizeOf;
+        try
+        {
+            return SerializeChildren(box);
+        }
+        finally
+        {
+            s_sizeOf = previous;
+        }
+    }
+
+    /// <summary>Both: media elements told where their players are, and placeholder canvases given their size.</summary>
+    public static string SerializeChildren(CssBox box, Func<CssBox, TimeSpan?> positionOf, Func<CssBox, (double Width, double Height)?> sizeOf)
+    {
+        var previous = s_sizeOf;
+        s_sizeOf = sizeOf;
+        try
+        {
+            return SerializeChildren(box, positionOf);
+        }
+        finally
+        {
+            s_sizeOf = previous;
+        }
+    }
+
+    [ThreadStatic]
+    private static Func<CssBox, (double Width, double Height)?>? s_sizeOf;
+
+    [ThreadStatic]
+    private static Func<CssBox, TimeSpan?>? s_positionOf;
+
+    // The fragment a media resource of this element is given, or null.
+    private static string? MediaFragment(CssBox box, CssBox? parent, string name, string attribute)
+    {
+        if (s_positionOf is not { } positionOf || !string.Equals(attribute, "src", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var media = string.Equals(name, "video", StringComparison.OrdinalIgnoreCase) ? box
+            : string.Equals(name, "source", StringComparison.OrdinalIgnoreCase) && parent?.HtmlTag is { } owner && string.Equals(owner.Name, "video", StringComparison.OrdinalIgnoreCase) ? parent
+            : null;
+        return media is not null && positionOf(media) is { } position
+            ? "#t=" + position.TotalSeconds.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture)
+            : null;
+    }
+
     public static string SerializeNode(CssBox box)
     {
         var text = new StringBuilder();
@@ -110,7 +182,22 @@ internal static class ScriptSerializer
             foreach (var (name, value) in attributes)
             {
                 text.Append(' ').Append(name).Append("=\"");
-                Escape(value, text, attribute: true);
+                if (s_sizeOf is { } sizeOf && string.Equals(tag.Name, "canvas", StringComparison.OrdinalIgnoreCase) && sizeOf(box) is { } size
+                    && (string.Equals(name, "width", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "height", StringComparison.OrdinalIgnoreCase)))
+                {
+                    text.Append((string.Equals(name, "width", StringComparison.OrdinalIgnoreCase) ? size.Width : size.Height).ToString("0", System.Globalization.CultureInfo.InvariantCulture));
+                }
+                else if (MediaFragment(box, parent, tag.Name, name) is { } fragment)
+                {
+                    var hash = value.IndexOf('#', StringComparison.Ordinal);
+                    Escape(hash >= 0 ? value[..hash] : value, text, attribute: true);
+                    text.Append(fragment);
+                }
+                else
+                {
+                    Escape(value, text, attribute: true);
+                }
+
                 text.Append('"');
             }
         }

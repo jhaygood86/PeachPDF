@@ -47,23 +47,33 @@ namespace PeachPDF
 
         #endregion
 
-        /// <summary>
-        /// the amount of pixels per inch. We always render at 72 points per inch, so this is used to determine how many pixels a point is
-        /// </summary>
-        public double PixelsPerInch { get; set; } = 72d;
+        /// <summary>The number of CSS pixels to an inch of paper in CSS itself: <see cref="PixelsPerInch"/>'s default, at which content is drawn at its CSS size.</summary>
+        internal const double CssPixelsPerInch = 96d;
 
         /// <summary>
-        /// When set to true, this renders the page and automatically scales PixelsPerInch to fit the page contents
+        /// How many CSS pixels fit in an inch of the printed page, which sets how large content is drawn: 96 (the default) is CSS's own size, a pixel
+        /// 1/96 inch (0.75pt); 72 makes a pixel one point, so content is a third larger and less fits across the page; 144 makes a pixel half a point,
+        /// so content is a third smaller and half again as much fits across and down - the way a web browser's print scale makes more fit on a
+        /// page. The page size and margins do not change. Must be positive and finite.
+        /// </summary>
+        public double PixelsPerInch { get; set; } = CssPixelsPerInch;
+
+        /// <summary>
+        /// When set to true, this renders the page and scales the content (as <see cref="PixelsPerInch"/> does) so that it fits the page across,
+        /// shrinking it as much as it takes. Unlike <see cref="ShrinkToFit"/> it also follows <see cref="MinContentWidth"/> below the page's own width,
+        /// which draws narrower content larger to fill the page
         /// </summary>
         public bool ScaleToPageSize { get; set; }
 
         /// <summary>
-        /// When set to true, sets the PixelsPerInch to fit the page contents only if the page contents is larger than the window
+        /// When set to true, scales the content down (as <see cref="PixelsPerInch"/> does) only if it is wider than the page, by as much as it takes to
+        /// fit across, so nothing is cut off at the right edge
         /// </summary>
         public bool ShrinkToFit { get; set; }
 
         /// <summary>
-        /// When set to a positive number, sets the PixelsPerInch to fit the minimum content width
+        /// When set to a positive number, scales the content down (as <see cref="PixelsPerInch"/> does) so that the page lays out at least this many
+        /// points wide, as a browser would for a page of that width
         /// </summary>
         public double MinContentWidth { get; set; }
 
@@ -97,6 +107,13 @@ namespace PeachPDF
         /// scripts leave in the document is what is rendered. PeachPDF itself does not depend on that package.
         /// </summary>
         public PeachBrackets.ScriptHosting.IScriptHost? ScriptHost { get; set; }
+
+        /// <summary>
+        /// What plays the document's <c>audio</c> and <c>video</c> elements, or <see langword="null"/> (the default): PeachPDF decodes no media itself, so
+        /// a <c>video</c> then shows its <c>poster</c>. With a provider (see <c>PeachBrackets.Media.IMediaProvider</c>) a <c>video</c> is drawn as its first
+        /// picture, or the one at a <c>#t=</c> media fragment of its address, and the PDF holds that picture as an image.
+        /// </summary>
+        public PeachBrackets.Media.IMediaProvider? MediaProvider { get; set; }
 
         /// <summary>
         /// How many times a script host may change the laid-out document and have it laid out again (a script that registers a function to run after

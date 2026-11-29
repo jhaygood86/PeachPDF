@@ -1018,6 +1018,12 @@ namespace PeachBrackets.Html
         public Size? CssPageSize { get; set; }
 
         /// <summary>
+        /// How much larger than the sheet it is drawn on the document lays itself out (<see cref="HtmlDocumentOptions.PageScale"/>); 1 for none.
+        /// Margins and sizes an <c>@page</c> rule declares are multiplied by it where per-page geometry is resolved.
+        /// </summary>
+        internal double PageScale { get; set; } = 1;
+
+        /// <summary>
         /// All @page rules parsed from the document's stylesheets, in cascade order.
         /// </summary>
         public IReadOnlyList<PageRule> PageRules { get; internal set; } = [];
@@ -1166,6 +1172,11 @@ namespace PeachBrackets.Html
         /// </summary>
         internal SvgClipPathRegistry SvgClipPaths => _svgClipPathRegistry ??= new SvgClipPathRegistry(this);
 
+        private SvgFilterRegistry? _svgFilterRegistry;
+
+        /// <summary>Every SVG <c>filter</c> of the document by id, for an HTML element's <c>filter: url(#id)</c>.</summary>
+        internal SvgFilterRegistry SvgFilters => _svgFilterRegistry ??= new SvgFilterRegistry(this);
+
         /// <summary>
         /// Decoded image resources resolved by <see cref="Handlers.ImageLoadHandler"/>, keyed by resolved
         /// absolute source URI (<see cref="Uri.AbsoluteUri"/>) - shared by every <c>ImageLoadHandler</c>
@@ -1178,6 +1189,13 @@ namespace PeachBrackets.Html
         /// only in <see cref="Dispose(bool)"/>, once, at the true end of this render.
         /// </summary>
         private readonly Dictionary<string, (Image? Image, SvgDocument? SvgDocument)> _resolvedImageResources = [];
+
+        // Where a resolved resource was finally read from when its request was redirected, by the same key: a cached image still taints by it.
+        private readonly Dictionary<string, Uri> _resolvedImageFinalAddresses = [];
+
+        /// <summary>The address a cached image was finally read from when its request was redirected, or null.</summary>
+        internal Uri? GetResolvedImageFinalAddress(string absoluteUri)
+            => _resolvedImageFinalAddresses.TryGetValue(absoluteUri, out var address) ? address : null;
 
         /// <summary>
         /// Looks up a previously resolved image/SVG resource by its resolved absolute source URI.
@@ -1192,8 +1210,11 @@ namespace PeachBrackets.Html
         /// reaches here on a hit, so this never actually overwrites a live entry today - but disposes one
         /// if it ever does, rather than silently orphaning it undisposed until this render's teardown.
         /// </summary>
-        internal void CacheResolvedImageResource(string absoluteUri, Image? image, SvgDocument? svgDocument)
+        internal void CacheResolvedImageResource(string absoluteUri, Image? image, SvgDocument? svgDocument, Uri? finalAddress = null)
         {
+            if (finalAddress is not null)
+                _resolvedImageFinalAddresses[absoluteUri] = finalAddress;
+
             if (_resolvedImageResources.TryGetValue(absoluteUri, out var existing) && !ReferenceEquals(existing.Image, image))
             {
                 existing.Image?.Dispose();
@@ -1619,10 +1640,11 @@ namespace PeachBrackets.Html
         /// <param name="source">the root of the tree: a block box over the document's elements</param>
         /// <param name="baseCssData">optional: the stylesheet to init with, init default if not given</param>
         /// <param name="containerSizes">see <see cref="SetHtml"/></param>
-        internal ValueTask SetTree(CssBox source, CssData? baseCssData = null, ContainerQuerySizes? containerSizes = null)
+        /// <param name="placeholderSizeOf">the size a canvas that stands in for an OffscreenCanvas is given, or null for a canvas that is not one</param>
+        internal ValueTask SetTree(CssBox source, CssData? baseCssData = null, ContainerQuerySizes? containerSizes = null, Func<CssBox, (double Width, double Height)?>? placeholderSizeOf = null)
         {
             ReleaseTreeSnapshot();
-            _treeSnapshot = ScriptHosting.PipelineClone.Clone(source);
+            _treeSnapshot = ScriptHosting.PipelineClone.Clone(source, LayoutCanvasSubtrees, placeholderSizeOf);
             _treeMode = ScriptHosting.PipelineClone.ModeOf(source);
             _lastHtmlSource = null;
             return LoadTreeAsync(baseCssData, containerSizes);
@@ -1639,7 +1661,7 @@ namespace PeachBrackets.Html
             CssData = baseCssData ?? await DefaultCssDataCache.GetAsync(RenderContext);
 
             DomParser parser = new(CssParser);
-            (Root, CssData, DocumentMetadata) = await parser.GenerateCssTreeFromRoot(ScriptHosting.PipelineClone.Clone(_treeSnapshot!), _treeMode, this, CssData, containerSizes);
+            (Root, CssData, DocumentMetadata) = await parser.GenerateCssTreeFromRoot(ScriptHosting.PipelineClone.Clone(_treeSnapshot!, LayoutCanvasSubtrees), _treeMode, this, CssData, containerSizes);
         }
 
         // The tree the pipeline is styled from when the document is not what its markup says: a pristine copy, never handed to the pipeline itself.
@@ -1653,10 +1675,30 @@ namespace PeachBrackets.Html
         }
 
         /// <summary>Loads and lays out a copy of the document as it is, for the layout a script reads; null when the host gave no way to measure.</summary>
-        internal Func<CssBox, int, ValueTask<HtmlDocument>>? ScriptProbe { get; set; }
+        internal Func<CssBox, int, Func<CssBox, (double Width, double Height)?>?, ValueTask<HtmlDocument>>? ScriptProbe { get; set; }
+
+        /// <summary>The probe a picture of an element is drawn from (see <see cref="HideCrossOriginImages"/>).</summary>
+        internal Func<string, ValueTask<HtmlDocument>>? ScriptRenderProbe { get; set; }
+
+        /// <summary>Whether images of another origin than the document's are not loaded: a picture of an element drawn for a script must not show what the script could not read.</summary>
+        internal bool HideCrossOriginImages { get; set; }
+
+        /// <summary>Whether an address is of another origin than the document's (scheme, host and port). data:, blob: and file: addresses are not.</summary>
+        internal bool IsCrossOriginAddress(Uri source)
+        {
+            if (source.Scheme is not ("http" or "https") || RenderContext.BaseUri is not { IsAbsoluteUri: true } document || document.Scheme is not ("http" or "https"))
+                return false;
+
+            return !string.Equals(source.Scheme, document.Scheme, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(source.Host, document.Host, StringComparison.OrdinalIgnoreCase)
+                || source.Port != document.Port;
+        }
 
         /// <summary>The host that runs the document's scripts, or null when scripting is off.</summary>
         internal IScriptHost? ScriptHost { get; set; }
+
+        /// <summary>What plays the document's media elements, or null (<see cref="HtmlDocumentOptions.MediaProvider"/>).</summary>
+        internal PeachBrackets.Media.IMediaProvider? MediaProvider { get; set; }
 
         // The markup the scripts ran for: SetHtml recognizes it and does not run them again.
         private string? _scriptedFrom;
@@ -1670,6 +1712,15 @@ namespace PeachBrackets.Html
         /// <summary>Makes the canvas scripts measure text on, when the host gave one.</summary>
         internal System.Func<PeachDrawing.Core.Canvas>? MeasuringCanvasFactory { get; set; }
 
+        /// <summary>Whether a script's canvas keeps a bitmap of the host's backend (<see cref="HtmlDocumentOptions.CanvasSurfaces"/>).</summary>
+        internal bool CanvasSurfaces { get; set; }
+
+        /// <summary>Whether a canvas whose children are drawable is a box that holds them (see <see cref="HtmlDocumentOptions.LayoutCanvasSubtrees"/>).</summary>
+        internal bool LayoutCanvasSubtrees { get; set; }
+
+        /// <summary>The box a picture is being drawn of (see <c>HtmlDocument.ProbeRenderAsync</c>), or null.</summary>
+        internal CssBox? ProbeRenderRoot { get; set; }
+
         /// <summary>What scripts drew on <c>canvas</c> elements, by the element's source ordinal.</summary>
         internal System.Collections.Generic.Dictionary<int, ScriptHosting.ScriptCanvasPainting> CanvasPaintings { get; } = [];
 
@@ -1681,16 +1732,16 @@ namespace PeachBrackets.Html
         private CssBox? _liveScriptRoot;
 
         /// <summary>Makes the tree of the live script document the source of this document, so the next load styles what the scripts left.</summary>
-        internal void AdoptScriptedTree(ScriptDocument live) => AdoptTree(live.RootBox);
+        internal void AdoptScriptedTree(ScriptDocument live) => AdoptTree(live.RootBox, live.PlaceholderSizeOf);
 
-        private void AdoptTree(CssBox liveRoot)
+        private void AdoptTree(CssBox liveRoot, Func<CssBox, (double Width, double Height)?>? placeholderSizeOf)
         {
             // What the scripts left of an XML document is a tree of elements the HTML parser made, which is read as HTML from then on.
             if (DocumentSyntax == DocumentSyntax.Xml)
                 DocumentSyntax = DocumentSyntax.Html;
 
             ReleaseTreeSnapshot();
-            _treeSnapshot = ScriptHosting.PipelineClone.Clone(liveRoot);
+            _treeSnapshot = ScriptHosting.PipelineClone.Clone(liveRoot, LayoutCanvasSubtrees, placeholderSizeOf);
             _treeMode = ScriptHosting.PipelineClone.ModeOf(liveRoot);
             _lastHtmlSource = null;
         }
@@ -1740,6 +1791,7 @@ namespace PeachBrackets.Html
             Parse.ShadowTrees.DetachTemplateContents(root);
             var document = new ScriptDocument(this, root, DocumentModeOverride ?? mode);
             document.Probe = ScriptProbe;
+            document.RenderProbeFactory = ScriptRenderProbe;
             document.Apis = ScriptApis;
 
             EndScriptSession();
@@ -1760,7 +1812,7 @@ namespace PeachBrackets.Html
                 // A page the scripts left as it was keeps its own source: copying the tree is not exact for every construct, and a page that
                 // changed nothing gains nothing from it.
                 if (document.Version != 0)
-                    AdoptTree(root);
+                    AdoptTree(root, document.PlaceholderSizeOf);
                 keep = document.KeepAlive || ScriptApis.Any(api => api.ObservesLayout);
             }
             finally
@@ -6386,6 +6438,10 @@ namespace PeachBrackets.Html
             {
                 EndScriptSession();
                 ReleaseTreeSnapshot();
+                foreach (var painting in CanvasPaintings.Values)
+                    painting.Owner?.Dispose();
+
+                CanvasPaintings.Clear();
                 AnimationClock?.Dispose();
                 AnimationClock = null;
                 _shadowLayers?.Dispose();

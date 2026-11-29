@@ -149,9 +149,18 @@ namespace PeachBrackets.Html.Parse
             DocumentMode mode;
             using (EngineTelemetry.Source.StartActivity("html.parse"))
             {
-                root = htmlContainer.DocumentSyntax == DocumentSyntax.Xml
-                    ? XhtmlParser.ParseDocument(html, out mode)
-                    : HtmlParser.ParseDocument(html, out mode, document: true, scripting: htmlContainer.ScriptHost is not null);
+                // The boxes are made while the text is parsed, before they belong to the container, so what they need of it is said here (the parse does not yield).
+                CssBox.CanvasSubtreesWanted = htmlContainer.LayoutCanvasSubtrees;
+                try
+                {
+                    root = htmlContainer.DocumentSyntax == DocumentSyntax.Xml
+                        ? XhtmlParser.ParseDocument(html, out mode)
+                        : HtmlParser.ParseDocument(html, out mode, document: true, scripting: htmlContainer.ScriptHost is not null);
+                }
+                finally
+                {
+                    CssBox.CanvasSubtreesWanted = false;
+                }
             }
 
             // LaTeX in the document becomes MathML before anything reads the tree (a page the scripts changed was rewritten before they ran).
@@ -1161,11 +1170,14 @@ namespace PeachBrackets.Html.Parse
                 ? rootFontPt ?? root.GetEmHeight()
                 : MarginBoxRenderer.ResolveFontSizePt(basePageFontSize);
 
+            // A page scale (HtmlDocumentOptions.PageScale) makes the sheet that many times larger; what an @page rule declares is multiplied by it
+            // (below), so a percentage is measured against the sheet as it would be unscaled and scaled with the rest.
+            var pageScale = htmlContainer.PageScale;
             var lengthContext = new PageLengthContext(
                 emPt,
                 rootFontPt ?? root.GetRemHeight(),
-                htmlContainer.PageSize.Width / pixelsPerPoint,
-                htmlContainer.PageSize.Height / pixelsPerPoint);
+                htmlContainer.PageSize.Width / pixelsPerPoint / pageScale,
+                htmlContainer.PageSize.Height / pixelsPerPoint / pageScale);
             htmlContainer.PageLengthContext = lengthContext;
 
             // Resolve through the same null-aware overload the per-page path uses (see
@@ -1178,7 +1190,7 @@ namespace PeachBrackets.Html.Parse
             double? ParseMarginLength(string value, bool vertical = false)
             {
                 var pt = ParseLengthToPdfPoints(value, vertical ? lengthContext.ForVertical() : lengthContext);
-                return pt.HasValue ? pt.Value * pixelsPerPoint : null;
+                return pt.HasValue ? pt.Value * pixelsPerPoint * pageScale : null;
             }
 
             // Descend into @layer/@media/@supports/@container so a base @page nested in a layer applies.
@@ -1217,7 +1229,10 @@ namespace PeachBrackets.Html.Parse
                     // caller-configured PdfGenerateConfig size, reconstructed the same way the retry
                     // check above does.
                     var baseSizePt = PeachBrackets.Utilities.Utils.ToPoints(htmlContainer.PageSize, pixelsPerPoint);
-                    htmlContainer.CssPageSize = ParsePageSizeToPdfPoints(pageRule.Style.Size, lengthContext, baseSizePt);
+                    var unscaledBase = new Size(baseSizePt.Width / pageScale, baseSizePt.Height / pageScale);
+                    htmlContainer.CssPageSize = ParsePageSizeToPdfPoints(pageRule.Style.Size, lengthContext, unscaledBase) is { } declared
+                        ? new Size(declared.Width * pageScale, declared.Height * pageScale)
+                        : null;
                 }
             }
         }
@@ -3691,6 +3706,15 @@ namespace PeachBrackets.Html.Parse
                         TranslateFace(box, valueParser, value);
                         break;
                     case HtmlConstants.Height:
+                        if (IsCanvas(tag))
+                        {
+                            // A canvas's attribute is the size of its bitmap, a whole number of pixels read by the rules for non-negative integers; there is no length or
+                            // percentage in it, and one that cannot be read leaves the box its default intrinsic size.
+                            if (Utils.HtmlIntegerParser.TryParseNonNegative(value, out var canvasHeight) && canvasHeight <= int.MaxValue)
+                                box.Height = string.Format(NumberFormatInfo.InvariantInfo, "{0}px", canvasHeight);
+                            break;
+                        }
+
                         box.Height = TranslateLength(value);
                         break;
                     case HtmlConstants.Hspace:
@@ -3727,6 +3751,13 @@ namespace PeachBrackets.Html.Parse
                             TranslateLength(value), Map.AutoKeywords, CssValueParser.TryParseLengthOrCalc, AutoKeyword.Auto);
                         break;
                     case HtmlConstants.Width:
+                        if (IsCanvas(tag))
+                        {
+                            if (Utils.HtmlIntegerParser.TryParseNonNegative(value, out var canvasWidth) && canvasWidth <= int.MaxValue)
+                                box.Width = string.Format(NumberFormatInfo.InvariantInfo, "{0}px", canvasWidth);
+                            break;
+                        }
+
                         box.Width = TranslateLength(value);
                         break;
                 }
@@ -4197,6 +4228,8 @@ namespace PeachBrackets.Html.Parse
                 && !dirAttr.Equals(Keywords.Ltr, StringComparison.OrdinalIgnoreCase)
                 && !dirAttr.Equals(Keywords.Rtl, StringComparison.OrdinalIgnoreCase);
         }
+
+        private static bool IsCanvas(HtmlTag tag) => tag.Name.Equals("canvas", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
         /// Converts an HTML length into a Css length
