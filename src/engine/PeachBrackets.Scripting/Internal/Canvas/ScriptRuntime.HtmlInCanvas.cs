@@ -1,4 +1,4 @@
-using Jint;
+﻿using Jint;
 using Jint.Native;
 using Jint.Native.Object;
 using Jint.Runtime.Descriptors;
@@ -404,12 +404,63 @@ internal sealed partial class ScriptRuntime
         return Document.GetComputedValue(element, "pointer-events") != "none" && Document.GetComputedValue(element, "visibility") is not ("hidden" or "collapse");
     }
 
+    private readonly record struct HitEntry(ScriptNode Element, double Left, double Top, double Width, double Height, bool IsRoot);
+
+    private List<HitEntry>? _hitTable;
+    private int _hitTableVersion = -1;
+
+    // Every element a pointer could find, in document order, with its box: the elements that are not displayed, are inert, take no pointer events or are not visible
+    // are left out, and so is everything inside one that is not displayed or is inert.
+    private List<HitEntry> HitTable()
+    {
+        if (_hitTable is not null && _hitTableVersion == Document.Version)
+            return _hitTable;
+
+        var table = new List<HitEntry>();
+        if (Document.DocumentElement is { } root)
+            AddToHitTable(root, root, table);
+
+        _hitTableVersion = Document.Version;
+        return _hitTable = table;
+    }
+
+    private void AddToHitTable(ScriptNode root, ScriptNode element, List<HitEntry> table)
+    {
+        if (element.Kind != ScriptNodeKind.Element || element.HasAttribute("inert") || Document.GetComputedValue(element, "display") == "none")
+            return;
+
+        if (DrawableCanvasOf(element) is null
+            && Document.GetComputedValue(element, "pointer-events") != "none" && Document.GetComputedValue(element, "visibility") is not ("hidden" or "collapse"))
+        {
+            var (left, top, width, height) = LayoutOf(element);
+            table.Add(new HitEntry(element, left, top, width, height, ReferenceEquals(element, root)));
+        }
+
+        foreach (var child in element.ChildElements)
+            AddToHitTable(root, child, table);
+    }
+
     /// <summary>The elements under a point (CSS pixels from the top left of the page), the top one first. What a canvas drew or gave geometry to is found by where it put it, in the reverse order it did, above the canvas.</summary>
     private List<ScriptNode> ElementsAtPoint(double x, double y)
     {
         var result = new List<ScriptNode>();
         if (!Document.CanMeasure)
             return result;
+
+        // A page that has no canvas holding drawable children is answered from a table of where each element is, made once for each state of the document: a script
+        // that asks for many points (an ad library checking what covers a slot) would otherwise lay the page out and walk all of it for each one.
+        if (_htmlCanvases.Count == 0)
+        {
+            var table = HitTable();
+            for (var i = table.Count - 1; i >= 0; i--)
+            {
+                var entry = table[i];
+                if (entry.IsRoot || (x >= entry.Left && x < entry.Left + entry.Width && y >= entry.Top && y < entry.Top + entry.Height))
+                    result.Add(entry.Element);
+            }
+
+            return result;
+        }
 
         var all = Document.QuerySelectorAll("*").ToList();
         for (var i = all.Count - 1; i >= 0; i--)

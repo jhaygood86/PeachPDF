@@ -1,4 +1,4 @@
-using PeachBrackets.Html;
+﻿using PeachBrackets.Html;
 using PeachBrackets.Html.Dom;
 using PeachBrackets.Html.Handlers;
 using PeachBrackets.Html.Utils;
@@ -1344,17 +1344,24 @@ public sealed class ScriptDocument
     {
         ArgumentNullException.ThrowIfNull(element);
 
-        var index = 0;
-        foreach (var candidate in DescendantsInShadowIncludingOrder(Root))
+        // Numbered once for each state of the tree: a script that measures many elements (or asks what is at many points) asks for each one's place, and finding it by
+        // walking the tree each time costs the size of the page.
+        if (_ordinals is null || _ordinalsVersion != Version)
         {
-            if (ReferenceEquals(candidate, element))
-                return index;
+            var numbered = new Dictionary<ScriptNode, int>(ReferenceEqualityComparer.Instance as IEqualityComparer<ScriptNode>);
+            var index = 0;
+            foreach (var candidate in DescendantsInShadowIncludingOrder(Root))
+                numbered[candidate] = index++;
 
-            index++;
+            _ordinals = numbered;
+            _ordinalsVersion = Version;
         }
 
-        return -1;
+        return _ordinals.TryGetValue(element, out var ordinal) ? ordinal : -1;
     }
+
+    private Dictionary<ScriptNode, int>? _ordinals;
+    private int _ordinalsVersion = -1;
 
     /// <summary>The elements of the document in source order, the position of each being its <see cref="OrdinalOf"/>.</summary>
     internal List<ScriptNode> ElementsInOrder() => [.. DescendantsInShadowIncludingOrder(Root)];

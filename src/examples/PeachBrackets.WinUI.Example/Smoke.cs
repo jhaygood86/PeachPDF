@@ -84,13 +84,19 @@ internal static class Smoke
             var view = new HtmlView { Input = PeachBrackets.InputCapabilities.Mouse, AllowNetworkAccess = true, DocumentBaseUri = new Uri(address) };
             if (scripting)
             {
-                view.ScriptHost = new PeachBrackets.Scripting.JintScriptHost(new PeachBrackets.Scripting.JintScriptOptions
+                var scriptOptions = new PeachBrackets.Scripting.JintScriptOptions
                 {
                     Logger = new ScriptLog(),
                     ScriptTimeout = TimeSpan.FromSeconds(10),
                     MaxVirtualTime = TimeSpan.FromSeconds(30),
                     MaxCallbacks = 50_000,
-                });
+                };
+
+                // A script of the developer's own, run before the page's (PEACH_USER_SCRIPT=<file>): what to count, or what to leave out.
+                if (Environment.GetEnvironmentVariable("PEACH_USER_SCRIPT") is { Length: > 0 } userScript)
+                    scriptOptions.UserScripts.Add(new PeachBrackets.Scripting.UserScript(userScript, File.ReadAllText(userScript)));
+
+                view.ScriptHost = new PeachBrackets.Scripting.JintScriptHost(scriptOptions);
                 ScriptLog.Begin(address);
             }
 

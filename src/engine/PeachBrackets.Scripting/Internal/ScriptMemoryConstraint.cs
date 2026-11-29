@@ -1,4 +1,4 @@
-using Jint;
+﻿using Jint;
 using Jint.Runtime;
 using System;
 
@@ -13,6 +13,9 @@ internal sealed class ScriptMemoryConstraint(long limit, Func<long> engineWork) 
     private long _initial;
     private long _engineWorkAtReset;
 
+    /// <summary>The engine this limits, so the message can say where in the script it was stopped.</summary>
+    public Engine? Engine { get; set; }
+
     public override void Reset()
     {
         _initial = GC.GetAllocatedBytesForCurrentThread();
@@ -23,6 +26,6 @@ internal sealed class ScriptMemoryConstraint(long limit, Func<long> engineWork) 
     {
         var used = GC.GetAllocatedBytesForCurrentThread() - _initial - (engineWork() - _engineWorkAtReset);
         if (used > limit)
-            throw new MemoryLimitExceededException($"Script has allocated {used} but is limited to {limit}");
+            throw new MemoryLimitExceededException($"Script has allocated {used} but is limited to {limit}" + (Engine?.Advanced.StackTrace is { Length: > 0 } stack ? " at " + stack.ReplaceLineEndings(" < ") : string.Empty));
     }
 }

@@ -1,4 +1,4 @@
-using PeachBrackets.Accessibility;
+﻿using PeachBrackets.Accessibility;
 using PeachBrackets.Annotations;
 using PeachBrackets.Building;
 using PeachBrackets.Css;
@@ -725,7 +725,7 @@ public sealed partial class HtmlDocument : IDisposable
     // Moves the viewport so the line it had over `anchor` is over the same place in that element again.
     private void KeepViewportOver((int Ordinal, double Offset) anchor)
     {
-        if (_viewport is not { } viewport || FindByOrdinal(_container.Root, anchor.Ordinal) is not { } box) return;
+        if (_viewport is not { } viewport || BoxOfOrdinal(anchor.Ordinal) is not { } box) return;
 
         var newTop = (box.Bounds.Y + anchor.Offset) / _unitsPerPoint;
         if (Math.Abs(newTop - viewport.Y) < 0.001) return;
@@ -1800,7 +1800,7 @@ public sealed partial class HtmlDocument : IDisposable
         _ = Pages;
         if (!node.IsFocusable || node.Id.Length < 2 || node.Id[0] != 'e'
             || !int.TryParse(node.Id.AsSpan(1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var ordinal)
-            || FindByOrdinal(_container.Root, ordinal) is not { } box)
+            || BoxOfOrdinal(ordinal) is not { } box)
         {
             return ValueTask.FromResult(UpdateResult.NotApplied("The node is not an element that can take the focus."));
         }
@@ -1847,7 +1847,7 @@ public sealed partial class HtmlDocument : IDisposable
     {
         ThrowIfDisposed();
         var focusWithin = new HashSet<int>();
-        if (focused >= 0 && FindByOrdinal(_container.Root, focused) is { } focusedBox)
+        if (focused >= 0 && BoxOfOrdinal(focused) is { } focusedBox)
             focusWithin = ChainOf(focusedBox);
 
         var next = new InteractionState
@@ -2078,6 +2078,43 @@ public sealed partial class HtmlDocument : IDisposable
         _annotations = null;
         await LayOutAsync(measuringCanvas);
         _container.View.RestoreScrollByOrdinal(_container, scrolled);
+    }
+
+    private PeachBrackets.Html.Dom.CssBox? _ordinalRoot;
+    private Dictionary<int, PeachBrackets.Html.Dom.CssBox>? _ordinalBoxes;
+
+    // The box of the element that is the ordinal-th of the source. The table is made when asked, and again when the tree is another one (a reload): a script that
+    // measures many elements asks for each, and walking the tree to find each costs the size of the page.
+    private CssBox? BoxOfOrdinal(int ordinal)
+    {
+        var root = _container.Root;
+        if (root is null)
+            return null;
+
+        if (!ReferenceEquals(_ordinalRoot, root) || _ordinalBoxes is null)
+        {
+            var map = new Dictionary<int, CssBox>();
+            IndexOrdinals(root, map);
+            _ordinalBoxes = map;
+            _ordinalRoot = root;
+        }
+
+        return _ordinalBoxes.TryGetValue(ordinal, out var box) ? box : FindByOrdinal(root, ordinal);
+    }
+
+    private static void IndexOrdinals(CssBox box, Dictionary<int, CssBox> map)
+    {
+        if (box.HtmlTag is { } tag && tag.SourceOrdinal >= 0)
+            map.TryAdd(tag.SourceOrdinal, box);
+
+        foreach (var child in box.Boxes)
+            IndexOrdinals(child, map);
+
+        if (box is PeachBrackets.Html.Dom.CssBoxMath math)
+        {
+            foreach (var child in math.ElementBoxes)
+                IndexOrdinals(child, map);
+        }
     }
 
     private static CssBox? FindByOrdinal(CssBox? box, int ordinal)

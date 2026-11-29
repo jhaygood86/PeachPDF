@@ -432,7 +432,19 @@ internal sealed partial class ScriptRuntime
         Js.Method(Engine, performance, "measure", 1, (_, _) => JsValue.Undefined);
         Js.Method(Engine, performance, "getEntriesByType", 1, (_, _) => Js.Array(Engine, []));
         Js.Method(Engine, performance, "getEntriesByName", 1, (_, _) => Js.Array(Engine, []));
+        Js.Method(Engine, performance, "getEntries", 0, (_, _) => Js.Array(Engine, []));
         Js.Value(performance, "timeOrigin", Js.Num(0));
+
+        // The legacy navigation timing a page's analytics reads: every moment is the start of the (virtual) clock.
+        var timing = Js.NewObject(Engine);
+        foreach (var name in new[]
+        {
+            "navigationStart", "unloadEventStart", "unloadEventEnd", "redirectStart", "redirectEnd", "fetchStart", "domainLookupStart", "domainLookupEnd",
+            "connectStart", "connectEnd", "secureConnectionStart", "requestStart", "responseStart", "responseEnd", "domLoading", "domInteractive",
+            "domContentLoadedEventStart", "domContentLoadedEventEnd", "domComplete", "loadEventStart", "loadEventEnd",
+        })
+            Js.Value(timing, name, Js.Num(0));
+        Js.Value(performance, "timing", timing);
         return performance;
     }
 

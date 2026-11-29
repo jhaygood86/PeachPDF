@@ -1,4 +1,4 @@
-using PeachBrackets.Html.Dom;
+﻿using PeachBrackets.Html.Dom;
 using PeachBrackets.Html.Paint.Content;
 using PeachBrackets.Html.Updates;
 using PeachBrackets.Updates;
@@ -359,7 +359,7 @@ public sealed partial class HtmlDocument
         _ = Pages;
         // The element may be from before a restyle (a change of focus loads the source again), so the box is found again by its place in the source.
         var ordinal = element.Box.HtmlTag?.SourceOrdinal ?? -1;
-        if (ordinal < 0 || FindByOrdinal(_container.Root, ordinal) is not CssBoxFormField { IsTextArea: true } field
+        if (ordinal < 0 || BoxOfOrdinal(ordinal) is not CssBoxFormField { IsTextArea: true } field
             || StyleUpdater.BoxRegionOf(_container, field, _container.FragmentTree?.Fragmentainers ?? []) is not { } region)
         {
             return UpdateResult.NotApplied("The element is not a text area.");
@@ -400,7 +400,7 @@ public sealed partial class HtmlDocument
     // The focused element, when it is a field whose text can be edited.
     private CssBox? EditableField()
     {
-        if (_focused < 0 || FindByOrdinal(_container.Root, _focused) is not CssBoxFormField { HtmlTag: not null } field)
+        if (_focused < 0 || BoxOfOrdinal(_focused) is not CssBoxFormField { HtmlTag: not null } field)
             return null;
 
         return TypeOf(field) is "textarea" || (field.HtmlTag!.Name.Equals("input", StringComparison.OrdinalIgnoreCase)

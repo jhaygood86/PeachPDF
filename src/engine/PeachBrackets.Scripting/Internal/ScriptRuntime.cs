@@ -1,4 +1,4 @@
-using Acornima;
+﻿using Acornima;
 using Jint;
 using Jint.Native;
 using Jint.Native.Object;
@@ -22,6 +22,8 @@ internal sealed partial class ScriptRuntime
     private readonly HashSet<ScriptNode> _ran = [];
     private bool _reporting;
 
+    private ScriptMemoryConstraint? _memoryConstraint;
+
     public ScriptRuntime(ScriptDocument document, JintScriptOptions options, CancellationToken cancellationToken)
     {
         Document = document;
@@ -33,9 +35,12 @@ internal sealed partial class ScriptRuntime
         {
             if (options.ScriptTimeout > TimeSpan.Zero) engine.TimeoutInterval(options.ScriptTimeout);
             if (options.MaxRecursionDepth > 0) engine.LimitRecursion(options.MaxRecursionDepth);
-            if (options.MemoryLimitBytes > 0) engine.Constraint(new ScriptMemoryConstraint(options.MemoryLimitBytes, () => Document.EngineWorkBytes));
+            if (options.MemoryLimitBytes > 0) engine.Constraint(_memoryConstraint = new ScriptMemoryConstraint(options.MemoryLimitBytes, () => Document.EngineWorkBytes));
             engine.CancellationToken(cancellationToken);
         });
+
+        if (_memoryConstraint is not null)
+            _memoryConstraint.Engine = Engine;
 
         InstallPrototypes();
         Window = InstallWindow();
@@ -43,6 +48,11 @@ internal sealed partial class ScriptRuntime
         // Extends the CSS object the window just defined, so it comes after it.
         Engine.Execute(ColorScripts.Source);
         Engine.Execute(AtomicsScripts.Source);
+
+        // Web Storage, and the random part of Web Crypto, whose bytes are the platform's cryptographic generator's.
+        var randomBytes = Js.Function(Engine, "randomBytes", 1, (_, args) =>
+            Js.Array(Engine, [.. System.Security.Cryptography.RandomNumberGenerator.GetBytes(Math.Clamp((int)TypeConverter.ToNumber(Js.Arg(args, 0)), 0, 65536)).Select(b => Js.Num(b))]));
+        Engine.Evaluate(StorageScripts.Source).Call(JsValue.Undefined, [Engine.Global, randomBytes]);
         InstallHostApis();
     }
 
@@ -100,7 +110,7 @@ internal sealed partial class ScriptRuntime
         error is JavaScriptException or ParseErrorException or TimeoutException or RecursionDepthOverflowException or StatementsCountOverflowException
             or MemoryLimitExceededException or InvalidOperationException or ArgumentException;
 
-    public void ReportError(Exception error)
+    public void ReportError(Exception error, string? source = null)
     {
         var text = error switch
         {
@@ -108,6 +118,10 @@ internal sealed partial class ScriptRuntime
             ParseErrorException parse => "SyntaxError: " + parse.Message,
             _ => error.GetType().Name + ": " + error.Message,
         };
+
+        // Which script it was, for a page that has many.
+        if (!string.IsNullOrEmpty(source))
+            text += " [" + source + "]";
 
         // A worker's error is the page's to hear of as an error event on the Worker object; the log gets it as information.
         WriteLog(IsWorker ? LogLevel.Information : LogLevel.Error, IsWorker ? ScriptLogEvents.WorkerFailed : ScriptLogEvents.ScriptFailed, text);
@@ -133,6 +147,7 @@ internal sealed partial class ScriptRuntime
     /// <summary>Runs a function the page gave, reporting what it throws instead of letting it end the run.</summary>
     public JsValue? Call(JsValue function, JsValue self, params JsValue[] args)
     {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             var result = Engine.Call(function, self, args);
@@ -143,6 +158,14 @@ internal sealed partial class ScriptRuntime
         {
             ReportError(error);
             return null;
+        }
+        finally
+        {
+            if (watch.ElapsedMilliseconds >= 300)
+            {
+                var text = function.IsObject() ? (function.ToString() ?? string.Empty) : string.Empty;
+                WriteLog(LogLevel.Information, ScriptLogEvents.PendingWork, $"A callback took {watch.ElapsedMilliseconds} ms: {text[..Math.Min(text.Length, 160)].ReplaceLineEndings(" ")}");
+            }
         }
     }
 
@@ -160,6 +183,7 @@ internal sealed partial class ScriptRuntime
 
     private void Execute(string code, string source)
     {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             Engine.Execute(code, source);
@@ -167,7 +191,13 @@ internal sealed partial class ScriptRuntime
         }
         catch (Exception error) when (IsScriptFailure(error))
         {
-            ReportError(error);
+            ReportError(error, source);
+        }
+        finally
+        {
+            // A script that holds up the page for long enough to notice says which it was.
+            if (watch.ElapsedMilliseconds >= 500)
+                WriteLog(LogLevel.Information, ScriptLogEvents.PendingWork, $"Script took {watch.ElapsedMilliseconds} ms [{source}]");
         }
     }
 
@@ -194,8 +224,11 @@ internal sealed partial class ScriptRuntime
         await Document.LoadFontFacesAsync();
         await RunFontLoadsAsync();
 
+        var phase = System.Diagnostics.Stopwatch.StartNew();
         await LoadInitialImagesAsync();
         RunMicrotasks();
+        if (phase.ElapsedMilliseconds >= 500)
+            WriteLog(LogLevel.Information, ScriptLogEvents.PendingWork, $"Images took {phase.ElapsedMilliseconds} ms");
         LoadInitialFrames();
         RunMicrotasks();
 
@@ -207,7 +240,10 @@ internal sealed partial class ScriptRuntime
         // The canvases that make their children drawable paint once the page has loaded.
         StartInitialCanvasPaints();
         StartInitialMedia();
+        phase.Restart();
         await PlayTimersAsync();
+        if (phase.ElapsedMilliseconds >= 500)
+            WriteLog(LogLevel.Information, ScriptLogEvents.PendingWork, $"Timers took {phase.ElapsedMilliseconds} ms");
         ReportPendingWork();
     }
 
@@ -228,7 +264,10 @@ internal sealed partial class ScriptRuntime
                     continue;
 
                 source = src;
+                var fetch = System.Diagnostics.Stopwatch.StartNew();
                 code = await Document.LoadTextAsync(src);
+                if (fetch.ElapsedMilliseconds >= 500)
+                    WriteLog(LogLevel.Information, ScriptLogEvents.PendingWork, $"Script fetch took {fetch.ElapsedMilliseconds} ms [{src}]");
                 if (code is null)
                 {
                     WriteLog(LogLevel.Error, ScriptLogEvents.ScriptLoadFailed, $"The script '{src}' could not be loaded.");

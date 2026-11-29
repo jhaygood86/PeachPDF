@@ -96,7 +96,7 @@ public sealed partial class HtmlDocument
     internal (double X, double Y, double Width, double Height)? ProbeBounds(int ordinal)
     {
         _ = Pages;
-        if (FindByOrdinal(_container.Root, ordinal) is not { } box)
+        if (BoxOfOrdinal(ordinal) is not { } box)
             return null;
 
         box = PeachBrackets.Html.Utils.DomUtils.ResolveGeometryBox(box);
@@ -132,7 +132,7 @@ public sealed partial class HtmlDocument
     internal ((double X, double Y, double Width, double Height) Box, (double X, double Y, double Width, double Height) Transformed)? ProbeBoxes(int ordinal)
     {
         _ = Pages;
-        if (FindByOrdinal(_container.Root, ordinal) is not { } found)
+        if (BoxOfOrdinal(ordinal) is not { } found)
             return null;
 
         var box = PeachBrackets.Html.Utils.DomUtils.ResolveGeometryBox(found);
@@ -182,7 +182,7 @@ public sealed partial class HtmlDocument
     internal async System.Threading.Tasks.ValueTask<(PeachDrawing.Core.Image Image, double Width, double Height)?> ProbeRenderAsync(int ordinal, Func<int, int, PeachDrawing.Core.OffscreenSurface?> makeSurface, IReadOnlyDictionary<int, PeachBrackets.ScriptHosting.ScriptCanvasPainting>? canvasPaintings = null)
     {
         _ = Pages;
-        if (FindByOrdinal(_container.Root, ordinal) is not { } found)
+        if (BoxOfOrdinal(ordinal) is not { } found)
             return null;
 
         var box = PeachBrackets.Html.Utils.DomUtils.ResolveGeometryBox(found);
@@ -334,7 +334,7 @@ public sealed partial class HtmlDocument
     private List<TextRun> RunsIn(int ordinal)
     {
         var result = new List<TextRun>();
-        if (FindByOrdinal(_container.Root, ordinal) is not { } element)
+        if (BoxOfOrdinal(ordinal) is not { } element)
             return result;
 
         foreach (var run in TextRuns)
@@ -465,7 +465,7 @@ public sealed partial class HtmlDocument
     internal string? ProbeComputedValue(int ordinal, string property)
     {
         _ = Pages;
-        if (FindByOrdinal(_container.Root, ordinal) is not { } box)
+        if (BoxOfOrdinal(ordinal) is not { } box)
             return null;
 
         var value = PeachBrackets.Html.Utils.CssUtils.GetPropertyValue(box, property);
@@ -966,7 +966,7 @@ public sealed partial class HtmlDocument
         ThrowIfDisposed();
         return node.Id.Length >= 2 && node.Id[0] == 'e'
             && int.TryParse(node.Id.AsSpan(1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var ordinal)
-            && FindByOrdinal(_container.Root, ordinal) is { } box
+            && BoxOfOrdinal(ordinal) is { } box
                 ? new DocumentElement(box)
                 : null;
     }

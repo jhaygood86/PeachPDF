@@ -148,6 +148,8 @@ All script output goes to `JintScriptOptions.Logger`; with none set it is discar
 
 - **`window`**: `document`, `location`, `navigator`, `history`, `console`, `performance`, timers and animation frames, `getComputedStyle`, `matchMedia`,
   `atob`/`btoa`, `CSS.supports`, `innerWidth`/`innerHeight`, `MutationObserver`, `getSelection`, and inert `ResizeObserver`/`IntersectionObserver` constructors.
+  `localStorage` and `sessionStorage` keep their items for as long as the document lives (nothing is written anywhere), `crypto.getRandomValues` and
+  `crypto.randomUUID` draw on the platform's cryptographic generator, and `performance.timing` answers the legacy navigation timing with the start of the virtual clock.
 - **`document`**: `documentElement`, `head`, `body`, `title`, `readyState`, `currentScript`, `getElementById`, `getElementsByTagName`/`ClassName`/`Name`,
   `querySelector(All)`, `createElement`, `createTextNode`, `createDocumentFragment`, `importNode`, `write`, `fonts.ready`.
 - **Nodes and elements**: navigation (`parentNode`, `children`, `firstChild`, `nextElementSibling`...), `appendChild`, `insertBefore`, `removeChild`,

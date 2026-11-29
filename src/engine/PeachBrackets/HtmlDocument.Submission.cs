@@ -1,4 +1,4 @@
-using PeachBrackets.Html.Dom;
+﻿using PeachBrackets.Html.Dom;
 using PeachBrackets.Html.Paint.Content;
 using PeachBrackets.Html.Updates;
 using PeachBrackets.Updates;
@@ -118,7 +118,7 @@ public sealed partial class HtmlDocument
     private CssBox? LiveBoxOf(DocumentElement element)
     {
         var ordinal = element.Box.HtmlTag?.SourceOrdinal ?? -1;
-        return ordinal < 0 ? null : FindByOrdinal(_container.Root, ordinal);
+        return ordinal < 0 ? null : BoxOfOrdinal(ordinal);
     }
 
     private FormSubmission BuildSubmission(CssBox form, CssBox? submitter, (int X, int Y) point)
