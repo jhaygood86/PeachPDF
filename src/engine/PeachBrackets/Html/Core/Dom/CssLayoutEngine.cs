@@ -2491,6 +2491,13 @@ namespace PeachBrackets.Html.Dom
                 if (!word.IsLineBreak) return;
             }
 
+            // A box of its own on the line (an inline-block, an image) is in-flow content: the line is not a break's leftover.
+            foreach (var hosted in last.Rectangles.Keys)
+            {
+                if (!ReferenceEquals(hosted, last.OwnerBox) && hosted.DerivedStyle.ActualDisplay is not (Keywords.Inline or Keywords.None))
+                    return;
+            }
+
             blockBox.LineBoxes.Remove(last);
 
             // The block now ends where the line it just lost began, which is the bottom of the line

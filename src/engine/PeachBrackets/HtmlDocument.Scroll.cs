@@ -100,6 +100,14 @@ public sealed partial class HtmlDocument
             return null;
 
         box = PeachBrackets.Html.Utils.DomUtils.ResolveGeometryBox(box);
+
+        // What an mspace holds makes no box: it is the space it names, and nothing in it is laid out.
+        for (var holder = box.ParentBox; holder is not null; holder = holder.ParentBox)
+        {
+            if (holder.IsWithinForeignContent && holder.HtmlTag is { Name: "mspace" })
+                return (0, 0, 0, 0);
+        }
+
         var rect = PeachBrackets.Html.Dom.CssBoxMath.TryGetElementRectInFormula(box, out var inFormula)
             ? inFormula
             : PeachBrackets.Html.Utils.CommonUtils.GetFirstValueOrDefault(box.Rectangles, box.Bounds);

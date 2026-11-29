@@ -332,8 +332,9 @@ namespace PeachBrackets.MathML
                     for (int i = 0; i < children.Count; i++)
                     {
                         var natural = LayoutNode(children[i], metrics);
-                        ascent = Math.Max(ascent, natural.Ascent);
-                        descent = Math.Max(descent, natural.Descent);
+                        var extent = UnstretchedExtent(children[i], natural, metrics);
+                        ascent = Math.Max(ascent, extent.Ascent);
+                        descent = Math.Max(descent, extent.Descent);
                     }
                 }
 
@@ -347,6 +348,24 @@ namespace PeachBrackets.MathML
 
             var addSpace = isRoot || MathOperators.CoreOperator(row) is null;
             return AssembleRow(built, row, metrics, addSpace);
+        }
+
+        /// <summary>
+        /// How far an operator that is asked to stretch reaches above and below the baseline before it is stretched: its glyph's own ink when its core is one
+        /// character the font has an outline for (the size its percentages and the targets of the other operators are of), else the box it was laid out in.
+        /// </summary>
+        static (double Ascent, double Descent) UnstretchedExtent(MathNode child, MathBox natural, MathMetrics metrics)
+        {
+            if (MathOperators.CoreOperator(child) is { } core && SingleCharacter(core.Text))
+            {
+                var sizePt = EffectiveSizePt(core, metrics);
+                var font = metrics.ResolveFont(sizePt);
+                if (System.Text.Rune.TryGetRuneAt(GlyphText(core, metrics), 0, out var rune)
+                    && InkExtent(font, (ushort)font.GetGlyphIndex(rune), sizePt / font.FontUnitsPerEm * metrics.PixelsPerPoint) is { } ink)
+                    return (Math.Min(natural.Ascent, ink.Ascent), Math.Min(natural.Descent, Math.Max(0, ink.Descent)));
+            }
+
+            return (natural.Ascent, natural.Descent);
         }
 
         /// <summary>Whether a child of a row is an embellished operator whose core is stretchy and stretches along the block axis.</summary>
@@ -981,6 +1000,17 @@ namespace PeachBrackets.MathML
 
         // ---- msqrt / mroot -----------------------------------------------------------------------------
 
+        // What the font's rtlm feature makes of a character (OpenType: the right-to-left mirrored forms), or the glyph itself when it has none.
+        static ushort RightToLeftForm(Font font, ushort glyphId, System.Text.Rune rune)
+        {
+            if (font.Typeface is not { } typeface)
+                return glyphId;
+
+            var run = PeachDrawing.Text.Shaping.Shaper.Shape(typeface, rune.ToString(), new PeachDrawing.Text.Shaping.ShapeSettings(
+                ExplicitFeatures: [new PeachDrawing.Text.Shaping.FeatureSetting("rtlm", 1)], Kerning: false));
+            return run.Glyphs.Count == 1 ? (ushort)run.Glyphs[0].GlyphIndex : glyphId;
+        }
+
         static MathBox LayoutRadical(MathRadicalNode rad, MathMetrics metrics)
         {
             var radicand = LayoutNode(rad.Radicand, metrics);
@@ -999,6 +1029,9 @@ namespace PeachBrackets.MathML
             if (signFont.MathTable is { } signMathTable && System.Text.Rune.TryCreate(0x221A, out var radicalRune))
             {
                 var signGlyphId = (ushort)signFont.GetGlyphIndex(radicalRune);
+                // Set right to left the radical sign is the font's mirrored form of it, which its rtlm feature substitutes.
+                if (IsRightToLeft(rad, metrics))
+                    signGlyphId = RightToLeftForm(signFont, signGlyphId, radicalRune);
                 if (SelectVerticalVariant(signMathTable, signGlyphId, target, sizePt, metrics) is { } variant)
                 {
                     signVariant = variant;

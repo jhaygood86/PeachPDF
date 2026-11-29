@@ -1,9 +1,9 @@
-# MathML elements made outside a `math`, and formulas in SVG `foreignObject`
+# MathML elements made outside a `math`, formulas in SVG `foreignObject` and in iframes
 
 - `force-horizontal-tb.html` (2 subtests) appends a MathML-namespace `unknown` element to a `div` and expects the user agent sheet's `* { writing-mode: horizontal-tb !important }` to apply to it. The box tree keeps no namespace for an element that is not in foreign content, so `math, math *` is the only form the UA rule can take.
-- `integration-point-4.html` (2 subtests) lays out a formula inside an SVG `foreignObject`; the formula reports no size there.
-- `dynamic-childlist-002.html` (2 subtests) appends and removes children of `mspace` and `mtable` and compares the layout with a reference built the same way; `mtable` differs in its vertical position and `mspace` in whether a child is displayed.
-- `lengths-vi-vb-units.html` (2 subtests; Chrome passes 1): `vi` and `vb` give 0, the test expects the writing-mode dependent viewport lengths.
-- `canvas-visited-privacy.html` (1 subtest): a MathML `a` in an SVG drawn to a canvas must come out with the `:any-link` colors of an unvisited link.
+- `integration-point-4.html` (2 subtests) reads the rectangles of a formula inside an SVG `foreignObject` under a `rotate(90) scale(2)`. The boxes of an SVG element are dropped once its scene graph is built (`CssBoxSvg.EnsureDocument`), so nothing inside a `foreignObject` has a rectangle for a script; the content is only painted, through `SvgForeignObjectContent`. Reporting them needs the foreignObject's matrix and a way to find a box that is no longer in the tree.
+- `canvas-visited-privacy.html` (1 subtest) draws a standalone SVG image whose `foreignObject` holds HTML and MathML; the SVG builder makes nothing for a `foreignObject` outside an inline `svg` in an HTML document.
+- `lengths-vi-vb-units.html` (2 subtests; Chrome passes 1) reads `iframe.contentDocument` and `contentWindow.innerWidth`, which the script host does not provide for a frame.
+- `dynamic-childlist-002.html` (1 subtest, the `mtable` one): an `mtable` that holds `mspace` and absolutely positioned `mrow` children, built by appending, lays out differently from the same children built at once.
 
 Tracking issue: not yet filed.

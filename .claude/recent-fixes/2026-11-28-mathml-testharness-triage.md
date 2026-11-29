@@ -12,6 +12,6 @@
 - The dictionary entry for `/` infix was in the zero-space category; WPT's `operator-dictionary.json` has 4/18 em. Infix `|` and the tilde operator (also with a combining overlay) are ForceDefault and are not looked up under another form.
 - The merge of main replaced the markup the layout probe was loaded from with a tree clone; what main added around it (the size of a canvas standing in for an OffscreenCanvas, drawable-canvas boxes) has to be carried through `PipelineClone`.
 
-**Not done** (accepted gaps in `.claude/accepted-gaps/`): `display` on MathML elements as CSS boxes, radical `rtlm` glyphs, an `accent` default from the operator dictionary, an inline-block alone on a line after `<br>`, MathML elements outside a formula, SVG `foreignObject` formulas, two stretch-size tests.
+**Not done** (accepted gaps in `.claude/accepted-gaps/`): `display` on MathML elements as CSS boxes, MathML elements outside a formula, formulas in SVG `foreignObject` and frames, the font-dependent large-operator test.
 
-**Evidence.** mathml reftests 147, scripting 275, testharness 3807/3857; Engine.Tests, PeachBrackets.Tests, PeachPDF.Tests and Scripting.Tests green.
+**Evidence.** mathml reftests 147, scripting 275, testharness 3816/3857; Engine.Tests, PeachBrackets.Tests, PeachPDF.Tests and Scripting.Tests green.

@@ -406,6 +406,14 @@ namespace PeachBrackets.MathML
             };
         }
 
+        static bool? ScriptAccent(IMathSourceNode? script, bool? declared)
+        {
+            if (declared is not null || script is not { Name: "mo" })
+                return declared;
+
+            return MathAttributeParser.TryParseBool(script.GetAttribute("accent")) ?? (MathOperators.IsAccentCharacter(script.GetTextContent().Trim()) ? true : null);
+        }
+
         static MathNode BuildUnderOver(IMathSourceNode node, MathBuildContext context, bool hasUnder, bool hasOver)
         {
             var children = node.Children.ToArray();
@@ -414,8 +422,10 @@ namespace PeachBrackets.MathML
             var underSource = hasUnder ? children.ElementAtOrDefault(i++) : null;
             var overSource = hasOver ? children.ElementAtOrDefault(i) : null;
 
-            var accentOverride = MathAttributeParser.TryParseBool(node.GetAttribute("accent"));
-            var accentUnderOverride = MathAttributeParser.TryParseBool(node.GetAttribute("accentunder"));
+            // The element's own attribute decides; without one a script that is an operator is an accent when it says so or when it is one of the characters that are
+            // accents (MathML 3's dictionary, which Core drops but WebKit keeps; see MathOperators.IsAccentCharacter).
+            var accentOverride = ScriptAccent(overSource, MathAttributeParser.TryParseBool(node.GetAttribute("accent")));
+            var accentUnderOverride = ScriptAccent(underSource, MathAttributeParser.TryParseBool(node.GetAttribute("accentunder")));
 
             // MathML 3 §3.3.4: a non-accent under/overscript is laid out one scriptlevel deeper and
             // never in displaystyle (the same rule as a limit); an accent is laid out at the surrounding

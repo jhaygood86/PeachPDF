@@ -144,6 +144,22 @@ namespace PeachBrackets.MathML
             _ => null,
         };
 
+        /// <summary>
+        /// Whether an operator's text is one of the accents of MathML 3's operator dictionary (the diaeresis, macron, acute, caron, breve, dot, ring, tilde and the
+        /// combining marks). Core's dictionary carries no accent property, so an element that does not say is not decided by it there; a browser that follows
+        /// MathML 3 here (WebKit) sets an accent over a short base at the accent base height.
+        /// </summary>
+        public static bool IsAccentCharacter(string text)
+        {
+            if (text.Length != 1)
+                return false;
+
+            var c = text[0];
+            return c is '¨' or '¯' or '´' or '¸' or 'ˆ' or 'ˇ' or 'ˉ' or 'ˊ' or 'ˋ' or 'ˍ' or '˘' or '˙'
+                or '˚' or '˜' or '˝' or '˷' or '‾' or '⃛' or '⃜'
+                || c is >= '̀' and <= 'ͯ';
+        }
+
         static bool IsInlineAxis(string text) =>
             text.Length > 0 && System.Text.Rune.TryGetRuneAt(text, 0, out var rune) && rune.Utf16SequenceLength == text.Length && Array.BinarySearch(HorizontalStretchy, rune.Value) >= 0;
 

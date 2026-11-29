@@ -128,4 +128,47 @@ public class MathTokenContentTests
 
         Assert.Equal(["true true"], log);
     }
+
+    [Fact]
+    public async Task AnInlineBlockAloneOnItsLineAfterABreak_HasItsRectangle()
+    {
+        var log = await LogAsync("""
+            <div style="margin:0"><span id="a" style="display:inline-block;width:50px;height:50px"></span><br><span id="b" style="display:inline-block;width:50px;height:50px"></span><div>x</div></div>
+            """, """
+            var box = function (id) { return document.getElementById(id).getBoundingClientRect(); };
+            var a = box('a'), b = box('b');
+            Log.info([b.left === a.left, b.top >= a.bottom, b.width, b.height].join(' '));
+            """);
+
+        Assert.Equal(["true true 50 50"], log);
+    }
+
+    [Fact]
+    public async Task AnAccentCharacterOverAShortBase_IsSetAsAnAccent()
+    {
+        var log = await LogAsync("""
+            <math><mover id="a"><mi>x</mi><mo>˘</mo></mover></math>
+            <math><mover id="b" accent="true"><mi>x</mi><mo>˘</mo></mover></math>
+            <math><mover id="c" accent="false"><mi>x</mi><mo>˘</mo></mover></math>
+            """, """
+            var box = function (id) { return document.getElementById(id).getBoundingClientRect(); };
+            var a = box('a'), b = box('b'), c = box('c');
+            Log.info([Math.abs(a.height - b.height) < 0.01, Math.abs(a.height - c.height) > 0.01].join(' '));
+            """);
+
+        Assert.Equal(["true true"], log);
+    }
+
+    [Fact]
+    public async Task AStretchyOperatorInARightToLeftRadical_AndTheMirroredOperators_AreSetWithoutErrors()
+    {
+        var log = await LogAsync("""
+            <math dir="rtl"><msqrt><mi>x</mi></msqrt><mrow><mo>(</mo><mi>y</mi><mo>)</mo></mrow></math>
+            <math id="plain"><msqrt><mi>x</mi></msqrt></math>
+            """, """
+            Log.info(document.getElementById('plain').getBoundingClientRect().width > 0);
+            """);
+
+        Assert.Equal(["true"], log);
+    }
 }
