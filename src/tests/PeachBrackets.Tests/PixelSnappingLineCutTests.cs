@@ -35,10 +35,11 @@ public class PixelSnappingLineCutTests
     [Fact]
     public async Task ABodyWithOverflowHidden_DoesNotClipItsOwnContent_TheViewportDoes()
     {
-        var canvas = await PaintAsync("<!DOCTYPE html><style>html, body { margin: 0 } body { overflow: hidden; padding-top: 20px } span { background: #00f; font-size: 60px; line-height: 10px }</style><body><span>HH</span></body>");
+        var canvas = await PaintAsync($"<!DOCTYPE html><style>html, body {{ margin: 0 }} body {{ overflow: hidden; padding-top: 20px; font-family: {TestDocument.Family} }} span {{ background: #00f; font-size: 60px; line-height: 10px }}</style><body><span>HH</span></body>");
 
         // The inline box is taller than its 10 px line and reaches above the body's own top edge (20 px): the viewport, not the body, is what clips it.
-        var (r, g, b, _) = TestDocument.Pixel(canvas, 5, 5);
+        // Left of the first glyph's side bearing, so the glyph itself (which is black) is never what is sampled.
+        var (r, g, b, _) = TestDocument.Pixel(canvas, 1, 5);
         Assert.Equal((0, 0, 255), (r, g, b));
     }
 }
