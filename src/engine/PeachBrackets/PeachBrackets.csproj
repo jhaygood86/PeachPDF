@@ -47,6 +47,8 @@
 	</ItemGroup>
 	<ItemGroup>
 		<InternalsVisibleTo Include="PeachBrackets.Engine.Tests" />
+		<!-- The style-resolution benchmarks flip the switches that select the old or the new rule matching (see harness/PeachBrackets.Benchmarks). -->
+		<InternalsVisibleTo Include="PeachBrackets.Benchmarks" />
 	</ItemGroup>
 	<!-- The named character entities of XHTML: the external DTD an XHTML document's XML parser is given (XhtmlEntityResolver). -->
 	<ItemGroup>

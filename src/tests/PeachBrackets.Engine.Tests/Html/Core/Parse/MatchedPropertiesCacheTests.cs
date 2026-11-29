@@ -122,22 +122,21 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
             var cache = new MatchedPropertiesCache();
             var tag = new HtmlTag("p", false, new Dictionary<string, string> { ["class"] = "a" });
             var before = ComputedStyle.Default;
-            var parent = ComputedStyle.Default.InheritStyleForTest();
             var result = ComputedStyle.Default;
             List<IStyleRule> ua = [];
             List<CssData.LayeredStyleRule> author = [];
 
-            var hash = MatchedPropertiesCache.HashOf(tag, typeof(CssBox), before, parent, ua, author);
-            Assert.Null(cache.Find(hash, tag, typeof(CssBox), before, parent, ua, author));
-            Assert.NotNull(cache.Add(hash, tag, typeof(CssBox), before, parent, ua, author, result, true));
+            var hash = MatchedPropertiesCache.HashOf(tag, typeof(CssBox), before, false, ua, author);
+            Assert.Null(cache.Find(hash, tag, typeof(CssBox), before, false, ua, author));
+            Assert.NotNull(cache.Add(hash, tag, typeof(CssBox), before, false, ua, author, result, true));
 
             var sameTagAgain = new HtmlTag("p", false, new Dictionary<string, string> { ["class"] = "a" });
-            Assert.NotNull(cache.Find(hash, sameTagAgain, typeof(CssBox), before, parent, ua, author));
+            Assert.NotNull(cache.Find(hash, sameTagAgain, typeof(CssBox), before, false, ua, author));
 
             var otherAttributes = new HtmlTag("p", false, new Dictionary<string, string> { ["class"] = "a", ["title"] = "t" });
-            Assert.Null(cache.Find(hash, otherAttributes, typeof(CssBox), before, parent, ua, author));
-            Assert.Null(cache.Find(hash, tag, typeof(CssBoxImage), before, parent, ua, author));
-            Assert.Null(cache.Find(hash, tag, typeof(CssBox), before, ComputedStyle.Default, ua, author));
+            Assert.Null(cache.Find(hash, otherAttributes, typeof(CssBox), before, false, ua, author));
+            Assert.Null(cache.Find(hash, tag, typeof(CssBoxImage), before, false, ua, author));
+            Assert.Null(cache.Find(hash, tag, typeof(CssBox), before, true, ua, author));
 
             Assert.Equal(1, cache.Hits);
             Assert.Equal(4, cache.Misses);
@@ -153,16 +152,10 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
             List<CssData.LayeredStyleRule> author = [];
 
             for (var i = 0; i < MatchedPropertiesCache.Capacity; i++)
-                Assert.NotNull(cache.Add(i, tag, typeof(CssBox), ComputedStyle.Default, ComputedStyle.Default, ua, author, ComputedStyle.Default, null));
+                Assert.NotNull(cache.Add(i, tag, typeof(CssBox), ComputedStyle.Default, false, ua, author, ComputedStyle.Default, null));
 
-            Assert.Null(cache.Add(-1, tag, typeof(CssBox), ComputedStyle.Default, ComputedStyle.Default, ua, author, ComputedStyle.Default, null));
+            Assert.Null(cache.Add(-1, tag, typeof(CssBox), ComputedStyle.Default, false, ua, author, ComputedStyle.Default, null));
             Assert.Equal(MatchedPropertiesCache.Capacity, cache.Count);
         }
-    }
-
-    internal static class ComputedStyleTestExtensions
-    {
-        /// <summary>A style that is not the shared default instance, for telling two styles apart by reference.</summary>
-        internal static ComputedStyle InheritStyleForTest(this ComputedStyle style) => style with { };
     }
 }

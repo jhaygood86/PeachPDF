@@ -388,12 +388,17 @@ namespace PeachBrackets.Html.Parse
             // Cleared here rather than by Clear(), which returns early for a container that never had a
             // tree: the cascade below re-records every display: contents element it meets.
             htmlContainer.DisplayContentsShells.Clear();
-            using (EngineTelemetry.Source.StartActivity("css.cascade"))
+            using (var cascadeActivity = EngineTelemetry.Source.StartActivity("css.cascade"))
             {
                 // From the root, so the filter holds the whole path above every box the walk reaches.
                 Span<byte> ancestorCounters = stackalloc byte[AncestorBloomFilter.CounterCount];
                 var ancestors = new AncestorBloomFilter(ancestorCounters);
                 CascadeApplyStylesAlongPath(cssValueParser, root, cssData, media, ref ancestors, containerSizes, htmlContainer.DisplayContentsShells);
+
+                // How often an element took its style from the matched-properties cache, for a host that wants to know whether it is paying off.
+                cascadeActivity?.SetTag("matched.hits", cssValueParser.MatchedProperties.Hits);
+                cascadeActivity?.SetTag("matched.misses", cssValueParser.MatchedProperties.Misses);
+                cascadeActivity?.SetTag("matched.entries", cssValueParser.MatchedProperties.Count);
             }
 
             ResetFloatsInFormulas(root, inFormula: false, inBoxLayout: false);
@@ -1854,13 +1859,13 @@ namespace PeachBrackets.Html.Parse
             if (box.HtmlTag is not null && (box.ShadowRoot is not null || box.AssignedSlot is not null || box.TreeScope is not null))
                 (authorNormal, authorImportant) = AddShadowRules(media, box, documentData ?? cssData, containerSizes, authorNormal, authorImportant);
 
-            // The style an element gets is made from the rules that matched it, its tag and attributes, the style it came in with and its parent's: when
+            // The style an element gets is made from the rules that matched it, its tag and attributes, the style it came in with and whether its parent lays out items: when
             // an element anywhere in the document had the same of each, it ended up with the style that one got, and applying the declarations again
             // would only make it again (MatchedPropertiesCache). What the apply steps below read of other boxes - a table's attributes for a cell, a
             // legacy <center> for a table - is the reason those tags are left out; CanUseMatchedProperties lists the rest.
             MatchedPropertiesCache.Entry? matchedEntry = null;
             ComputedStyle? matchedBefore = null;
-            ComputedStyle? matchedParentStyle = null;
+            var matchedParentIsItemContainer = false;
             var matchedHash = 0;
             var matchedEligible = false;
             var verifyingMatched = false;
@@ -1871,9 +1876,9 @@ namespace PeachBrackets.Html.Parse
             {
                 matchedEligible = true;
                 matchedBefore = box.ComputedStyle;
-                matchedParentStyle = matchedParent.ComputedStyle;
-                matchedHash = MatchedPropertiesCache.HashOf(matchedTag, box.GetType(), matchedBefore, matchedParentStyle, uaRules, authorNormal);
-                matchedEntry = valueParser.MatchedProperties.Find(matchedHash, matchedTag, box.GetType(), matchedBefore, matchedParentStyle, uaRules, authorNormal);
+                matchedParentIsItemContainer = IsFlexOrGridContainer(matchedParent);
+                matchedHash = MatchedPropertiesCache.HashOf(matchedTag, box.GetType(), matchedBefore, matchedParentIsItemContainer, uaRules, authorNormal);
+                matchedEntry = valueParser.MatchedProperties.Find(matchedHash, matchedTag, box.GetType(), matchedBefore, matchedParentIsItemContainer, uaRules, authorNormal);
                 if (matchedEntry is not null)
                 {
                     if (VerifySharedStyles.Value is not null || CssData.VerifyIndexedRuleSet)
@@ -2080,7 +2085,7 @@ namespace PeachBrackets.Html.Parse
             {
                 // Not kept for a box whose result is not all in its style: custom properties (a copy of the dictionary per box), a logical longhand
                 // (turned physical after the cascade), a fixed box (whose containing block is an ancestor's containment, NormalizeFixedInContainment).
-                valueParser.MatchedProperties.Add(matchedHash, box.HtmlTag!, box.GetType(), matchedBefore!, matchedParentStyle!, uaRules, authorNormal, box.ComputedStyle, box.WasBlockLevelBeforeBlockification);
+                valueParser.MatchedProperties.Add(matchedHash, box.HtmlTag!, box.GetType(), matchedBefore!, matchedParentIsItemContainer, uaRules, authorNormal, box.ComputedStyle, box.WasBlockLevelBeforeBlockification);
             }
 
             if (verifyingInheritedOnly)

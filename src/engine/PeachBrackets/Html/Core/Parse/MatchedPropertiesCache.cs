@@ -8,7 +8,7 @@ namespace PeachBrackets.Html.Parse
 {
     /// <summary>
     /// The computed style an element ends up with, by what the cascade was given to make it from: the ordered rules that matched it, its own tag and
-    /// attributes, the style it came into the cascade with and its parent's. Two elements that agree on all of them get the same style from the same
+    /// attributes, the style it came into the cascade with and whether its parent lays out items. Two elements that agree on all of them get the same style from the same
     /// declarations in the same order, so the second skips applying them. Unlike <see cref="DomParser"/>'s sibling sharing, which decides before
     /// matching and so needs a rule set that cannot tell siblings apart, this one is keyed on the rules that <em>did</em> match, so an element at any
     /// place in the document - with a structural selector or not - can use another's style when the same rules matched it.
@@ -36,12 +36,12 @@ namespace PeachBrackets.Html.Parse
 
         internal sealed class Entry
         {
-            internal Entry(HtmlTag tag, Type boxType, ComputedStyle before, ComputedStyle parentStyle, IStyleRule[] uaRules, (IStyleRule Rule, int Rank)[] authorRules, ComputedStyle style, bool? wasBlockLevel)
+            internal Entry(HtmlTag tag, Type boxType, ComputedStyle before, bool parentIsItemContainer, IStyleRule[] uaRules, (IStyleRule Rule, int Rank)[] authorRules, ComputedStyle style, bool? wasBlockLevel)
             {
                 Tag = tag;
                 BoxType = boxType;
                 Before = before;
-                ParentStyle = parentStyle;
+                ParentIsItemContainer = parentIsItemContainer;
                 UaRules = uaRules;
                 AuthorRules = authorRules;
                 Style = style;
@@ -51,7 +51,8 @@ namespace PeachBrackets.Html.Parse
             internal HtmlTag Tag { get; }
             internal Type BoxType { get; }
             internal ComputedStyle Before { get; }
-            internal ComputedStyle ParentStyle { get; }
+            /// <summary>Whether the parent was a flex or grid container, the one thing the apply steps read of the parent that its style does not already hand down.</summary>
+            internal bool ParentIsItemContainer { get; }
             internal IStyleRule[] UaRules { get; }
             internal (IStyleRule Rule, int Rank)[] AuthorRules { get; }
 
@@ -63,7 +64,7 @@ namespace PeachBrackets.Html.Parse
         }
 
         /// <summary>A hash of the key, from the identity of the rules and styles (the same on every call for the same instances).</summary>
-        internal static int HashOf(HtmlTag tag, Type boxType, ComputedStyle before, ComputedStyle parentStyle, List<IStyleRule> uaRules, List<CssData.LayeredStyleRule> authorRules)
+        internal static int HashOf(HtmlTag tag, Type boxType, ComputedStyle before, bool parentIsItemContainer, List<IStyleRule> uaRules, List<CssData.LayeredStyleRule> authorRules)
         {
             var hash = new HashCode();
             hash.Add(tag.Idents.TagHash);
@@ -71,7 +72,7 @@ namespace PeachBrackets.Html.Parse
             foreach (var classHash in tag.Idents.ClassHashes) hash.Add(classHash);
             hash.Add(boxType);
             hash.Add(RuntimeHelpers.GetHashCode(before));
-            hash.Add(RuntimeHelpers.GetHashCode(parentStyle));
+            hash.Add(parentIsItemContainer);
             foreach (var rule in uaRules) hash.Add(RuntimeHelpers.GetHashCode(rule));
             hash.Add(-1);
             foreach (var layered in authorRules)
@@ -83,13 +84,13 @@ namespace PeachBrackets.Html.Parse
             return hash.ToHashCode();
         }
 
-        internal Entry? Find(int hash, HtmlTag tag, Type boxType, ComputedStyle before, ComputedStyle parentStyle, List<IStyleRule> uaRules, List<CssData.LayeredStyleRule> authorRules)
+        internal Entry? Find(int hash, HtmlTag tag, Type boxType, ComputedStyle before, bool parentIsItemContainer, List<IStyleRule> uaRules, List<CssData.LayeredStyleRule> authorRules)
         {
             if (_buckets.TryGetValue(hash, out var bucket))
             {
                 foreach (var entry in bucket)
                 {
-                    if (ReferenceEquals(entry.Before, before) && ReferenceEquals(entry.ParentStyle, parentStyle) && entry.BoxType == boxType
+                    if (ReferenceEquals(entry.Before, before) && entry.ParentIsItemContainer == parentIsItemContainer && entry.BoxType == boxType
                         && SameRules(entry, uaRules, authorRules) && entry.Tag.HasSameSignature(tag))
                     {
                         Hits++;
@@ -103,14 +104,14 @@ namespace PeachBrackets.Html.Parse
         }
 
         /// <summary>Stores the style an element ended up with. Returns null (and stores nothing) once the cache is full.</summary>
-        internal Entry? Add(int hash, HtmlTag tag, Type boxType, ComputedStyle before, ComputedStyle parentStyle, List<IStyleRule> uaRules, List<CssData.LayeredStyleRule> authorRules, ComputedStyle style, bool? wasBlockLevel)
+        internal Entry? Add(int hash, HtmlTag tag, Type boxType, ComputedStyle before, bool parentIsItemContainer, List<IStyleRule> uaRules, List<CssData.LayeredStyleRule> authorRules, ComputedStyle style, bool? wasBlockLevel)
         {
             if (_count >= Capacity) return null;
 
             var author = new (IStyleRule Rule, int Rank)[authorRules.Count];
             for (var i = 0; i < author.Length; i++) author[i] = (authorRules[i].Rule, authorRules[i].LayerRank);
 
-            var entry = new Entry(tag, boxType, before, parentStyle, [.. uaRules], author, style, wasBlockLevel);
+            var entry = new Entry(tag, boxType, before, parentIsItemContainer, [.. uaRules], author, style, wasBlockLevel);
             if (!_buckets.TryGetValue(hash, out var bucket)) _buckets[hash] = bucket = [];
             bucket.Add(entry);
             _count++;
