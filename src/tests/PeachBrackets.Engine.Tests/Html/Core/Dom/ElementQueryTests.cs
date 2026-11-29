@@ -255,6 +255,32 @@ public class ElementQueryTests
         }
     }
 
+    [Fact]
+    public async Task AnInlineMathTree_IsSearchedUnlessTheCallerAsksForBoxesOnly()
+    {
+        // Before layout, which is when a script runs: an inline math element still holds its tree, and layout releases it.
+        var seen = new List<string>();
+        var html = LayoutHarness.Wrap("<p id='p'>text <math id='m'><mrow id='mr'><mi id='x'>x</mi><mo id='o'>+</mo></mrow></math> <b id='b'>b</b></p>");
+        await LayoutHarness.LayoutAsync(html, prepare: root =>
+        {
+            var body = LayoutHarness.Descendants(root).First(b => b.HtmlTag?.Name == "body");
+            var math = ById(root, "m");
+            var query = ElementQuery.Compile("mi, mo, b, p");
+
+            // Every element, the math tree's included, for a caller that can hold them.
+            seen.Add(Ids(ElementQuery.QuerySelectorAll(body, query)));
+            seen.Add(Ids(ElementQuery.QuerySelectorAll(math, "mi, mo")));
+
+            // For one that holds boxes only, the math tree is not there to find; what is a box is found as before.
+            seen.Add(Ids(ElementQuery.QuerySelectorAll(body, query, boxesOnly: true)));
+            seen.Add(ElementQuery.QuerySelector(body, ElementQuery.Compile(":is(mi, b)"), boxesOnly: true)?.GetAttribute("id") ?? "null");
+            seen.Add(ElementQuery.QuerySelectorAll(math, ElementQuery.Compile("*"), boxesOnly: true).Count.ToString());
+            seen.Add(ElementQuery.QuerySelector(math, ElementQuery.Compile("*"), boxesOnly: true)?.GetAttribute("id") ?? "null");
+        });
+
+        Assert.Equal(["p,x,o,b", "x,o", "p,b", "b", "0", "null"], seen);
+    }
+
     private static List<string> IdsOrNumbers(IEnumerable<ICssDomNode> nodes) =>
         nodes.Select(n => (n.TagName ?? "?") + "#" + (n.GetAttribute("id") ?? n.GetAttribute("data-n") ?? "")).ToList();
 

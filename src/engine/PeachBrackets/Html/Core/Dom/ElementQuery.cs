@@ -122,25 +122,32 @@ namespace PeachBrackets.Html
         /// <summary>The first element below <paramref name="scope"/>, in document order, that the selector list matches; null when none does.</summary>
         internal static ICssDomNode? QuerySelector(ICssDomNode scope, string selectors) => QuerySelector(scope, Compile(selectors));
 
-        internal static ICssDomNode? QuerySelector(ICssDomNode scope, CompiledQuery query)
+        /// <param name="scope">The element the query is made on.</param>
+        /// <param name="query">The compiled selector list.</param>
+        /// <param name="boxesOnly">Whether to leave out elements that are not boxes: those of an inline <c>&lt;math&gt;</c>, which a caller that holds boxes (a script) cannot hold.</param>
+        internal static ICssDomNode? QuerySelector(ICssDomNode scope, CompiledQuery query, bool boxesOnly = false)
         {
-            var found = Search(scope, query, firstOnly: true);
+            var found = Search(scope, query, firstOnly: true, boxesOnly);
             return found.Count > 0 ? found[0] : null;
         }
 
         /// <summary>Every element below <paramref name="scope"/> that the selector list matches, in document order (the scope itself is not one).</summary>
-        internal static List<ICssDomNode> QuerySelectorAll(ICssDomNode scope, string selectors) => Search(scope, Compile(selectors), firstOnly: false);
+        internal static List<ICssDomNode> QuerySelectorAll(ICssDomNode scope, string selectors) => Search(scope, Compile(selectors), firstOnly: false, boxesOnly: false);
 
-        internal static List<ICssDomNode> QuerySelectorAll(ICssDomNode scope, CompiledQuery query) => Search(scope, query, firstOnly: false);
+        /// <inheritdoc cref="QuerySelector(ICssDomNode, CompiledQuery, bool)"/>
+        internal static List<ICssDomNode> QuerySelectorAll(ICssDomNode scope, CompiledQuery query, bool boxesOnly = false) => Search(scope, query, firstOnly: false, boxesOnly);
 
-        private static List<ICssDomNode> Search(ICssDomNode scope, CompiledQuery query, bool firstOnly)
+        private static List<ICssDomNode> Search(ICssDomNode scope, CompiledQuery query, bool firstOnly, bool boxesOnly)
         {
             var results = new List<ICssDomNode>();
             if (query.Alternatives.Length == 0) return results;
 
+            // The elements below an inline <math> are not boxes, so there is nothing for a boxes-only query to find in one.
+            if (boxesOnly && scope is CssBoxMath) return results;
+
             using var binding = CssData.BindScope(scope);
             if (UseBoxWalk && scope is CssBox box and not CssBoxMath)
-                WalkBoxes(box, query, firstOnly, results);
+                WalkBoxes(box, query, firstOnly, boxesOnly, results);
             else
                 Walk(scope, query, firstOnly, results);
             return results;
@@ -150,7 +157,7 @@ namespace PeachBrackets.Html
         // is looked through, its boxes standing where the wrapper does; anything else (text, a generated box, an empty anonymous one) is no element
         // and has none below it. This is what ICssDomNode.Children makes of the same boxes (SelectorChildrenView), without building or checking
         // the view. An inline <math> keeps its elements outside the box tree and is walked through the interface.
-        private static bool WalkBoxes(CssBox parent, CompiledQuery query, bool firstOnly, List<ICssDomNode> results)
+        private static bool WalkBoxes(CssBox parent, CompiledQuery query, bool firstOnly, bool boxesOnly, List<ICssDomNode> results)
         {
             PeachBrackets.Utilities.StackGuard.Ensure();
 
@@ -160,7 +167,7 @@ namespace PeachBrackets.Html
                 var child = boxes[i];
                 if (child.HtmlTag is not { } tag)
                 {
-                    if (child.IsAnonymousWrapper && WalkBoxes(child, query, firstOnly, results)) return true;
+                    if (child.IsAnonymousWrapper && WalkBoxes(child, query, firstOnly, boxesOnly, results)) return true;
                     continue;
                 }
 
@@ -170,8 +177,14 @@ namespace PeachBrackets.Html
                     if (firstOnly) return true;
                 }
 
-                if (child is CssBoxMath ? Walk(child, query, firstOnly, results) : WalkBoxes(child, query, firstOnly, results))
+                if (child is CssBoxMath)
+                {
+                    if (!boxesOnly && Walk(child, query, firstOnly, results)) return true;
+                }
+                else if (WalkBoxes(child, query, firstOnly, boxesOnly, results))
+                {
                     return true;
+                }
             }
 
             return false;

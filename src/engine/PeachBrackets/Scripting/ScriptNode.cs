@@ -837,13 +837,14 @@ public sealed class ScriptNode
     {
         ArgumentNullException.ThrowIfNull(selector);
 
-        // The query walks the document in order and matches against the whole of it, with :scope being this node (see ElementQuery).
+        // The query walks the document in order and matches against the whole of it, with :scope being this node (see ElementQuery). The elements of an
+        // inline <math> are not boxes, which are all a script holds, so the query leaves them out.
         var query = ElementQuery.Compile(selector);
         if (firstOnly)
-            return ElementQuery.QuerySelector(Box, query) is CssBox first ? [OwnerDocument.Wrap(first)] : [];
+            return ElementQuery.QuerySelector(Box, query, boxesOnly: true) is CssBox first ? [OwnerDocument.Wrap(first)] : [];
 
         var found = new List<ScriptNode>();
-        foreach (var element in ElementQuery.QuerySelectorAll(Box, query))
+        foreach (var element in ElementQuery.QuerySelectorAll(Box, query, boxesOnly: true))
             found.Add(OwnerDocument.Wrap((CssBox)element));
         return found;
     }
