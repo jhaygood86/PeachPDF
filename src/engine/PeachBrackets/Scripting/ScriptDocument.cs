@@ -178,6 +178,118 @@ public sealed class ScriptDocument
     private HtmlDocument? _probe;
     private int _probeVersion = -1;
 
+    /// <summary>Makes the page's own document the one the layout reads are answered from while the scripts first run (see <c>HtmlDocument.ProbeHostAsync</c>), or null.</summary>
+    internal Func<Document, int, Func<Element, (double Width, double Height)?>?, ValueTask<HtmlDocument>>? HostProbe { get; set; }
+
+    // Whether the scripts are in a phase in which the page's own document answers the layout reads (the first run, an input, a hook after a layout). Outside one the document
+    // may be in the middle of a layout or being shown, and a read has no geometry to give.
+    private bool _hostDisabled;
+
+    private bool IsHost(HtmlDocument? document) => document is not null && ReferenceEquals(document, _container.HostDocument);
+
+    // A document a script made (or an iframe's) has a document of its own to answer for it, which is the only layout of that tree. The page's is never answered from another.
+    private void DropProbe()
+    {
+        if (_probe is not null && !IsHost(_probe))
+            _probe.Dispose();
+
+        _probe = null;
+    }
+
+    // The boxes of the page's own document are not the tree's when what they hold was made for the scripts and not for the document: a media provider hidden from them, or a
+    // canvas' children laid out that the document does not lay out. They are made again from the tree when the scripts are done.
+    private int _reusableVersion = -1;
+    private bool _reusable;
+
+    private bool HostTreeReusable()
+    {
+        if (_reusableVersion == LayoutVersion)
+            return _reusable;
+
+        _reusable = ScanHostTreeReusable();
+        _reusableVersion = LayoutVersion;
+        return _reusable;
+    }
+
+    private bool ScanHostTreeReusable()
+    {
+        if (_container.ConfiguredMediaProvider is not null && (Dom.GetElementsByTagName("video").Count > 0 || Dom.GetElementsByTagName("audio").Count > 0))
+            return false;
+
+        if (!_container.ConfiguredCanvasSubtrees)
+        {
+            foreach (var canvas in Dom.GetElementsByTagName("canvas"))
+            {
+                if (string.Equals(canvas.GetAttribute("content"), "drawable", StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Ends the first run of the scripts: brings the boxes of the page's own document up to date with the tree the scripts left, hands the document back as one that has not been
+    /// laid out, and says whether its boxes are made from that tree (and so need not be made again).
+    /// </summary>
+    internal bool EndHostProbe()
+    {
+        var host = _container.HostDocument;
+        var current = SyncHostTree();
+        if (host is { InHostPhase: true })
+            host.FinishHostPhase();
+
+        EndLivePhase();
+        return current;
+    }
+
+    /// <summary>
+    /// Brings the boxes of the page's own document up to date with the tree, in place where the change allows and from the tree where not, and says whether they are the tree's:
+    /// false when what they hold was made for the scripts and is not what the document needs (see <c>HostTreeReusable</c>), when no read has made them, or when the page has
+    /// no document of its own to ask.
+    /// </summary>
+    internal bool SyncHostTree()
+    {
+        if (_hostDisabled || HostProbe is null)
+            return false;
+
+        try
+        {
+            CurrentProbe(geometry: false);
+            return IsHost(_probe) && _probeVersion == LayoutVersion && HostTreeReusable();
+        }
+        catch (HtmlRenderException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Opens a phase in which the page's own document answers the layout reads: the first run of the scripts, an input, a hook after a layout.</summary>
+    internal void BeginLivePhase()
+    {
+        _hostDisabled = false;
+        _container.ScriptPhase = true;
+    }
+
+    /// <summary>Ends such a phase.</summary>
+    internal void EndLivePhase()
+    {
+        _hostDisabled = true;
+        _frozen = false;
+        _container.ScriptPhase = false;
+    }
+
+    // In the phase of the final layout the document is as it is shown, and what a script changes in it is not laid out (it reaches the document with the next phase): the layout
+    // reads are answered from the layout as it stands.
+    private bool _frozen;
+
+    /// <summary>Opens the phase of the final layout, in which the layout reads are answered from the document as it was laid out and nothing in it is changed.</summary>
+    internal void BeginFrozenPhase()
+    {
+        _hostDisabled = false;
+        _frozen = true;
+    }
+
     // The document as it is now, laid out: loaded again from the tree when the tree has changed since.
     //
     // A read of style alone (a computed value) does not need the geometry: an update that can be applied in place is applied without laying the document out, which waits for the
@@ -200,8 +312,7 @@ public sealed class ScriptDocument
             }
             catch (HtmlRenderException)
             {
-                _probe?.Dispose();
-                _probe = null;
+                DropProbe();
                 _probeVersion = -1;
                 return CurrentProbeUpToDate(geometry);
             }
@@ -212,8 +323,15 @@ public sealed class ScriptDocument
 
     private HtmlDocument? CurrentProbeUpToDate(bool geometry)
     {
-        if (Probe is null)
+        if (Probe is null && HostProbe is null)
             return null;
+
+        // The page's own document answers in the phases of the scripts only.
+        if (HostProbe is not null && _hostDisabled)
+            return null;
+
+        if (_frozen)
+            return _container.HostDocument is { IsLaidOut: true } laidOut ? laidOut : null;
 
         if (_probe is not null && _probeVersion >= 0 && _probeVersion != LayoutVersion && TryUpdateProbe(geometry))
         {
@@ -225,15 +343,15 @@ public sealed class ScriptDocument
 
         if (_probe is null || _probeVersion != LayoutVersion)
         {
-            _probe?.Dispose();
-            _probe = null;
+            DropProbe();
             try
             {
                 // The scripts run inside a load that is already asynchronous; the probe's own load is of an in-memory tree.
                 var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
                 var started = System.Diagnostics.Stopwatch.GetTimestamp();
                 ProbeBuilds++;
-                _probe = Probe(Dom, _focused is { IsConnected: true } focused ? OrdinalOf(focused) : -1, PlaceholderSizeOf).AsTask().GetAwaiter().GetResult();
+                var make = HostProbe ?? Probe!;
+                _probe = make(Dom, _focused is { IsConnected: true } focused ? OrdinalOf(focused) : -1, PlaceholderSizeOf).AsTask().GetAwaiter().GetResult();
                 EngineWorkBytes += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
                 ProbeTime += System.Diagnostics.Stopwatch.GetElapsedTime(started);
             }
@@ -632,8 +750,7 @@ public sealed class ScriptDocument
 
         _renderProbes.Clear();
         _renderProbe = null;
-        _probe?.Dispose();
-        _probe = null;
+        DropProbe();
     }
 
     /// <summary>The document node: the parent of the <c>html</c> element.</summary>
@@ -1329,7 +1446,7 @@ public sealed class ScriptDocument
     }
 
     /// <summary>Whether the document has a media provider, so that its <c>audio</c> and <c>video</c> elements can play.</summary>
-    public bool HasMediaProvider => _container.MediaProvider is not null;
+    public bool HasMediaProvider => _container.ConfiguredMediaProvider is not null;
 
     /// <summary>What the document's media provider says of a media type, in the words of <c>HTMLMediaElement.canPlayType</c>; an empty string with no provider.</summary>
     /// <param name="mimeType">a media type, with <c>codecs</c> if the caller names them</param>
@@ -1338,7 +1455,7 @@ public sealed class ScriptDocument
         ArgumentNullException.ThrowIfNull(mimeType);
         try
         {
-            return _container.MediaProvider?.CanPlayType(mimeType) ?? string.Empty;
+            return _container.ConfiguredMediaProvider?.CanPlayType(mimeType) ?? string.Empty;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -1370,7 +1487,7 @@ public sealed class ScriptDocument
     public async ValueTask<PeachBrackets.Media.IMediaSession?> OpenMediaAsync(string address, PeachBrackets.Media.MediaKind kind, string? contentType, string? crossOrigin, bool muted, bool loop, PeachBrackets.Media.MediaPreload preload)
     {
         ArgumentNullException.ThrowIfNull(address);
-        if (_container.MediaProvider is not { } provider)
+        if (_container.ConfiguredMediaProvider is not { } provider)
             return null;
 
         var uri = CommonUtils.ResolveAgainstDocumentBase(_container, address.Trim());

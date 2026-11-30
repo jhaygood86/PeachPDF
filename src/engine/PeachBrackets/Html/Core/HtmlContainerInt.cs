@@ -1294,7 +1294,7 @@ namespace PeachBrackets.Html
                 // While the stylesheets are collected, Root is not assigned yet (it is only once SetHtml returns), so the tree being built is
                 // ParsingRoot: a <link>/@import stylesheet then resolves against the document's <base href> too. The early return is only a fast
                 // path - the memo key already handles a null tree, since the next read against a real one fails ReferenceEquals and re-walks.
-                object? tree = Root ?? (object?)ParsingRoot ?? ParsingDocument;
+                object? tree = ParsingDocument ?? Root ?? (object?)ParsingRoot;
                 if (tree is null) return RenderContext.BaseUri;
 
                 if (!ReferenceEquals(_documentBaseRoot, tree))
@@ -1315,6 +1315,23 @@ namespace PeachBrackets.Html
 
         /// <summary>The document the scripts are running over, or null: what <see cref="DocumentBaseUri"/> reads while they do.</summary>
         internal PeachBrackets.Dom.Document? ParsingDocument { get; set; }
+
+        /// <summary>The document this container belongs to: what a script's layout reads are answered from while the scripts first run (see <c>HtmlDocument.ProbeHostAsync</c>).</summary>
+        internal HtmlDocument? HostDocument { get; set; }
+
+        /// <summary>Whether the boxes the scripts left are already made from their DOM, so the load that follows them need not make them again.</summary>
+        internal bool HostTreeReady { get; set; }
+
+        /// <summary>Makes the DOM the scripts are running over the source of this document, for the boxes to be made from it.</summary>
+        internal void AdoptHostTree(PeachBrackets.Dom.Document live, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>? placeholderSizeOf) => AdoptTree(live, placeholderSizeOf);
+
+        /// <summary>Takes the boxes and the source the scripts' layout reads were answered from out of the document, for it to be loaded as if they had not been made.</summary>
+        internal void DiscardHostTree()
+        {
+            HostTreeReady = false;
+            ReleaseDocumentSource();
+            Clear();
+        }
 
         private static string? FirstBaseHref(PeachBrackets.Dom.Node node)
         {
@@ -1643,6 +1660,16 @@ namespace PeachBrackets.Html
             {
                 // Scripts changed the page: what they left is the document, so its boxes are made from that DOM and not from the markup it came from.
                 _lastHtmlSource = null;
+
+                // Unless they are made already: the layout reads of the scripts were answered from them, and they were brought up to date with the DOM at the end.
+                if (HostTreeReady)
+                {
+                    HostTreeReady = false;
+                    _lastBaseCssData = baseCssData;
+                    PreviousPassContainerSizes = containerSizes;
+                    return;
+                }
+
                 await LoadTreeAsync(baseCssData, containerSizes);
                 return;
             }
@@ -1714,6 +1741,9 @@ namespace PeachBrackets.Html
         /// <summary>Loads and lays out a copy of the document as it is, for the layout a script reads; null when the host gave no way to measure.</summary>
         internal Func<PeachBrackets.Dom.Document, int, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>?, ValueTask<HtmlDocument>>? ScriptProbe { get; set; }
 
+        /// <summary>Lays out this document itself from the DOM the scripts run over, for the layout a script reads while they first run; null when the host gave no way to measure.</summary>
+        internal Func<PeachBrackets.Dom.Document, int, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>?, ValueTask<HtmlDocument>>? ScriptHostProbe { get; set; }
+
         /// <summary>The probe a picture of an element is drawn from (see <see cref="HideCrossOriginImages"/>).</summary>
         internal Func<string, ValueTask<HtmlDocument>>? ScriptRenderProbe { get; set; }
 
@@ -1734,8 +1764,26 @@ namespace PeachBrackets.Html
         /// <summary>The host that runs the document's scripts, or null when scripting is off.</summary>
         internal IScriptHost? ScriptHost { get; set; }
 
-        /// <summary>What plays the document's media elements, or null (<see cref="HtmlDocumentOptions.MediaProvider"/>).</summary>
-        internal PeachBrackets.Media.IMediaProvider? MediaProvider { get; set; }
+        /// <summary>
+        /// What plays the document's media elements, or null (<see cref="HtmlDocumentOptions.MediaProvider"/>); null while the scripts run, as they read layout from boxes that
+        /// must not open a player each time they are made.
+        /// </summary>
+        internal PeachBrackets.Media.IMediaProvider? MediaProvider
+        {
+            get => ScriptPhase ? null : _mediaProvider;
+            set => _mediaProvider = value;
+        }
+
+        private PeachBrackets.Media.IMediaProvider? _mediaProvider;
+
+        /// <summary>What plays the document's media, for the scripts' own use of it (<see cref="HtmlDocumentOptions.MediaProvider"/>).</summary>
+        internal PeachBrackets.Media.IMediaProvider? ConfiguredMediaProvider => _mediaProvider;
+
+        /// <summary>
+        /// Whether the scripts are running over the document's own boxes (the page's tree is then made for them: the children of a canvas are laid out so a script can measure
+        /// them, and no media is opened). The boxes are made again when this ends if what they hold is not what the document needs.
+        /// </summary>
+        internal bool ScriptPhase { get; set; }
 
         // The markup the scripts ran for: SetHtml recognizes it and does not run them again.
         private string? _scriptedFrom;
@@ -1752,8 +1800,17 @@ namespace PeachBrackets.Html
         /// <summary>Whether a script's canvas keeps a bitmap of the host's backend (<see cref="HtmlDocumentOptions.CanvasSurfaces"/>).</summary>
         internal bool CanvasSurfaces { get; set; }
 
-        /// <summary>Whether a canvas whose children are drawable is a box that holds them (see <see cref="HtmlDocumentOptions.LayoutCanvasSubtrees"/>).</summary>
-        internal bool LayoutCanvasSubtrees { get; set; }
+        /// <summary>Whether a canvas whose children are drawable is a box that holds them (see <see cref="HtmlDocumentOptions.LayoutCanvasSubtrees"/>); always while the scripts run.</summary>
+        internal bool LayoutCanvasSubtrees
+        {
+            get => ScriptPhase || _layoutCanvasSubtrees;
+            set => _layoutCanvasSubtrees = value;
+        }
+
+        private bool _layoutCanvasSubtrees;
+
+        /// <summary>Whether the option says a canvas' children are laid out.</summary>
+        internal bool ConfiguredCanvasSubtrees => _layoutCanvasSubtrees;
 
         /// <summary>The box a picture is being drawn of (see <c>HtmlDocument.ProbeRenderAsync</c>), or null.</summary>
         internal CssBox? ProbeRenderRoot { get; set; }
@@ -1823,6 +1880,8 @@ namespace PeachBrackets.Html
                 Parse.TexMathRewriter.Rewrite(dom);
             var document = new ScriptDocument(this, dom, DocumentModeOverride ?? dom.Mode);
             document.Probe = ScriptProbe;
+            document.HostProbe = ScriptHostProbe;
+            document.BeginLivePhase();
             document.RenderProbeFactory = ScriptRenderProbe;
             document.Apis = ScriptApis;
 
@@ -1841,14 +1900,26 @@ namespace PeachBrackets.Html
 
                 document.PublishCanvasPaintings(CanvasPaintings);
 
+                // The boxes the layout reads were answered from are brought up to date with what the scripts left, if there are any.
+                var hostTree = document.EndHostProbe();
+
                 // A page the scripts left as it was keeps its own source: a page that changed nothing gains nothing from being made from its DOM.
                 if (document.Version != 0)
+                {
                     AdoptTree(dom, document.PlaceholderSizeOf);
+                    HostTreeReady = hostTree;
+                }
+                else if (hostTree || Root is not null)
+                {
+                    // Boxes the reads made of a page the scripts left as it was: it is made from its own markup, as one that was never read is.
+                    DiscardHostTree();
+                }
                 keep = document.KeepAlive || ScriptApis.Any(api => api.ObservesLayout);
             }
             finally
             {
                 ParsingDocument = null;
+                document.EndLivePhase();
                 if (keep)
                 {
                     LiveScriptDocument = document;

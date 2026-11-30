@@ -118,6 +118,11 @@ internal static class Smoke
             var winner = await Task.WhenAny(finished.Task, Task.Delay(180000));
             var error = winner == finished.Task ? await finished.Task : "timed out";
             report.AppendLine($"loaded in {load.ElapsedMilliseconds} ms");
+
+            // What the page leaves in memory: the managed heap after a full collection, and the most the process held at once.
+            var peak = System.Diagnostics.Process.GetCurrentProcess().PeakWorkingSet64;
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+            report.AppendLine($"memory: managed heap {GC.GetTotalMemory(true) / (1024 * 1024)} MB after a full collection, peak working set {peak / (1024 * 1024)} MB");
             if (error is not null)
                 throw new InvalidOperationException(error);
 

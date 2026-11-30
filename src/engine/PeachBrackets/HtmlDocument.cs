@@ -146,6 +146,8 @@ public sealed partial class HtmlDocument : IDisposable
             {
                 // What a script's layout reads are answered from: the document as it is then, loaded and laid out once more without the scripts.
                 var probeOptions = options.CloneWithoutScripts();
+                container.HostDocument = document;
+                container.ScriptHostProbe = (tree, focusedOrdinal, placeholderSizeOf) => document.ProbeHostAsync(tree, focusedOrdinal, placeholderSizeOf, canvasFactory);
                 container.ScriptProbe = async (tree, focusedOrdinal, placeholderSizeOf) =>
                 {
                     var probe = await LoadWithOverridesAsync(string.Empty, renderContext, probeOptions, attributeOverrides: null, tree, placeholderSizeOf);
@@ -433,25 +435,43 @@ public sealed partial class HtmlDocument : IDisposable
         {
             var version = live.Version;
             var layout = MakeScriptLayout(live, pass);
-            var more = await host.LayoutCompletedAsync(live, layout, token);
-            foreach (var api in live.Apis)
-                api.NoteLayoutCompleted(layout);
+            BeginLiveScriptPhase(live);
+            bool more;
+            try
+            {
+                more = await host.LayoutCompletedAsync(live, layout, token);
+                foreach (var api in live.Apis)
+                    api.NoteLayoutCompleted(layout);
+            }
+            catch
+            {
+                await EndLiveScriptPhaseAsync(live, live.Version != version, measuringCanvas);
+                throw;
+            }
 
             var changed = live.Version != version;
             if ((!changed && !more) || (limit > 0 && pass >= limit))
-                break;
-
-            if (changed)
             {
-                _container.AdoptScriptedTree(live);
-                await ReloadAsync(measuringCanvas);
+                // Not laid out again, as it never was: what the scripts changed in the last pass stays in the tree for the next one.
+                await EndLiveScriptPhaseAsync(live, false, measuringCanvas);
+                break;
             }
+
+            await EndLiveScriptPhaseAsync(live, changed, measuringCanvas);
         }
 
         var final = MakeScriptLayout(live, 0);
-        await host.LayoutFinishedAsync(live, final, token);
-        foreach (var api in live.Apis)
-            api.NoteLayoutFinished(final);
+        live.BeginFrozenPhase();
+        try
+        {
+            await host.LayoutFinishedAsync(live, final, token);
+            foreach (var api in live.Apis)
+                api.NoteLayoutFinished(final);
+        }
+        finally
+        {
+            live.EndLivePhase();
+        }
 
         await SyncScriptFocusAsync(live, measuringCanvas);
     }
@@ -489,6 +509,7 @@ public sealed partial class HtmlDocument : IDisposable
         var navigations = new List<PeachBrackets.ScriptHosting.ScriptNavigation>();
         live.NavigationRequested += navigations.Add;
         bool allowed;
+        BeginLiveScriptPhase(live);
         try
         {
             allowed = await host.DispatchInputAsync(live, node, input, _container.ScriptCancellation);
@@ -499,11 +520,7 @@ public sealed partial class HtmlDocument : IDisposable
         }
 
         var changed = live.Version != version;
-        if (changed)
-        {
-            _container.AdoptScriptedTree(live);
-            await ReloadAsync(measuringCanvas);
-        }
+        await EndLiveScriptPhaseAsync(live, changed, measuringCanvas);
 
         await SyncScriptFocusAsync(live, measuringCanvas);
         return new PeachBrackets.ScriptHosting.ScriptInputResult(allowed, changed, navigations);
@@ -2033,7 +2050,142 @@ public sealed partial class HtmlDocument : IDisposable
     private static Size ResolveSheet(HtmlContainerInt container, Size scaledSheet, bool readRuleSize = true) =>
         readRuleSize && container.CssPageSize is { } cssSheet ? cssSheet : scaledSheet;
 
-    private async ValueTask ReloadAsync(Canvas measuringCanvas)
+    // Whether this document is answering a script's layout reads while the scripts first run (see ProbeHostAsync); its boxes are then the scripts', not yet the document's.
+    private bool _hostPhase;
+
+    internal bool InHostPhase => _hostPhase;
+
+    /// <summary>Whether the document has been laid out.</summary>
+    internal bool IsLaidOut => _pages is not null;
+
+    // Whether the scripts of a document that is shown are running (an input, a hook after a layout): its layout reads are answered from its own boxes, which they change in place.
+    private bool _livePhase;
+    private Dictionary<int, StyleSnapshot>? _liveBefore;
+
+    private void BeginLiveScriptPhase(PeachBrackets.ScriptHosting.ScriptDocument live)
+    {
+        if (_container.MeasuringCanvasFactory is null)
+            return;
+
+        _livePhase = true;
+        _liveBefore = _container.AnimationsEnabled ? SnapshotStyles(_container.Root) : null;
+        live.BeginLivePhase();
+    }
+
+    // What the scripts of a live document changed is in the document's own boxes when they answered the layout reads (and now is); otherwise the boxes are made again from the tree
+    // the scripts left. Either way the document is laid out once, and a change is reported as the caller has always seen one.
+    private async ValueTask EndLiveScriptPhaseAsync(PeachBrackets.ScriptHosting.ScriptDocument live, bool changed, Canvas measuringCanvas)
+    {
+        var started = _livePhase;
+        _livePhase = false;
+        try
+        {
+            if (!changed)
+                return;
+
+            if (started && live.SyncHostTree())
+            {
+                live.EndLivePhase();
+
+                // The new styles are in; the boxes have not been laid out, so a property that starts at its old value is laid out at it.
+                if (_liveBefore is not null)
+                    StartTransitionsFrom(_liveBefore);
+
+                ResetAfterTreeChange();
+                await LayOutAsync(measuringCanvas);
+                ProbeLayoutStale = false;
+                return;
+            }
+
+            // What the boxes hold was made for the scripts (or they could not be kept up to date): they are made again from the tree, which the document is made from.
+            if (started)
+                live.EndLivePhase();
+
+            _container.AdoptScriptedTree(live);
+            await ReloadAsync(measuringCanvas);
+        }
+        finally
+        {
+            _liveBefore = null;
+            _recordTextRuns = _options?.RecordTextRuns ?? false;
+            _textRuns = null;
+            if (started)
+                live.EndLivePhase();
+        }
+    }
+
+    // What a document holds of the boxes it was laid out with, which a change to them makes wrong.
+    private void ResetAfterTreeChange()
+    {
+        _container.ClipReport.Words.Clear();
+        _container.SelectionModel = null;
+        _container.HighlightLayers = [];
+        _textRuns = null;
+        _container.ResetSemanticTree();
+        _annotations = null;
+        _ordinalBoxes = null;
+        _ordinalRoot = null;
+        _elementBoxes = null;
+        _elementBoxesRoot = null;
+    }
+
+    /// <summary>
+    /// Makes the boxes of this document itself from the DOM the scripts are running over, and lays them out, for the layout a script reads while they first run: the document is
+    /// then loaded once, from the tree they leave, and not again when they are done (see <c>ScriptDocument.EndHostProbe</c>). It records the text runs a reader of text needs and
+    /// starts no transitions between the boxes made one after the other.
+    /// </summary>
+    internal async ValueTask<HtmlDocument> ProbeHostAsync(PeachBrackets.Dom.Document tree, int focusedOrdinal, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>? placeholderSizeOf, Func<Canvas> canvasFactory)
+    {
+        _hostPhase = !_livePhase;
+        _recordTextRuns = true;
+
+        // A reload keeps the state of the document; what the scripts have focused is applied below, so none is kept from an earlier answer. What the pointer is over is the
+        // user's and stays for a document that is shown.
+        _focused = -1;
+        _focusVisible = false;
+        _interaction = new InteractionState { Hover = _interaction.Hover, Active = _interaction.Active };
+        _container.Interaction = _interaction;
+        _container.AdoptHostTree(tree, placeholderSizeOf);
+        ProbeLayoutStale = false;
+        using var canvas = canvasFactory();
+        await ReloadAsync(canvas, startTransitions: false);
+
+        // The element a script gave the focus matches :focus in the style a script reads.
+        if (focusedOrdinal >= 0)
+            await ApplyProbeFocusAsync(focusedOrdinal, canvas);
+
+        return this;
+    }
+
+    /// <summary>
+    /// Hands the document back as one that has been loaded and not laid out, which the boxes the scripts' layout reads were answered from are made to be: what the document holds
+    /// of them (the pages, the text runs, a selection) is dropped, and the boxes are laid out when the caller lays the document out.
+    /// </summary>
+    internal void FinishHostPhase()
+    {
+        if (!_hostPhase)
+            return;
+
+        _hostPhase = false;
+        _recordTextRuns = _options?.RecordTextRuns ?? false;
+        ProbeLayoutStale = false;
+        _pages = null;
+        _painter?.Dispose();
+        _painter = null;
+        _disclosures = null;
+        _container.ClipReport.Words.Clear();
+        _container.SelectionModel = null;
+        _container.HighlightLayers = [];
+        _textRuns = null;
+        _container.ResetSemanticTree();
+        _annotations = null;
+        _ordinalBoxes = null;
+        _ordinalRoot = null;
+        _elementBoxes = null;
+        _elementBoxesRoot = null;
+    }
+
+    private async ValueTask ReloadAsync(Canvas measuringCanvas, bool startTransitions = true)
     {
         var options = _options!;
         var units = _unitsPerPoint;
@@ -2050,7 +2202,7 @@ public sealed partial class HtmlDocument : IDisposable
         _container.CssPageSize = null;
 
         // What each element looked like, so that a property whose value is different afterwards can run to it (CSS Transitions 1 §3: a style change event).
-        var before = _styleSnapshot ?? (_container.AnimationsEnabled ? SnapshotStyles(_container.Root) : null);
+        var before = !startTransitions ? null : _styleSnapshot ?? (_container.AnimationsEnabled ? SnapshotStyles(_container.Root) : null);
         _styleSnapshot = null;
 
         // A reload makes new boxes; a scroll container is found again by its place in the source, so it stays where it was scrolled to.
