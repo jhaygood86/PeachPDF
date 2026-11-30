@@ -189,8 +189,12 @@ public sealed class ScriptDocument
         {
             try
             {
+                var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
                 var started = System.Diagnostics.Stopwatch.GetTimestamp();
                 probe.LayOutProbeAsync(canvasFactory).AsTask().GetAwaiter().GetResult();
+
+                // The layout is the document's work and not the script's, as the rest of what answers a read is.
+                EngineWorkBytes += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
                 ProbeTime += System.Diagnostics.Stopwatch.GetElapsedTime(started);
                 ProbeUpdateTime += System.Diagnostics.Stopwatch.GetElapsedTime(started);
             }
