@@ -30,7 +30,7 @@ public sealed class JintScriptHost(JintScriptOptions? options = null) : IScriptH
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        var runtime = new ScriptRuntime(new ScriptDocument(services), _options, cancellationToken);
+        var runtime = new ScriptRuntime(services, _options, cancellationToken);
         services.HostState = runtime;
         await runtime.RunAsync();
 
@@ -51,7 +51,7 @@ public sealed class JintScriptHost(JintScriptOptions? options = null) : IScriptH
 
     /// <inheritdoc />
     public ValueTask<bool> DispatchInputAsync(ScriptHostServices document, PeachBrackets.Dom.Node? target, ScriptInput input, CancellationToken cancellationToken = default) =>
-        ValueTask.FromResult(document.HostState is not ScriptRuntime runtime || runtime.DispatchInput(target is null ? null : runtime.Document.Wrap(target), input));
+        ValueTask.FromResult(document.HostState is not ScriptRuntime runtime || runtime.DispatchInput(target, input));
 
     /// <inheritdoc />
     public string? EvaluateFunction(ScriptHostServices document, string name, IReadOnlyList<string> arguments) =>

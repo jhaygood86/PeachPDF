@@ -36,9 +36,8 @@ public sealed partial class Document
     /// <summary>The window of the document, when it is shown in a browsing context (a page, an iframe); null for a document nothing shows, whose events stop at it.</summary>
     public Window? DefaultView { get; private set; }
 
-    /// <summary>Gives the document a window (it is shown in a browsing context), and returns it.</summary>
-    /// <summary>Gives the document a window if it has none, and gives it: the global object of the scripts that run in the document.</summary>
-    public Window AttachWindow() => DefaultView ??= new Window(this);
+    // Gives the document a window if it has none (the page's script host asks, through ScriptHostServices.Window: a window is the host's browsing context).
+    internal Window AttachWindow() => DefaultView ??= new Window(this);
 
     /// <summary>
     /// Where the handlers of the nodes and the window of this document come from that are not added as listeners (the <c>on&lt;type&gt;</c> properties and attributes): given the

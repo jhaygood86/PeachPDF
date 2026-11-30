@@ -3,6 +3,7 @@ using Jint.Native;
 using Jint.Native.Object;
 using PeachBrackets.Dom;
 using PeachBrackets.ScriptHosting;
+using System;
 using System.Collections.Generic;
 
 namespace PeachBrackets.Scripting.Internal;
@@ -29,12 +30,15 @@ internal class TargetObject : ObjectInstance
 /// <summary>A node of the document, as a script sees it.</summary>
 internal sealed class NodeObject : TargetObject
 {
-    public NodeObject(ScriptRuntime runtime, ScriptNode node, ObjectInstance prototype) : base(runtime.Engine, prototype, node.Events)
+    public NodeObject(ScriptRuntime runtime, DomNode node, ObjectInstance prototype) : base(runtime.Engine, prototype, node)
     {
         Node = node;
     }
 
-    public ScriptNode Node { get; }
+    public DomNode Node { get; }
+
+    /// <summary>The node as an element, for the operations only an element has.</summary>
+    public DomElement Element => Node as DomElement ?? throw new InvalidOperationException("The node is not an element.");
 
     /// <summary>The element's <c>classList</c> and <c>style</c> objects, made when first read so the same object comes back each time.</summary>
     public ObjectInstance? ClassList { get; set; }
@@ -44,7 +48,7 @@ internal sealed class NodeObject : TargetObject
     public ObjectInstance? Style { get; set; }
 
     /// <summary>The namespace, prefix and local name of an element, which the DOM holds; null for a node that is not one.</summary>
-    public ElementNamespace? NamespaceInfo => Node.Kind == ScriptNodeKind.Element ? new ElementNamespace(Node.NamespaceUri, Node.Prefix, Node.TagName!) : null;
+    public ElementNamespace? NamespaceInfo => Node is DomElement element ? new ElementNamespace(element.NamespaceURI, element.Prefix, element.LocalName) : null;
 
     /// <summary>The node's <c>childNodes</c> and <c>children</c> lists, made when first read: each is one object for the life of the node.</summary>
     public JsValue? ChildNodesList { get; set; }

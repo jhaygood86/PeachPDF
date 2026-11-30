@@ -86,19 +86,19 @@ internal sealed partial class ScriptRuntime
     // The name an element reports: the one it was made with, upper-cased only in the HTML namespace.
     private static string QualifiedName(NodeObject node)
     {
-        var html = node.Node.OwnerDocument.IsHtml;
+        var html = DocumentOf(node.Node).IsHtml;
         if (node.NamespaceInfo is not { } info)
-            return html && node.Node.ForeignNamespace is null ? node.Node.TagName!.ToUpperInvariant() : node.Node.TagName!;
+            return html && node.Node.ForeignNamespace is null ? node.Node.LocalName!.ToUpperInvariant() : node.Node.LocalName!;
 
         var name = info.Prefix is null ? info.LocalName : info.Prefix + ":" + info.LocalName;
         return info.Namespace == HtmlNamespace && html ? name.ToUpperInvariant() : name;
     }
 
     // createElementNS: validate and extract the namespace, prefix and local name, then make the element.
-    private JsValue CreateElementNs(ScriptDocument document, JsValue namespaceArg, string qualifiedName)
+    private JsValue CreateElementNs(DomDocument document, JsValue namespaceArg, string qualifiedName)
     {
         var ns = NullIfEmpty(namespaceArg);
-        var element = Wrap(Dom(() => document.CreateElementNs(ns, qualifiedName)));
+        var element = Wrap(Dom(() => document.CreateElementNS(ns, qualifiedName)));
         // The interface of an HTML element belongs to the HTML namespace only.
         if (ns != HtmlNamespace)
             element.Prototype = ElementPrototype;

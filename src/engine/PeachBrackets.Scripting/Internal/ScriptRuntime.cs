@@ -18,15 +18,16 @@ namespace PeachBrackets.Scripting.Internal;
 internal sealed partial class ScriptRuntime
 {
     private readonly JintScriptOptions _options;
-    private readonly Dictionary<ScriptNode, NodeObject> _wrappers = [];
+    private readonly Dictionary<DomNode, NodeObject> _wrappers = [];
     private bool _reporting;
 
     private ScriptMemoryConstraint? _memoryConstraint;
 
-    public ScriptRuntime(ScriptDocument document, JintScriptOptions options, CancellationToken cancellationToken)
+    public ScriptRuntime(ScriptHostServices services, JintScriptOptions options, CancellationToken cancellationToken)
     {
-        Document = document;
-        document.LiveMediaPosition = LiveMediaPosition;
+        Services = services;
+        Document = services.Document;
+        services.LiveMediaPosition = LiveMediaPosition;
         _options = options;
         _cancellation = cancellationToken;
 
@@ -34,7 +35,7 @@ internal sealed partial class ScriptRuntime
         {
             if (options.ScriptTimeout > TimeSpan.Zero) engine.TimeoutInterval(options.ScriptTimeout);
             if (options.MaxRecursionDepth > 0) engine.LimitRecursion(options.MaxRecursionDepth);
-            if (options.MemoryLimitBytes > 0) engine.Constraint(_memoryConstraint = new ScriptMemoryConstraint(options.MemoryLimitBytes, () => Document.EngineWorkBytes));
+            if (options.MemoryLimitBytes > 0) engine.Constraint(_memoryConstraint = new ScriptMemoryConstraint(options.MemoryLimitBytes, () => Services.EngineWorkBytes));
             engine.CancellationToken(cancellationToken);
         });
 
@@ -57,44 +58,49 @@ internal sealed partial class ScriptRuntime
 
     public Engine Engine { get; }
 
-    public ScriptDocument Document { get; }
+    /// <summary>The services of the page's own document (layout reads, fonts, images, media, the network).</summary>
+    public ScriptHostServices Services { get; }
+
+    /// <summary>The page's own document.</summary>
+    public DomDocument Document { get; }
 
     public WindowObject Window { get; }
 
-    public NodeObject DocumentObject => Wrap(Document.Root);
+    public NodeObject DocumentObject => Wrap(Document);
 
     /// <summary>The script that is running, for <c>document.currentScript</c>.</summary>
-    public ScriptNode? CurrentScript => Document.Dom.CurrentScript is { } script ? Document.Wrap(script) : null;
+    public DomElement? CurrentScript => Document.CurrentScript;
 
     public string ReadyState { get; private set; } = "loading";
 
-    public NodeObject Wrap(ScriptNode node)
+    public NodeObject Wrap(DomNode node)
     {
         if (_wrappers.TryGetValue(node, out var existing))
             return existing;
 
-        var prototype = node.Kind switch
+        var owner = DocumentOf(node);
+        var prototype = node switch
         {
-            ScriptNodeKind.Document => node.OwnerDocument.IsHtml || _plainDocuments.Contains(node.OwnerDocument) ? DocumentPrototype : XmlDocumentPrototype,
-            ScriptNodeKind.Element => ElementPrototypeFor(node.TagName),
-            ScriptNodeKind.Text => node.IsCDataSection ? CDataPrototype : TextPrototype,
-            ScriptNodeKind.Comment => CommentPrototype,
-            ScriptNodeKind.ProcessingInstruction => ProcessingInstructionPrototype,
-            ScriptNodeKind.DocumentType => DocumentTypePrototype,
-            ScriptNodeKind.ShadowRoot => ShadowRootPrototype,
+            DomDocument document => document.IsHtml || _plainDocuments.Contains(document) ? DocumentPrototype : XmlDocumentPrototype,
+            DomElement element => ElementPrototypeFor(element.LocalName),
+            DomText text => text is PeachBrackets.Dom.CDataSection ? CDataPrototype : TextPrototype,
+            DomComment => CommentPrototype,
+            DomProcessingInstruction => ProcessingInstructionPrototype,
+            DomDocumentType => DocumentTypePrototype,
+            DomShadowRoot => ShadowRootPrototype,
             _ => FragmentPrototype,
         };
 
-        WatchDocument(node.OwnerDocument);
-        Serve(node.OwnerDocument);
+        WatchDocument(owner);
+        Serve(owner);
         var wrapper = new NodeObject(this, node, prototype);
         _wrappers[node] = wrapper;
         return wrapper;
     }
 
-    public JsValue WrapOrNull(ScriptNode? node) => node is null ? JsValue.Null : Wrap(node);
+    public JsValue WrapOrNull(DomNode? node) => node is null ? JsValue.Null : Wrap(node);
 
-    public JsValue WrapList(IEnumerable<ScriptNode> nodes, bool collection = false)
+    public JsValue WrapList(IEnumerable<DomNode> nodes, bool collection = false)
     {
         var list = (ObjectInstance)Js.Array(Engine, [.. nodes.Select(n => (JsValue)Wrap(n))]);
         list.Prototype = collection ? HtmlCollectionPrototype : NodeListPrototype;
@@ -148,9 +154,9 @@ internal sealed partial class ScriptRuntime
     public JsValue? Call(JsValue function, JsValue self, params JsValue[] args)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        var layoutBefore = Document.ProbeTime;
-        var buildsBefore = Document.ProbeBuilds;
-        var updatesBefore = Document.ProbeUpdates;
+        var layoutBefore = Services.ProbeTime;
+        var buildsBefore = Services.ProbeBuilds;
+        var updatesBefore = Services.ProbeUpdates;
         try
         {
             var result = Engine.Call(function, self, args);
@@ -167,7 +173,7 @@ internal sealed partial class ScriptRuntime
             if (watch.ElapsedMilliseconds >= 300)
             {
                 var text = function.IsObject() ? (function.ToString() ?? string.Empty) : string.Empty;
-                WriteLog(LogLevel.Information, ScriptLogEvents.PendingWork, $"A callback took {watch.ElapsedMilliseconds} ms ({(Document.ProbeTime - layoutBefore).TotalMilliseconds:F0} ms answering layout reads: {Document.ProbeBuilds - buildsBefore} loaded again, {Document.ProbeUpdates - updatesBefore} brought up to date): {text[..Math.Min(text.Length, 160)].ReplaceLineEndings(" ")}");
+                WriteLog(LogLevel.Information, ScriptLogEvents.PendingWork, $"A callback took {watch.ElapsedMilliseconds} ms ({(Services.ProbeTime - layoutBefore).TotalMilliseconds:F0} ms answering layout reads: {Services.ProbeBuilds - buildsBefore} loaded again, {Services.ProbeUpdates - updatesBefore} brought up to date): {text[..Math.Min(text.Length, 160)].ReplaceLineEndings(" ")}");
             }
         }
     }
@@ -214,17 +220,17 @@ internal sealed partial class ScriptRuntime
         // Scripts that are not deferred run in document order; one a script adds is found by looking again each time.
         if (_options.RunAuthorScripts)
         {
-            Document.Dom.ScriptExecutor = new Executor(this);
-            await Document.Dom.RunScriptsAsync();
+            Document.ScriptExecutor = new Executor(this);
+            await Document.RunScriptsAsync();
         }
 
         ReadyState = "interactive";
         FireEvent(DocumentObject, "readystatechange", bubbles: false, cancelable: false);
-        Document.Dom.RunAutofocus();
+        Document.RunAutofocus();
         FireEvent(DocumentObject, "DOMContentLoaded", bubbles: true, cancelable: false);
         RunMicrotasks();
 
-        await Document.LoadFontFacesAsync();
+        await Services.LoadFontFacesAsync();
         await RunFontLoadsAsync();
 
         var phase = System.Diagnostics.Stopwatch.StartNew();
@@ -247,9 +253,9 @@ internal sealed partial class ScriptRuntime
         await PlayTimersAsync();
         if (phase.ElapsedMilliseconds >= 500)
             WriteLog(LogLevel.Information, ScriptLogEvents.PendingWork, $"Timers took {phase.ElapsedMilliseconds} ms");
-        if (Document.ProbeBuilds > 0 || Document.ProbeUpdates > 0)
-            WriteLog(LogLevel.Information, ScriptLogEvents.PendingWork, $"Layout reads loaded the document again {Document.ProbeBuilds} times and brought it up to date {Document.ProbeUpdates} times ({Document.ProbeUpdateTime.TotalMilliseconds:F0} ms of the updates), {Document.ProbeTime.TotalMilliseconds:F0} ms in all"
-                + (Document.ProbeRefusals is { Length: > 0 } refusals ? $"; what could not be followed: {refusals}" : string.Empty));
+        if (Services.ProbeBuilds > 0 || Services.ProbeUpdates > 0)
+            WriteLog(LogLevel.Information, ScriptLogEvents.PendingWork, $"Layout reads loaded the document again {Services.ProbeBuilds} times and brought it up to date {Services.ProbeUpdates} times ({Services.ProbeUpdateTime.TotalMilliseconds:F0} ms of the updates), {Services.ProbeTime.TotalMilliseconds:F0} ms in all"
+                + (Services.ProbeRefusals is { Length: > 0 } refusals ? $"; what could not be followed: {refusals}" : string.Empty));
         ReportPendingWork();
     }
 
@@ -263,7 +269,7 @@ internal sealed partial class ScriptRuntime
         public async ValueTask<string?> LoadAsync(string address)
         {
             var fetch = System.Diagnostics.Stopwatch.StartNew();
-            var code = await runtime.Document.LoadTextAsync(address);
+            var code = await runtime.Services.LoadTextAsync(address);
             if (fetch.ElapsedMilliseconds >= 500)
                 runtime.WriteLog(LogLevel.Information, ScriptLogEvents.PendingWork, $"Script fetch took {fetch.ElapsedMilliseconds} ms [{address}]");
             return code;

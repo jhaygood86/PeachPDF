@@ -21,7 +21,7 @@ internal sealed partial class ScriptRuntime
     /// <summary>Installs the objects the host of the document asked for.</summary>
     private void InstallHostApis()
     {
-        foreach (var api in Document.Apis)
+        foreach (var api in Services.Apis)
             InstallApi(api);
     }
 
@@ -141,7 +141,7 @@ internal sealed partial class ScriptRuntime
         if (value.IsString())
             return value.AsString();
         if (value is NodeObject node)
-            return ScriptValue.From(node.Node.DomNode);
+            return ScriptValue.From(node.Node);
         if (Js.IsCallable(value))
         {
             return ScriptValue.From(new ScriptCallback(args =>
@@ -203,7 +203,7 @@ internal sealed partial class ScriptRuntime
                 }
 
             case ScriptValueKind.Node:
-                return Wrap(Document.Wrap(value.AsNode()!));
+                return Wrap((value.AsNode()!));
             default:
                 return JsValue.Undefined;
         }

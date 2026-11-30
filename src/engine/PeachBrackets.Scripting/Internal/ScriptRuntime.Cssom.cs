@@ -289,7 +289,7 @@ internal sealed partial class ScriptRuntime
         Js.Accessor(Engine, sheet, "type", self => Js.Str(Css<CssStyleSheet>(self).Type));
         Js.Accessor(Engine, sheet, "href", self => Css<CssStyleSheet>(self).Href is { } href ? Js.Str(href) : JsValue.Null);
         Js.Accessor(Engine, sheet, "title", self => Css<CssStyleSheet>(self).Title is { } title ? Js.Str(title) : JsValue.Null);
-        Js.Accessor(Engine, sheet, "ownerNode", self => Css<CssStyleSheet>(self).OwnerNode is { } owner && Document.ScriptNodeOf(owner) is { } node ? Wrap(node) : JsValue.Null);
+        Js.Accessor(Engine, sheet, "ownerNode", self => Css<CssStyleSheet>(self).OwnerNode is { } owner && AsNode(owner) is { } node ? Wrap(node) : JsValue.Null);
         Js.Accessor(Engine, sheet, "parentStyleSheet", _ => JsValue.Null);
         Js.Accessor(Engine, sheet, "ownerRule", _ => JsValue.Null);
         Js.Accessor(Engine, sheet, "media", self => Cached(self, "media", () => MediaFace(Css<CssStyleSheet>(self).Media)));
@@ -359,12 +359,30 @@ internal sealed partial class ScriptRuntime
     // The per-object cache of a node's own faces (its sheet list).
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<NodeObject, Dictionary<string, JsValue>> _nodeCache = new();
 
-    private JsValue StyleSheetsFace(ScriptNode owner) =>
+    private JsValue StyleSheetsFace(DomNode owner) =>
         new CssListFace(Engine, _styleSheetListPrototype, () => SheetsOf(owner).Count, index => CssFaceOf(SheetsOf(owner)[index]));
 
-    private static IReadOnlyList<CssStyleSheet> SheetsOf(ScriptNode owner) => owner.Sheets;
+    // The style sheets of a document or shadow root's own style elements.
+    private static IReadOnlyList<CssStyleSheet> SheetsOf(DomNode owner) => owner switch
+    {
+        DomDocument document => document.StyleSheets.ToList(),
+        DomShadowRoot shadow => shadow.StyleSheets.ToList(),
+        _ => [],
+    };
 
-    private static IReadOnlyList<CssStyleSheet> AdoptedOf(ScriptNode owner) => owner.AdoptedSheets;
+    // The constructed style sheets adopted onto a document or shadow root.
+    private static IReadOnlyList<CssStyleSheet> AdoptedOf(DomNode owner) => owner switch
+    {
+        DomDocument document => document.AdoptedStyleSheets,
+        DomShadowRoot shadow => shadow.AdoptedStyleSheets,
+        _ => [],
+    };
 
-    private static void SetAdopted(ScriptNode owner, IReadOnlyList<CssStyleSheet> sheets) => owner.AdoptedSheets = sheets;
+    private static void SetAdopted(DomNode owner, IReadOnlyList<CssStyleSheet> sheets)
+    {
+        if (owner is DomDocument document)
+            document.AdoptedStyleSheets = sheets;
+        else if (owner is DomShadowRoot shadow)
+            shadow.AdoptedStyleSheets = sheets;
+    }
 }

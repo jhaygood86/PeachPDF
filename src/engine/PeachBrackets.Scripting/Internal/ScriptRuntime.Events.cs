@@ -244,8 +244,9 @@ internal sealed partial class ScriptRuntime
     private string DescribeTarget(TargetObject target) => target switch
     {
         WindowObject => "window",
-        NodeObject { Node.Kind: ScriptNodeKind.Document } => "document",
-        NodeObject { Node: var node } => (node.TagName ?? node.Kind.ToString().ToLowerInvariant()) + (node.Id.Length > 0 ? "#" + node.Id : string.Empty),
+        NodeObject { Node: DomDocument } => "document",
+        NodeObject { Node: DomElement element } => element.LocalName + (element.Id.Length > 0 ? "#" + element.Id : string.Empty),
+        NodeObject { Node: var node } => node.NodeName.ToLowerInvariant(),
         _ => "target",
     };
 
@@ -268,9 +269,9 @@ internal sealed partial class ScriptRuntime
     private EventListener? HandlerListener(TargetObject? target, string type) => target is not null && HandlerFor(target, type) is { } handler ? new JsHandlerListener(this, handler) : null;
 
     // The documents whose handlers and link clicks this runtime serves: those whose nodes a script has seen.
-    private readonly HashSet<ScriptDocument> _servedDocuments = [];
+    private readonly HashSet<DomDocument> _servedDocuments = [];
 
-    private void Serve(ScriptDocument document)
+    private void Serve(DomDocument document)
     {
         if (!_servedDocuments.Add(document))
             return;
@@ -287,7 +288,7 @@ internal sealed partial class ScriptRuntime
             case null:
                 return null;
             case PeachBrackets.Dom.Node:
-                return Document.ScriptNodeOf(core) is { } node ? Wrap(node) : null;
+                return AsNode(core) is { } node ? Wrap(node) : null;
             default:
                 return _coreTargets.TryGetValue(core, out var target) ? target : null;
         }
@@ -358,7 +359,7 @@ internal sealed partial class ScriptRuntime
                 init,
                 members?.Get("oldState") is { } oldState && !oldState.IsUndefined() ? Js.AsText(oldState) : string.Empty,
                 members?.Get("newState") is { } newState && !newState.IsUndefined() ? Js.AsText(newState) : string.Empty,
-                members?.Get("source") is NodeObject { Node.DomNode: PeachBrackets.Dom.Element sourceElement } ? sourceElement : null),
+                members?.Get("source") is NodeObject { Node: PeachBrackets.Dom.Element sourceElement } ? sourceElement : null),
             _ => new Event(type, init),
         };
         core.TimeStamp = NowMs;
@@ -423,7 +424,7 @@ internal sealed partial class ScriptRuntime
         // A handler written as an attribute, compiled the first time it is needed. The window's own come from the body's attributes.
         var element = target switch
         {
-            NodeObject node when node.Node.Kind == ScriptNodeKind.Element => node,
+            NodeObject node when node.Node is DomElement => node,
             WindowObject when BodyForwarded.Contains(type) && Document.Body is { } body => Wrap(body),
             _ => null,
         };

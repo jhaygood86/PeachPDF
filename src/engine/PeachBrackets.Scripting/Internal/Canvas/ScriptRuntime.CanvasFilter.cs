@@ -44,7 +44,7 @@ internal sealed partial class ScriptRuntime
     }
 
     /// <summary>What a script assigned to <c>filter</c> stands for: a CanvasFilter is its primitives; anything else is read as text, and text that is not a filter list is not a filter.</summary>
-    private bool TryFilterEffects(JsValue value, ScriptNode? element, out FilterStep[] effects, out string text)
+    private bool TryFilterEffects(JsValue value, DomNode? element, out FilterStep[] effects, out string text)
     {
         if (value is CanvasFilterObject filter)
         {
@@ -58,7 +58,7 @@ internal sealed partial class ScriptRuntime
     }
 
     // A CSS filter list, whose url() references are filters of the document: the functions between them are steps of their own, so the order written is the order run.
-    private bool TryFilterSteps(string text, ScriptNode? element, out FilterStep[] steps)
+    private bool TryFilterSteps(string text, DomNode? element, out FilterStep[] steps)
     {
         steps = [];
         var trimmed = text.Trim();
@@ -70,7 +70,7 @@ internal sealed partial class ScriptRuntime
             if (pending.ToString().Trim().Length == 0)
                 return true;
 
-            if (!FilterList.TryParse(pending.ToString(), color => Document.TryParseColor(color, element, out var parsedColor) ? parsedColor : null, PaintColor.Black, 16, out var list))
+            if (!FilterList.TryParse(pending.ToString(), color => Services.TryParseColor(color, element, out var parsedColor) ? parsedColor : null, PaintColor.Black, 16, out var list))
                 return false;
 
             if (list.Count > 0)
@@ -126,7 +126,7 @@ internal sealed partial class ScriptRuntime
 
             // url(#id), with or without quotes: a filter of the document.
             var target = function[4..^1].Trim().Trim('"', '\'');
-            if (!Flush() || !target.StartsWith('#') || Document.GetSvgFilter(target[1..]) is not { } svg)
+            if (!Flush() || !target.StartsWith('#') || Services.GetSvgFilter(target[1..]) is not { } svg)
                 return false;
 
             result.Add(new FilterStep([], svg));
@@ -156,7 +156,7 @@ internal sealed partial class ScriptRuntime
     }
 
     // The init of a CanvasFilter: one primitive's description, or a list of them.
-    private LayerEffect[] FilterInitEffects(JsValue init, ScriptNode? element)
+    private LayerEffect[] FilterInitEffects(JsValue init, DomNode? element)
     {
         if (init.IsUndefined())
             return [];
@@ -185,7 +185,7 @@ internal sealed partial class ScriptRuntime
     }
 
     // One filter primitive. A name that is not one is left out; a member that is there and is not what it should be is a TypeError, a member that is not there is its default.
-    private LayerEffect[] PrimitiveEffects(ObjectInstance description, ScriptNode? element)
+    private LayerEffect[] PrimitiveEffects(ObjectInstance description, DomNode? element)
     {
         var name = description.HasProperty("name") ? TypeConverter.ToString(description.Get("name")) : "";
         switch (name)
@@ -244,7 +244,7 @@ internal sealed partial class ScriptRuntime
                 var color = PaintColor.Black;
                 if (description.HasProperty("floodColor"))
                 {
-                    if (description.Get("floodColor") is not JsString text || !Document.TryParseColor(text.ToString(), element, out color))
+                    if (description.Get("floodColor") is not JsString text || !Services.TryParseColor(text.ToString(), element, out color))
                         throw TypeError("The floodColor is not a color.");
                 }
 

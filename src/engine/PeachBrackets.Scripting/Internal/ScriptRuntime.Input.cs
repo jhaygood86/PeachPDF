@@ -28,7 +28,7 @@ internal sealed partial class ScriptRuntime
 
     /// <summary>Delivers a user's input to the document as an event on <paramref name="target"/>, then does what a browser does when no script cancelled it.</summary>
     /// <returns>false when a script cancelled the event</returns>
-    public bool DispatchInput(ScriptNode? target, ScriptInput input)
+    public bool DispatchInput(DomNode? target, ScriptInput input)
     {
         _dispatchingInput = true;
         try
@@ -41,17 +41,17 @@ internal sealed partial class ScriptRuntime
         }
     }
 
-    // Set while an input event is being delivered: a scroll a script asks for then is not reported to the host (see ScriptDocument.RequestScroll).
+    // Set while an input event is being delivered: a scroll a script asks for then is not reported to the host (see DomDocument.RequestScroll).
     private bool _dispatchingInput;
 
-    private bool DispatchInputCore(ScriptNode? target, ScriptInput input)
+    private bool DispatchInputCore(DomNode? target, ScriptInput input)
     {
         // The reftest harness's "the page has been rendered" signal, sent to the root element and bubbling up to the window: a test that changes the page after its first
         // rendering listens for it on either.
         if (input.Type == "TestRendered")
-            return DispatchEvent(Wrap(Document.DocumentElement ?? Document.Root), CreateEvent("TestRendered", bubbles: true, cancelable: false));
+            return DispatchEvent(Wrap(Document.DocumentElement ?? (DomNode)Document), CreateEvent("TestRendered", bubbles: true, cancelable: false));
 
-        var node = target ?? Document.Root;
+        var node = target ?? Document;
         var allowed = DispatchEvent(Wrap(node), MakeInputEvent(input));
 
         // Enter on a focused link follows it, as a click would (the HTML standard's activation behavior for a link, by the keyboard).
@@ -61,11 +61,11 @@ internal sealed partial class ScriptRuntime
         return allowed;
     }
 
-    private static bool IsLink(ScriptNode node) =>
-        node.Kind == ScriptNodeKind.Element && node.TagName?.ToLowerInvariant() is "a" or "area" && node.HasAttribute("href");
+    private static bool IsLink(DomNode node) =>
+        node is DomElement && node.LocalName?.ToLowerInvariant() is "a" or "area" && node.HasAttribute("href");
 
     // The activation behavior of a link a click was not cancelled on: a script address runs; any other is a navigation the host decides about.
-    private void ActivateLink(ScriptNode link)
+    private void ActivateLink(DomNode link)
     {
         var href = link.GetAttribute("href")?.Trim() ?? string.Empty;
         if (href.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase))
@@ -82,8 +82,8 @@ internal sealed partial class ScriptRuntime
             return;
         }
 
-        var document = link.OwnerDocument;
-        var url = Uri.TryCreate(document.BaseAddress, href, out var resolved) ? resolved.AbsoluteUri : href;
-        document.RequestNavigation(new ScriptNavigation(url, link.GetAttribute("target") ?? string.Empty, link.GetAttribute("rel") ?? string.Empty, (PeachBrackets.Dom.Element)link.DomNode));
+        var document = DocumentOf(link);
+        var url = Uri.TryCreate(ServicesOf(document).BaseAddress, href, out var resolved) ? resolved.AbsoluteUri : href;
+        ServicesOf(document).RequestNavigation(new ScriptNavigation(url, link.GetAttribute("target") ?? string.Empty, link.GetAttribute("rel") ?? string.Empty, (PeachBrackets.Dom.Element)link));
     }
 }

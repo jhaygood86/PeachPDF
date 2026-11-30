@@ -10,8 +10,8 @@ internal sealed partial class ScriptRuntime
     // The value, checkedness and selectedness of the form controls are the DOM's own; the script properties are faces of them.
     private void InstallFormState(ObjectInstance native)
     {
-        Element E(JsValue value) => Sn(value).DomNode as Element ?? throw TypeError("Illegal invocation");
-        JsValue Face(JsValue self, Element element) => Wrap(Sn(self).OwnerDocument.Wrap(element));
+        Element E(JsValue value) => Sn(value) as Element ?? throw TypeError("Illegal invocation");
+        JsValue Face(JsValue self, Element element) => Wrap((element));
 
         Js.Method(Engine, native, "value", 1, (_, args) => Js.Str(E(Js.Arg(args, 0)).Value));
         Js.Method(Engine, native, "setValue", 2, (_, args) =>
@@ -53,7 +53,7 @@ internal sealed partial class ScriptRuntime
     // Constraint validation is the DOM's own; ValidityState and the control methods are faces of it.
     private void InstallFormValidity(Jint.Native.Object.ObjectInstance native)
     {
-        PeachBrackets.Dom.Element E(JsValue value) => Sn(value).DomNode as PeachBrackets.Dom.Element ?? throw TypeError("Illegal invocation");
+        PeachBrackets.Dom.Element E(JsValue value) => Sn(value) as PeachBrackets.Dom.Element ?? throw TypeError("Illegal invocation");
 
         Js.Method(Engine, native, "validity", 2, (_, args) =>
         {
@@ -94,7 +94,7 @@ internal sealed partial class ScriptRuntime
     // The text selection of a text control is the DOM's own.
     private void InstallTextSelection(Jint.Native.Object.ObjectInstance native)
     {
-        PeachBrackets.Dom.Element E(JsValue value) => Sn(value).DomNode as PeachBrackets.Dom.Element ?? throw TypeError("Illegal invocation");
+        PeachBrackets.Dom.Element E(JsValue value) => Sn(value) as PeachBrackets.Dom.Element ?? throw TypeError("Illegal invocation");
 
         Js.Method(Engine, native, "selection", 2, (_, args) =>
         {

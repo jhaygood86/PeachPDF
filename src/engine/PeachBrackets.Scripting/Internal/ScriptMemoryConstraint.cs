@@ -5,7 +5,7 @@ using System;
 namespace PeachBrackets.Scripting.Internal;
 
 /// <summary>
-/// Jint's memory limit, less what the document's engine allocated while it answered the script's layout reads (<see cref="PeachBrackets.ScriptHosting.ScriptDocument.EngineWorkBytes"/>):
+/// Jint's memory limit, less what the document's engine allocated while it answered the script's layout reads (<see cref="PeachBrackets.ScriptHosting.ScriptHostServices.EngineWorkBytes"/>):
 /// loading and laying out the page again on every read is not the script allocating, and a script that measures in a loop would otherwise be stopped for it.
 /// </summary>
 internal sealed class ScriptMemoryConstraint(long limit, Func<long> engineWork) : Constraint

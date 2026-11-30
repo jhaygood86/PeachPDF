@@ -10,11 +10,11 @@ using System;
 namespace PeachBrackets.Scripting.Internal;
 
 /// <summary>A <c>TreeWalker</c> or <c>NodeIterator</c> as the traversal interfaces written in script hold it: the DOM's own object, and the document its nodes come from.</summary>
-internal sealed class TraversalHandle(Engine engine, object core, ScriptDocument owner) : ObjectInstance(engine)
+internal sealed class TraversalHandle(Engine engine, object core, DomDocument owner) : ObjectInstance(engine)
 {
     public object Core { get; } = core;
 
-    public ScriptDocument Owner { get; } = owner;
+    public DomDocument Owner { get; } = owner;
 }
 
 internal sealed partial class ScriptRuntime
@@ -29,13 +29,13 @@ internal sealed partial class ScriptRuntime
             var root = RangeNodeArg(args, 0);
             var show = (NodeFilterShow)TypeConverter.ToUint32(Js.Arg(args, 1));
             var filter = Js.Arg(args, 2);
-            var owner = root.OwnerDocument;
+            var owner = DocumentOf(root);
             NodeFilter? core = null;
             if (filter is ObjectInstance callback)
             {
                 core = node =>
                 {
-                    var wrapped = owner.ScriptNodeOf(node);
+                    var wrapped = AsNode(node);
                     var argument = wrapped is null ? JsValue.Null : Wrap(wrapped);
                     var result = callback is Jint.Native.Function.Function function
                         ? function.Call(JsValue.Undefined, [argument])
@@ -50,7 +50,7 @@ internal sealed partial class ScriptRuntime
         }
 
         JsValue Node(TraversalHandle handle, Node? node) =>
-            node is null ? JsValue.Null : handle.Owner.ScriptNodeOf(node) is { } wrapped ? Wrap(wrapped) : JsValue.Null;
+            node is null ? JsValue.Null : AsNode(node) is { } wrapped ? Wrap(wrapped) : JsValue.Null;
 
         TraversalHandle Handle(JsValue value) => value as TraversalHandle ?? throw TypeError("Illegal invocation");
 
@@ -88,7 +88,7 @@ internal sealed partial class ScriptRuntime
         Js.Method(Engine, native, "setCurrent", 2, (_, args) =>
         {
             var handle = Handle(Js.Arg(args, 0));
-            ((TreeWalker)handle.Core).CurrentNode = RangeNodeArg(args, 1).AsDomNode;
+            ((TreeWalker)handle.Core).CurrentNode = RangeNodeArg(args, 1);
             return JsValue.Undefined;
         });
         Js.Method(Engine, native, "before", 1, (_, args) => Js.Bool(((NodeIterator)Handle(Js.Arg(args, 0)).Core).PointerBeforeReferenceNode));

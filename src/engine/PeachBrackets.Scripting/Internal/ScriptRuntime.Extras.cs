@@ -63,14 +63,14 @@ internal sealed partial class ScriptRuntime
             NewTarget((self as ObjectInstance)?.Prototype ?? EventTargetPrototype)));
         Define(global, "Text", Js.Constructor(Engine, "Text", TextPrototype, 0, (_, args, _) =>
             Wrap(Document.CreateTextNode(args.Length == 0 ? string.Empty : Js.AsText(args[0])))));
-        Define(global, "DocumentFragment", Js.Constructor(Engine, "DocumentFragment", FragmentPrototype, 0, (_, _, _) => Wrap(Document.CreateEmptyFragment())));
+        Define(global, "DocumentFragment", Js.Constructor(Engine, "DocumentFragment", FragmentPrototype, 0, (_, _, _) => Wrap(Document.CreateDocumentFragment())));
 
         Define(global, "Document", Js.Constructor(Engine, "Document", DocumentPrototype, 0, (_, _, _) =>
         {
-            var made = Document.CreateDocument(html: false, withDocumentType: false);
+            var made = CreateDocument(html: false, withDocumentType: false);
             _plainDocuments.Add(made);
             _blankDocuments.Add(made);
-            return Wrap(made.Root);
+            return Wrap(made);
         }));
         Define(global, "DOMParser", Js.Constructor(Engine, "DOMParser", ParserPrototype(), 0, (self, _, _) =>
             new JsObject(Engine) { Prototype = ParserPrototype() }));
@@ -145,22 +145,22 @@ internal sealed partial class ScriptRuntime
             if (!DomParser.TryParseMediaType(type, out var kind))
                 throw TypeError($"The provided value '{type}' is not a valid enum value of type SupportedType.");
 
-            var made = Document.FromParsed(new DomParser().ParseFromString(markup, kind));
+            var made = FromParsed(new DomParser().ParseFromString(markup, kind));
             if (kind != DomParserType.TextHtml)
                 _plainDocuments.Add(made);
-            return Wrap(made.Root);
+            return Wrap(made);
         });
         Tag(prototype, "DOMParser");
         return _parserPrototype = prototype;
     }
 
     // The DOMImplementation of a document: one object each, whose createDocumentType makes nodes of that document.
-    private readonly Dictionary<ScriptDocument, ObjectInstance> _implementations = [];
+    private readonly Dictionary<DomDocument, ObjectInstance> _implementations = [];
 
     // Documents made by createDocument, createHTMLDocument and new Document(): their address is about:blank.
-    private readonly HashSet<ScriptDocument> _blankDocuments = [];
+    private readonly HashSet<DomDocument> _blankDocuments = [];
 
-    private ObjectInstance ImplementationOf(ScriptDocument owner)
+    private ObjectInstance ImplementationOf(DomDocument owner)
     {
         if (_implementations.TryGetValue(owner, out var existing))
             return existing;
@@ -176,10 +176,10 @@ internal sealed partial class ScriptRuntime
         });
         Js.Method(Engine, implementation, "createHTMLDocument", 0, (_, args) =>
         {
-            var made = Document.CreateDocument(html: true, withDocumentType: true);
+            var made = CreateDocument(html: true, withDocumentType: true);
             _blankDocuments.Add(made);
             var html = made.CreateElement("html");
-            made.Root.AppendChild(html);
+            made.AppendChild(html);
             var head = made.CreateElement("head");
             html.AppendChild(head);
             if (args.Length > 0 && !args[0].IsUndefined())
@@ -190,26 +190,26 @@ internal sealed partial class ScriptRuntime
             }
 
             html.AppendChild(made.CreateElement("body"));
-            return Wrap(made.Root);
+            return Wrap(made);
         });
         Js.Method(Engine, implementation, "createDocument", 2, (_, args) =>
         {
-            var made = Document.CreateDocument(html: false, withDocumentType: false, contentType: ContentTypeFor(Js.Arg(args, 0), Js.Arg(args, 1)));
+            var made = CreateDocument(html: false, withDocumentType: false, contentType: ContentTypeFor(Js.Arg(args, 0), Js.Arg(args, 1)));
             _blankDocuments.Add(made);
             var qualified = Js.IsNullish(Js.Arg(args, 1)) ? string.Empty : Js.AsText(Js.Arg(args, 1));
             if (qualified.Length > 0)
             {
                 var element = CreateElementNs(made, Js.Arg(args, 0), qualified);
-                made.Root.AppendChild(((NodeObject)element).Node);
+                made.AppendChild(((NodeObject)element).Node);
             }
 
-            if (Js.Arg(args, 2) is NodeObject { Node.Kind: ScriptNodeKind.DocumentType } doctype)
+            if (Js.Arg(args, 2) is NodeObject { Node: DomDocumentType } doctype)
             {
                 made.AdoptNode(doctype.Node);
-                made.Root.InsertBefore(doctype.Node, made.Root.FirstChild);
+                made.InsertBefore(doctype.Node, made.FirstChild);
             }
 
-            return Wrap(made.Root);
+            return Wrap(made);
         });
 
         return _implementations[owner] = implementation;
@@ -228,9 +228,9 @@ internal sealed partial class ScriptRuntime
     }
 
     // An XML text as a document (the DOM parses it).
-    private ScriptDocument ParseXml(string markup, string type)
+    private DomDocument ParseXml(string markup, string type)
     {
-        var made = Document.FromParsed(DomParser.ParseXml(markup, type));
+        var made = FromParsed(DomParser.ParseXml(markup, type));
         _plainDocuments.Add(made);
         return made;
     }
@@ -375,13 +375,13 @@ internal sealed partial class ScriptRuntime
             var node = Sn(self);
             var data = DataOf(self);
             var offset = Offset(Js.Arg(args, 0), data);
-            return Wrap(node.OwnerDocument.ScriptNodeOf(((PeachBrackets.Dom.Text)node.AsDomNode).SplitText(offset))!);
+            return Wrap(AsNode(((PeachBrackets.Dom.Text)node).SplitText(offset))!);
         });
     }
 
     // Replaces count code units of a node's data from offset: the DOM moves the live ranges that point into it as the standard says.
-    private static void ReplaceDataOf(ScriptNode node, int offset, int count, string replacement) =>
-        ((PeachBrackets.Dom.CharacterData)node.AsDomNode).ReplaceData(offset, count, replacement);
+    private static void ReplaceDataOf(DomNode node, int offset, int count, string replacement) =>
+        ((PeachBrackets.Dom.CharacterData)node).ReplaceData(offset, count, replacement);
 
     private const int Disconnected = 1, Preceding = 2, Following = 4, Contains = 8, ContainedBy = 16, ImplementationSpecific = 32;
 
@@ -416,7 +416,7 @@ internal sealed partial class ScriptRuntime
     }
 
     // The position of other relative to node, as compareDocumentPosition reports it.
-    private static int ComparePosition(ScriptNode node, ScriptNode other)
+    private static int ComparePosition(DomNode node, DomNode other)
     {
         if (ReferenceEquals(node, other))
             return 0;
@@ -440,10 +440,10 @@ internal sealed partial class ScriptRuntime
             return Contains | Preceding;
 
         var parent = mine[shared - 1];
-        var siblings = parent.Children;
+        var siblings = parent.ChildNodes;
         return IndexOf(siblings, theirs[shared]) < IndexOf(siblings, mine[shared]) ? Preceding : Following;
 
-        static int IndexOf(IReadOnlyList<ScriptNode> list, ScriptNode item)
+        static int IndexOf(IReadOnlyList<DomNode> list, DomNode item)
         {
             for (var i = 0; i < list.Count; i++)
             {
@@ -456,10 +456,10 @@ internal sealed partial class ScriptRuntime
     }
 
     // The node and its ancestors, root first.
-    private static List<ScriptNode> Ancestry(ScriptNode node)
+    private static List<DomNode> Ancestry(DomNode node)
     {
-        var path = new List<ScriptNode>();
-        for (var current = node; current is not null; current = current.Parent ?? current.Host)
+        var path = new List<DomNode>();
+        for (var current = node; current is not null; current = current.ParentNode ?? (current as DomShadowRoot)?.Host)
             path.Insert(0, current);
         return path;
     }

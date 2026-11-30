@@ -9,8 +9,8 @@ internal sealed partial class ScriptRuntime
     // The Popover API is the DOM's own (show, hide, toggle, the events, the stacks, invokers and light dismiss); the script members are the faces of it.
     private void InstallPopoverApi()
     {
-        PeachBrackets.Dom.Element El(JsValue self) => Sn(self).DomNode as PeachBrackets.Dom.Element ?? throw TypeError("Illegal invocation");
-        JsValue WrapElement(JsValue self, PeachBrackets.Dom.Element? element) => element is null ? JsValue.Null : Wrap(Sn(self).OwnerDocument.Wrap(element));
+        PeachBrackets.Dom.Element El(JsValue self) => Sn(self) as PeachBrackets.Dom.Element ?? throw TypeError("Illegal invocation");
+        JsValue WrapElement(JsValue self, PeachBrackets.Dom.Element? element) => element is null ? JsValue.Null : Wrap((element));
 
         PeachBrackets.Dom.Element? SourceOf(JsValue options)
         {
@@ -24,7 +24,7 @@ internal sealed partial class ScriptRuntime
             if (Js.IsNullish(source))
                 return null;
 
-            return source is NodeObject { Node.DomNode: PeachBrackets.Dom.Element element } ? element : throw TypeError("The 'source' member is not of type Element.");
+            return source is NodeObject { Node: PeachBrackets.Dom.Element element } ? element : throw TypeError("The 'source' member is not of type Element.");
         }
 
         Js.Accessor(Engine, ElementPrototype, "popover",
@@ -66,7 +66,7 @@ internal sealed partial class ScriptRuntime
                 if (value.Type == Jint.Runtime.Types.Null)
                     El(self).PopoverTargetElement = null;
                 else
-                    El(self).PopoverTargetElement = value is NodeObject { Node.DomNode: PeachBrackets.Dom.Element element } ? element : throw TypeError("The provided value is not of type 'Element'.");
+                    El(self).PopoverTargetElement = value is NodeObject { Node: PeachBrackets.Dom.Element element } ? element : throw TypeError("The provided value is not of type 'Element'.");
             });
         Js.Accessor(Engine, ElementPrototype, "popoverTargetAction", self => Js.Str(El(self).PopoverTargetAction), (self, value) => El(self).PopoverTargetAction = Js.AsText(value));
     }
@@ -78,12 +78,12 @@ internal sealed partial class ScriptRuntime
         InstallFocus();
         // The form owner and the elements of a form are the DOM's own.
         Js.Method(Engine, native, "formOwner", 1, (_, args) =>
-            Sn(Js.Arg(args, 0)).DomNode is PeachBrackets.Dom.Element { Form: { } form } ? Wrap(Sn(Js.Arg(args, 0)).OwnerDocument.Wrap(form)) : JsValue.Null);
+            Sn(Js.Arg(args, 0)) is PeachBrackets.Dom.Element { Form: { } form } ? Wrap(form) : JsValue.Null);
         Js.Method(Engine, native, "formElements", 1, (_, args) =>
-            Sn(Js.Arg(args, 0)).DomNode is PeachBrackets.Dom.Element form
-                ? Js.Array(Engine, [.. form.FormElements.Select(each => (JsValue)Wrap(Sn(Js.Arg(args, 0)).OwnerDocument.Wrap(each)))])
+            Sn(Js.Arg(args, 0)) is PeachBrackets.Dom.Element form
+                ? Js.Array(Engine, [.. form.FormElements.Select(each => (JsValue)Wrap(each))])
                 : Js.Array(Engine, []));
-        Js.Method(Engine, native, "isModal", 1, (_, args) => Js.Bool(Sn(Js.Arg(args, 0)).DomNode is PeachBrackets.Dom.Element { IsModalDialog: true }));
+        Js.Method(Engine, native, "isModal", 1, (_, args) => Js.Bool(Sn(Js.Arg(args, 0)) is PeachBrackets.Dom.Element { IsModalDialog: true }));
         Engine.Invoke(Engine.Evaluate(PopoverScripts.Dataset), JsValue.Undefined, [Engine.Global]);
         InstallCssom();
         InstallFormState(native);
@@ -103,25 +103,25 @@ internal sealed partial class ScriptRuntime
     {
         Js.Method(Engine, ElementPrototype, "focus", 0, (self, _) =>
         {
-            if (Sn(self).DomNode is PeachBrackets.Dom.Element element)
+            if (Sn(self) is PeachBrackets.Dom.Element element)
                 element.Focus();
             return JsValue.Undefined;
         });
         Js.Method(Engine, ElementPrototype, "blur", 0, (self, _) =>
         {
-            if (Sn(self).DomNode is PeachBrackets.Dom.Element element)
+            if (Sn(self) is PeachBrackets.Dom.Element element)
                 element.Blur();
             return JsValue.Undefined;
         });
-        Js.Accessor(Engine, DocumentPrototype, "activeElement", self => D(self).Dom.ActiveElement is { } active ? Wrap(D(self).Wrap(active)) : JsValue.Null);
+        Js.Accessor(Engine, DocumentPrototype, "activeElement", self => D(self).ActiveElement is { } active ? Wrap((active)) : JsValue.Null);
         Js.Accessor(Engine, ShadowRootPrototype, "activeElement", self =>
-            Sn(self).DomNode is PeachBrackets.Dom.ShadowRoot { ActiveElement: { } active } ? Wrap(Sn(self).OwnerDocument.Wrap(active)) : JsValue.Null);
+            Sn(self) is PeachBrackets.Dom.ShadowRoot { ActiveElement: { } active } ? Wrap((active)) : JsValue.Null);
     }
 
     // HTMLDialogElement: show, showModal, close, requestClose and returnValue, which are the DOM's own.
     private void InstallDialog(Jint.Native.Object.ObjectInstance prototype)
     {
-        PeachBrackets.Dom.Element Dialog(JsValue self) => Sn(self).DomNode as PeachBrackets.Dom.Element ?? throw TypeError("Illegal invocation");
+        PeachBrackets.Dom.Element Dialog(JsValue self) => Sn(self) as PeachBrackets.Dom.Element ?? throw TypeError("Illegal invocation");
 
         Js.Method(Engine, prototype, "show", 0, (self, _) => { Dom(() => { Dialog(self).Show(); return 0; }); return JsValue.Undefined; });
         Js.Method(Engine, prototype, "showModal", 0, (self, _) => { Dom(() => { Dialog(self).ShowModal(); return 0; }); return JsValue.Undefined; });

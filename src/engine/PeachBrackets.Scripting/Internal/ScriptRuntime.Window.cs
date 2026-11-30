@@ -135,8 +135,8 @@ internal sealed partial class ScriptRuntime
     {
         var global = Engine.Global;
         global.Prototype = EventTargetPrototype;
-        var window = new WindowObject(Engine, EventTargetPrototype, Document.Window);
-        _coreTargets.Add(Document.Window, window);
+        var window = new WindowObject(Engine, EventTargetPrototype, Services.Window);
+        _coreTargets.Add(Services.Window, window);
         Serve(Document);
 
         void Define(string name, JsValue value) => global.FastSetProperty(name, new PropertyDescriptor(value, PropertyFlag.Writable | PropertyFlag.Configurable));
@@ -146,7 +146,7 @@ internal sealed partial class ScriptRuntime
         Define("top", global);
         Define("parent", global);
         Define("frames", global);
-        Define("document", Wrap(Document.Root));
+        Define("document", Wrap(Document));
 
         // Constructors a page checks instanceof against, and the Node constants.
         var constructors = new (string Name, ObjectInstance Prototype)[]
@@ -214,10 +214,10 @@ internal sealed partial class ScriptRuntime
         });
         Js.Method(Engine, global, "getComputedStyle", 1, (_, args) =>
         {
-            if (Js.Arg(args, 0) is not NodeObject element || element.Node.Kind != ScriptNodeKind.Element)
+            if (Js.Arg(args, 0) is not NodeObject { Node: DomElement element })
                 throw TypeError("The argument is not an Element.");
 
-            return new StyleObject(Engine, StylePrototype, element.Node.ComputedStyle());
+            return new StyleObject(Engine, StylePrototype, DocumentOf(element).GetComputedStyle(element));
         });
         Js.Method(Engine, global, "matchMedia", 1, (_, args) =>
         {
@@ -276,7 +276,7 @@ internal sealed partial class ScriptRuntime
         foreach (var no in new[] { "alert", "focus", "blur", "print", "close", "stop" })
             Js.Method(Engine, global, no, 0, (_, _) => JsValue.Undefined);
 
-        // The page is scrolled by the host, which is told where a script asked for (ScriptDocument.RequestScroll); window.scrollX and scrollY read back what was asked for.
+        // The page is scrolled by the host, which is told where a script asked for (DomDocument.RequestScroll); window.scrollX and scrollY read back what was asked for.
         double scrollX = 0, scrollY = 0;
         (double? Left, double? Top) ScrollArguments(JsValue[] args)
         {
@@ -297,7 +297,7 @@ internal sealed partial class ScriptRuntime
                 var (left, top) = ScrollArguments(args);
                 scrollX = Math.Max(0, left ?? scrollX);
                 scrollY = Math.Max(0, top ?? scrollY);
-                if (!_dispatchingInput) Document.RequestScroll(scrollX, scrollY);
+                if (!_dispatchingInput) Services.RequestScroll(scrollX, scrollY);
                 return JsValue.Undefined;
             });
         }
@@ -307,7 +307,7 @@ internal sealed partial class ScriptRuntime
             var (left, top) = ScrollArguments(args);
             scrollX = Math.Max(0, scrollX + (left ?? 0));
             scrollY = Math.Max(0, scrollY + (top ?? 0));
-            if (!_dispatchingInput) Document.RequestScroll(scrollX, scrollY);
+            if (!_dispatchingInput) Services.RequestScroll(scrollX, scrollY);
             return JsValue.Undefined;
         });
 
@@ -328,9 +328,9 @@ internal sealed partial class ScriptRuntime
 
         // The viewport the host laid the page out for: read when asked, since a host that resizes loads the document again.
         foreach (var name in new[] { "innerWidth", "outerWidth" })
-            Js.Accessor(Engine, global, name, _ => Js.Num(Document.ViewportSize.Width), (_, _) => { });
+            Js.Accessor(Engine, global, name, _ => Js.Num(Services.ViewportSize.Width), (_, _) => { });
         foreach (var name in new[] { "innerHeight", "outerHeight" })
-            Js.Accessor(Engine, global, name, _ => Js.Num(Document.ViewportSize.Height), (_, _) => { });
+            Js.Accessor(Engine, global, name, _ => Js.Num(Services.ViewportSize.Height), (_, _) => { });
         Define("devicePixelRatio", Js.Num(1));
         foreach (var name in new[] { "scrollX", "pageXOffset" })
             Js.Accessor(Engine, global, name, _ => Js.Num(scrollX));
@@ -338,16 +338,16 @@ internal sealed partial class ScriptRuntime
             Js.Accessor(Engine, global, name, _ => Js.Num(scrollY));
         Define("screenX", Js.Num(0));
         Define("screenY", Js.Num(0));
-        Define("isSecureContext", Document.BaseUri is { IsAbsoluteUri: true, Scheme: "https" } ? JsBoolean.True : JsBoolean.False);
+        Define("isSecureContext", Services.BaseUri is { IsAbsoluteUri: true, Scheme: "https" } ? JsBoolean.True : JsBoolean.False);
 
         // The screen: the one the viewport above is a window on.
         var screen = Js.NewObject(Engine);
         foreach (var (name, value) in new (string, double)[] { ("availLeft", 0), ("availTop", 0), ("colorDepth", 24), ("pixelDepth", 24) })
             Js.Value(screen, name, Js.Num(value));
         foreach (var name in new[] { "width", "availWidth" })
-            Js.Accessor(Engine, screen, name, _ => Js.Num(Document.ViewportSize.Width));
+            Js.Accessor(Engine, screen, name, _ => Js.Num(Services.ViewportSize.Width));
         foreach (var name in new[] { "height", "availHeight" })
-            Js.Accessor(Engine, screen, name, _ => Js.Num(Document.ViewportSize.Height));
+            Js.Accessor(Engine, screen, name, _ => Js.Num(Services.ViewportSize.Height));
         var orientation = Js.NewObject(Engine);
         Js.Value(orientation, "type", Js.Str("landscape-primary"));
         Js.Value(orientation, "angle", Js.Num(0));
@@ -358,12 +358,12 @@ internal sealed partial class ScriptRuntime
         Js.Method(Engine, css, "supports", 2, (_, args) =>
         {
             if (args.Length >= 2)
-                return Js.Bool(Document.SupportsDeclaration(Js.AsText(args[0]), Js.AsText(args[1])));
+                return Js.Bool(Services.SupportsDeclaration(Js.AsText(args[0]), Js.AsText(args[1])));
 
             // One argument is a condition: a single declaration in parentheses is judged, anything else is taken as supported.
             var condition = args.Length == 0 ? string.Empty : Js.AsText(args[0]).Trim();
             if (condition.StartsWith('(') && condition.EndsWith(')') && condition.IndexOf('(', 1) < 0 && condition.IndexOf(':') is var colon and > 1)
-                return Js.Bool(Document.SupportsDeclaration(condition[1..colon], condition[(colon + 1)..^1]));
+                return Js.Bool(Services.SupportsDeclaration(condition[1..colon], condition[(colon + 1)..^1]));
 
             return Js.Bool(condition.Length > 0);
         });
@@ -399,7 +399,7 @@ internal sealed partial class ScriptRuntime
 
     private ObjectInstance LocationObject()
     {
-        var uri = Document.BaseUri;
+        var uri = Services.BaseUri;
         var location = Js.NewObject(Engine);
         Js.Value(location, "href", Js.Str(uri?.AbsoluteUri ?? "about:blank"));
         Js.Value(location, "origin", Js.Str(uri is { IsAbsoluteUri: true } && uri.Scheme is "http" or "https" ? uri.GetLeftPart(UriPartial.Authority) : "null"));

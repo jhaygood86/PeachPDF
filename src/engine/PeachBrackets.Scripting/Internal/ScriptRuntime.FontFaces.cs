@@ -74,7 +74,7 @@ internal sealed partial class ScriptRuntime
     }
 
     // Whether anything the page is waiting for is not loaded yet: its style sheets' fonts, or a face a script asked to load.
-    private bool FontsAreLoading => !Document.FontFacesLoaded || _pendingFonts.Count > 0;
+    private bool FontsAreLoading => !Services.FontFacesLoaded || _pendingFonts.Count > 0;
 
     // A promise settled once no font is loading. A new one is made when fonts start loading after the last one was settled.
     private JsValue FontsReady()
@@ -126,7 +126,7 @@ internal sealed partial class ScriptRuntime
                     face.Reject.Call(JsValue.Undefined, [DomError("NetworkError", "The font could not be loaded.").Error]);
             }
 
-            if (_pendingFonts.Count == 0 && Document.FontFacesLoaded)
+            if (_pendingFonts.Count == 0 && Services.FontFacesLoaded)
                 SettleFontsReady();
 
             RunMicrotasks();
@@ -140,7 +140,7 @@ internal sealed partial class ScriptRuntime
         if (face.Status == "unloaded")
         {
             face.Status = "loading";
-            _pendingFonts.Add((Document.LoadFontFaceAsync(face.Family, face.Source, face.Data, face.Weight, face.Style, face.Stretch, face.UnicodeRange).AsTask(), face));
+            _pendingFonts.Add((Services.LoadFontFaceAsync(face.Family, face.Source, face.Data, face.Weight, face.Style, face.Stretch, face.UnicodeRange).AsTask(), face));
         }
 
         return face.Loaded;
@@ -185,7 +185,7 @@ internal sealed partial class ScriptRuntime
             }
 
             // A source that is not a CSS src list is an error the face reports when it loads.
-            if (data is null && !Document.IsFontSource(css ?? ""))
+            if (data is null && !Services.IsFontSource(css ?? ""))
             {
                 face.Status = "error";
                 face.Reject.Call(JsValue.Undefined, [DomError("SyntaxError", "The font source is not valid.").Error]);

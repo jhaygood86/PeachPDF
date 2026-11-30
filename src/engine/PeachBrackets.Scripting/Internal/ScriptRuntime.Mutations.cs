@@ -30,10 +30,10 @@ internal sealed partial class ScriptRuntime
 {
     private ObjectInstance MutationObserverPrototype = null!;
     private ObjectInstance MutationRecordPrototype = null!;
-    private readonly HashSet<ScriptDocument> _watched = [];
+    private readonly HashSet<DomDocument> _watched = [];
     private JsValue? _queueMicrotask;
 
-    private void WatchDocument(ScriptDocument document)
+    private void WatchDocument(DomDocument document)
     {
         if (!_watched.Add(document))
             return;
@@ -87,7 +87,7 @@ internal sealed partial class ScriptRuntime
             var options = ReadOptions(Js.Arg(args, 1));
             try
             {
-                observer.Core.Observe(target.Node.AsDomNode, options);
+                observer.Core.Observe(target.Node, options);
             }
             catch (ArgumentException error)
             {
@@ -138,9 +138,9 @@ internal sealed partial class ScriptRuntime
     }
 
     // A change was made: what the runtime keeps up to date (the observers are the DOM's own).
-    private void OnMutated(ScriptMutation mutation)
+    private void OnMutated(MutationRecord mutation)
     {
-        if (mutation.Kind == ScriptMutationKind.Attributes && string.Equals(mutation.AttributeName, "id", StringComparison.OrdinalIgnoreCase) && ReferenceEquals(mutation.Target.OwnerDocument, Document))
+        if (mutation.Kind == MutationKind.Attributes && string.Equals(mutation.AttributeName, "id", StringComparison.OrdinalIgnoreCase) && ReferenceEquals(DocumentOf(mutation.Target), Document))
             NameElement(mutation.Target);
 
         HandleImageMutation(mutation);
@@ -151,7 +151,7 @@ internal sealed partial class ScriptRuntime
     {
         var made = new JsObject(Engine) { Prototype = MutationRecordPrototype };
         void Set(string name, JsValue value) => made.FastSetProperty(name, new PropertyDescriptor(value, PropertyFlag.ConfigurableEnumerableWritable));
-        ScriptNode Node(PeachBrackets.Dom.Node node) => Document.ScriptNodeOf(node)!;
+        DomNode Node(PeachBrackets.Dom.Node node) => AsNode(node)!;
 
         Set("type", Js.Str(record.Kind switch
         {

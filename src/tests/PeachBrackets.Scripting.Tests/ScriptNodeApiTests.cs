@@ -1,77 +1,74 @@
+using PeachBrackets.Dom;
 using PeachBrackets.ScriptHosting;
 
 namespace PeachBrackets.Scripting.Tests;
 
-/// <summary>The tree a script host works on (the script runtime's handles, <see cref="ScriptDocument"/> and <see cref="ScriptNode"/>), at the edges: what it refuses, what it leaves alone, and what the document is afterwards.</summary>
+/// <summary>The tree a script host works on (the public DOM and the host services a document hands it), at the edges: what it refuses, what it leaves alone, and what the document is afterwards.</summary>
 public class ScriptNodeApiTests
 {
-    private sealed class DelegateHost(Action<ScriptDocument> run) : IScriptHost
+    private sealed class DelegateHost(Action<ScriptHostServices> run) : IScriptHost
     {
         public ValueTask RunAsync(ScriptHostServices services, CancellationToken cancellationToken = default)
         {
-            run(new ScriptDocument(services));
+            run(services);
             return ValueTask.CompletedTask;
         }
     }
 
-    private static async Task<HtmlDocument> LoadAsync(string html, Action<ScriptDocument> run)
+    private static async Task<HtmlDocument> LoadAsync(string html, Action<ScriptHostServices> run)
     {
         var (_, document) = await TestDocument.LoadAsync(html, new HtmlDocumentOptions { MediaType = MediaType.Screen, PageWidthPoints = 400, ScriptHost = new DelegateHost(run) });
         return document;
     }
 
     [Fact]
-    public async Task AShadowRoot_CannotBeClonedOrAdopted_AndANodeWithNoMarkupTakesNone()
+    public async Task AShadowRoot_CannotBeClonedOrAdopted_AndOnlySomeElementsTakeOne()
     {
-        using var _ = await LoadAsync(TestDocument.Wrap("<div id=\"h\"></div>"), document =>
+        using var _ = await LoadAsync(TestDocument.Wrap("<div id=\"h\"></div>"), services =>
         {
+            var document = services.Document;
             var host = document.GetElementById("h")!;
-            var root = host.AttachShadow(new ScriptShadowRootOptions());
+            var root = host.AttachShadow(new ShadowRootInit(ShadowRootMode.Open));
 
-            Assert.Equal(ScriptNodeKind.ShadowRoot, root.Kind);
-            Assert.Throws<NotSupportedException>(() => root.CloneNode(deep: true));
-            Assert.Throws<InvalidOperationException>(() => document.AdoptNode(root));
-            Assert.Throws<InvalidOperationException>(() => document.CreateTextNode("t").InnerHtml = "<b>x</b>");
-            Assert.Throws<NotSupportedException>(() => document.CreateTextNode("t").AttachShadow(new ScriptShadowRootOptions()));
-            Assert.Throws<NotSupportedException>(() => document.CreateElement("input").AttachShadow(new ScriptShadowRootOptions()));
+            Assert.IsType<ShadowRoot>(root);
+            Assert.Equal(DomException.NotSupportedError, Assert.Throws<DomException>(() => root.CloneNode(deep: true)).Name);
+            Assert.Throws<DomException>(() => document.AdoptNode(root));
+            Assert.Equal(DomException.NotSupportedError, Assert.Throws<DomException>(() => document.CreateElement("input").AttachShadow(new ShadowRootInit(ShadowRootMode.Open))).Name);
         });
     }
 
     [Fact]
     public async Task OnlyATemplateHasContent_AndAShadowRootTakesAdoptedStyleSheets()
     {
-        using var _ = await LoadAsync(TestDocument.Wrap("<div id=\"h\"></div><p id=\"p\">text</p>"), document =>
+        using var _ = await LoadAsync(TestDocument.Wrap("<div id=\"h\"></div><p id=\"p\">text</p>"), services =>
         {
+            var document = services.Document;
             var host = document.GetElementById("h")!;
             var text = document.CreateTextNode("t");
 
-            Assert.Null(host.TemplateContent);
-            Assert.Null(text.TemplateContent);
-            Assert.NotNull(document.CreateElement("template").TemplateContent);
-            Assert.Null(text.ForeignNamespace);
-            Assert.Empty(text.AssignedNodes);
-            Assert.Empty(host.AssignedNodes);
+            Assert.Null(host.Content);
+            Assert.NotNull(document.CreateElement("template").Content);
+            Assert.Empty(host.AssignedNodes());
             Assert.Null(text.AssignedSlot);
 
             // Onto a shadow root a sheet styles that tree.
-            var root = host.AttachShadow(new ScriptShadowRootOptions());
+            var root = host.AttachShadow(new ShadowRootInit(ShadowRootMode.Open));
             root.InnerHtml = "<p id=\"inside\">in</p>";
-            var sheet = new PeachBrackets.Dom.CssStyleSheet();
+            var sheet = new CssStyleSheet();
             sheet.ReplaceSync("p { width: 123pt }");
-            ((PeachBrackets.Dom.ShadowRoot)root.AsDomNode).AdoptedStyleSheets = [sheet];
+            root.AdoptedStyleSheets = [sheet];
         });
 
         // What the shadow root's sheet did shows in the laid-out document.
-        using var styled = await LoadAsync(TestDocument.Wrap("<div id=\"h\"></div>"), document =>
+        using var styled = await LoadAsync(TestDocument.Wrap("<div id=\"h\"></div>"), services =>
         {
-            var root = document.GetElementById("h")!.AttachShadow(new ScriptShadowRootOptions());
+            var root = services.Document.GetElementById("h")!.AttachShadow(new ShadowRootInit(ShadowRootMode.Open));
             root.InnerHtml = "<p id=\"inside\">in</p>";
-            var sheet = new PeachBrackets.Dom.CssStyleSheet();
+            var sheet = new CssStyleSheet();
             sheet.ReplaceSync("p { width: 123pt }");
-            var shadow = (PeachBrackets.Dom.ShadowRoot)root.AsDomNode;
-            shadow.AdoptedStyleSheets = [sheet];
-            shadow.AdoptedStyleSheets = [];
-            shadow.AdoptedStyleSheets = [sheet];
+            root.AdoptedStyleSheets = [sheet];
+            root.AdoptedStyleSheets = [];
+            root.AdoptedStyleSheets = [sheet];
         });
         Assert.NotNull(styled.Pages);
     }
@@ -80,18 +77,20 @@ public class ScriptNodeApiTests
     public async Task GetHtml_WritesSerializableShadowRoots_AndThoseItIsToldTo()
     {
         string? none = null, serializable = null, listed = null, clonableOnly = null;
-        using var _ = await LoadAsync(TestDocument.Wrap("<div id=\"h\"></div><div id=\"c\"></div>"), document =>
+        using var _ = await LoadAsync(TestDocument.Wrap("<div id=\"h\"></div><div id=\"c\"></div>"), services =>
         {
+            var document = services.Document;
             var host = document.GetElementById("h")!;
-            var root = host.AttachShadow(new ScriptShadowRootOptions(Closed: false, DelegatesFocus: true, Clonable: true, Serializable: true, ManualSlotAssignment: true));
+            var root = host.AttachShadow(new ShadowRootInit(ShadowRootMode.Open) { DelegatesFocus = true, Clonable = true, Serializable = true, SlotAssignment = SlotAssignmentMode.Manual });
             root.InnerHtml = "<slot></slot>";
-            var other = document.GetElementById("c")!.AttachShadow(new ScriptShadowRootOptions(Closed: true, Clonable: true));
+            var other = document.GetElementById("c")!.AttachShadow(new ShadowRootInit(ShadowRootMode.Closed) { Clonable = true });
             other.InnerHtml = "<b>x</b>";
 
-            none = host.Parent!.GetHtml(serializableShadowRoots: false).Replace("\r", string.Empty);
-            serializable = host.Parent!.GetHtml(serializableShadowRoots: true);
-            listed = document.GetElementById("c")!.Parent!.GetHtml(serializableShadowRoots: false, [other, root]);
-            clonableOnly = document.GetElementById("c")!.GetHtml(serializableShadowRoots: true, []);
+            var parent = host.ParentElement!;
+            none = parent.GetHtml(new GetHtmlOptions { SerializableShadowRoots = false }).Replace("\r", string.Empty);
+            serializable = parent.GetHtml(new GetHtmlOptions { SerializableShadowRoots = true });
+            listed = parent.GetHtml(new GetHtmlOptions { SerializableShadowRoots = false, ShadowRoots = [other, root] });
+            clonableOnly = document.GetElementById("c")!.GetHtml(new GetHtmlOptions { SerializableShadowRoots = true, ShadowRoots = [] });
         });
 
         Assert.DoesNotContain("<template", none);
@@ -112,8 +111,9 @@ public class ScriptNodeApiTests
             {
                 MediaType = MediaType.Screen,
                 PageWidthPoints = 400,
-                ScriptHost = new DelegateHost(script =>
+                ScriptHost = new DelegateHost(services =>
                 {
+                    var script = services.Document;
                     compat = script.CompatMode;
                     script.Body!.AppendChild(script.CreateTextNode(string.Empty));
                     script.Body!.AppendChild(script.CreateComment("not rendered"));
@@ -128,41 +128,42 @@ public class ScriptNodeApiTests
     [Fact]
     public async Task ASlotOnlyTakesWhatItIsGiven_WhenItsShadowRootAssignsByScript()
     {
-        using var _ = await LoadAsync(TestDocument.Wrap("<div id=\"h\"><span id=\"a\">a</span></div><div id=\"n\"><span id=\"b\">b</span></div>"), document =>
+        using var _ = await LoadAsync(TestDocument.Wrap("<div id=\"h\"><span id=\"a\">a</span></div><div id=\"n\"><span id=\"b\">b</span></div>"), services =>
         {
-            var manual = document.GetElementById("h")!.AttachShadow(new ScriptShadowRootOptions(ManualSlotAssignment: true));
+            var document = services.Document;
+            var manual = document.GetElementById("h")!.AttachShadow(new ShadowRootInit(ShadowRootMode.Open) { SlotAssignment = SlotAssignmentMode.Manual });
             manual.InnerHtml = "<slot id=\"s\"></slot>";
             var slot = manual.QuerySelector("#s")!;
             var a = document.GetElementById("a")!;
 
-            Assert.Empty(slot.AssignedNodes);
-            slot.AssignSlottables([a, document.GetElementById("b")!, document.CreateComment("x")]);
-            Assert.Equal([a], slot.AssignedNodes);
+            Assert.Empty(slot.AssignedNodes());
+            slot.Assign(a, document.GetElementById("b")!, document.CreateComment("x"));
+            Assert.Equal([a], slot.AssignedNodes());
             Assert.Equal(slot, a.AssignedSlot);
 
-            var named = document.GetElementById("n")!.AttachShadow(new ScriptShadowRootOptions());
+            var named = document.GetElementById("n")!.AttachShadow(new ShadowRootInit(ShadowRootMode.Open));
             named.InnerHtml = "<slot id=\"t\"></slot>";
             var namedSlot = named.QuerySelector("#t")!;
-            namedSlot.AssignSlottables([document.GetElementById("b")!]);
-            Assert.Single(namedSlot.AssignedNodes);
+            namedSlot.Assign(document.GetElementById("b")!);
+            Assert.Single(namedSlot.AssignedNodes());
 
             // A comment a host has among its children is assigned to no slot.
             document.GetElementById("n")!.AppendChild(document.CreateComment("c"));
-            Assert.Single(namedSlot.AssignedNodes);
+            Assert.Single(namedSlot.AssignedNodes());
         });
     }
 
     [Fact]
     public async Task TheFocusedElement_IsRememberedAndCanBeTakenAway()
     {
-        using var _ = await LoadAsync(TestDocument.Wrap("<button id=\"b\">b</button>"), document =>
+        using var _ = await LoadAsync(TestDocument.Wrap("<button id=\"b\">b</button>"), services =>
         {
-            var button = document.GetElementById("b")!;
-            document.FocusedElement = button;
-            document.FocusedElement = button;
-            Assert.Same(button, document.FocusedElement);
-            document.FocusedElement = null;
-            Assert.Null(document.FocusedElement);
+            var button = services.Document.GetElementById("b")!;
+            services.FocusedElement = button;
+            services.FocusedElement = button;
+            Assert.Same(button, services.FocusedElement);
+            services.FocusedElement = null;
+            Assert.Null(services.FocusedElement);
         });
     }
 
@@ -173,7 +174,7 @@ public class ScriptNodeApiTests
     [InlineData("", false)]
     public void MathAuto_ItalicizesASingleLetter_AndLeavesAnythingElseAlone(string text, bool transformed)
     {
-        Assert.Equal(transformed, ScriptDocument.TryTransformMathAuto(text, out var mapped));
+        Assert.Equal(transformed, ScriptHostServices.TryTransformMathAuto(text, out var mapped));
         if (transformed)
             Assert.NotEqual(text, mapped);
         else

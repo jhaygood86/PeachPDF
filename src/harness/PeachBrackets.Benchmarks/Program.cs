@@ -134,7 +134,7 @@ if (args.Length >= 1 && (args[0] == "--quick" || args[0] == "--check"))
         foreach (var child in box.Boxes) Collect(child);
     }
 
-    // What ScriptNode.QuerySelectorAll did before ElementQuery: walk the boxes (copying each list, as it did) and ask the tree matcher about each element.
+    // What the script binding's querySelectorAll did before ElementQuery: walk the boxes (copying each list, as it did) and ask the tree matcher about each element.
     static int OldQuery(PeachBrackets.Html.Dom.CssBox scope, PeachBrackets.Css.ISelector parsed)
     {
         var found = 0;

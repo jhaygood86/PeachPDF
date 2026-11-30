@@ -59,6 +59,9 @@ public sealed class ScriptHostServices : IDocumentStyleHost
         return new ScriptHostServices(_container, other) { Probe = Probe };
     }
 
+    /// <summary>The window of the document, the global object the scripts run against: the document is shown in a browsing context the host owns, so the window is made here the first time it is asked for.</summary>
+    public Window Window => Dom.DefaultView ?? Dom.AttachWindow();
+
     /// <summary>The document's media type (<c>text/html</c>, <c>application/xml</c>...).</summary>
     public string ContentType => Dom.ContentType;
 

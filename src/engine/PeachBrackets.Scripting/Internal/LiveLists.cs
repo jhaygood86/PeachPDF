@@ -15,12 +15,12 @@ namespace PeachBrackets.Scripting.Internal;
 internal sealed class LiveListObject : ObjectInstance
 {
     private readonly ScriptRuntime _runtime;
-    private readonly ScriptDocument _document;
-    private readonly Func<IEnumerable<ScriptNode>> _compute;
-    private List<ScriptNode> _items = [];
+    private readonly DomDocument _document;
+    private readonly Func<IEnumerable<DomNode>> _compute;
+    private List<DomNode> _items = [];
     private int _version = -1;
 
-    public LiveListObject(ScriptRuntime runtime, ObjectInstance prototype, ScriptDocument document, Func<IEnumerable<ScriptNode>> compute) : base(runtime.Engine)
+    public LiveListObject(ScriptRuntime runtime, ObjectInstance prototype, DomDocument document, Func<IEnumerable<DomNode>> compute) : base(runtime.Engine)
     {
         _runtime = runtime;
         Prototype = prototype;
@@ -28,7 +28,7 @@ internal sealed class LiveListObject : ObjectInstance
         _compute = compute;
     }
 
-    private List<ScriptNode> Items
+    private List<DomNode> Items
     {
         get
         {
@@ -96,11 +96,11 @@ internal sealed class LiveListObject : ObjectInstance
 internal sealed partial class ScriptRuntime
 {
     /// <summary>A list that stays current with the document: a <c>NodeList</c>, or an <c>HTMLCollection</c> when <paramref name="collection"/> is true.</summary>
-    public JsValue WrapLive(ScriptDocument document, Func<IEnumerable<ScriptNode>> compute, bool collection) =>
+    public JsValue WrapLive(DomDocument document, Func<IEnumerable<DomNode>> compute, bool collection) =>
         new LiveListObject(this, collection ? HtmlCollectionPrototype : NodeListPrototype, document, compute);
 
     // The descendant elements with a qualified name; "*" is all of them.
-    private IEnumerable<ScriptNode> ElementsByTagName(ScriptNode root, string name)
+    private IEnumerable<DomNode> ElementsByTagName(DomNode root, string name)
     {
         var all = root.QuerySelectorAll("*");
         if (name == "*")
@@ -110,15 +110,15 @@ internal sealed partial class ScriptRuntime
         return all.Where(element =>
         {
             var wrapper = Wrap(element);
-            var qualified = wrapper.NamespaceInfo is { } info ? (info.Prefix is null ? info.LocalName : info.Prefix + ":" + info.LocalName) : element.TagName!;
-            var html = element.OwnerDocument.IsHtml && (wrapper.NamespaceInfo is null || wrapper.NamespaceInfo.Namespace == HtmlNamespace);
+            var qualified = wrapper.NamespaceInfo is { } info ? (info.Prefix is null ? info.LocalName : info.Prefix + ":" + info.LocalName) : element.LocalName!;
+            var html = DocumentOf(element).IsHtml && (wrapper.NamespaceInfo is null || wrapper.NamespaceInfo.Namespace == HtmlNamespace);
             return html ? qualified.ToLowerInvariant() == lower : qualified == name;
         });
     }
 
-    private static IEnumerable<ScriptNode> ElementsByClassName(ScriptNode root, string classes)
+    private static IEnumerable<DomNode> ElementsByClassName(DomNode root, string classes)
     {
         var wanted = classes.Split([' ', '\t', '\n', '\f', '\r'], StringSplitOptions.RemoveEmptyEntries);
-        return wanted.Length == 0 ? [] : root.QuerySelectorAll("*").Where(e => wanted.All(w => e.ClassNames.Contains(w)));
+        return wanted.Length == 0 ? [] : root.QuerySelectorAll("*").Where(e => wanted.All(w => e.ClassList.Contains(w)));
     }
 }

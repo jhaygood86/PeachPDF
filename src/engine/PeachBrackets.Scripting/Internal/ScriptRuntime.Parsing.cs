@@ -12,7 +12,7 @@ namespace PeachBrackets.Scripting.Internal;
 internal sealed partial class ScriptRuntime
 {
     // Documents made by DOMParser or new Document(): a Document, not an XMLDocument, whatever their media type.
-    private readonly HashSet<ScriptDocument> _plainDocuments = [];
+    private readonly HashSet<DomDocument> _plainDocuments = [];
 
     private void InstallParsingMethods()
     {
@@ -25,18 +25,18 @@ internal sealed partial class ScriptRuntime
                 switch (position)
                 {
                     case "append":
-                        target.AppendChild(target.OwnerDocument.CreateFragment(html, declarativeShadowRoots: true));
+                        target.AppendChild(CreateFragment(DocumentOf(target), html, declarativeShadowRoots: true));
                         break;
                     case "prepend":
-                        target.InsertBefore(target.OwnerDocument.CreateFragment(html, declarativeShadowRoots: true), target.FirstChild);
+                        target.InsertBefore(CreateFragment(DocumentOf(target), html, declarativeShadowRoots: true), target.FirstChild);
                         break;
                     default:
-                        var parent = target.Parent;
+                        var parent = target.ParentNode;
                         if (parent is null)
                             break;
-                        if (parent.Kind == ScriptNodeKind.Document)
+                        if (parent is DomDocument)
                             throw DomError("NoModificationAllowedError", "The parent of the node is a document.");
-                        var fragment = target.OwnerDocument.CreateFragment(html, declarativeShadowRoots: true);
+                        var fragment = CreateFragment(DocumentOf(target), html, declarativeShadowRoots: true);
                         if (position == "before")
                             parent.InsertBefore(fragment, target);
                         else if (position == "after")
@@ -80,11 +80,11 @@ internal sealed partial class ScriptRuntime
 
         Js.Method(Engine, ElementPrototype, "setHTMLUnsafe", 1, (self, args) =>
         {
-            Sn(self).SetHtmlUnsafe(Js.AsText(Js.Arg(args, 0)));
+            En(self).SetHtmlUnsafe(Js.AsText(Js.Arg(args, 0)));
             return JsValue.Undefined;
         });
 
         if (Engine.Global.Get("Document") is ObjectInstance constructor)
-            Js.Method(Engine, constructor, "parseHTMLUnsafe", 1, (_, args) => Wrap(Document.ParseDocument(Js.AsText(Js.Arg(args, 0))).Root));
+            Js.Method(Engine, constructor, "parseHTMLUnsafe", 1, (_, args) => Wrap(ParseDocument(Js.AsText(Js.Arg(args, 0)))));
     }
 }

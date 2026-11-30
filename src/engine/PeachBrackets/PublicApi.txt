@@ -1231,7 +1231,6 @@ PeachBrackets.Dom.Document : sealed class
   method Void RunAutofocus()
   method Void SetFocusedElement(Element element)
   method Void TrackSlotChanges()
-  method Window AttachWindow()
   method static Document ParseHtmlUnsafe(String markup)
   property Boolean IsHtml { get; }
   property DocumentMode Mode { get; set; }
@@ -2347,6 +2346,7 @@ PeachBrackets.ScriptHosting.ScriptHostServices : sealed class
   property Uri BaseAddress { get; }
   property Uri BaseUri { get; }
   property ValueTuple<Double, Double> ViewportSize { get; }
+  property Window Window { get; }
 PeachBrackets.ScriptHosting.ScriptImageInfo : sealed class
   ctor(Double Width, Double Height, String Address, String ResponseAddress = null)
   method ScriptImageInfo <Clone>$()

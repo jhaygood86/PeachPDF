@@ -305,12 +305,12 @@ internal sealed class CanvasGradient(string kind, double[] geometry)
     public List<(double Offset, PaintColor Color)> Stops { get; } = [];
 
     /// <summary>The canvas element whose <c>color</c> a <c>currentcolor</c> in a stop is.</summary>
-    public ScriptNode? Owner { get; init; }
+    public DomNode? Owner { get; init; }
 
     /// <summary>Whether a stop is a color that is not legacy sRGB, which has the gradient go from stop to stop in Oklab.</summary>
     public bool NonLegacy { get; set; }
 
-    /// <summary>Adds the colors between the stops that make the gradient interpolate in Oklab (<see cref="ScriptDocument.InterpolateGradientStops"/>).</summary>
+    /// <summary>Adds the colors between the stops that make the gradient interpolate in Oklab (<see cref="ScriptHostServices.InterpolateGradientStops"/>).</summary>
     public Func<IReadOnlyList<(double Offset, PaintColor Color)>, List<(double Offset, PaintColor Color)>>? InterpolateInOklab { get; init; }
 }
 
@@ -419,11 +419,11 @@ internal sealed class CanvasState
 /// The drawing a script makes on a canvas: every call is kept as an operation that can be played again on any <see cref="PeachDrawing.Core.Canvas"/>, so
 /// a PDF or SVG gets the shapes and text as vector content. The state (clips, transform, alpha, shadow, blend) each operation was made with travels with it.
 /// </summary>
-internal sealed class CanvasBitmap(ScriptDocument document, double width, double height) : IDisposable
+internal sealed class CanvasBitmap(ScriptHostServices services, double width, double height) : IDisposable
 {
     private readonly List<Action<PeachDrawing.Core.Canvas>> _ops = [];
 
-    public ScriptDocument Document { get; } = document;
+    public ScriptHostServices Services { get; } = services;
 
     public double Width { get; } = width;
 
@@ -542,16 +542,16 @@ internal sealed class CanvasBitmap(ScriptDocument document, double width, double
             return done;
 
         // A file that declares its own space (a Display-P3 PNG) is read again and converted from what it says it is, whatever space the canvas is in.
-        if (from == "srgb" && floats is null && Document.ConvertImageToColorSpace(image, ColorSpace, Wide) is { } declared)
+        if (from == "srgb" && floats is null && Services.ConvertImageToColorSpace(image, ColorSpace, Wide) is { } declared)
         {
             Image? fromFile;
             if (declared.Floats is { } declaredFloats)
             {
-                fromFile = Document.CreateWideImage(declared.Width, declared.Height, declaredFloats);
+                fromFile = Services.CreateWideImage(declared.Width, declared.Height, declaredFloats);
             }
             else
             {
-                fromFile = Document.DecodeImage(PngWriter.Encode(declared.Width, declared.Height, declared.Bytes!));
+                fromFile = Services.DecodeImage(PngWriter.Encode(declared.Width, declared.Height, declared.Bytes!));
             }
 
             if (fromFile is not null)
@@ -594,7 +594,7 @@ internal sealed class CanvasBitmap(ScriptDocument document, double width, double
         Image? result;
         if (Wide)
         {
-            result = Document.CreateWideImage(width, height, straight);
+            result = Services.CreateWideImage(width, height, straight);
         }
         else
         {
@@ -602,7 +602,7 @@ internal sealed class CanvasBitmap(ScriptDocument document, double width, double
             for (var i = 0; i < bytes.Length; i++)
                 bytes[i] = (byte)Math.Round(Math.Clamp(straight[i], 0f, 1f) * 255f);
 
-            result = Document.DecodeImage(PngWriter.Encode(width, height, bytes));
+            result = Services.DecodeImage(PngWriter.Encode(width, height, bytes));
         }
 
         if (result is null)
@@ -619,7 +619,7 @@ internal sealed class CanvasBitmap(ScriptDocument document, double width, double
         if (_surface is not null || Width < 1 || Height < 1 || Width > int.MaxValue || Height > int.MaxValue)
             return;
 
-        _surface = Document.CreateCanvasSurface((int)Width, (int)Height, Wide);
+        _surface = Services.CreateCanvasSurface((int)Width, (int)Height, Wide);
     }
 
     public ScriptCanvasPainting Painting => new(Width, Height, PaintTo, _surface is null ? null : this);
@@ -666,7 +666,7 @@ internal sealed class CanvasBitmap(ScriptDocument document, double width, double
         }
 
         CanvasColorSpaces.ConvertBytes(bytes, ColorSpace, "srgb");
-        return Document.DecodeImage(PngWriter.Encode(buffer.Width, buffer.Height, bytes));
+        return Services.DecodeImage(PngWriter.Encode(buffer.Width, buffer.Height, bytes));
     }
 
     // The layers open (beginLayer without its endLayer), innermost last: what is drawn goes to the innermost one's own list, and reaches the canvas when it ends.
@@ -1462,7 +1462,7 @@ internal sealed class CanvasBitmap(ScriptDocument document, double width, double
         // The SVG is laid out at its natural size (where its preserveAspectRatio and viewBox act) and then scaled, not laid out at the size drawn: a non-uniform scale stretches the picture.
         var viewport = new Rect(0, 0, imageWidth, imageHeight);
         var placement = Matrix3x2.CreateScale((float)scaleX, (float)scaleY) * Matrix3x2.CreateTranslation((float)(destination.X - source.X * scaleX), (float)(destination.Y - source.Y * scaleY));
-        var document = Document;
+        var services = Services;
         var space = ColorSpace;
         Record(canvas =>
         {
@@ -1477,7 +1477,7 @@ internal sealed class CanvasBitmap(ScriptDocument document, double width, double
                         scope.Graphics.PushTransform(placement);
                         try
                         {
-                            document.DrawSvgImage(scope.Graphics, address, viewport);
+                            services.DrawSvgImage(scope.Graphics, address, viewport);
                         }
                         finally
                         {
@@ -1496,7 +1496,7 @@ internal sealed class CanvasBitmap(ScriptDocument document, double width, double
                     canvas.PushTransform(placement);
                     try
                     {
-                        document.DrawSvgImage(canvas, address, viewport);
+                        services.DrawSvgImage(canvas, address, viewport);
                     }
                     finally
                     {

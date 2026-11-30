@@ -15,9 +15,9 @@ namespace PeachBrackets.Scripting.Internal;
 /// <summary>A <c>Range</c> as a script sees it: the face of a DOM range, whose points follow the tree.</summary>
 internal sealed class RangeObject : ObjectInstance
 {
-    private readonly ScriptDocument _owner;
+    private readonly DomDocument _owner;
 
-    public RangeObject(Engine engine, ObjectInstance prototype, PeachBrackets.Dom.Range core, ScriptDocument owner) : base(engine)
+    public RangeObject(Engine engine, ObjectInstance prototype, PeachBrackets.Dom.Range core, DomDocument owner) : base(engine)
     {
         Prototype = prototype;
         Core = core;
@@ -26,17 +26,17 @@ internal sealed class RangeObject : ObjectInstance
 
     public PeachBrackets.Dom.Range Core { get; }
 
-    public ScriptNode StartNode => _owner.ScriptNodeOf(Core.StartContainer)!;
+    public DomNode StartNode => Core.StartContainer;
 
     public int StartOffset => Core.StartOffset;
 
-    public ScriptNode EndNode => _owner.ScriptNodeOf(Core.EndContainer)!;
+    public DomNode EndNode => Core.EndContainer;
 
     public int EndOffset => Core.EndOffset;
 
     public bool Collapsed => Core.Collapsed;
 
-    public ScriptDocument Owner => _owner;
+    public DomDocument Owner => _owner;
 }
 
 internal sealed partial class ScriptRuntime
@@ -44,28 +44,28 @@ internal sealed partial class ScriptRuntime
     private ObjectInstance AbstractRangePrototype = null!;
     private ObjectInstance RangePrototype = null!;
 
-    private static int LengthOf(ScriptNode node) => node.Kind switch
+    private static int LengthOf(DomNode node) => node switch
     {
-        ScriptNodeKind.Text or ScriptNodeKind.Comment or ScriptNodeKind.ProcessingInstruction => node.Data!.Length,
-        ScriptNodeKind.DocumentType => 0,
-        _ => node.Children.Count,
+        DomCharacterData data => data.Data.Length,
+        DomDocumentType => 0,
+        _ => node.ChildNodes.Count,
     };
 
-    private static bool IsCharacterData(ScriptNode node) => node.Kind is ScriptNodeKind.Text or ScriptNodeKind.Comment or ScriptNodeKind.ProcessingInstruction;
+    private static bool IsCharacterData(DomNode node) => node is DomCharacterData;
 
-    private static ScriptNode RootOf(ScriptNode node)
+    private static DomNode RootOf(DomNode node)
     {
-        while (node.Parent is { } parent)
+        while (node.ParentNode is { } parent)
             node = parent;
 
         return node;
     }
 
-    private static int IndexOf(ScriptNode node) => node.Parent is { } parent ? parent.Children.ToList().IndexOf(node) : 0;
+    private static int IndexOf(DomNode node) => node.ParentNode is { } parent ? parent.ChildNodes.ToList().IndexOf(node) : 0;
 
-    private static bool IsInclusiveAncestor(ScriptNode ancestor, ScriptNode node)
+    private static bool IsInclusiveAncestor(DomNode ancestor, DomNode node)
     {
-        for (var current = node; current is not null; current = current.Parent)
+        for (var current = node; current is not null; current = current.ParentNode)
         {
             if (ReferenceEquals(current, ancestor))
                 return true;
@@ -75,17 +75,17 @@ internal sealed partial class ScriptRuntime
     }
 
     // Whether a comes before b in tree order (both in the same tree).
-    private static bool Precedes(ScriptNode a, ScriptNode b)
+    private static bool Precedes(DomNode a, DomNode b)
     {
         if (ReferenceEquals(a, b))
             return false;
 
-        var chainA = new List<ScriptNode>();
-        for (var n = a; n is not null; n = n.Parent)
+        var chainA = new List<DomNode>();
+        for (var n = a; n is not null; n = n.ParentNode)
             chainA.Insert(0, n);
 
-        var chainB = new List<ScriptNode>();
-        for (var n = b; n is not null; n = n.Parent)
+        var chainB = new List<DomNode>();
+        for (var n = b; n is not null; n = n.ParentNode)
             chainB.Insert(0, n);
 
         var i = 0;
@@ -101,7 +101,7 @@ internal sealed partial class ScriptRuntime
     }
 
     // -1 when the first point is before the second, 0 when they are the same, 1 when it is after.
-    private static int ComparePoints(ScriptNode nodeA, int offsetA, ScriptNode nodeB, int offsetB)
+    private static int ComparePoints(DomNode nodeA, int offsetA, DomNode nodeB, int offsetB)
     {
         if (ReferenceEquals(nodeA, nodeB))
             return offsetA.CompareTo(offsetB);
@@ -112,8 +112,8 @@ internal sealed partial class ScriptRuntime
         if (IsInclusiveAncestor(nodeA, nodeB))
         {
             var child = nodeB;
-            while (!ReferenceEquals(child.Parent, nodeA))
-                child = child.Parent!;
+            while (!ReferenceEquals(child.ParentNode, nodeA))
+                child = child.ParentNode!;
 
             return IndexOf(child) < offsetA ? 1 : -1;
         }
@@ -124,15 +124,15 @@ internal sealed partial class ScriptRuntime
         return -1;
     }
 
-    private static bool IsContained(RangeObject range, ScriptNode node) =>
+    private static bool IsContained(RangeObject range, DomNode node) =>
         ReferenceEquals(RootOf(node), RootOf(range.StartNode))
         && ComparePoints(node, 0, range.StartNode, range.StartOffset) > 0
         && ComparePoints(node, LengthOf(node), range.EndNode, range.EndOffset) < 0;
 
-    private static bool IsPartiallyContained(RangeObject range, ScriptNode node) =>
+    private static bool IsPartiallyContained(RangeObject range, DomNode node) =>
         IsInclusiveAncestor(node, range.StartNode) != IsInclusiveAncestor(node, range.EndNode);
 
-    private ScriptNode RangeNodeArg(JsValue[] args, int index) =>
+    private DomNode RangeNodeArg(JsValue[] args, int index) =>
         Js.Arg(args, index) is NodeObject node ? node.Node : throw TypeError("The argument is not a Node.");
 
     private RangeObject Rg(JsValue self) => self as RangeObject ?? throw TypeError("Illegal invocation");
@@ -140,12 +140,12 @@ internal sealed partial class ScriptRuntime
     private static int OffsetArg(JsValue value) => (int)Math.Min(TypeConverter.ToUint32(value), int.MaxValue);
 
     // What a selection says is what is drawn: the single letter of an mi is its italic form (text-transform: math-auto), which the data of the text node is not.
-    private string Rendered(ScriptNode node, string piece)
+    private string Rendered(DomNode node, string piece)
     {
-        if (node.Parent is { Kind: ScriptNodeKind.Element } parent && piece.Length == 1 && node.Data!.Length == 1
-            && string.Equals(parent.TagName, "mi", StringComparison.OrdinalIgnoreCase)
-            && node.OwnerDocument.GetComputedValue(parent, "text-transform") == "math-auto"
-            && ScriptDocument.TryTransformMathAuto(piece, out var mapped))
+        if (node.ParentNode is DomElement parent && piece.Length == 1 && node.Data!.Length == 1
+            && string.Equals(parent.LocalName, "mi", StringComparison.OrdinalIgnoreCase)
+            && ServicesOf(node).GetComputedValue(parent, "text-transform") == "math-auto"
+            && ScriptHostServices.TryTransformMathAuto(piece, out var mapped))
             return mapped;
 
         return piece;
@@ -153,32 +153,32 @@ internal sealed partial class ScriptRuntime
 
     private string RangeText(RangeObject range, bool rendered = false)
     {
-        string Piece(ScriptNode node, string data) => rendered ? Rendered(node, data) : data;
+        string Piece(DomNode node, string data) => rendered ? Rendered(node, data) : data;
 
         var text = new StringBuilder();
-        if (ReferenceEquals(range.StartNode, range.EndNode) && range.StartNode.Kind == ScriptNodeKind.Text)
+        if (ReferenceEquals(range.StartNode, range.EndNode) && range.StartNode is DomText)
             return Piece(range.StartNode, range.StartNode.Data![range.StartOffset..range.EndOffset]);
 
-        if (range.StartNode.Kind == ScriptNodeKind.Text)
+        if (range.StartNode is DomText)
             text.Append(Piece(range.StartNode, range.StartNode.Data![range.StartOffset..]));
 
         var common = range.StartNode;
         while (!IsInclusiveAncestor(common, range.EndNode))
-            common = common.Parent!;
+            common = common.ParentNode!;
 
-        void Walk(ScriptNode node)
+        void Walk(DomNode node)
         {
-            foreach (var child in node.Children)
+            foreach (var child in node.ChildNodes)
             {
-                if (child.Kind == ScriptNodeKind.Text && IsContained(range, child))
+                if (child is DomText && IsContained(range, child))
                     text.Append(Piece(child, child.Data!));
-                else if (child.Kind != ScriptNodeKind.Text)
+                else if (child is not DomText)
                     Walk(child);
             }
         }
 
         Walk(common);
-        if (range.EndNode.Kind == ScriptNodeKind.Text && !ReferenceEquals(range.StartNode, range.EndNode))
+        if (range.EndNode is DomText && !ReferenceEquals(range.StartNode, range.EndNode))
             text.Append(Piece(range.EndNode, range.EndNode.Data![..range.EndOffset]));
 
         return text.ToString();
@@ -197,9 +197,9 @@ internal sealed partial class ScriptRuntime
         }
     }
 
-    private Node DomNodeArg(JsValue[] args, int index) => RangeNodeArg(args, index).AsDomNode;
+    private Node DomNodeArg(JsValue[] args, int index) => RangeNodeArg(args, index);
 
-    private RangeObject MakeRangeObject(PeachBrackets.Dom.Range core, ScriptDocument owner)
+    private RangeObject MakeRangeObject(PeachBrackets.Dom.Range core, DomDocument owner)
     {
         var face = new RangeObject(Engine, RangePrototype, core, owner);
         _rangeFaces.AddOrUpdate(core, face);
@@ -225,7 +225,7 @@ internal sealed partial class ScriptRuntime
         Js.Accessor(Engine, p, "commonAncestorContainer", self =>
         {
             var range = Rg(self);
-            return Wrap(range.Owner.ScriptNodeOf(range.Core.CommonAncestorContainer)!);
+            return Wrap(AsNode(range.Core.CommonAncestorContainer)!);
         });
 
         Js.Method(Engine, p, "setStart", 2, (self, args) =>
@@ -292,8 +292,8 @@ internal sealed partial class ScriptRuntime
             Dom(() => { Rg(self).Core.DeleteContents(); return 0; });
             return JsValue.Undefined;
         });
-        Js.Method(Engine, p, "extractContents", 0, (self, _) => Wrap(Rg(self).Owner.ScriptNodeOf(Dom(() => Rg(self).Core.ExtractContents()))!));
-        Js.Method(Engine, p, "cloneContents", 0, (self, _) => Wrap(Rg(self).Owner.ScriptNodeOf(Dom(() => Rg(self).Core.CloneContents()))!));
+        Js.Method(Engine, p, "extractContents", 0, (self, _) => Wrap(AsNode(Dom(() => Rg(self).Core.ExtractContents()))!));
+        Js.Method(Engine, p, "cloneContents", 0, (self, _) => Wrap(AsNode(Dom(() => Rg(self).Core.CloneContents()))!));
         Js.Method(Engine, p, "insertNode", 1, (self, args) =>
         {
             Dom(() => { Rg(self).Core.InsertNode(DomNodeArg(args, 0)); return 0; });
@@ -315,9 +315,9 @@ internal sealed partial class ScriptRuntime
         Js.Method(Engine, p, "createContextualFragment", 1, (self, args) =>
             args.Length == 0
                 ? throw TypeError("Failed to execute 'createContextualFragment' on 'Range': 1 argument required, but only 0 present.")
-                : Wrap(Rg(self).Owner.ScriptNodeOf(Dom(() => Rg(self).Core.CreateContextualFragment(Js.AsText(Js.Arg(args, 0)))))!));
+                : Wrap(AsNode(Dom(() => Rg(self).Core.CreateContextualFragment(Js.AsText(Js.Arg(args, 0)))))!));
 
-        var constructor = Js.Constructor(Engine, "Range", RangePrototype, 0, (_, _, _) => MakeRange(Document.Root));
+        var constructor = Js.Constructor(Engine, "Range", RangePrototype, 0, (_, _, _) => MakeRange(Document));
         foreach (var (name, value) in new[] { ("START_TO_START", 0), ("START_TO_END", 1), ("END_TO_END", 2), ("END_TO_START", 3) })
         {
             constructor.FastSetProperty(name, new PropertyDescriptor(Js.Num(value), PropertyFlag.AllForbidden));
@@ -327,14 +327,14 @@ internal sealed partial class ScriptRuntime
         // The rectangles a range covers, from the layout: for text in one text node, one for each stretch of a line; otherwise the box of the element holding it.
         IReadOnlyList<(double X, double Y, double Width, double Height)> RangeRects(RangeObject range)
         {
-            if (ReferenceEquals(range.StartNode, range.EndNode) && range.StartNode.Kind == ScriptNodeKind.Text && range.StartNode.Parent is { } parent)
+            if (ReferenceEquals(range.StartNode, range.EndNode) && range.StartNode is DomText && range.StartNode.ParentNode is { } parent)
             {
                 // The offsets are in the text node; the layout's are in all the text of the element, which may have several nodes.
-                var before = parent.Children.TakeWhile(c => !ReferenceEquals(c, range.StartNode)).Where(c => c.Kind == ScriptNodeKind.Text).Sum(c => c.Data!.Length);
-                return [.. Document.GetTextRects(parent, before + range.StartOffset, before + range.EndOffset).Select(b => (b.X, b.Y, b.Width, b.Height))];
+                var before = parent.ChildNodes.TakeWhile(c => !ReferenceEquals(c, range.StartNode)).Where(c => c is DomText).Sum(c => c.Data!.Length);
+                return [.. Services.GetTextRects(parent, before + range.StartOffset, before + range.EndOffset).Select(b => (b.X, b.Y, b.Width, b.Height))];
             }
 
-            var holder = range.StartNode.Kind == ScriptNodeKind.Element ? range.StartNode : range.StartNode.Parent;
+            var holder = range.StartNode is DomElement ? range.StartNode : range.StartNode.ParentNode;
             return holder is null ? [] : [LayoutOf(holder)];
         }
 
@@ -358,13 +358,13 @@ internal sealed partial class ScriptRuntime
                 throw TypeError("The provided value is not of type 'CaretPositionFromPointOptions'.");
 
             var (x, y) = (Num(args, 0), Num(args, 1));
-            if (!double.IsFinite(x) || !double.IsFinite(y) || Document.GetCaretAt(x, y) is not { } caret)
+            if (!double.IsFinite(x) || !double.IsFinite(y) || Services.GetCaretAt(x, y) is not { } caret)
                 return JsValue.Null;
 
             // The text node of the element the offset falls in.
             var offset = caret.Offset;
-            ScriptNode? node = null;
-            foreach (var child in caret.Element.Children.Where(c => c.Kind == ScriptNodeKind.Text))
+            DomNode? node = null;
+            foreach (var child in caret.Element.ChildNodes.Where(c => c is DomText))
             {
                 node = child;
                 if (offset <= child.Data!.Length)
@@ -380,7 +380,7 @@ internal sealed partial class ScriptRuntime
         });
         Define(Engine.Global, "Range", constructor);
         Define(Engine.Global, "AbstractRange", Js.Constructor(Engine, "AbstractRange", AbstractRangePrototype, 0, (_, _, _) => throw TypeError("Illegal constructor")));
-        Js.Method(Engine, DocumentPrototype, "createRange", 0, (self, _) => MakeRange(D(self).Root));
+        Js.Method(Engine, DocumentPrototype, "createRange", 0, (self, _) => MakeRange(D(self)));
     }
 
     private ObjectInstance SelectionPrototype = null!;
@@ -412,7 +412,7 @@ internal sealed partial class ScriptRuntime
         SelectionObject Sel(JsValue self) => self as SelectionObject ?? throw TypeError("Illegal invocation");
         PeachBrackets.Dom.Selection Core(JsValue self) => Sel(self).Core;
 
-        JsValue NodeOrNull(PeachBrackets.Dom.Node? node) => node is not null && Document.ScriptNodeOf(node) is { } wrapped ? Wrap(wrapped) : JsValue.Null;
+        JsValue NodeOrNull(PeachBrackets.Dom.Node? node) => node is not null && AsNode(node) is { } wrapped ? Wrap(wrapped) : JsValue.Null;
 
         Js.Accessor(Engine, p, "rangeCount", self => Js.Num(Core(self).RangeCount));
         Js.Accessor(Engine, p, "isCollapsed", self => Js.Bool(Core(self).IsCollapsed));
@@ -493,7 +493,7 @@ internal sealed partial class ScriptRuntime
             ReferenceEquals(D(self), Document) ? get(self, []) : JsValue.Null);
     }
 
-    private RangeObject MakeRange(ScriptNode node) => MakeRangeObject(node.OwnerDocument.CreateRange(), node.OwnerDocument);
+    private RangeObject MakeRange(DomNode node) => MakeRangeObject(DocumentOf(node).CreateRange(), DocumentOf(node));
 
     private JsValue InvokeMethod(JsValue self, string name, params JsValue[] args) =>
         ((ObjectInstance)self).Get(name).Call(self, args);

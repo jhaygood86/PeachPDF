@@ -45,7 +45,7 @@ Each document gets its own JavaScript engine, so one `JintScriptHost` may be sha
 
 A document is laid out after its scripts have run, and a script can ask to be called then. `Prince.registerPostLayoutFunc(fn)` registers a function that runs once after the next layout; if it changes the document, the document is laid out again and the functions registered meanwhile run after that, until a pass changes nothing and registers nothing, or the pass limit is reached (`HtmlDocumentOptions.MaxLayoutPasses`, `PdfGenerateConfig.MaxLayoutPasses` and `peachpdf --max-passes`; default 16, 0 for no limit, and a change made on the last allowed pass is not laid out). A function that registers itself and changes the document on every pass therefore runs until the limit. `Prince.pageCount` is the number of pages of the last layout (0 before the first). When the layout is final, `complete` fires on `Prince` (`Prince.addEventListener('complete', fn)` or `Prince.oncomplete = fn`) once; a change made in it is not laid out. A document keeps its scripts' DOM and engine alive only when a script registered one of these; otherwise they are released when the scripts finish. `document.readyState` changes fire `readystatechange`.
 
-A host built on PeachBrackets gets the same through `IScriptHost.LayoutCompletedAsync` (called after each layout; return true to be called again) and `LayoutFinishedAsync`, with `ScriptDocument.KeepAlive` set from `RunAsync` to ask for them.
+A host built on PeachBrackets gets the same through `IScriptHost.LayoutCompletedAsync` (called after each layout; return true to be called again) and `LayoutFinishedAsync`, with `ScriptHostServices.KeepAlive` set from `RunAsync` to ask for them.
 
 ## Text a script computes: `prince-script()`
 
@@ -91,7 +91,7 @@ A read of style alone (`getComputedStyle`) is answered as soon as the boxes are 
 
 To see which applies to a page, read the log: when the scripts finish, an information entry (`ScriptPendingWork`) says how many times the boxes were made again from the tree for a layout read, how many times they were brought up to date, how long each took, and, after "what could not be followed", the reason for each with its count. A callback that took long says how much of its time went to answering layout reads.
 
-While the document is being laid out (a function a `prince-script()` runs, called from the layout), a script has no layout to read yet and a read answers with nothing; the hook that runs after the final layout (`complete`) reads the layout as it stands, and what it changes reaches the document with the next input or hook, not the pages. In C# the same figures are `ScriptDocument.ProbeBuilds`, `ProbeUpdates`, `ProbeTime`, `ProbeUpdateTime` and `ProbeRefusals`.
+While the document is being laid out (a function a `prince-script()` runs, called from the layout), a script has no layout to read yet and a read answers with nothing; the hook that runs after the final layout (`complete`) reads the layout as it stands, and what it changes reaches the document with the next input or hook, not the pages. In C# the same figures are `ScriptHostServices.ProbeBuilds`, `ProbeUpdates`, `ProbeTime`, `ProbeUpdateTime` and `ProbeRefusals`.
 
 ## The PDF object
 
@@ -126,7 +126,7 @@ settings.LayoutFinished += layout => Console.WriteLine(layout.PageCount);
 options.ScriptApis.Add(settings);
 ```
 
-A script reads and assigns the properties, calls the methods, and listens to events with `Settings.addEventListener('ready', fn)` or `Settings.onready = fn`; `settings.Raise("ready", detail)` sends one. A method that throws reaches the script as an `Error` it can catch. The object is told when the scripts are about to run (`ScriptsStarting`, with the `ScriptDocument` it can read), when they have run (`ScriptsCompleted`), after each layout (`LayoutCompleted`) and when the layout is final (`LayoutFinished`), and when the document is closed (`Closed`). Subscribing to the layout events keeps the script document live, as a post-layout function does. Each object serves one document. The `Log` object is made this way, and so are PeachPDF's `PDF` object and `Prince.failStatus`. An object named like a global that already exists (`Prince`) adds its members to it instead of replacing it.
+A script reads and assigns the properties, calls the methods, and listens to events with `Settings.addEventListener('ready', fn)` or `Settings.onready = fn`; `settings.Raise("ready", detail)` sends one. A method that throws reaches the script as an `Error` it can catch. The object is told when the scripts are about to run (`ScriptsStarting`, with the `ScriptHostServices` it can read), when they have run (`ScriptsCompleted`), after each layout (`LayoutCompleted`) and when the layout is final (`LayoutFinished`), and when the document is closed (`Closed`). Subscribing to the layout events keeps the script document live, as a post-layout function does. Each object serves one document. The `Log` object is made this way, and so are PeachPDF's `PDF` object and `Prince.failStatus`. An object named like a global that already exists (`Prince`) adds its members to it instead of replacing it.
 
 ## Options
 

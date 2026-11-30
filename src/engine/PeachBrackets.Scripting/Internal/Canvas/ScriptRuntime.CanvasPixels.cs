@@ -279,7 +279,7 @@ internal sealed partial class ScriptRuntime
                 // A floating-point canvas takes the pixels as floats, in its own space, whole.
                 var floats = ImageDataFloats(data, w, h, out var dataSpace);
                 CanvasColorSpaces.ConvertFloats(floats, dataSpace, target.ColorSpace, clip: false);
-                image = Cx(self).Canvas.OwnerDocument.CreateWideImage(w, h, floats);
+                image = ServicesOf(Cx(self).Canvas).CreateWideImage(w, h, floats);
             }
             else
             {
@@ -287,7 +287,7 @@ internal sealed partial class ScriptRuntime
                 var bytes = ImageDataFloats(data, w, h, out var dataSpace) is var straight && dataSpace == target.ColorSpace && !IsFloatData(data)
                     ? SrgbBytesOf(data, w, h, dataSpace)
                     : StraightBytes(straight, dataSpace, target.ColorSpace);
-                image = Cx(self).Canvas.OwnerDocument.DecodeImage(PngWriter.Encode(w, h, bytes));
+                image = ServicesOf(Cx(self).Canvas).DecodeImage(PngWriter.Encode(w, h, bytes));
             }
 
             if (image is not null)
@@ -481,8 +481,8 @@ internal sealed partial class ScriptRuntime
             _transferred.Add(placeholder);
 
             // The placeholder keeps the size its bitmap had: it is a picture of that size (nothing drawn yet) whatever its width and height attributes come to say.
-            Document.SetCanvasPainting(placeholder, new ScriptCanvasPainting(width, height, _ => { }));
-            Document.SetPlaceholderSize(placeholder, width, height);
+            Services.SetCanvasPainting(placeholder, new ScriptCanvasPainting(width, height, _ => { }));
+            Services.SetPlaceholderSize(placeholder, width, height);
             var offscreen = OffscreenOf(node);
             _offscreenPlaceholders[node] = (this, placeholder);
             return offscreen;
@@ -499,10 +499,10 @@ internal sealed partial class ScriptRuntime
         }
     }
 
-    private readonly System.Collections.Generic.HashSet<ScriptNode> _transferred = [];
+    private readonly System.Collections.Generic.HashSet<DomNode> _transferred = [];
 
     // An OffscreenCanvas made of a canvas element nothing shows.
-    private ObjectInstance OffscreenOf(ScriptNode node)
+    private ObjectInstance OffscreenOf(DomNode node)
     {
         var wrapper = Wrap(node);
         wrapper.Prototype = OffscreenPrototype;
@@ -641,7 +641,7 @@ internal sealed partial class ScriptRuntime
     // A function that makes a Blob of the file a data URL holds, of the type the URL says.
     private JsValue BlobMaker() => Engine.Evaluate("(function (url) { var type = url.slice(5, url.indexOf(';')); var s = atob(url.slice(url.indexOf(',') + 1)); var b = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return new Blob([b], { type: type }); })");
 
-    private string DataUrlOf(ScriptNode element, string type = "image/png", double? quality = null)
+    private string DataUrlOf(DomNode element, string type = "image/png", double? quality = null)
     {
         if (_contexts.TryGetValue(element, out var tainted) && !tainted.Bitmap.OriginClean)
             throw DomError("SecurityError", "The canvas has been tainted by cross-origin data.");
@@ -652,7 +652,7 @@ internal sealed partial class ScriptRuntime
             if (w == 0 || h == 0)
                 return "data:,";
 
-            var blank = Document.EncodeImage((int)w, (int)h, new byte[(int)w * (int)h * 4], null, "srgb", type, quality, out var blankType)
+            var blank = Services.EncodeImage((int)w, (int)h, new byte[(int)w * (int)h * 4], null, "srgb", type, quality, out var blankType)
                 ?? PngWriter.Encode((int)w, (int)h, new byte[(int)w * (int)h * 4]);
             return $"data:{blankType};base64," + Convert.ToBase64String(blank);
         }
@@ -668,7 +668,7 @@ internal sealed partial class ScriptRuntime
         if (wide ? floats!.Length == 0 : pixels.Length == 0)
             return "data:,";
 
-        var encoded = Document.EncodeImage((int)bitmap.Width, (int)bitmap.Height, wide ? null : pixels, floats, bitmap.ColorSpace, type, quality, out var writtenType);
+        var encoded = Services.EncodeImage((int)bitmap.Width, (int)bitmap.Height, wide ? null : pixels, floats, bitmap.ColorSpace, type, quality, out var writtenType);
         if (encoded is null)
         {
             // Not something the encoders took: a PNG with no color profile, which is read as sRGB.
@@ -727,7 +727,7 @@ internal sealed partial class ScriptRuntime
             BitmapFrom(Js.Arg(args, 0), Js.Arg(args, 1) is ObjectInstance crop ? Enumerable.Range(0, 4).Select(i => TypeConverter.ToNumber(crop.Get(i.ToString(CultureInfo.InvariantCulture)))).ToArray() : [], Js.Arg(args, 2) as ObjectInstance));
         Js.Method(Engine, native, "bitmapFromEncoded", 3, (_, args) =>
         {
-            if (Document.DecodeImage(Encoding.Latin1.GetBytes(Js.AsText(Js.Arg(args, 0)))) is not { } image)
+            if (Services.DecodeImage(Encoding.Latin1.GetBytes(Js.AsText(Js.Arg(args, 0)))) is not { } image)
                 return JsValue.Null;
 
             return ApplyBitmapOptions(image, Js.Arg(args, 1) is ObjectInstance crop ? Enumerable.Range(0, 4).Select(i => TypeConverter.ToNumber(crop.Get(i.ToString(CultureInfo.InvariantCulture)))).ToArray() : [], Js.Arg(args, 2) as ObjectInstance);
@@ -800,7 +800,7 @@ internal sealed partial class ScriptRuntime
         var (resizeWidth, resizeHeight) = (Size("resizeWidth"), Size("resizeHeight"));
 
         // The orientation the file records is applied (from-image, flipY) or left alone (none).
-        image = orientation == "none" ? Document.UnorientedImage(image) : Document.UprightImage(image);
+        image = orientation == "none" ? Services.UnorientedImage(image) : Services.UprightImage(image);
 
         double cx = 0, cy = 0, cw = image.Width, ch = image.Height;
         if (crop.Length >= 4)
@@ -832,14 +832,14 @@ internal sealed partial class ScriptRuntime
         // The part of the crop that lies in the image is drawn where it falls in the result; what lies outside it stays transparent.
         var pictureSpace = CanvasColorSpaces.SpaceOf(image);
         var pieceIsWide = CanvasColorSpaces.FloatsOf(image) is not null;
-        if (pictureSpace == "srgb" && !pieceIsWide && Document.DeclaresColorSpace(image))
+        if (pictureSpace == "srgb" && !pieceIsWide && Services.DeclaresColorSpace(image))
         {
             // The file's colors may lie outside the sRGB gamut: they are kept as floats in Display P3 (outside that too, when it comes to it) until they land on a canvas.
             pictureSpace = "display-p3";
             pieceIsWide = true;
         }
 
-        var piece = new CanvasBitmap(Document, outWidth, outHeight);
+        var piece = new CanvasBitmap(Services, outWidth, outHeight);
         piece.ConfigureColor(pictureSpace, pieceIsWide);
         piece.State.ImageSmoothing = quality != "pixelated";
         if (orientation == "flipY")
@@ -854,14 +854,14 @@ internal sealed partial class ScriptRuntime
         if (pieceIsWide)
         {
             var floats = (float[])piece.WidePixels().Clone();
-            made = Document.CreateWideImage((int)outWidth, (int)outHeight, floats);
+            made = Services.CreateWideImage((int)outWidth, (int)outHeight, floats);
             if (made is not null)
                 CanvasColorSpaces.Tag(made, pictureSpace, floats);
         }
         else
         {
             var pixels = piece.Pixels();
-            made = pixels.Length == 0 ? null : Document.DecodeImage(PngWriter.Encode((int)outWidth, (int)outHeight, pixels));
+            made = pixels.Length == 0 ? null : Services.DecodeImage(PngWriter.Encode((int)outWidth, (int)outHeight, pixels));
             if (made is not null)
                 CanvasColorSpaces.Tag(made, pictureSpace);
         }
@@ -870,19 +870,19 @@ internal sealed partial class ScriptRuntime
     }
 
     // A loaded SVG image drawn at its natural size, as the picture a bitmap is made of; null when the element is not one, or has no size.
-    private Image? RasterizeSvgImage(ScriptNode element)
+    private Image? RasterizeSvgImage(DomNode element)
     {
-        if (!_images.TryGetValue(element, out var state) || state.Status != 2 || ImageAddressOf(element) is not { } address || !Document.IsSvgImage(address))
+        if (!_images.TryGetValue(element, out var state) || state.Status != 2 || ImageAddressOf(element) is not { } address || !Services.IsSvgImage(address))
             return null;
 
         var (width, height) = (Math.Round(state.Width), Math.Round(state.Height));
         if (!(width >= 1) || !(height >= 1) || width * height > (1 << 26))
             return null;
 
-        var piece = new CanvasBitmap(Document, width, height);
+        var piece = new CanvasBitmap(Services, width, height);
         piece.DrawSvg(address, state.Width, state.Height, new Rect(0, 0, state.Width, state.Height), new Rect(0, 0, width, height));
         var pixels = piece.Pixels();
-        return pixels.Length == 0 ? null : Document.DecodeImage(PngWriter.Encode((int)width, (int)height, pixels));
+        return pixels.Length == 0 ? null : Services.DecodeImage(PngWriter.Encode((int)width, (int)height, pixels));
     }
 
     // A bitmap of an image element, a canvas, an ImageData or another bitmap (the last four numbers crop it).
@@ -905,24 +905,24 @@ internal sealed partial class ScriptRuntime
                 break;
             case BitmapObject:
                 throw DomError("InvalidStateError", "The image bitmap is closed.");
-            case NodeObject { Node: { Kind: ScriptNodeKind.Element } element } when IsImage(element) || IsSvgImage(element):
+            case NodeObject { Node: DomElement element } when IsImage(element) || IsSvgImage(element):
                 image = ImageOf(source) ?? RasterizeSvgImage(element) ?? throw DomError("InvalidStateError", "The image is not loaded.");
                 break;
-            case NodeObject { Node: { Kind: ScriptNodeKind.Element } video } when IsVideo(video):
+            case NodeObject { Node: DomElement video } when IsVideo(video):
                 image = VideoFrameImage(video) ?? throw DomError("InvalidStateError", "The video has no picture to take yet.");
                 break;
-            case NodeObject { Node: { Kind: ScriptNodeKind.Element } bare } when string.Equals(bare.TagName, "canvas", StringComparison.OrdinalIgnoreCase) && !_contexts.ContainsKey(bare):
+            case NodeObject { Node: DomElement bare } when string.Equals(bare.LocalName, "canvas", StringComparison.OrdinalIgnoreCase) && !_contexts.ContainsKey(bare):
             {
                 // A canvas nothing was drawn on is a transparent picture of its size, if it has a size and that is one that can be held.
                 var (bareWidth, bareHeight) = CanvasSize(bare);
                 if (bareWidth <= 0 || bareHeight <= 0 || bareWidth * bareHeight > (1 << 26))
                     throw DomError("InvalidStateError", "The canvas is empty or too large.");
 
-                image = bare.OwnerDocument.DecodeImage(PngWriter.Encode((int)bareWidth, (int)bareHeight, new byte[(int)bareWidth * (int)bareHeight * 4]));
+                image = ServicesOf(bare).DecodeImage(PngWriter.Encode((int)bareWidth, (int)bareHeight, new byte[(int)bareWidth * (int)bareHeight * 4]));
                 break;
             }
 
-            case NodeObject { Node: { Kind: ScriptNodeKind.Element } canvas } when _contexts.TryGetValue(canvas, out var context):
+            case NodeObject { Node: DomElement canvas } when _contexts.TryGetValue(canvas, out var context):
                 if (context.Bitmap.Width <= 0 || context.Bitmap.Height <= 0 || context.Bitmap.Width * context.Bitmap.Height > (1 << 26))
                     throw DomError("InvalidStateError", "The canvas is empty.");
                 RequireNoOpenLayers(context.Bitmap);
@@ -935,14 +935,14 @@ internal sealed partial class ScriptRuntime
             {
                 var (w, h) = (TypeConverter.ToInt32(data.Get("width")), TypeConverter.ToInt32(data.Get("height")));
                 var floats = ImageDataFloats(data, w, h, out var dataSpace);
-                if (IsFloatData(data) && Document.CreateWideImage(w, h, floats) is { } wideImage)
+                if (IsFloatData(data) && Services.CreateWideImage(w, h, floats) is { } wideImage)
                 {
                     CanvasColorSpaces.Tag(wideImage, dataSpace, floats);
                     image = wideImage;
                 }
                 else
                 {
-                    image = Document.DecodeImage(PngWriter.Encode(w, h, SrgbBytesOf(data, w, h, dataSpace)));
+                    image = Services.DecodeImage(PngWriter.Encode(w, h, SrgbBytesOf(data, w, h, dataSpace)));
                     if (image is not null)
                         CanvasColorSpaces.Tag(image, dataSpace);
                 }

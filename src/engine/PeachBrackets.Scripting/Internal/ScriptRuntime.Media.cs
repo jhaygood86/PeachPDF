@@ -31,7 +31,7 @@ internal sealed partial class ScriptRuntime
         public int NextSource { get; set; }
 
         /// <summary>The source element whose resource is being opened, when the element has source children and no src.</summary>
-        public ScriptNode? CurrentSourceNode { get; set; }
+        public DomNode? CurrentSourceNode { get; set; }
 
         public int Token { get; set; }
 
@@ -99,9 +99,9 @@ internal sealed partial class ScriptRuntime
         public int Presented { get; set; }
     }
 
-    private readonly Dictionary<ScriptNode, MediaState> _media = [];
+    private readonly Dictionary<DomNode, MediaState> _media = [];
 
-    private readonly List<(Task<IMediaSession?> Task, ScriptNode Node, int Token)> _pendingMedia = [];
+    private readonly List<(Task<IMediaSession?> Task, DomNode Node, int Token)> _pendingMedia = [];
 
     private bool _mediaTickScheduled;
 
@@ -111,20 +111,20 @@ internal sealed partial class ScriptRuntime
 
     private JsValue _makeTimeRanges = JsValue.Undefined;
 
-    private static bool IsMedia(ScriptNode node) =>
-        node.Kind == ScriptNodeKind.Element && (string.Equals(node.TagName, "video", StringComparison.OrdinalIgnoreCase) || string.Equals(node.TagName, "audio", StringComparison.OrdinalIgnoreCase));
+    private static bool IsMedia(DomNode node) =>
+        node is DomElement && (string.Equals(node.LocalName, "video", StringComparison.OrdinalIgnoreCase) || string.Equals(node.LocalName, "audio", StringComparison.OrdinalIgnoreCase));
 
-    private static MediaKind KindOf(ScriptNode media) => string.Equals(media.TagName, "audio", StringComparison.OrdinalIgnoreCase) ? MediaKind.Audio : MediaKind.Video;
+    private static MediaKind KindOf(DomNode media) => string.Equals(media.LocalName, "audio", StringComparison.OrdinalIgnoreCase) ? MediaKind.Audio : MediaKind.Video;
 
-    private static bool IsVideo(ScriptNode node) =>
-        node.Kind == ScriptNodeKind.Element && string.Equals(node.TagName, "video", StringComparison.OrdinalIgnoreCase);
+    private static bool IsVideo(DomNode node) =>
+        node is DomElement && string.Equals(node.LocalName, "video", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// A picture of the video as it is now, for a canvas to draw: a copy, since a provider may reuse what its frame is made of once the frame is given back.
     /// Null while the video has no picture to show (its readyState is below HAVE_CURRENT_DATA, or its provider has no picture there). A picture in a space
     /// other than sRGB is kept as Display P3 floats (colors outside that gamut survive), which a canvas of any space converts from.
     /// </summary>
-    private Image? VideoFrameImage(ScriptNode video)
+    private Image? VideoFrameImage(DomNode video)
     {
         if (!_media.TryGetValue(video, out var state) || state.Session is not { } session || session.ReadyState < MediaReadyState.CurrentData)
             return null;
@@ -144,20 +144,20 @@ internal sealed partial class ScriptRuntime
                 straight[i + c] = alpha == 0 ? (byte)0 : alpha == 255 ? span[i + c] : (byte)Math.Min(255, ((span[i + c] * 255) + (alpha / 2)) / alpha);
         }
 
-        if (frame.ColorSpace != MediaColorSpace.Srgb && Document.ConvertMediaPixelsToDisplayP3(straight, pixels.Width, pixels.Height, frame.ColorSpace) is { } floats
-            && Document.CreateWideImage(pixels.Width, pixels.Height, floats) is { } wide)
+        if (frame.ColorSpace != MediaColorSpace.Srgb && Services.ConvertMediaPixelsToDisplayP3(straight, pixels.Width, pixels.Height, frame.ColorSpace) is { } floats
+            && Services.CreateWideImage(pixels.Width, pixels.Height, floats) is { } wide)
         {
             CanvasColorSpaces.Tag(wide, "display-p3", floats);
             return wide;
         }
 
-        return Document.DecodeImage(PngWriter.Encode(pixels.Width, pixels.Height, straight));
+        return Services.DecodeImage(PngWriter.Encode(pixels.Width, pixels.Height, straight));
     }
 
     /// <summary>Whether the video is from another origin than the document and was not asked for with a crossorigin attribute.</summary>
-    private bool VideoTainted(ScriptNode video) =>
+    private bool VideoTainted(DomNode video) =>
         video.GetAttribute("crossorigin") is null && _media.TryGetValue(video, out var state) && state.Session is not null
-        && AnyOtherOrigin(video.OwnerDocument.BaseUri, state.CurrentSrc, Document.GetMediaFinalAddress(state.Session));
+        && AnyOtherOrigin(ServicesOf(video).BaseUri, state.CurrentSrc, Services.GetMediaFinalAddress(state.Session));
 
     // Whether any of the addresses a resource was asked of and read from is of another origin than the document's.
     private bool AnyOtherOrigin(Uri? documentAddress, params string?[] addresses)
@@ -173,10 +173,10 @@ internal sealed partial class ScriptRuntime
     }
 
     // Where the live player of a video is, for the copy of the document a picture of an element is made from.
-    private TimeSpan? LiveMediaPosition(ScriptNode node) =>
+    private TimeSpan? LiveMediaPosition(DomNode node) =>
         _media.TryGetValue(node, out var state) && state.Session is { HasVideo: true } session ? session.Position : null;
 
-    private MediaState MediaStateOf(ScriptNode node)
+    private MediaState MediaStateOf(DomNode node)
     {
         if (!_media.TryGetValue(node, out var state))
             _media[node] = state = new MediaState { Muted = node.GetAttribute("muted") is not null };
@@ -185,13 +185,13 @@ internal sealed partial class ScriptRuntime
     }
 
     // The element's own resource: its src, else the first source child (from a position among them) whose type the provider can play. Next is where the one after it begins.
-    private (string? Src, string? Type, ScriptNode? Source, int Next) SelectMediaSource(ScriptNode media, int from = 0)
+    private (string? Src, string? Type, DomNode? Source, int Next) SelectMediaSource(DomNode media, int from = 0)
     {
         var src = media.GetAttribute("src");
         if (src is not null)
             return string.IsNullOrWhiteSpace(src) ? (null, null, null, 0) : (src, null, null, int.MaxValue);
 
-        var sources = media.ChildElements.Where(IsSource).ToList();
+        var sources = media.ChildElementList().Where(IsSource).ToList();
         for (var i = from; i < sources.Count; i++)
         {
             var child = sources[i];
@@ -200,7 +200,7 @@ internal sealed partial class ScriptRuntime
                 continue;
 
             var type = child.GetAttribute("type");
-            if (!string.IsNullOrWhiteSpace(type) && Document.CanPlayMediaType(type).Length == 0)
+            if (!string.IsNullOrWhiteSpace(type) && Services.CanPlayMediaType(type).Length == 0)
                 continue;
 
             return (childSrc, string.IsNullOrWhiteSpace(type) ? null : type, child, i + 1);
@@ -226,24 +226,24 @@ internal sealed partial class ScriptRuntime
     }
 
     // The mutations that start (or restart) an element's resource selection: its src, a source child, the element entering the document.
-    private void HandleMediaMutation(ScriptMutation mutation)
+    private void HandleMediaMutation(MutationRecord mutation)
     {
         var target = mutation.Target;
-        if (mutation.Kind == ScriptMutationKind.Attributes && mutation.AttributeName is { } name)
+        if (mutation.Kind == MutationKind.Attributes && mutation.AttributeName is { } name)
         {
             var lower = name.ToLowerInvariant();
             if (lower == "src" && IsMedia(target))
                 StartMediaLoad(target);
-            else if (lower is "src" or "type" && IsSource(target) && target.Parent is { } holder && IsMedia(holder) && holder.GetAttribute("src") is null && IdleOrFailed(holder))
+            else if (lower is "src" or "type" && IsSource(target) && target.ParentNode is { } holder && IsMedia(holder) && holder.GetAttribute("src") is null && IdleOrFailed(holder))
                 StartMediaLoad(holder);
 
             return;
         }
 
-        if (mutation.Kind != ScriptMutationKind.ChildList)
+        if (mutation.Kind != MutationKind.ChildList)
             return;
 
-        foreach (var added in mutation.Added ?? [])
+        foreach (var added in mutation.AddedNodes ?? [])
         {
             if (IsSource(added) && IsMedia(target) && target.GetAttribute("src") is null && IdleOrFailed(target))
                 StartMediaLoad(target);
@@ -252,7 +252,7 @@ internal sealed partial class ScriptRuntime
         }
     }
 
-    private bool IdleOrFailed(ScriptNode media) => !_media.TryGetValue(media, out var state) || (state.Session is null && state.NetworkState is 0 or 3);
+    private bool IdleOrFailed(DomNode media) => !_media.TryGetValue(media, out var state) || (state.Session is null && state.NetworkState is 0 or 3);
 
     private void DisposeSession(MediaState state)
     {
@@ -280,7 +280,7 @@ internal sealed partial class ScriptRuntime
     }
 
     // The resource selection algorithm, started by a src, a source child or load().
-    private void StartMediaLoad(ScriptNode media)
+    private void StartMediaLoad(DomNode media)
     {
         var state = MediaStateOf(media);
         state.Token++;
@@ -313,7 +313,7 @@ internal sealed partial class ScriptRuntime
             return;
         }
 
-        if (!Document.HasMediaProvider)
+        if (!Services.HasMediaProvider)
         {
             FailMedia(media, state, token, src);
             return;
@@ -325,18 +325,18 @@ internal sealed partial class ScriptRuntime
     }
 
     // Asks the provider for one candidate resource of an element.
-    private void OpenMediaCandidate(ScriptNode media, MediaState state, int token, string src, string? type)
+    private void OpenMediaCandidate(DomNode media, MediaState state, int token, string src, string? type)
     {
         state.NetworkState = 2;
         state.CurrentSrc = ResolveAddress(media, src);
         QueueMediaEvent(media, token, "loadstart");
         var crossOrigin = media.GetAttribute("crossorigin") is { } cors ? (string.Equals(cors, "use-credentials", StringComparison.OrdinalIgnoreCase) ? "use-credentials" : "anonymous") : null;
         var preload = media.GetAttribute("preload")?.ToLowerInvariant() switch { "none" => MediaPreload.None, "auto" or "" => MediaPreload.Auto, _ => MediaPreload.Metadata };
-        _pendingMedia.Add((Document.OpenMediaAsync(src, KindOf(media), type, crossOrigin, state.Muted, media.GetAttribute("loop") is not null, preload).AsTask(), media, token));
+        _pendingMedia.Add((Services.OpenMediaAsync(src, KindOf(media), type, crossOrigin, state.Muted, media.GetAttribute("loop") is not null, preload).AsTask(), media, token));
     }
 
     // The source cannot be played: no provider, or the provider declined it.
-    private void FailMedia(ScriptNode media, MediaState state, int token, string src)
+    private void FailMedia(DomNode media, MediaState state, int token, string src)
     {
         state.NetworkState = 3;
         state.CurrentSrc = src;
@@ -352,7 +352,7 @@ internal sealed partial class ScriptRuntime
     }
 
     // An error event at a source element whose resource could not be opened, queued as a task: it fires unless the media element started over since.
-    private void QueueSourceError(ScriptNode source, ScriptNode media, int token) =>
+    private void QueueSourceError(DomNode source, DomNode media, int token) =>
         AddTimer(Js.Function(Engine, "mediaSourceError", 0, (_, _) =>
         {
             if (_media.TryGetValue(media, out var current) && current.Token == token)
@@ -362,7 +362,7 @@ internal sealed partial class ScriptRuntime
         }), 0, [], repeat: false, frame: false);
 
     // An event of the element's, queued as a task: it fires unless the element started over since.
-    private void QueueMediaEvent(ScriptNode media, int token, string type) =>
+    private void QueueMediaEvent(DomNode media, int token, string type) =>
         AddTimer(Js.Function(Engine, "media-" + type, 0, (_, _) =>
         {
             if (_media.TryGetValue(media, out var current) && current.Token == token)
@@ -395,7 +395,7 @@ internal sealed partial class ScriptRuntime
         }
     }
 
-    private void ApplyOpened(ScriptNode media, int token, IMediaSession? session)
+    private void ApplyOpened(DomNode media, int token, IMediaSession? session)
     {
         if (!_media.TryGetValue(media, out var state) || state.Token != token)
         {
@@ -457,7 +457,7 @@ internal sealed partial class ScriptRuntime
     }
 
     // The session's state as events: what has become true since the last time, in the order the standard fires it.
-    private void SyncMedia(ScriptNode media, MediaState state)
+    private void SyncMedia(DomNode media, MediaState state)
     {
         if (state.Session is not { } session)
             return;
@@ -656,7 +656,7 @@ internal sealed partial class ScriptRuntime
     }
 
     // play(): the element is no longer paused; its play event is queued, playing follows it, and a pending promise settles when playback has started.
-    private void BeginPlaying(ScriptNode media, MediaState state, bool promise)
+    private void BeginPlaying(DomNode media, MediaState state, bool promise)
     {
         var token = state.Token;
         if (state.Session is { } ended)
@@ -907,7 +907,7 @@ internal sealed partial class ScriptRuntime
                 if (args.Length == 0)
                     throw TypeError("Failed to execute 'canPlayType' on 'HTMLMediaElement': 1 argument required, but only 0 present.");
 
-                var answer = Document.CanPlayMediaType(Js.AsText(args[0]));
+                var answer = Services.CanPlayMediaType(Js.AsText(args[0]));
                 return Js.Str(answer is "probably" or "maybe" ? answer : "");
             });
             Js.Method(Engine, prototype, "load", 0, (self, _) =>
