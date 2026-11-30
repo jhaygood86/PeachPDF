@@ -620,7 +620,7 @@ public sealed partial class HtmlDocument : IDisposable
     /// <see cref="SetViewport"/>: it looks at the elements that have the value, and nothing else.
     /// </summary>
     public bool ContentVisibilityNeedsUpdate =>
-        _container.SkipOffscreenContent && _pages is not null && !_container.RelevantAutoOrdinals.SetEquals(DesiredRelevantAutoOrdinals());
+        _container.SkipOffscreenContent && _pages is not null && !_container.RelevantAutoElements.SetEquals(DesiredRelevantAutoElements());
 
     /// <summary>
     /// Skips the contents of the <c>content-visibility: auto</c> elements that are no longer relevant to the user and shows those that have become so
@@ -661,21 +661,21 @@ public sealed partial class HtmlDocument : IDisposable
 
             // What was relevant when this began stays so unless the host moved the viewport; what this makes relevant on the way, by showing the contents of
             // those that were near, may turn out not to be after the sizes settle, and goes again.
-            var initial = new HashSet<int>(_container.RelevantAutoOrdinals);
+            var initial = new HashSet<PeachBrackets.Dom.Element>(_container.RelevantAutoElements);
 
             // What the viewport top was over, so that content above it growing or shrinking leaves the host looking at the same thing.
             var anchor = _viewport is not null ? ScrollAnchorAt(_viewport.Value.Y * _unitsPerPoint) : null;
 
             for (var pass = 0; pass < MaxContentVisibilityPasses; pass++)
             {
-                var desired = DesiredRelevantAutoOrdinals();
+                var desired = DesiredRelevantAutoElements();
                 if (!allowRemoval)
                     desired.UnionWith(initial);
 
-                if (_container.RelevantAutoOrdinals.SetEquals(desired)) break;
+                if (_container.RelevantAutoElements.SetEquals(desired)) break;
 
                 RememberAutoSizes();
-                _container.RelevantAutoOrdinals = desired;
+                _container.RelevantAutoElements = desired;
 
                 // The text runs are different afterwards (skipped text has none), so a selection and the highlights are carried over by the element
                 // each run belongs to rather than by its index.
@@ -832,20 +832,20 @@ public sealed partial class HtmlDocument : IDisposable
 
     // The elements with content-visibility: auto whose boxes meet the viewport grown by half its height each way, or that hold the focus. Without a
     // viewport (the host has not said, and gave no height) nothing can be told to be away from it, so every one is relevant.
-    private HashSet<int> DesiredRelevantAutoOrdinals()
+    private HashSet<PeachBrackets.Dom.Element> DesiredRelevantAutoElements()
     {
-        var desired = new HashSet<int>();
+        var desired = new HashSet<PeachBrackets.Dom.Element>();
         var viewport = ViewportForContentVisibility();
 
-        var selected = SelectedAncestorOrdinals();
+        var selected = SelectedAncestorElements();
 
         foreach (var box in AutoBoxes(_container.Root))
         {
-            if (box.HtmlTag is not { } tag) continue;
+            if (box.HtmlTag is not { Node: { } node } tag) continue;
 
             var focused = _container.Interaction is { } interaction && (interaction.IsFocused(tag.Node) || (tag.Node is { } focusNode && interaction.FocusWithin.Contains(focusNode)));
-            if (viewport is null || focused || selected.Contains(tag.SourceOrdinal) || box.Bounds.IntersectsWith(viewport.Value))
-                desired.Add(tag.SourceOrdinal);
+            if (viewport is null || focused || selected.Contains(node) || box.Bounds.IntersectsWith(viewport.Value))
+                desired.Add(node);
         }
 
         return desired;
@@ -853,10 +853,10 @@ public sealed partial class HtmlDocument : IDisposable
 
     // The ordinals of the elements that contain selected text (the selection, or the document's own selection): the contents of an element that holds
     // what the user selected are relevant to them. Empty unless runs are recorded.
-    private HashSet<int> SelectedAncestorOrdinals()
+    private HashSet<PeachBrackets.Dom.Element> SelectedAncestorElements()
     {
-        var ordinals = new HashSet<int>();
-        if (!_recordTextRuns || (_selectedRanges.Count == 0 && !(_selection?.HasSelection ?? false))) return ordinals;
+        var elements = new HashSet<PeachBrackets.Dom.Element>();
+        if (!_recordTextRuns || (_selectedRanges.Count == 0 && !(_selection?.HasSelection ?? false))) return elements;
 
         var runs = TextRuns;
         var ranges = _selectedRanges.ToList();
@@ -871,12 +871,12 @@ public sealed partial class HtmlDocument : IDisposable
             {
                 for (var box = runs[i].Owner; box is not null; box = box.ParentBox)
                 {
-                    if (box.HtmlTag is { } tag && !ordinals.Add(tag.SourceOrdinal)) break;
+                    if (box.HtmlTag is { Node: { } node } && !elements.Add(node)) break;
                 }
             }
         }
 
-        return ordinals;
+        return elements;
     }
 
     private Rect? ViewportForContentVisibility()
@@ -926,12 +926,12 @@ public sealed partial class HtmlDocument : IDisposable
     {
         foreach (var box in AutoBoxes(_container.Root))
         {
-            if (box.AutoSkipped || box.HtmlTag is not { } tag) continue;
+            if (box.AutoSkipped || box.HtmlTag is not { Node: { } node }) continue;
 
             var width = box.ActualRight - box.Location.X - box.ActualPaddingLeft - box.ActualPaddingRight - box.ActualBorderLeftWidth - box.ActualBorderRightWidth;
             var height = box.ActualBottom - box.Location.Y - box.ActualPaddingTop - box.ActualPaddingBottom - box.ActualBorderTopWidth - box.ActualBorderBottomWidth;
 
-            _container.RememberedAutoSizes[tag.SourceOrdinal] = (Math.Max(0, width), Math.Max(0, height));
+            _container.RememberedAutoSizes[node] = (Math.Max(0, width), Math.Max(0, height));
         }
     }
 
@@ -2195,7 +2195,7 @@ public sealed partial class HtmlDocument : IDisposable
         _styleSnapshot = null;
 
         // A reload makes new boxes; a scroll container is found again by its place in the source, so it stays where it was scrolled to.
-        var scrolled = _container.View.TakeScrollByOrdinal();
+        var scrolled = _container.View.TakeScrollByElement();
 
         _container.AttributeOverrides = AttributeOverridesForReload();
         await _container.ReparseAsync();
@@ -2218,7 +2218,7 @@ public sealed partial class HtmlDocument : IDisposable
         _container.ResetSemanticTree();
         _annotations = null;
         await LayOutAsync(measuringCanvas);
-        _container.View.RestoreScrollByOrdinal(_container, scrolled);
+        _container.View.RestoreScrollByElement(_container, scrolled);
     }
 
     private readonly ElementIndex _index = new();

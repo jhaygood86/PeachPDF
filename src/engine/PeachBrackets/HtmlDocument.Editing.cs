@@ -340,7 +340,7 @@ public sealed partial class HtmlDocument
         return (line.Start, line.End);
     }
 
-    private double ScrollOf(CssBox field) => _container.TextAreaScroll.GetValueOrDefault(field.HtmlTag!.SourceOrdinal);
+    private double ScrollOf(CssBox field) => field.HtmlTag!.Node is { } node ? _container.TextAreaScroll.GetValueOrDefault(node) : 0;
 
     /// <summary>
     /// Scrolls the lines of a <c>&lt;textarea&gt;</c> up or down, as a mouse wheel over it does. The text stays inside the box (it cannot be scrolled past its first
@@ -375,7 +375,8 @@ public sealed partial class HtmlDocument
         if (Math.Abs(after - before) < 0.001)
             return UpdateResult.NotApplied("The text area cannot scroll further that way.");
 
-        _container.TextAreaScroll[field.HtmlTag!.SourceOrdinal] = after;
+        if (field.HtmlTag!.Node is { } scrollNode)
+            _container.TextAreaScroll[scrollNode] = after;
         _container.FormEdit.FollowCaret = false;
         return Changed([field]);
     }
@@ -418,10 +419,10 @@ public sealed partial class HtmlDocument
     private Html.FormEditSession SessionOf(CssBox field, string text)
     {
         var session = _container.FormEdit;
-        var ordinal = field.HtmlTag!.SourceOrdinal;
-        if (session.Ordinal != ordinal)
+        var node = field.HtmlTag!.Node;
+        if (!ReferenceEquals(session.Element, node))
         {
-            session.Ordinal = ordinal;
+            session.Element = node;
             session.Start = session.End = text.Length;
             session.CompositionStart = session.CompositionEnd = -1;
             session.FollowCaret = true;
@@ -442,10 +443,10 @@ public sealed partial class HtmlDocument
     private void ClearComposition(CssBox control)
     {
         var session = _container.FormEdit;
-        if (session.Ordinal == control.HtmlTag!.SourceOrdinal)
+        if (control.HtmlTag!.Node is { } node && ReferenceEquals(session.Element, node))
         {
             session.CompositionStart = session.CompositionEnd = -1;
-            session.Ordinal = -1;
+            session.Element = null;
         }
     }
 

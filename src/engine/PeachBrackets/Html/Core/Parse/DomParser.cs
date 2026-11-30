@@ -5192,7 +5192,7 @@ namespace PeachBrackets.Html.Parse
                 // the element's place in the source; every other document shows all of it.
                 if (!skipped && visibility.Equals(Keywords.Auto, StringComparison.OrdinalIgnoreCase)
                     && box.HtmlContainer is { SkipOffscreenContent: true } container && box.HtmlTag is { } tag
-                    && !container.RelevantAutoOrdinals.Contains(tag.SourceOrdinal))
+                    && !(tag.Node is { } autoNode && container.RelevantAutoElements.Contains(autoNode)))
                 {
                     skipped = true;
                     box.AutoSkipped = true;

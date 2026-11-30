@@ -6,8 +6,8 @@ namespace PeachBrackets.Html
     /// </summary>
     internal sealed class FormEditSession
     {
-        /// <summary>The source ordinal of the field this describes, or -1.</summary>
-        public int Ordinal { get; set; } = -1;
+        /// <summary>The field this describes, or null.</summary>
+        public PeachBrackets.Dom.Element? Element { get; set; }
 
         public int Start { get; set; }
 

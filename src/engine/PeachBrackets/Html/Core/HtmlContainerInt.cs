@@ -1474,10 +1474,10 @@ namespace PeachBrackets.Html
         internal bool SkipOffscreenContent { get; set; }
 
         /// <summary>The source ordinals of the <c>content-visibility: auto</c> elements that are relevant to the user, and so keep their contents. Read when the tree is built.</summary>
-        internal System.Collections.Generic.HashSet<int> RelevantAutoOrdinals { get; set; } = [];
+        internal System.Collections.Generic.HashSet<PeachBrackets.Dom.Element> RelevantAutoElements { get; set; } = [];
 
         /// <summary>What each such element's content box last measured while its contents were shown, by source ordinal: what <c>contain-intrinsic-size: auto</c> stands for when they are skipped.</summary>
-        internal System.Collections.Generic.Dictionary<int, (double Width, double Height)> RememberedAutoSizes { get; } = [];
+        internal System.Collections.Generic.Dictionary<PeachBrackets.Dom.Element, (double Width, double Height)> RememberedAutoSizes { get; } = [];
 
         /// <summary>Where a continuous document's viewport is, and how far that displaces the fixed and sticky boxes from where layout put them.</summary>
         internal ViewportState View { get; } = new();
@@ -1638,7 +1638,7 @@ namespace PeachBrackets.Html
         internal System.Collections.Generic.IReadOnlyDictionary<int, System.Collections.Generic.Dictionary<string, string?>>? OrdinalAttributeOverrides { get; set; }
 
         /// <summary>How far each text area is scrolled up, by the source ordinal of the element, in layout units; the painter keeps the value inside the text.</summary>
-        internal System.Collections.Generic.Dictionary<int, double> TextAreaScroll { get; } = [];
+        internal System.Collections.Generic.Dictionary<PeachBrackets.Dom.Element, double> TextAreaScroll { get; } = [];
 
         /// <summary>Where the caret and selection of the text field being edited are.</summary>
         internal FormEditSession FormEdit { get; } = new();

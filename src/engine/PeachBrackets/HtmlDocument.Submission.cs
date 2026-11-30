@@ -341,9 +341,12 @@ public sealed partial class HtmlDocument
 
             if (owned.HtmlTag.Node is { } fileKey)
                 _chosenFiles.Remove(fileKey);
-            _container.TextAreaScroll.Remove(ordinal);
-            if (_container.FormEdit.Ordinal == ordinal)
-                _container.FormEdit.Ordinal = -1;
+            if (owned.HtmlTag.Node is { } resetNode)
+            {
+                _container.TextAreaScroll.Remove(resetNode);
+                if (ReferenceEquals(_container.FormEdit.Element, resetNode))
+                    _container.FormEdit.Element = null;
+            }
         }
 
         return ordinals.Count == 0 ? UpdateResult.NotApplied("The form has no controls.") : await RestyleAsync(elements, measuringCanvas);
