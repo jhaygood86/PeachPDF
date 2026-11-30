@@ -60,6 +60,25 @@
   display-contents shells, first-letter) decided first.
 - `Element.CascadedStyle` stays write-only; the stored result that restyles read is the box's.
 
+## Steps 6-8: audited, not started, and what blocks them
+
+- **What step 6 would have to move.** The `node is CssBox` branches of selector matching (`CssData.cs`, `CssData.RuleSet.cs`, `ContainerQueryMatcher.cs`): noting stateful candidates (1298), `@container` conditions
+  (1304, 1626: need a size container's laid-out size, so a box), shadow rule scope by `TreeScope` (1384, RuleSet 529), pseudo-element subjects (1459, 3067, RuleSet 203, 571), the quirks `:link`/sibling
+  pseudo-classes (1922, 2527-2539, `QuirkSiblings` over boxes), `::slotted`/slot (2543), interaction state (2558: `InteractionState` is reached through `box.HtmlContainer`, which an `Element` does not
+  have), placeholder-shown and form state (2551, 2565: already have an `Element` branch through `ElementStates`), `:empty` (2379). Form state, `:link` and placeholder already match on both; the rest need a
+  document-level home (`Document` knows its mode, but not the container's interaction or size containers) or a box.
+- **What blocks step 7 (the cascade iterating elements and writing an owned style).** Applying a declaration is not a function of an element: `CssPropertyRegistry.TrySet` (generated from the 429
+  `html.propertyPath` entries of `css-properties.json`, validated against `CssBox` by `PPG010`/`PPG011`) writes the longhand through the box's own property (`box.Display`, `box.Width`...), and
+  `CssValueParser` resolves em/ch/%/calc against the box (`ActualFont`, parent box, `ContainingBlock`...). An element-owned computed style therefore needs a style builder that is the target of the generator and the
+  resolver in place of `CssBox` (and the same for `LegacyBox`, `ApplyCurrentColor`, `ResolveDeclaredLineHeight`, logical properties, `AssignCssBlock`'s snapshots for revert/revert-layer): a new target for every
+  one of ~429 setters and the half of `DomParser` that applies declarations, not a re-keying. It is the first thing to decide before a flip, with the one-element-many-boxes cases (split inlines, table
+  wrappers, display-contents shells, first-letter) as its next question. Step 8 (drop `ICssDomNode` from `CssBox`) follows from 6 and 7.
+- **The old-state fallback.** The boxes that have no stored cascade result are mostly anonymous boxes made around others after the cascade (65 of 76 listing lines in the corpus), plus table repeat proxies and
+  spacers (a restyle refuses those anyway). Giving the anonymous ones the style they were made with as their result is not safe: `PEACH_VERIFY_BASELINES=1` over `PeachBrackets.Scripting.Tests` throws
+  (`StyleWrites_AreAppliedToTheLaidOutCopy_AndReadBackAsAFreshLoadWould`: the style such a box is made with is not what cascading it now gives), so the fallback stays.
+- **The two delta loops** (`InteractionRestyler.Restyle` and `HtmlDocument.AdoptStyleDelta`) stay separate: what is shared is `StateDelta` and the changed-text handling; the rest (paint extents and transitions
+  against the pinned flex/grid item sizes) is each one's own.
+
 ## Risks for the gates
 
 - Output is unchanged for the 256 showcases (box hashes, geometry included). The change a page can see is **when a pseudo-element box is made on the indexed path**: after all the

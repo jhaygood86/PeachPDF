@@ -206,6 +206,8 @@ public class BoxStyleCorpusTests
                     if (style is null)
                     {
                         missing++;
+                        var kind = box.GetType().Name + '/' + (box.HtmlTag?.Name ?? (box.IsPseudoElement ? "::pseudo" : box.Text is { Length: > 0 } ? "text" : "anon")) + (box.ParentBox is null ? "/root" : "");
+                        example = example.Contains(kind) ? example : example + kind + ' ';
                         continue;
                     }
 
