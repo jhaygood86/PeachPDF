@@ -104,7 +104,7 @@ public partial class Element
     }
 
     // The standard queues a task that sends the event.
-    private void QueueSelectEvent() => OwnerDocument?.Microtasks.Enqueue(() => DispatchTrustedEvent(new Event("select", new EventInit { Bubbles = true })));
+    private void QueueSelectEvent() => OwnerDocument?.Tasks.Enqueue(() => DispatchTrustedEvent(new Event("select", new EventInit { Bubbles = true })));
 
     /// <summary>Selects all the text of the control (the standard's <c>select</c>); nothing happens for a control with no text selection.</summary>
     public void SelectText()

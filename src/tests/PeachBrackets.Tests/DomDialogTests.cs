@@ -57,7 +57,7 @@ public class DomDialogTests
         dialog.Close();
         dialog.Close();
         Assert.Empty(log);
-        document.Microtasks.PerformCheckpoint();
+        document.Tasks.RunPending();
 
         Assert.Equal(["close:False"], log);
         Assert.Equal(string.Empty, dialog.ReturnValue);

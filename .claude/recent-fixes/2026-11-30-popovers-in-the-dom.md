@@ -36,8 +36,7 @@ records in a WeakMap, two stacks, light-dismiss listeners) with one native (`set
 
 ## Not done
 
-- `dialog` `close` and the text control `select` events are still queued as microtasks; they are tasks in the standard
-  and should move to `Document.Tasks` the same way.
+- `dialog` `close` and the text control `select` events are tasks too (`Document.Tasks`), as the standard says.
 - Focus restore on hide (`focusPreviousElement`) is accepted but unused, as it was in the script.
 - Nothing is drawn in a top layer.
 

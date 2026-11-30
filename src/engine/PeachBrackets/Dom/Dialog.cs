@@ -112,7 +112,7 @@ public partial class Element
         }
 
         // The standard queues a task for the event.
-        OwnerDocument?.Microtasks.Enqueue(() => DispatchTrustedEvent(new Event("close")));
+        OwnerDocument?.Tasks.Enqueue(() => DispatchTrustedEvent(new Event("close")));
     }
 
     /// <summary>Asks a <c>dialog</c> element to close, as the user does with the Escape key (the standard's <c>requestClose</c>): a <c>cancel</c> event is sent, and the dialog closes unless a listener canceled it.</summary>

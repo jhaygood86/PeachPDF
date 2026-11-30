@@ -63,10 +63,10 @@ public class DomTextSelectionTests
         input.AddEventListener("select", _ => seen++);
         input.SelectText();
         Assert.Equal(0, seen);
-        document.Microtasks.PerformCheckpoint();
+        document.Tasks.RunPending();
         Assert.Equal(1, seen);
         input.SelectText();
-        document.Microtasks.PerformCheckpoint();
+        document.Tasks.RunPending();
         Assert.Equal(1, seen);
     }
 
