@@ -214,47 +214,8 @@ public sealed partial class HtmlDocument
         return outermost is null ? element : outermost.ParentNode as PeachBrackets.Dom.Element;
     }
 
-    // The box that was made of an element, the first when it has several (a split inline, a repeated group). The boxes are walked once for each state of the tree.
-    private PeachBrackets.Html.Dom.CssBox? BoxOfElement(PeachBrackets.Dom.Element element)
-    {
-        var root = _container.Root;
-        if (root is null)
-            return null;
-
-        if (!ReferenceEquals(_elementBoxesRoot, root) || _elementBoxes is null)
-        {
-            var map = new Dictionary<PeachBrackets.Dom.Element, CssBox>(ReferenceEqualityComparer.Instance);
-            IndexElements(root, map);
-            _elementBoxes = map;
-            _elementBoxesRoot = root;
-        }
-
-        return _elementBoxes.TryGetValue(element, out var box) ? box : null;
-    }
-
-    private Dictionary<PeachBrackets.Dom.Element, PeachBrackets.Html.Dom.CssBox>? _elementBoxes;
-    private PeachBrackets.Html.Dom.CssBox? _elementBoxesRoot;
-
-    private static void IndexElements(CssBox box, Dictionary<PeachBrackets.Dom.Element, CssBox> map)
-    {
-        if (box.HtmlTag is { Node: { } element })
-            map.TryAdd(element, box);
-
-        if (box.ShadowRoot is { } shadow)
-        {
-            foreach (var child in shadow.Root.Boxes)
-                IndexElements(child, map);
-        }
-
-        foreach (var child in box.Boxes)
-            IndexElements(child, map);
-
-        if (box is CssBoxMath math)
-        {
-            foreach (var child in math.ElementBoxes)
-                IndexElements(child, map);
-        }
-    }
+    // The box that was made of an element, the first when it has several (a split inline, a repeated group).
+    private PeachBrackets.Html.Dom.CssBox? BoxOfElement(PeachBrackets.Dom.Element element) => _index.BoxOf(_container.Root, element);
 
     // The attributes of a plain element that only the rules and the presentational translation read: not the ones that change what boxes there are or what is in them.
     private static bool IsProbeAttribute(string name) =>
@@ -385,10 +346,7 @@ public sealed partial class HtmlDocument
             if (cssData.UsesCounters)
                 PeachBrackets.Html.Parse.DomParser.RefreshGeneratedContent(documentRoot);
 
-            _ordinalBoxes = null;
-            _ordinalRoot = null;
-            _elementBoxes = null;
-            _elementBoxesRoot = null;
+            _index.Invalidate();
             return true;
         }
 
@@ -403,10 +361,7 @@ public sealed partial class HtmlDocument
         if (cssData.UsesCounters)
             PeachBrackets.Html.Parse.DomParser.RefreshGeneratedContent(documentRoot);
 
-        _ordinalBoxes = null;
-        _ordinalRoot = null;
-        _elementBoxes = null;
-        _elementBoxesRoot = null;
+        _index.Invalidate();
         return true;
     }
 

@@ -2115,10 +2115,7 @@ public sealed partial class HtmlDocument : IDisposable
         _textRuns = null;
         _container.ResetSemanticTree();
         _annotations = null;
-        _ordinalBoxes = null;
-        _ordinalRoot = null;
-        _elementBoxes = null;
-        _elementBoxesRoot = null;
+        _index.Invalidate();
     }
 
     /// <summary>
@@ -2171,10 +2168,7 @@ public sealed partial class HtmlDocument : IDisposable
         _textRuns = null;
         _container.ResetSemanticTree();
         _annotations = null;
-        _ordinalBoxes = null;
-        _ordinalRoot = null;
-        _elementBoxes = null;
-        _elementBoxesRoot = null;
+        _index.Invalidate();
     }
 
     private async ValueTask ReloadAsync(Canvas measuringCanvas, bool startTransitions = true)
@@ -2224,69 +2218,10 @@ public sealed partial class HtmlDocument : IDisposable
         _container.View.RestoreScrollByOrdinal(_container, scrolled);
     }
 
-    private PeachBrackets.Html.Dom.CssBox? _ordinalRoot;
-    private Dictionary<int, PeachBrackets.Html.Dom.CssBox>? _ordinalBoxes;
+    private readonly ElementIndex _index = new();
 
-    // The box of the element that is the ordinal-th of the source. The table is made when asked, and again when the tree is another one (a reload): a script that
-    // measures many elements asks for each, and walking the tree to find each costs the size of the page.
-    private CssBox? BoxOfOrdinal(int ordinal)
-    {
-        var root = _container.Root;
-        if (root is null)
-            return null;
-
-        if (!ReferenceEquals(_ordinalRoot, root) || _ordinalBoxes is null)
-        {
-            var map = new Dictionary<int, CssBox>();
-            IndexOrdinals(root, map);
-            _ordinalBoxes = map;
-            _ordinalRoot = root;
-        }
-
-        return _ordinalBoxes.TryGetValue(ordinal, out var box) ? box : FindByOrdinal(root, ordinal);
-    }
-
-    private static void IndexOrdinals(CssBox box, Dictionary<int, CssBox> map)
-    {
-        if (box.HtmlTag is { } tag && tag.SourceOrdinal >= 0)
-            map.TryAdd(tag.SourceOrdinal, box);
-
-        foreach (var child in box.Boxes)
-            IndexOrdinals(child, map);
-
-        if (box is PeachBrackets.Html.Dom.CssBoxMath math)
-        {
-            foreach (var child in math.ElementBoxes)
-                IndexOrdinals(child, map);
-        }
-    }
-
-    private static CssBox? FindByOrdinal(CssBox? box, int ordinal)
-    {
-        if (box is null)
-            return null;
-
-        if (box.HtmlTag is { } tag && tag.SourceOrdinal == ordinal)
-            return box;
-
-        foreach (var child in box.Boxes)
-        {
-            if (FindByOrdinal(child, ordinal) is { } found)
-                return found;
-        }
-
-        // A formula took its elements out of its children when it laid them out.
-        if (box is PeachBrackets.Html.Dom.CssBoxMath math)
-        {
-            foreach (var child in math.ElementBoxes)
-            {
-                if (FindByOrdinal(child, ordinal) is { } found)
-                    return found;
-            }
-        }
-
-        return null;
-    }
+    // The box of the element that is the ordinal-th of the source.
+    private CssBox? BoxOfOrdinal(int ordinal) => _index.BoxOfOrdinal(_container.Root, ordinal);
 
     private static string TextSignature(IReadOnlyList<TextRun> runs) => string.Join('\n', runs.Select(run => run.Text));
 
