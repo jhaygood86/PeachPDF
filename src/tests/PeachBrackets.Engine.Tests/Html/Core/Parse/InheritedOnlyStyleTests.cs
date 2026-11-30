@@ -90,17 +90,18 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
         }
 
         [Fact]
-        public async Task AParentWithCustomProperties_IsLeftOutOfTheCache()
+        public async Task AParentWithCustomProperties_GivesItsTextBoxesTheSameDictionary()
         {
             var (verified, root) = await LayoutVerifiedAsync(
                 "<div id='d' style='--c: red'><p>a</p><p>b</p></div>");
 
             var texts = Descendants(LayoutHarness.FindById(root, "d")!).Where(b => b.HtmlTag is null && b.Text is not null).ToList();
 
+            // Nothing is adopted while a check verifies, so the count says nothing here; what matters is that the boxes may be shared at all.
             Assert.Equal(0, verified);
             Assert.Equal(2, texts.Count);
             Assert.Equal("red", texts[0].CustomProperties!["--c"]);
-            Assert.NotSame(texts[0].CustomProperties, texts[1].CustomProperties);
+            Assert.Same(texts[0].CustomProperties, texts[1].CustomProperties);
         }
 
         [Fact]

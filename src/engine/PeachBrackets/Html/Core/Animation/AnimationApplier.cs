@@ -174,8 +174,7 @@ namespace PeachBrackets.Html.Animation
 
             if (value is null) return;
 
-            box.CustomProperties ??= [];
-            box.CustomProperties[property] = value;
+            box.CustomPropertiesForWrite()[property] = value;
         }
 
         internal static string MixCustomProperty(CssValueParser valueParser, RegisteredProperty? registered, string property, string from, string to, double t)

@@ -102,7 +102,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Dom
         }
 
         [Fact]
-        public void InheritStyle_CustomProperties_ChildMutationDoesNotAffectParentsDictionary()
+        public void InheritStyle_CustomProperties_AreSharedUntilTheChildWrites()
         {
             var parent = new CssBox(null, null);
             parent.CustomProperties = new Dictionary<string, string> { ["--x"] = "1" };
@@ -111,10 +111,21 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Dom
             child.InheritStyle();
             Assert.Equal("1", child.CustomProperties!["--x"]);
 
-            child.CustomProperties["--x"] = "2";
+            // Held by reference until the child writes: the first write copies.
+            Assert.Same(parent.CustomProperties, child.CustomProperties);
+            var inherited = child.CustomProperties;
 
-            Assert.Equal("2", child.CustomProperties["--x"]);
+            child.CustomPropertiesForWrite()["--x"] = "2";
+
+            Assert.Equal("2", child.CustomProperties!["--x"]);
             Assert.Equal("1", parent.CustomProperties["--x"]);
+            Assert.NotSame(inherited, child.CustomProperties);
+
+            // A second write changes the child's own dictionary and makes no further copy.
+            var own = child.CustomProperties;
+            child.CustomPropertiesForWrite()["--y"] = "3";
+            Assert.Same(own, child.CustomProperties);
+            Assert.False(parent.CustomProperties.ContainsKey("--y"));
         }
 
         [Fact]

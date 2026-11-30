@@ -180,11 +180,12 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
         }
 
         [Fact]
-        public async Task AParentWithCustomProperties_IsLeftOutOfTheSharing()
+        public async Task AParentWithCustomProperties_StillSharesAmongSiblings_ThatDeclareNone()
         {
+            // The siblings hold the parent's dictionary itself, so what they were given is the same; the verifier checks each adopted style against a full cascade.
             var (check, _) = await LayoutVerifiedAsync("<div style='--c: red'><p>a</p><p>b</p><p>c</p></div>");
 
-            Assert.Equal(0, check.VerifiedElements);
+            Assert.Equal(2, check.VerifiedElements);
         }
 
         // ---- the whole document, with and without sharing

@@ -1371,11 +1371,17 @@ namespace PeachBrackets.Html.Parse
         /// style (parsed per element), custom properties above or on it (each box takes its own copy), is animated, is foreign content (case-sensitive attribute
         /// names), is generated, or is a <c>table</c>, <c>td</c> or <c>th</c> (presentational hints read the table's attributes and legacy <c>center</c> ancestors).
         /// </summary>
+        /// <summary>
+        /// Whether the style <paramref name="box"/> ended up with holds the custom properties its parent has, as that very dictionary: it declared none and none was left out of
+        /// the inherited copy (an <c>@property</c> with <c>inherits: false</c>). A style kept for another element to take must be one it has no more to say of than that, as
+        /// the keys it is found by hold the dictionary as the box came into the cascade with it.
+        /// </summary>
+        private static bool DeclaresNoCustomProperties(CssBox box) => ReferenceEquals(box.CustomProperties, box.ParentBox?.CustomProperties);
+
         private static bool CanUseMatchedProperties(CssBox box, HtmlTag tag, CssBox parent)
         {
             if (DisableMatchedPropertiesCache.Value || box.IsPseudoElement || box.IsWithinForeignContent) return false;
             if (tag.HasAttribute("style")) return false;
-            if (parent.ComputedStyle.CustomProperties is { Count: > 0 }) return false;
 
             var container = box.HtmlContainer;
             if (container?.AnimationProgress is not null || container?.AnimationClock is not null) return false;
@@ -1525,7 +1531,7 @@ namespace PeachBrackets.Html.Parse
             // parent with custom properties is left out (each child takes its own copy of the dictionary), as is a document being
             // animated (the sampled values are applied per box).
             var inheritedOnly = box.HtmlTag is null && !box.IsPseudoElement
-                && box.ParentBox is { } styleParent && styleParent.ComputedStyle.CustomProperties is not { Count: > 0 }
+                && box.ParentBox is not null
                 && box.HtmlContainer?.AnimationProgress is null && box.HtmlContainer?.LiveOverridesActive != true;
             var inheritedOnlyKey = inheritedOnly ? (box.ComputedStyle, box.ParentBox!.ComputedStyle) : default;
             var verifyingInheritedOnly = false;
@@ -1554,7 +1560,7 @@ namespace PeachBrackets.Html.Parse
             if (!inheritedOnly && siblings is not null && box.HtmlTag is { } elementTag && !box.IsWithinForeignContent
                 && box.ShadowRoot is null && box.AssignedSlot is null && !box.IsShadowSlot && !elementTag.HasAttribute("part")
                 && !DisableSiblingStyleSharing.Value
-                && box.ParentBox is { } elementParent && elementParent.ComputedStyle.CustomProperties is not { Count: > 0 }
+                && box.ParentBox is not null
                 && box.HtmlContainer?.AnimationProgress is null && box.HtmlContainer?.LiveOverridesActive != true)
             {
                 sibling = siblings.Find(elementTag, box.GetType(), box.ComputedStyle);
@@ -1945,10 +1951,10 @@ namespace PeachBrackets.Html.Parse
             }
             else if (matchedEligible && matchedEntry is null && box.Boxes.Count == matchedBoxes
                 && (displayContentsShells?.Count ?? 0) == matchedShells && box.MatchesFirstLetterSelector == matchedFirstLetter
-                && box.CustomProperties is not { Count: > 0 } && !box.HasLogicalProperties && box.Position.Value != PositionMode.Fixed
+                && DeclaresNoCustomProperties(box) && !box.HasLogicalProperties && box.Position.Value != PositionMode.Fixed
                 && !box.UsesSiblingPosition)
             {
-                // Not kept for a box whose result is not all in its style: custom properties (a copy of the dictionary per box), a logical longhand
+                // Not kept for a box whose result is not all in its style: custom properties it declared itself (a copy of the dictionary of its own), a logical longhand
                 // (turned physical after the cascade), a fixed box (whose containing block is an ancestor's containment, NormalizeFixedInContainment),
                 // or a declaration that read the element's place among its siblings (sibling-index(), sibling-count()): the rules that matched say
                 // nothing of that, so two elements the same rules matched get different values from the same declarations.
@@ -1974,7 +1980,7 @@ namespace PeachBrackets.Html.Parse
             }
             else if (sibling is { Eligible: true, Style: null } && box.Boxes.Count == boxesBefore
                 && (displayContentsShells?.Count ?? 0) == shellsBefore && box.MatchesFirstLetterSelector == firstLetterBefore
-                && box.CustomProperties is not { Count: > 0 } && !box.UsesSiblingPosition
+                && DeclaresNoCustomProperties(box) && !box.UsesSiblingPosition
                 && !box.HasLogicalProperties)
             {
                 // A logical longhand (`inline-size`, `margin-inline-start`...) is kept on the box and turned into its physical property after the cascade, once the writing
@@ -3766,11 +3772,12 @@ namespace PeachBrackets.Html.Parse
                 _ => prop.Value
             };
 
-            box.CustomProperties ??= [];
             if (rawValue is not null)
-                box.CustomProperties[prop.Name] = rawValue;
+                box.CustomPropertiesForWrite()[prop.Name] = rawValue;
+            else if (box.CustomProperties is { } held && held.ContainsKey(prop.Name))
+                box.CustomPropertiesForWrite().Remove(prop.Name);
             else
-                box.CustomProperties.Remove(prop.Name);
+                box.CustomProperties ??= [];
         }
 
         /// <summary>

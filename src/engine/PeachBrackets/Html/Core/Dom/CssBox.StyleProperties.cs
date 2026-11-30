@@ -49,6 +49,25 @@ namespace PeachBrackets.Html.Dom
         /// <summary>Takes <paramref name="style"/> as this box's whole computed style: it is immutable, so boxes can hold the same instance.</summary>
         internal void AdoptComputedStyle(ComputedStyle style) => _computedStyle = style;
 
+        // The dictionary this box made for itself and may change in place; any other (inherited, adopted with a style, assigned) is another box's to read only.
+        private Dictionary<string, string>? _ownedCustomProperties;
+
+        /// <summary>
+        /// The custom properties of this box as a dictionary it may change: its own when it made one, else a copy of what it holds (inherited custom properties are the
+        /// parent's dictionary, shared by every box under it that declares none). Call it only to write.
+        /// </summary>
+        internal Dictionary<string, string> CustomPropertiesForWrite()
+        {
+            var current = _computedStyle.CustomProperties;
+            if (current is not null && ReferenceEquals(current, _ownedCustomProperties))
+                return current;
+
+            var copy = current is null ? [] : new Dictionary<string, string>(current);
+            CustomProperties = copy;
+            _ownedCustomProperties = copy;
+            return copy;
+        }
+
         /// <summary>
         /// Adopts <paramref name="source"/>'s entire Border and Background style areas by reference -
         /// safe because each area is copy-on-write (see <see cref="InheritStyle"/>'s own remarks). Used
@@ -1104,8 +1123,8 @@ namespace PeachBrackets.Html.Dom
             var parentStyle = p.ComputedStyle;
             var cache = HtmlContainer?.StyleTransitions;
 
-            // Custom properties are inherited by default. Cloned (not shared) so a child's local override
-            // never mutates the parent's or a sibling's dictionary. A property registered via @property with
+            // Custom properties are inherited by default. Shared by reference, and copied by the first write a box makes (CustomPropertiesForWrite), so a child's local
+            // override never mutates the parent's or a sibling's dictionary. A property registered via @property with
             // `inherits: false` is the exception (CSS Properties & Values API §2.1): it does NOT inherit - the
             // child instead resolves it to its registered initial-value (via the var resolver), so it is
             // dropped from the inherited copy here.
@@ -1125,7 +1144,9 @@ namespace PeachBrackets.Html.Dom
                 }
                 else
                 {
-                    customProperties = [with(parentCustom)];
+                    // Handed down by reference: the dictionary is never changed in place once a child can hold it (CustomPropertiesForWrite makes a copy first), so a subtree
+                    // that declares nothing holds the one instance, and the style of two such elements can be told equal by that.
+                    customProperties = parentCustom;
                 }
             }
             else
