@@ -569,7 +569,6 @@ PeachBrackets.Dom.Document : sealed class
   method Void Prepend(Node[] nodes)
   method Void ReplaceChildren(Node[] nodes)
   method static Document ParseHtmlUnsafe(String markup)
-  property Action<Action> MicrotaskScheduler { get; set; }
   property Boolean IsHtml { get; }
   property DocumentMode Mode { get; set; }
   property DocumentType Doctype { get; }
@@ -578,6 +577,7 @@ PeachBrackets.Dom.Document : sealed class
   property Element Head { get; }
   property Func<EventTarget, String, EventListener> EventHandlerResolver { get; set; }
   property Int32 Version { get; }
+  property MicrotaskQueue Microtasks { get; set; }
   property NodeType NodeType { get; }
   property String CompatMode { get; }
   property String ContentType { get; set; }
@@ -745,6 +745,12 @@ PeachBrackets.Dom.KeyboardEvent : class
   property KeyModifiers Modifiers { get; init; }
   property String Code { get; init; }
   property String Key { get; init; }
+PeachBrackets.Dom.MicrotaskQueue : sealed class
+  ctor()
+  method Void Enqueue(Action microtask)
+  method Void PerformCheckpoint()
+  property Action<Action> Scheduler { get; set; }
+  property Boolean IsEmpty { get; }
 PeachBrackets.Dom.MouseEvent : class
   ctor(String type, EventInit init = null, EventTarget relatedTarget = null)
   property EventTarget RelatedTarget { get; }
@@ -1492,7 +1498,6 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   method Void SetPlaceholderSize(ScriptNode canvas, Double width, Double height)
   method static Boolean TryParseNonNegativeInteger(String text, out UInt32 value)
   method static Boolean TryTransformMathAuto(String text, out String mapped)
-  property Action<Action> MicrotaskScheduler { get; set; }
   property Boolean CanMeasure { get; }
   property Boolean FontFacesLoaded { get; }
   property Boolean HasMediaProvider { get; }
@@ -1506,6 +1511,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   property Int32 ProbeUpdates { get; }
   property Int32 Version { get; }
   property Int64 EngineWorkBytes { get; }
+  property MicrotaskQueue Microtasks { get; }
   property Object HostState { get; set; }
   property ScriptNode Body { get; }
   property ScriptNode DocumentElement { get; }

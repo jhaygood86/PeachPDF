@@ -51,8 +51,8 @@ internal sealed class MutationRegistration(MutationObserver observer, Node targe
 
 /// <summary>Watches nodes for changes and gets the changes told in batches (the DOM Standard's <c>MutationObserver</c>).</summary>
 /// <remarks>
-/// The changes are delivered after the code that made them, as the standard's microtask: a document is given a scheduler for that (<see cref="Document.MicrotaskScheduler"/>),
-/// or the host calls <see cref="Document.DeliverMutationRecords"/>. <see cref="TakeRecords"/> takes what is waiting without either.
+/// The changes are delivered after the code that made them, as the standard's microtask: when the host performs a checkpoint of <see cref="Document.Microtasks"/>, or calls
+/// <see cref="Document.DeliverMutationRecords"/>. <see cref="TakeRecords"/> takes what is waiting without either.
 /// </remarks>
 public sealed class MutationObserver
 {
@@ -165,10 +165,10 @@ public sealed partial class Document
     private bool _deliveryQueued;
 
     /// <summary>
-    /// Runs what is given to it after the code that is running, before anything else of the host's: the standard's microtask. A script host gives its promise job queue. Without one, the changes
-    /// observers saw wait until <see cref="DeliverMutationRecords"/> is called.
+    /// The microtasks of this document: the delivery of the changes observers saw is one, queued after the first change and run at the next checkpoint (<see cref="MicrotaskQueue.PerformCheckpoint"/>).
+    /// Documents of one page share a queue by being given the same one.
     /// </summary>
-    public Action<Action>? MicrotaskScheduler { get; set; }
+    public MicrotaskQueue Microtasks { get; set; } = new();
 
     // The standard's "queue a mutation record": every observer that watches the target, or something above it that watches what is below, is given the record.
     private void QueueMutationRecord(MutationRecord record)
@@ -256,10 +256,10 @@ public sealed partial class Document
             }
         }
 
-        if (!_deliveryQueued && MicrotaskScheduler is { } schedule)
+        if (!_deliveryQueued)
         {
             _deliveryQueued = true;
-            schedule(DeliverMutationRecords);
+            Microtasks.Enqueue(DeliverMutationRecords);
         }
     }
 
@@ -305,4 +305,68 @@ public sealed partial class Document
 public abstract partial class Node
 {
     internal List<MutationRegistration>? MutationRegistrations { get; set; }
+}
+
+/// <summary>
+/// The standard's microtask queue: actions that run after the code that is running, in the order they were queued, when the host performs a checkpoint. The host chooses when that is (after
+/// each callback or event it runs, or by handing <see cref="Scheduler"/> something that posts it to its own loop).
+/// </summary>
+public sealed class MicrotaskQueue
+{
+    private readonly Queue<Action> _queue = new();
+    private bool _running;
+
+    /// <summary>Told when the queue goes from empty to having something, so the host can arrange a checkpoint (post it to a <see cref="System.Threading.SynchronizationContext"/>, say). Null when the host performs checkpoints itself.</summary>
+    public Action<Action>? Scheduler { get; set; }
+
+    /// <summary>Whether nothing is waiting.</summary>
+    public bool IsEmpty => _queue.Count == 0;
+
+    /// <summary>Queues an action.</summary>
+    /// <param name="microtask">what to run</param>
+    public void Enqueue(Action microtask)
+    {
+        ArgumentNullException.ThrowIfNull(microtask);
+        var wasEmpty = _queue.Count == 0;
+        _queue.Enqueue(microtask);
+        if (wasEmpty && !_running)
+        {
+            Scheduler?.Invoke(PerformCheckpoint);
+        }
+    }
+
+    /// <summary>Runs what is queued, and what that queues, until nothing is left (the standard's "perform a microtask checkpoint"). A checkpoint inside a checkpoint does nothing. The first exception is thrown once the queue is empty.</summary>
+    public void PerformCheckpoint()
+    {
+        if (_running)
+        {
+            return;
+        }
+
+        _running = true;
+        Exception? failure = null;
+        try
+        {
+            while (_queue.Count > 0)
+            {
+                try
+                {
+                    _queue.Dequeue()();
+                }
+                catch (Exception error)
+                {
+                    failure ??= error;
+                }
+            }
+        }
+        finally
+        {
+            _running = false;
+        }
+
+        if (failure is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+        }
+    }
 }

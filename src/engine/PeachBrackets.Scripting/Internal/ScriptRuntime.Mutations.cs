@@ -40,13 +40,13 @@ internal sealed partial class ScriptRuntime
 
         document.Mutated += OnMutated;
 
-        // The standard's microtask: after the script that made the change, before anything else.
-        document.MicrotaskScheduler = action =>
+        // The standard's microtask: the checkpoint runs with the script's own promise jobs, after the script that made the change.
+        document.Microtasks.Scheduler = checkpoint =>
         {
             _queueMicrotask ??= Engine.Evaluate("(function (f) { Promise.resolve().then(f); })");
             _queueMicrotask.Call(JsValue.Undefined, [Js.Function(Engine, "notify", 0, (_, _) =>
             {
-                action();
+                checkpoint();
                 return JsValue.Undefined;
             })]);
         };

@@ -37,7 +37,7 @@ public class DomMutationObserverTests
     {
         var document = Parse("<div id=d></div>");
         var queued = new List<Action>();
-        document.MicrotaskScheduler = queued.Add;
+        document.Microtasks.Scheduler = queued.Add;
         var d = document.GetElementById("d")!;
         var calls = 0;
         var observer = new MutationObserver((records, _) => calls += records.Count);
@@ -50,6 +50,7 @@ public class DomMutationObserverTests
 
         queued[0]();
         Assert.Equal(2, calls);
+        Assert.True(document.Microtasks.IsEmpty);
     }
 
     [Fact]
@@ -142,5 +143,45 @@ public class DomMutationObserverTests
         Assert.Empty(observer.TakeRecords());
         d.AppendChild(document.CreateElement("i"));
         Assert.Single(observer.TakeRecords());
+    }
+}
+
+/// <summary>The microtask queue: first in first out, nested checkpoints do nothing, and what a microtask queues runs in the same checkpoint.</summary>
+public class DomMicrotaskQueueTests
+{
+    [Fact]
+    public void ACheckpoint_RunsWhatWasQueuedInOrder_IncludingWhatTheMicrotasksQueue()
+    {
+        var queue = new MicrotaskQueue();
+        var order = new List<string>();
+        queue.Enqueue(() =>
+        {
+            order.Add("a");
+            queue.Enqueue(() => order.Add("c"));
+            queue.PerformCheckpoint();
+            order.Add("a-end");
+        });
+        queue.Enqueue(() => order.Add("b"));
+
+        queue.PerformCheckpoint();
+
+        Assert.Equal(["a", "a-end", "b", "c"], order);
+        Assert.True(queue.IsEmpty);
+    }
+
+    [Fact]
+    public void TheSchedulerIsToldOnceWhenTheQueueGoesNonEmpty_AndAFailureIsThrownAfterTheRest()
+    {
+        var queue = new MicrotaskQueue();
+        var told = 0;
+        queue.Scheduler = _ => told++;
+        var ran = false;
+
+        queue.Enqueue(() => throw new InvalidOperationException("boom"));
+        queue.Enqueue(() => ran = true);
+
+        Assert.Equal(1, told);
+        Assert.Throws<InvalidOperationException>(queue.PerformCheckpoint);
+        Assert.True(ran);
     }
 }
