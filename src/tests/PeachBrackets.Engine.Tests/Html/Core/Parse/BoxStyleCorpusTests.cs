@@ -102,4 +102,77 @@ public class BoxStyleCorpusTests
 
         await File.WriteAllLinesAsync(output, lines);
     }
+
+    /// <summary>
+    /// With <c>PEACH_STYLE_REPLAY=&lt;file&gt;</c> and the corpus: for every box that is the first of an element, gives it back the style its element computed to, runs what the cascade does after
+    /// that point again (<c>FinishStyle</c>, logical properties) and writes the properties that then differ from the style the load left, with a count and the first tags: what the load changes
+    /// that is not a function of the element's style.
+    /// </summary>
+    [Fact]
+    public async Task ReplayTheCorpus()
+    {
+        var directory = Environment.GetEnvironmentVariable("PEACH_STYLE_CORPUS");
+        var output = Environment.GetEnvironmentVariable("PEACH_STYLE_REPLAY");
+        if (string.IsNullOrEmpty(directory) || string.IsNullOrEmpty(output))
+            return;
+
+        var counts = new SortedDictionary<string, (int Count, HashSet<string> Tags, string Example)>(StringComparer.Ordinal);
+        var boxesChecked = 0;
+        foreach (var file in Directory.GetFiles(directory, "*.html").OrderBy(f => f, StringComparer.Ordinal))
+        {
+            try
+            {
+                var (root, container) = await LayoutHarness.LayoutAsync(await File.ReadAllTextAsync(file));
+                var parser = new PeachBrackets.Html.Parse.CssValueParser(container.RenderContext);
+                var all = new List<CssBox>();
+                Collect(root, all);
+                foreach (var box in all)
+                {
+                    if (box.HtmlTag?.Node is not { CascadedStyle: { } cascaded } element || !ReferenceEquals(element.PrimaryBox, box) || box.IsPseudoElement || box.IsDisplayContentsShell)
+                        continue;
+
+                    boxesChecked++;
+                    var own = box.ComputedStyle;
+                    var before = CssUtils.SnapshotProperties(box);
+                    box.AdoptComputedStyle(cascaded);
+                    try
+                    {
+                        PeachBrackets.Html.Parse.DomParser.FinishStyle(parser, box, []);
+                        box.ResolveLogicalProperties();
+                        var after = CssUtils.SnapshotProperties(box);
+                        foreach (var (name, value) in before)
+                        {
+                            if (after.TryGetValue(name, out var replayed) && replayed == value)
+                                continue;
+
+                            counts.TryGetValue(name, out var entry);
+                            entry.Tags ??= [];
+                            entry.Tags.Add(box.HtmlTag.Name);
+                            counts[name] = (entry.Count + 1, entry.Tags, entry.Example ?? Path.GetFileName(file) + " <" + box.HtmlTag.Name + "> was '" + value + "' replayed '" + replayed + "'");
+                        }
+                    }
+                    finally
+                    {
+                        box.AdoptComputedStyle(own);
+                    }
+                }
+            }
+            catch (Exception exception)
+            {
+                counts["(error " + exception.GetType().Name + " in " + Path.GetFileName(file) + ")"] = (1, [], exception.Message);
+            }
+        }
+
+        var lines = new List<string> { "boxes replayed: " + boxesChecked };
+        foreach (var (name, entry) in counts)
+            lines.Add(name + "	" + entry.Count + "	" + string.Join(',', entry.Tags.Take(8)) + "	" + entry.Example);
+        await File.WriteAllLinesAsync(output, lines);
+    }
+
+    private static void Collect(CssBox box, List<CssBox> into)
+    {
+        into.Add(box);
+        foreach (var child in box.Boxes)
+            Collect(child, into);
+    }
 }

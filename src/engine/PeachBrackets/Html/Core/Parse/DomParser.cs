@@ -1956,17 +1956,8 @@ namespace PeachBrackets.Html.Parse
             elementStyle = box.ComputedStyle;
             RecordElementStyle(box, elementStyle);
 
-            // 10-12. What box generation makes of the style the element computed to (see BoxAdjust): a positioned box is blockified, an item of a flex or grid
-            // container is, a fixed box in containment is made absolute and display: contents is resolved.
-            BoxAdjust(box, displayContentsShells);
-
-            // Correct current color
-            CssUtils.ApplyCurrentColor(box, valueParser);
-
-            ResolveRelativeFontWeight(valueParser, box);
-
-            // line-height computes to an absolute length here, once font-size is final (CSS 2.1 §10.8.1).
-            box.ResolveDeclaredLineHeight();
+            // 10 onward: what is made of the style the element computed to before the box is laid out (see FinishStyle).
+            FinishStyle(valueParser, box, displayContentsShells);
 
             if (verifyingMatched)
             {

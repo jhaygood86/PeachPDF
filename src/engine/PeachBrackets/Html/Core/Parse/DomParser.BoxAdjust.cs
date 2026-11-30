@@ -11,6 +11,19 @@ namespace PeachBrackets.Html.Parse
     internal sealed partial class DomParser
     {
         /// <summary>
+        /// Everything the cascade does to the style an element computed to once its declarations are applied, in order: <see cref="BoxAdjust"/> (blockification, item
+        /// normalization, containment, <c>display: contents</c>), the current color, a relative font weight against the parent's, and the declared line-height as an absolute
+        /// length (CSS 2.1 §10.8.1) once font-size is final. It reads the box's style and its parent box, and nothing else of the document.
+        /// </summary>
+        internal static void FinishStyle(CssValueParser valueParser, CssBox box, List<CssBox>? displayContentsShells)
+        {
+            BoxAdjust(box, displayContentsShells);
+            CssUtils.ApplyCurrentColor(box, valueParser);
+            ResolveRelativeFontWeight(valueParser, box);
+            box.ResolveDeclaredLineHeight();
+        }
+
+        /// <summary>
         /// Steps 10 to 12 of the cascade, in one place: what box generation makes of the style an element computed to (<see cref="PeachBrackets.Dom.Element.CascadedStyle"/>)
         /// before the box that stands for it is laid out. A <c>-webkit-box</c> style is made standard; an absolutely or fixed positioned box is blockified and its float
         /// computes to <c>none</c> (CSS 2.1 §9.7, CSS Display 3 §2.7); an item of a flex or grid container is blockified and has no float (css-flexbox-1 §4, css-grid-2 §6,

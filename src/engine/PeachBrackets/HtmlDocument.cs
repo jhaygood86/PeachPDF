@@ -1959,6 +1959,18 @@ public sealed partial class HtmlDocument : IDisposable
             foreach (var name in values.Keys.OrderBy(n => n, StringComparer.Ordinal))
                 text.Append(name).Append('=').Append(values[name]).Append(';');
 
+            // What the element computes to is kept on it, and every way of restyling in place has to leave that as a load would: it is the baseline of the next restyle.
+            if (box.HtmlTag?.Node is { CascadedStyle: { } cascaded } element && ReferenceEquals(element.PrimaryBox, box))
+            {
+                var own = box.ComputedStyle;
+                box.AdoptComputedStyle(cascaded);
+                var computed = CssUtils.SnapshotProperties(box);
+                box.AdoptComputedStyle(own);
+                text.Append("|cascaded:");
+                foreach (var name in computed.Keys.OrderBy(n => n, StringComparer.Ordinal))
+                    text.Append(name).Append('=').Append(computed[name]).Append(';');
+            }
+
             dump.Add(text.ToString());
             foreach (var child in box.Boxes)
                 Walk(child);
