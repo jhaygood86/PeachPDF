@@ -15,5 +15,5 @@ arstechnica (idle machine, two runs each): load 21 s to 17 s; all layout-read wo
 
 - The existing equivalence checks (`VerifySharedStyles`: every adopted style is compared with a full cascade) pass with the sharing on under a parent with custom properties; the three tests that pinned "never shared" now say the opposite (`AreSharedUntilTheChildWrites`, `AreSharedBetweenBoxesThatDeclareNone`, `StillSharesAmongSiblings`).
 - All 267 showcases are byte-identical before and after (only the file URL a link carries differs, as the baseline was rendered from another directory).
-- **Not done:** the other half of that page's cost is inline `<svg>` content (about 2,400 elements): foreign content stays out of the matched-properties cache and sibling sharing because its attribute names are case-sensitive, and the SVG renderer reads those boxes' styles, so they cannot be skipped.
+- **Not done here:** inline `<svg>` content (about 2,400 elements on that page) stayed out of the matched-properties cache and sibling sharing as foreign content; see [inline SVG takes part in style sharing](2026-11-29-inline-svg-takes-part-in-style-sharing.md).
 - A wrong write path would show as one element's variable leaking into its siblings or parent: look for a new `CustomProperties[...] =` or `.Remove(` on a box's dictionary that does not go through `CustomPropertiesForWrite`.

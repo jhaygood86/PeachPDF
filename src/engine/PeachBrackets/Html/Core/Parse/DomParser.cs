@@ -1380,7 +1380,7 @@ namespace PeachBrackets.Html.Parse
 
         private static bool CanUseMatchedProperties(CssBox box, HtmlTag tag, CssBox parent)
         {
-            if (DisableMatchedPropertiesCache.Value || box.IsPseudoElement || box.IsWithinForeignContent) return false;
+            if (DisableMatchedPropertiesCache.Value || box.IsPseudoElement || IsInsideFormula(box)) return false;
             if (tag.HasAttribute("style")) return false;
 
             var container = box.HtmlContainer;
@@ -1557,7 +1557,7 @@ namespace PeachBrackets.Html.Parse
             var boxesBefore = 0;
             var shellsBefore = 0;
             var firstLetterBefore = false;
-            if (!inheritedOnly && siblings is not null && box.HtmlTag is { } elementTag && !box.IsWithinForeignContent
+            if (!inheritedOnly && siblings is not null && box.HtmlTag is { } elementTag && !IsInsideFormula(box)
                 && box.ShadowRoot is null && box.AssignedSlot is null && !box.IsShadowSlot && !elementTag.HasAttribute("part")
                 && !DisableSiblingStyleSharing.Value
                 && box.ParentBox is not null
@@ -4044,6 +4044,13 @@ namespace PeachBrackets.Html.Parse
                 }
             }
         }
+
+        /// <summary>
+        /// Whether <paramref name="box"/> is foreign content of a formula. Inline SVG is foreign content too, and its elements take part in the sharing: what a rule can tell of
+        /// an element is the same for them (the rules that matched are part of what a shared style is found by, and the signature compares names exactly), and what
+        /// is read of an SVG box's style afterwards is read from the style itself. A formula's elements are laid out from attributes (and text) the style does not hold.
+        /// </summary>
+        private static bool IsInsideFormula(CssBox box) => box.IsWithinForeignContent && IsInsideMath(box);
 
         private static bool IsInsideMath(CssBox box)
         {

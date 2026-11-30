@@ -161,7 +161,8 @@ namespace PeachBrackets.Html.Dom
         /// </summary>
         internal bool HasSameSignature(HtmlTag other)
         {
-            if (!string.Equals(Name, other.Name, StringComparison.OrdinalIgnoreCase)) return false;
+            // Exactly: the name of an HTML element is lowercased when it is made, and the name of an SVG element is case-sensitive (linearGradient is not lineargradient).
+            if (!string.Equals(Name, other.Name, StringComparison.Ordinal)) return false;
 
             var mine = Attributes;
             var theirs = other.Attributes;
