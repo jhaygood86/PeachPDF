@@ -1337,6 +1337,7 @@ PeachBrackets.Dom.Element : class
   method IReadOnlyList<Element> GetElementsByClassName(String classNames)
   method IReadOnlyList<Element> GetElementsByTagName(String qualifiedName)
   method IReadOnlyList<Element> QuerySelectorAll(String selectors)
+  method IReadOnlyList<Element> RadioGroup()
   method IReadOnlyList<Node> AssignedNodes(AssignedNodesOptions options = null)
   method IReadOnlyList<String> GetAttributeNames()
   method ShadowRoot AttachShadow(ShadowRootInit init)
@@ -1362,15 +1363,19 @@ PeachBrackets.Dom.Element : class
   method Void SetHtmlUnsafe(String markup)
   method Void Show()
   method Void ShowModal()
+  property Boolean Checked { get; set; }
+  property Boolean DefaultChecked { get; set; }
   property Boolean HasAttributes { get; }
   property Boolean IsFormListed { get; }
   property Boolean IsHtmlElement { get; }
   property Boolean IsModalDialog { get; }
   property Boolean PopoverOpen { get; set; }
+  property Boolean Selected { get; set; }
   property CssStyleDeclaration Style { get; }
   property CssStyleSheet Sheet { get; }
   property DocumentFragment Content { get; }
   property DomTokenList ClassList { get; }
+  property Double ValueAsNumber { get; set; }
   property Element AssignedSlot { get; }
   property Element FirstElementChild { get; }
   property Element Form { get; }
@@ -1379,23 +1384,31 @@ PeachBrackets.Dom.Element : class
   property Element PreviousElementSibling { get; }
   property IReadOnlyList<Element> Children { get; }
   property IReadOnlyList<Element> FormElements { get; }
+  property IReadOnlyList<Element> Options { get; }
+  property IReadOnlyList<Element> SelectedOptions { get; }
   property Int32 ChildElementCount { get; }
+  property Int32 OptionIndex { get; }
+  property Int32 SelectedIndex { get; set; }
   property NamedNodeMap Attributes { get; }
   property NodeType NodeType { get; }
   property ShadowRoot AttachedShadowRoot { get; }
   property ShadowRoot ShadowRoot { get; }
   property String ClassName { get; set; }
+  property String DefaultValue { get; set; }
   property String Id { get; set; }
   property String InnerHtml { get; set; }
+  property String InputType { get; }
   property String LocalName { get; }
   property String NamespaceURI { get; }
   property String NodeName { get; }
+  property String OptionLabelText { get; }
   property String OuterHtml { get; set; }
   property String Prefix { get; }
   property String QualifiedName { get; }
   property String ReturnValue { get; set; }
   property String Slot { get; set; }
   property String TagName { get; }
+  property String Value { get; set; }
 PeachBrackets.Dom.Event : class
   ctor(String type, EventInit init = null)
   method IReadOnlyList<EventTarget> ComposedPath()

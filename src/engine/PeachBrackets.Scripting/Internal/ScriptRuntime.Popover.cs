@@ -25,6 +25,7 @@ internal sealed partial class ScriptRuntime
         Js.Method(Engine, native, "isModal", 1, (_, args) => Js.Bool(Sn(Js.Arg(args, 0)).DomNode is PeachBrackets.Dom.Element { IsModalDialog: true }));
         Engine.Invoke(Engine.Evaluate(PopoverScripts.Dataset), JsValue.Undefined, [Engine.Global]);
         InstallCssom();
+        InstallFormState(native);
         Engine.Invoke(Engine.Evaluate(FormScripts.Source), JsValue.Undefined, [native, Engine.Global]);
         Js.Method(Engine, native, "fire", 4, (_, args) =>
         {

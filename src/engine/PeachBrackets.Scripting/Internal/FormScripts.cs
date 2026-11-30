@@ -137,77 +137,18 @@ internal static class FormScripts
             // ---------------------------------------------------------------- input.value and checkedness
             var HTMLInput = global.HTMLInputElement, HTMLTextArea = global.HTMLTextAreaElement, HTMLSelect = global.HTMLSelectElement, HTMLForm = global.HTMLFormElement;
             var HTMLButton = global.HTMLButtonElement, HTMLFieldSet = global.HTMLFieldSetElement, HTMLOutput = global.HTMLOutputElement, HTMLOption = global.HTMLOptionElement;
-            function defaultRangeValue(el) {
-                var min = parseFloatStrict(el.getAttribute("min") || ""), max = parseFloatStrict(el.getAttribute("max") || "");
-                if (min === null) min = 0; if (max === null) max = 100;
-                return max < min ? String(min) : String(min + (max - min) / 2);
+            function inputValue(el) { return native.value(el); }
+            function setValueKeepingSelection(el, v) {
+                var before = native.value(el);
+                native.setValue(el, v);
+                if (native.value(el) !== before) rec(el).sel = { start: native.value(el).length, end: native.value(el).length, dir: "none" };
             }
-            function inputValue(el) {
-                var t = inputType(el), r = rec(el);
-                if (isValueMode(t)) {
-                    var v = r.dirty ? r.value : sanitize(t, el.getAttribute("value") || "");
-                    if (t === "range") v = clampRange(el, v);
-                    return v;
-                }
-                if (t === "checkbox" || t === "radio") return el.hasAttribute("value") ? el.getAttribute("value") : "on";
-                if (t === "file") return "";
-                return el.getAttribute("value") || "";
-            }
-            function clampRange(el, v) {
-                var n = parseFloatStrict(v);
-                if (n === null) return defaultRangeValue(el);
-                var min = parseFloatStrict(el.getAttribute("min") || ""), max = parseFloatStrict(el.getAttribute("max") || "");
-                if (min === null) min = 0; if (max === null) max = 100;
-                if (max < min) max = min;
-                if (n < min) n = min; if (n > max) n = max;
-                var step = stepInfo(el, "range");
-                if (step && step.scaled > 0) {
-                    var k = Math.round((n - step.base) / step.scaled);
-                    var snapped = step.base + k * step.scaled;
-                    if (snapped > max) snapped -= step.scaled;
-                    if (snapped < min) snapped += step.scaled;
-                    n = snapped;
-                }
-                return String(Number(n.toPrecision(15)));
-            }
-            define(HTMLInput.prototype, "value", function () { return inputValue(this); }, function (v) {
-                var t = inputType(this), r = rec(this);
-                v = v === null ? "" : String(v);
-                if (isValueMode(t)) { var before = inputValue(this); r.value = sanitize(t, v); r.dirty = true; r.userEdited = false; if (inputValue(this) !== before) r.sel = { start: r.value.length, end: r.value.length, dir: "none" }; }
-                else if (t === "file") { if (v !== "") throw new DOMException("This input element accepts a filename, which may only be programmatically set to the empty string.", "InvalidStateError"); }
-                else this.setAttribute("value", v);
-            });
-            define(HTMLInput.prototype, "checked", function () {
-                var r = rec(this);
-                return r.checkedDirty ? r.checked : this.hasAttribute("checked");
-            }, function (v) {
-                var r = rec(this); r.checkedDirty = true; r.checked = !!v;
-                if (r.checked && inputType(this) === "radio") uncheckGroup(this);
-            });
-            function groupOf(el) {
-                var name = el.getAttribute("name");
-                if (!name) return [];
-                var owner = formOwner(el), root = el.getRootNode();
-                return Array.prototype.filter.call(root.querySelectorAll("input"), function (o) {
-                    return o !== el && inputType(o) === "radio" && o.getAttribute("name") === name && formOwner(o) === owner;
-                });
-            }
-            function uncheckGroup(el) { groupOf(el).forEach(function (o) { var r = rec(o); r.checkedDirty = true; r.checked = false; }); }
+            define(HTMLInput.prototype, "value", function () { return native.value(this); }, function (v) { setValueKeepingSelection(this, v); });
+            define(HTMLInput.prototype, "checked", function () { return native.checked(this); }, function (v) { native.setChecked(this, v); });
+            function groupOf(el) { return native.radioGroup(el); }
             define(HTMLInput.prototype, "defaultChecked", function () { return this.hasAttribute("checked"); }, function (v) { if (v) this.setAttribute("checked", ""); else this.removeAttribute("checked"); });
-            define(HTMLInput.prototype, "defaultValue", function () { return this.getAttribute("value") || ""; }, function (v) { this.setAttribute("value", String(v)); });
-            define(HTMLInput.prototype, "valueAsNumber", function () {
-                var t = inputType(this);
-                if (["date", "month", "week", "time", "datetime-local", "number", "range"].indexOf(t) < 0) return NaN;
-                var n = toNumber(t, inputValue(this));
-                return n === null ? NaN : n;
-            }, function (v) {
-                var t = inputType(this);
-                if (["date", "month", "week", "time", "datetime-local", "number", "range"].indexOf(t) < 0) throw new DOMException("This input element does not support Number values.", "InvalidStateError");
-                if (v !== null && v !== undefined && typeof v !== "number" && typeof v !== "string" && typeof v !== "boolean") { v = Number(v); }
-                v = Number(v);
-                if (!isFinite(v)) { if (isNaN(v) || true) { if (v !== v) { this.value = ""; return; } throw new TypeError("The provided double value is non-finite."); } }
-                this.value = fromNumber(t, v);
-            });
+            define(HTMLInput.prototype, "defaultValue", function () { return native.defaultValue(this); }, function (v) { native.setDefaultValue(this, v); });
+            define(HTMLInput.prototype, "valueAsNumber", function () { return native.valueAsNumber(this); }, function (v) { native.setValueAsNumber(this, v); });
             define(HTMLInput.prototype, "valueAsDate", function () {
                 var t = inputType(this);
                 if (["date", "month", "week", "time"].indexOf(t) < 0) return null;
@@ -228,35 +169,13 @@ internal static class FormScripts
             });
 
             // textarea
-            function textareaDefault(el) { return (el.textContent || "").replace(/\r\n?/g, "\n"); }
-            define(HTMLTextArea.prototype, "value", function () { var r = rec(this); return r.dirty ? r.value : textareaDefault(this); }, function (v) {
-                var r = rec(this), before = this.value; r.value = (v === null ? "" : String(v)).replace(/\r\n?/g, "\n"); r.dirty = true; r.userEdited = false;
-                if (r.value !== before) r.sel = { start: r.value.length, end: r.value.length, dir: "none" };
-            });
-            define(HTMLTextArea.prototype, "defaultValue", function () { return textareaDefault(this); }, function (v) { this.textContent = String(v); });
+            define(HTMLTextArea.prototype, "value", function () { return native.value(this); }, function (v) { setValueKeepingSelection(this, v); });
+            define(HTMLTextArea.prototype, "defaultValue", function () { return native.defaultValue(this); }, function (v) { native.setDefaultValue(this, v); });
             define(HTMLTextArea.prototype, "textLength", function () { return this.value.length; });
 
             // select and option
-            function optionsOf(select) {
-                var list = [];
-                (function walk(n) {
-                    for (var c = n.firstElementChild; c; c = c.nextElementSibling) {
-                        if (c.localName === "option") list.push(c);
-                        else if (c.localName === "optgroup" && n === select) walk(c);
-                    }
-                })(select);
-                return list;
-            }
-            function selectedOptions(select) {
-                var options = optionsOf(select), picked = options.filter(function (o) { return rec(o).selectedDirty ? rec(o).selected : o.hasAttribute("selected"); });
-                if (!select.multiple && picked.length > 1) picked = [picked[picked.length - 1]];
-                if (picked.length === 0 && !select.multiple && selectSize(select) === 1) {
-                    var firstEnabled = options.filter(function (o) { return !o.disabled; })[0];
-                    if (firstEnabled) picked = [firstEnabled];
-                }
-                return picked;
-            }
-            function selectSize(select) { var n = parseInt(select.getAttribute("size"), 10); return n > 0 ? n : (select.hasAttribute("multiple") ? 4 : 1); }
+            function optionsOf(select) { return native.options(select); }
+            function selectedOptions(select) { return native.selectedOptions(select); }
             // The select's options as the live HTMLOptionsCollection: its length and indexes read the select as it is now, and setting them adds and removes options.
             function optionsCollection(select) {
                 var list = function () { return optionsOf(select); };
@@ -318,24 +237,14 @@ internal static class FormScripts
                 });
             }
             define(HTMLSelect.prototype, "options", function () { return optionsCollection(this); });
-            define(HTMLSelect.prototype, "selectedOptions", function () { return selectedOptions(this); });
-            define(HTMLSelect.prototype, "selectedIndex", function () { var s = selectedOptions(this)[0]; return s ? optionsOf(this).indexOf(s) : -1; }, function (v) {
-                var options = optionsOf(this);
-                options.forEach(function (o, i) { var r = rec(o); r.selectedDirty = true; r.selected = i === v; });
-            });
-            define(HTMLSelect.prototype, "value", function () { var s = selectedOptions(this)[0]; return s ? s.value : ""; }, function (v) {
-                var options = optionsOf(this), found = false;
-                options.forEach(function (o) { var r = rec(o); r.selectedDirty = true; r.selected = !found && o.value === String(v); if (r.selected) found = true; });
-            });
+            define(HTMLSelect.prototype, "selectedOptions", function () { return native.selectedOptions(this); });
+            define(HTMLSelect.prototype, "selectedIndex", function () { return native.selectedIndex(this); }, function (v) { native.setSelectedIndex(this, v); });
+            define(HTMLSelect.prototype, "value", function () { return native.value(this); }, function (v) { native.setValue(this, v); });
             define(HTMLSelect.prototype, "length", function () { return optionsOf(this).length; });
-            define(HTMLOption.prototype, "selected", function () { var r = rec(this); return r.selectedDirty ? r.selected : this.hasAttribute("selected"); }, function (v) {
-                var r = rec(this); r.selectedDirty = true; r.selected = !!v;
-                var select = this.closest("select");
-                if (r.selected && select && !select.multiple) optionsOf(select).forEach(function (o) { if (o !== this) { var q = rec(o); q.selectedDirty = true; q.selected = false; } }, this);
-            });
-            define(HTMLOption.prototype, "value", function () { return this.hasAttribute("value") ? this.getAttribute("value") : (this.textContent || "").replace(/[ \t\n\f\r]+/g, " ").trim(); }, function (v) { this.setAttribute("value", String(v)); });
-            define(HTMLOption.prototype, "text", function () { return (this.textContent || "").replace(/[ \t\n\f\r]+/g, " ").trim(); }, function (v) { this.textContent = String(v); });
-            define(HTMLOption.prototype, "index", function () { var s = this.closest("select"); return s ? optionsOf(s).indexOf(this) : 0; });
+            define(HTMLOption.prototype, "selected", function () { return native.selected(this); }, function (v) { native.setSelected(this, v); });
+            define(HTMLOption.prototype, "value", function () { return native.value(this); }, function (v) { this.setAttribute("value", String(v)); });
+            define(HTMLOption.prototype, "text", function () { return native.optionText(this); }, function (v) { this.textContent = String(v); });
+            define(HTMLOption.prototype, "index", function () { return native.optionIndex(this); });
 
             // ---------------------------------------------------------------- form owner and form.elements
             function isListed(el) { return ["button", "fieldset", "input", "object", "output", "select", "textarea"].indexOf(el.localName) >= 0; }
@@ -580,7 +489,7 @@ internal static class FormScripts
                     start = Math.min(start, value.length); end = Math.min(end, value.length);
                     var oldStart = sel.start, oldEnd = sel.end, oldLength = end - start;
                     var next = value.slice(0, start) + replacement + value.slice(end);
-                    var r = rec(this); r.value = this.localName === "textarea" ? next.replace(/\r\n?/g, "\n") : sanitize(inputType(this), next); r.dirty = true;
+                    native.setValue(this, next);
                     var newEnd = start + replacement.length, delta = replacement.length - oldLength;
                     if (mode === "select") { sel.start = start; sel.end = newEnd; }
                     else if (mode === "start") { sel.start = sel.end = start; }
@@ -594,46 +503,6 @@ internal static class FormScripts
                     sel.dir = "none";
                 });
             });
-
-            // ---------------------------------------------------------------- changing the type of an input
-            function modeOf(t) { return isValueMode(t) ? "value" : (t === "checkbox" || t === "radio") ? "default/on" : t === "file" ? "filename" : "default"; }
-            var HTMLElementPrototype = global.HTMLElement.prototype;
-            // Runs a change of the type attribute and then the value sanitization and mode switch of the HTML standard.
-            function changingType(el, change, setValueAttribute) {
-                var oldType = inputType(el), oldValue = inputValue(el);
-                var result = change();
-                var newType = inputType(el), r = rec(el), oldMode = modeOf(oldType), newMode = modeOf(newType);
-                if (oldType !== newType) {
-                    if (oldMode === "value" && newMode !== "value") {
-                        if (oldValue !== "") setValueAttribute(oldValue);
-                        r.dirty = false;
-                    } else if (oldMode !== "value" && newMode === "value") {
-                        r.dirty = false;
-                    } else if (oldMode === "value" && newMode === "value" && r.dirty) {
-                        r.value = sanitize(newType, r.value);
-                    }
-                    if (r.sel) { var len = inputValue(el).length; r.sel.start = Math.min(r.sel.start, len); r.sel.end = Math.min(r.sel.end, len); }
-                }
-                return result;
-            }
-            ["setAttribute", "removeAttribute"].forEach(function (name) {
-                var original = HTMLElementPrototype[name];
-                Object.defineProperty(HTMLElementPrototype, name, { value: function () {
-                    var self = this, args = arguments;
-                    if (this.localName !== "input" || args.length === 0 || String(args[0]).toLowerCase() !== "type") return original.apply(this, args);
-                    return changingType(this, function () { return original.apply(self, args); }, function (v) { original.call(self, "value", v); });
-                }, writable: true, configurable: true });
-            });
-            (function () {
-                var descriptor = Object.getOwnPropertyDescriptor(HTMLInput.prototype, "type");
-                if (!descriptor || !descriptor.set) return;
-                var set = descriptor.set;
-                descriptor.set = function (v) {
-                    var self = this;
-                    changingType(this, function () { set.call(self, v); }, function (x) { self.setAttribute("value", x); });
-                };
-                Object.defineProperty(HTMLInput.prototype, "type", descriptor);
-            })();
 
             // ---------------------------------------------------------------- ValidityState as a global
             Object.defineProperty(global, "ValidityState", { value: ValidityState, writable: true, configurable: true });

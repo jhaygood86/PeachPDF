@@ -510,7 +510,13 @@ public partial class Element : Node
         }
     }
 
-    internal void AttributeChanged(Attr attribute, string? oldValue) =>
+    internal void AttributeChanged(Attr attribute, string? oldValue)
+    {
+        FormAttributeChanged(attribute, oldValue);
+        RaiseAttributeMutation(attribute, oldValue);
+    }
+
+    private void RaiseAttributeMutation(Attr attribute, string? oldValue) =>
         OwnerDocument?.RaiseMutation(new MutationRecord(MutationKind.Attributes, this, [], [], AttributeName: attribute.LocalName, AttributeNamespace: attribute.NamespaceURI, OldValue: oldValue));
 
     internal override Node CloneSelf()
@@ -523,6 +529,7 @@ public partial class Element : Node
     internal void CopyStateTo(Element copy)
     {
         copy.ScriptAlreadyStarted = ScriptAlreadyStarted;
+        CopyFormStateTo(copy);
 
         foreach (var attribute in _attributes)
         {
