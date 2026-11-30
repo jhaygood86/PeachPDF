@@ -15,7 +15,7 @@ namespace PeachBrackets;
 public sealed partial class HtmlDocument
 {
     // What was changed on each control since the source was loaded, by the control's place in the source.
-    private readonly Dictionary<int, Dictionary<string, string?>> _formChanges = [];
+    private readonly Dictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>> _formChanges = [];
 
     /// <summary>
     /// What a form control holds now: the value of a text field, range or button, whether a check box or radio button is checked, and the label of
@@ -234,11 +234,12 @@ public sealed partial class HtmlDocument
 
         // Names alone replace any files held before (SetFiles puts them back); a name that was already chosen keeps its bytes.
         var ordinal = control.HtmlTag.SourceOrdinal;
-        var before = _chosenFiles.GetValueOrDefault(ordinal) ?? [];
+        var node = control.HtmlTag.Node!;
+        var before = _chosenFiles.GetValueOrDefault(node) ?? [];
         if (chosen.Count == 0)
-            _chosenFiles.Remove(ordinal);
+            _chosenFiles.Remove(node);
         else
-            _chosenFiles[ordinal] = [.. chosen.Select(n => before.FirstOrDefault(f => f.Name == n) ?? new ChosenFile(n, string.Empty, []))];
+            _chosenFiles[node] = [.. chosen.Select(n => before.FirstOrDefault(f => f.Name == n) ?? new ChosenFile(n, string.Empty, []))];
 
         return Changed([control]);
     }
@@ -397,11 +398,11 @@ public sealed partial class HtmlDocument
         else
             tag.SetAttribute(name, value);
 
-        if (tag.SourceOrdinal < 0)
+        if (tag.Node is not { } element)
             return;
 
-        if (!_formChanges.TryGetValue(tag.SourceOrdinal, out var changes))
-            _formChanges[tag.SourceOrdinal] = changes = [with(StringComparer.OrdinalIgnoreCase)];
+        if (!_formChanges.TryGetValue(element, out var changes))
+            _formChanges[element] = changes = [with(StringComparer.OrdinalIgnoreCase)];
 
         changes[name] = value;
 

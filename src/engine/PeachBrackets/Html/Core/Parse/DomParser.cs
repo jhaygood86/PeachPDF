@@ -106,14 +106,18 @@ namespace PeachBrackets.Html.Parse
         }
 
         // What a host changed on elements since the source was loaded goes onto the tags before anything reads them.
-        private static void ApplyAttributeOverrides(CssBox box, IReadOnlyDictionary<int, Dictionary<string, string?>>? overrides)
+        private static void ApplyAttributeOverrides(CssBox box, HtmlContainerInt container)
         {
-            if (overrides is not { Count: > 0 })
+            var overrides = container.AttributeOverrides;
+            var byOrdinal = container.OrdinalAttributeOverrides;
+            if (overrides is not { Count: > 0 } && byOrdinal is not { Count: > 0 })
                 return;
 
             void Visit(CssBox current)
             {
-                if (current.HtmlTag is { SourceOrdinal: >= 0 } tag && overrides.TryGetValue(tag.SourceOrdinal, out var changes))
+                Dictionary<string, string?>? changes = null;
+                if (current.HtmlTag is { } tag && ((tag.Node is { } node && overrides is not null && overrides.TryGetValue(node, out changes))
+                    || (tag.SourceOrdinal >= 0 && byOrdinal is not null && byOrdinal.TryGetValue(tag.SourceOrdinal, out changes))))
                 {
                     foreach (var (name, value) in changes)
                     {
@@ -205,14 +209,14 @@ namespace PeachBrackets.Html.Parse
 
             NumberElements(root, new int[1]);
             SeedTextAreaValues(root);
-            ApplyAttributeOverrides(root, htmlContainer.AttributeOverrides);
+            ApplyAttributeOverrides(root, htmlContainer);
             var hasShadowTrees = ShadowTrees.Contains(root);
             if (hasShadowTrees)
             {
                 foreach (var shadow in ShadowTrees.Roots(root))
                 {
                     SeedTextAreaValues(shadow.Root);
-                    ApplyAttributeOverrides(shadow.Root, htmlContainer.AttributeOverrides);
+                    ApplyAttributeOverrides(shadow.Root, htmlContainer);
                 }
             }
             root.IsRoot = true;

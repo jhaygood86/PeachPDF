@@ -13,7 +13,7 @@ public sealed partial class HtmlDocument
 {
     // What the host changed on each element since the source was loaded, by the element's place in the source: loading the document again (a change of
     // :hover that moves something does) applies it to the new boxes. Apart from _formChanges, which a form reset clears.
-    private readonly Dictionary<int, Dictionary<string, string?>> _attributeChanges = [];
+    private readonly Dictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>> _attributeChanges = [];
 
     // The styles the elements had before an in-place restyle that may have to give up and load the document again, for that load to start transitions from.
     private Dictionary<int, StyleSnapshot>? _styleSnapshot;
@@ -141,7 +141,7 @@ public sealed partial class HtmlDocument
             return UpdateResult.NotApplied("Only a document loaded from HTML can be styled again for a change of an attribute.");
         if (_textEdited)
             return UpdateResult.NotApplied("The text was edited in place, which loading the document again would undo.");
-        if (LiveBoxOf(element) is not { HtmlTag: { SourceOrdinal: >= 0 } tag })
+        if (LiveBoxOf(element) is not { HtmlTag: { Node: { } node } tag })
             return UpdateResult.NotApplied("The element is not one the document can find again.");
 
         var current = tag.Attributes is { } attributes && attributes.TryGetValue(name, out var existing) ? existing : null;
@@ -152,8 +152,8 @@ public sealed partial class HtmlDocument
         if (value is null) tag.RemoveAttribute(name);
         else tag.SetAttribute(name, value);
 
-        if (!_attributeChanges.TryGetValue(tag.SourceOrdinal, out var changes))
-            _attributeChanges[tag.SourceOrdinal] = changes = [with(StringComparer.OrdinalIgnoreCase)];
+        if (!_attributeChanges.TryGetValue(node, out var changes))
+            _attributeChanges[node] = changes = [with(StringComparer.OrdinalIgnoreCase)];
 
         changes[name] = value;
         return await RestyleAsync(ElementsOf(tag), measuringCanvas);
@@ -201,19 +201,19 @@ public sealed partial class HtmlDocument
     }
 
     // The form state and the host's attribute changes, as the reload applies them (a change made through SetAttributeAsync wins over a form state of the same name).
-    private IReadOnlyDictionary<int, Dictionary<string, string?>> AttributeOverridesForReload()
+    private IReadOnlyDictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>> AttributeOverridesForReload()
     {
         if (_attributeChanges.Count == 0)
             return _formChanges;
 
-        var merged = new Dictionary<int, Dictionary<string, string?>>(_formChanges.Count + _attributeChanges.Count);
-        foreach (var (ordinal, values) in _formChanges)
-            merged[ordinal] = new Dictionary<string, string?>(values, StringComparer.OrdinalIgnoreCase);
+        var merged = new Dictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>>(_formChanges.Count + _attributeChanges.Count);
+        foreach (var (element, values) in _formChanges)
+            merged[element] = new Dictionary<string, string?>(values, StringComparer.OrdinalIgnoreCase);
 
-        foreach (var (ordinal, values) in _attributeChanges)
+        foreach (var (element, values) in _attributeChanges)
         {
-            if (!merged.TryGetValue(ordinal, out var into))
-                merged[ordinal] = into = [with(StringComparer.OrdinalIgnoreCase)];
+            if (!merged.TryGetValue(element, out var into))
+                merged[element] = into = [with(StringComparer.OrdinalIgnoreCase)];
 
             foreach (var (name, value) in values)
                 into[name] = value;

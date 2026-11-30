@@ -1629,10 +1629,13 @@ namespace PeachBrackets.Html
         internal int ImageGeneration { get; set; }
 
         /// <summary>
-        /// What a host changed on elements since the source was loaded (a control's state, a <c>details</c>' <c>open</c>), by the element's place in the
-        /// source: the parse applies them to the tags before the cascade, so every selector and the layout see the document as it is now. Null for none.
+        /// What a host changed on elements since the source was loaded (a control's state, a <c>details</c>' <c>open</c>), by element: the parse applies them to the tags
+        /// before the cascade, so every selector and the layout see the document as it is now. Null for none.
         /// </summary>
-        internal System.Collections.Generic.IReadOnlyDictionary<int, System.Collections.Generic.Dictionary<string, string?>>? AttributeOverrides { get; set; }
+        internal System.Collections.Generic.IReadOnlyDictionary<PeachBrackets.Dom.Element, System.Collections.Generic.Dictionary<string, string?>>? AttributeOverrides { get; set; }
+
+        /// <summary>The same for a document that is another load of a page whose elements this one does not have (the twin of a disclosure): by place in the source.</summary>
+        internal System.Collections.Generic.IReadOnlyDictionary<int, System.Collections.Generic.Dictionary<string, string?>>? OrdinalAttributeOverrides { get; set; }
 
         /// <summary>How far each text area is scrolled up, by the source ordinal of the element, in layout units; the painter keeps the value inside the text.</summary>
         internal System.Collections.Generic.Dictionary<int, double> TextAreaScroll { get; } = [];

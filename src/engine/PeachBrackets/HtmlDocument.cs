@@ -187,7 +187,7 @@ public sealed partial class HtmlDocument : IDisposable
             document._source = tree is null ? html : null;
             document._hasReloadSource = true;
             document._options = options;
-            container.AttributeOverrides = attributeOverrides;
+            container.OrdinalAttributeOverrides = attributeOverrides;
             if (tree is not null)
                 await container.SetDocument(tree, userStyles, placeholderSizeOf: placeholderSizeOf);
             else
