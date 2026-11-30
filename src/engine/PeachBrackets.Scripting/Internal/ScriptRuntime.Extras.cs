@@ -107,6 +107,7 @@ internal sealed partial class ScriptRuntime
         Js.Accessor(Engine, DocumentPrototype, "implementation", self => ImplementationOf(D(self)));
 
         // The interfaces written in script: AbortController/AbortSignal, NodeFilter, TreeWalker and NodeIterator.
+        Engine.Global.FastSetProperty("__traversal", new PropertyDescriptor(InstallTraversalNatives(), PropertyFlag.Configurable));
         Engine.Execute(ExtrasScripts.Interfaces);
         Engine.Execute(ObservableScripts.Source);
         Engine.Execute(GeometryScripts.Source);

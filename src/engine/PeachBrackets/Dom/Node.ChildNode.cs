@@ -242,7 +242,7 @@ public sealed partial class Document
         get
         {
             var title = TitleElement();
-            return title is null ? string.Empty : string.Join(' ', title.TextContent.Split([' ', '\t', '\r', '\n', '\f'], StringSplitOptions.RemoveEmptyEntries));
+            return title is null ? string.Empty : string.Join(' ', (title.TextContent ?? string.Empty).Split([' ', '\t', '\r', '\n', '\f'], StringSplitOptions.RemoveEmptyEntries));
         }
         set
         {

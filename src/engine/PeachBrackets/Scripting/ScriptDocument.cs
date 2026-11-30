@@ -774,6 +774,20 @@ public sealed class ScriptDocument
     /// <summary>Makes a range that is collapsed at the start of the document (the standard's <c>createRange</c>).</summary>
     public PeachBrackets.Dom.Range CreateRange() => Dom.CreateRange();
 
+    /// <summary>Makes a walker over the nodes below a root (the standard's <c>createTreeWalker</c>).</summary>
+    /// <param name="root">where the walk is</param>
+    /// <param name="whatToShow">which kinds of node are shown</param>
+    /// <param name="filter">decides whether a node is shown, or null</param>
+    public PeachBrackets.Dom.TreeWalker CreateTreeWalker(ScriptNode root, PeachBrackets.Dom.NodeFilterShow whatToShow, PeachBrackets.Dom.NodeFilter? filter) =>
+        Dom.CreateTreeWalker(root.AsDomNode, whatToShow, filter);
+
+    /// <summary>Makes an iterator over the nodes below a root (the standard's <c>createNodeIterator</c>).</summary>
+    /// <param name="root">where the iteration is</param>
+    /// <param name="whatToShow">which kinds of node are shown</param>
+    /// <param name="filter">decides whether a node is shown, or null</param>
+    public PeachBrackets.Dom.NodeIterator CreateNodeIterator(ScriptNode root, PeachBrackets.Dom.NodeFilterShow whatToShow, PeachBrackets.Dom.NodeFilter? filter) =>
+        Dom.CreateNodeIterator(root.AsDomNode, whatToShow, filter);
+
     /// <summary>The window of the document, the last stop of an event that goes up from it: the one a script sees as its global object.</summary>
     public Window Window => Dom.DefaultView ?? Dom.AttachWindow();
 

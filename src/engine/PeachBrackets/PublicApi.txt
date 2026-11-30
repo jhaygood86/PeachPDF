@@ -558,9 +558,11 @@ PeachBrackets.Dom.Document : sealed class
   method IReadOnlyList<Element> QuerySelectorAll(String selectors)
   method Node AdoptNode(Node node)
   method Node ImportNode(Node node, Boolean deep = False)
+  method NodeIterator CreateNodeIterator(Node root, NodeFilterShow whatToShow = All, NodeFilter filter = null)
   method ProcessingInstruction CreateProcessingInstruction(String target, String data)
   method Range CreateRange()
   method Text CreateTextNode(String data)
+  method TreeWalker CreateTreeWalker(Node root, NodeFilterShow whatToShow = All, NodeFilter filter = null)
   method Void Append(Node[] nodes)
   method Void Prepend(Node[] nodes)
   method Void ReplaceChildren(Node[] nodes)
@@ -799,6 +801,35 @@ PeachBrackets.Dom.Node : abstract class
   property NodeType NodeType { get; }
   property String NodeName { get; }
   property String TextContent { get; set; }
+PeachBrackets.Dom.NodeFilter : sealed class
+  ctor(Object object, IntPtr method)
+  method virtual IAsyncResult BeginInvoke(Node node, AsyncCallback callback, Object object)
+  method virtual NodeFilterResult EndInvoke(IAsyncResult result)
+  method virtual NodeFilterResult Invoke(Node node)
+PeachBrackets.Dom.NodeFilterResult : enum Int32
+  Accept = 1
+  Reject = 2
+  Skip = 3
+PeachBrackets.Dom.NodeFilterShow : enum UInt32
+  All = 4294967295
+  Attribute = 2
+  CDataSection = 8
+  Comment = 128
+  Document = 256
+  DocumentFragment = 1024
+  DocumentType = 512
+  Element = 1
+  ProcessingInstruction = 64
+  Text = 4
+PeachBrackets.Dom.NodeIterator : sealed class
+  method Node NextNode()
+  method Node PreviousNode()
+  method Void Detach()
+  property Boolean PointerBeforeReferenceNode { get; }
+  property Node ReferenceNode { get; }
+  property Node Root { get; }
+  property NodeFilter Filter { get; }
+  property NodeFilterShow WhatToShow { get; }
 PeachBrackets.Dom.NodeType : enum Int32
   CDataSection = 4
   Comment = 8
@@ -879,6 +910,18 @@ PeachBrackets.Dom.Text : class
   property NodeType NodeType { get; }
   property String NodeName { get; }
   property String WholeText { get; }
+PeachBrackets.Dom.TreeWalker : sealed class
+  method Node FirstChild()
+  method Node LastChild()
+  method Node NextNode()
+  method Node NextSibling()
+  method Node ParentNode()
+  method Node PreviousNode()
+  method Node PreviousSibling()
+  property Node CurrentNode { get; set; }
+  property Node Root { get; }
+  property NodeFilter Filter { get; }
+  property NodeFilterShow WhatToShow { get; }
 PeachBrackets.Dom.UIEvent : class
   ctor(String type, EventInit init = null, Int32 detail = 0)
   property Int32 Detail { get; }
@@ -1357,6 +1400,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   method Image UprightImage(Image image)
   method Int32 OrdinalOf(ScriptNode element)
   method List<ValueTuple<Double, PaintColor>> InterpolateGradientStops(IReadOnlyList<ValueTuple<Double, PaintColor>> stops)
+  method NodeIterator CreateNodeIterator(ScriptNode root, NodeFilterShow whatToShow, NodeFilter filter)
   method OffscreenSurface CreateCanvasSurface(Int32 widthPixels, Int32 heightPixels)
   method OffscreenSurface CreateCanvasSurface(Int32 widthPixels, Int32 heightPixels, Boolean wide)
   method Range CreateRange()
@@ -1384,6 +1428,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   method String CanPlayMediaType(String mimeType)
   method String GetComputedValue(ScriptNode element, String property)
   method String GetMediaFinalAddress(IMediaSession session)
+  method TreeWalker CreateTreeWalker(ScriptNode root, NodeFilterShow whatToShow, NodeFilter filter)
   method ValueTask LoadFontFacesAsync()
   method ValueTask<Boolean> LoadFontFaceAsync(String family, String source, Byte[] data, String weight, String style, String stretch, String unicodeRange)
   method ValueTask<IMediaSession> OpenMediaAsync(String address, MediaKind kind, String contentType, String crossOrigin, Boolean muted, Boolean loop, MediaPreload preload)

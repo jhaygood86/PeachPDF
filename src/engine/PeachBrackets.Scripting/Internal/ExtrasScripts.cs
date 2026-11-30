@@ -151,33 +151,21 @@ internal static class ExtrasScripts
             Object.defineProperty(NodeFilter, Symbol.toStringTag, { value: "NodeFilter", configurable: true });
             define("NodeFilter", NodeFilter);
 
-            // ---- TreeWalker and NodeIterator
-            var ACCEPT = 1, REJECT = 2, SKIP = 3;
+            // ---- TreeWalker and NodeIterator: faces over the DOM's own objects (the walk is in the DOM; this keeps what a page reads back, the filter it gave).
+            var traversal = global.__traversal;
+            delete global.__traversal;
             var states = new WeakMap();
 
-            function filterNode(state, node) {
-                if (state.active) throw new DOMException("The filter is already running.", "InvalidStateError");
-                if (!((state.whatToShow >>> 0) & (1 << (node.nodeType - 1)))) return SKIP;
-                var filter = state.filter;
-                if (filter === null) return ACCEPT;
-                state.active = true;
-                try {
-                    return typeof filter === "function" ? filter.call(undefined, node) : filter.acceptNode(node);
-                } finally {
-                    state.active = false;
-                }
-            }
-
-            function make(Type, root, whatToShow, filter, extra) {
+            function make(Type, root, whatToShow, filter, native) {
                 if (!root || typeof root.nodeType !== "number")
                     throw new TypeError("The root is not a Node.");
                 var object = Object.create(Type.prototype);
-                var state = { root: root, whatToShow: whatToShow === undefined ? 0xFFFFFFFF : whatToShow >>> 0, filter: filter === undefined ? null : filter, active: false };
-                for (var k in extra) state[k] = extra[k];
-                states.set(object, state);
+                var bits = whatToShow === undefined ? 0xFFFFFFFF : whatToShow >>> 0;
+                var kept = filter === undefined ? null : filter;
+                states.set(object, { root: root, whatToShow: bits, filter: kept, handle: native(root, bits, kept) });
                 return object;
             }
-            function stateOf(object, Type) {
+            function stateOf(object) {
                 var state = states.get(object);
                 if (!state) throw new TypeError("Illegal invocation");
                 return state;
@@ -185,159 +173,37 @@ internal static class ExtrasScripts
             function readonly(Type, name, get) {
                 Object.defineProperty(Type.prototype, name, { get: function () { return get(stateOf(this)); }, enumerable: true, configurable: true });
             }
+            function method(Type, name, length, body) {
+                Object.defineProperty(Type.prototype, name, {
+                    value: { [name]: function () { return body(stateOf(this)); } }[name], writable: true, configurable: true, enumerable: true
+                });
+            }
 
             function TreeWalker() { throw new TypeError("Illegal constructor"); }
             readonly(TreeWalker, "root", function (s) { return s.root; });
             readonly(TreeWalker, "whatToShow", function (s) { return s.whatToShow; });
             readonly(TreeWalker, "filter", function (s) { return s.filter; });
             Object.defineProperty(TreeWalker.prototype, "currentNode", {
-                get: function () { return stateOf(this).current; },
+                get: function () { return traversal.current(stateOf(this).handle); },
                 set: function (value) {
                     if (!value || typeof value.nodeType !== "number") throw new TypeError("The value is not a Node.");
-                    stateOf(this).current = value;
+                    traversal.setCurrent(stateOf(this).handle, value);
                 },
                 enumerable: true, configurable: true
             });
-
-            function walkerParent(s) {
-                var node = s.current;
-                while (node !== null && node !== s.root) {
-                    node = node.parentNode;
-                    if (node !== null && filterNode(s, node) === ACCEPT) { s.current = node; return node; }
-                }
-                return null;
-            }
-            function walkerChild(s, first) {
-                var node = first ? s.current.firstChild : s.current.lastChild;
-                while (node !== null) {
-                    var result = filterNode(s, node);
-                    if (result === ACCEPT) { s.current = node; return node; }
-                    if (result === SKIP) {
-                        var child = first ? node.firstChild : node.lastChild;
-                        if (child !== null) { node = child; continue; }
-                    }
-                    while (node !== null) {
-                        var sibling = first ? node.nextSibling : node.previousSibling;
-                        if (sibling !== null) { node = sibling; break; }
-                        var parent = node.parentNode;
-                        if (parent === null || parent === s.root || parent === s.current) return null;
-                        node = parent;
-                    }
-                }
-                return null;
-            }
-            function walkerSibling(s, next) {
-                var node = s.current;
-                if (node === s.root) return null;
-                while (true) {
-                    var sibling = next ? node.nextSibling : node.previousSibling;
-                    while (sibling !== null) {
-                        node = sibling;
-                        var result = filterNode(s, node);
-                        if (result === ACCEPT) { s.current = node; return node; }
-                        sibling = next ? node.firstChild : node.lastChild;
-                        if (result === REJECT || sibling === null) sibling = next ? node.nextSibling : node.previousSibling;
-                    }
-                    node = node.parentNode;
-                    if (node === null || node === s.root) return null;
-                    if (filterNode(s, node) === ACCEPT) return null;
-                }
-            }
-            function walkerNext(s) {
-                var node = s.current, result = ACCEPT;
-                while (true) {
-                    while (result !== REJECT && node.firstChild !== null) {
-                        node = node.firstChild;
-                        result = filterNode(s, node);
-                        if (result === ACCEPT) { s.current = node; return node; }
-                    }
-                    var sibling = null, temporary = node;
-                    while (temporary !== null) {
-                        if (temporary === s.root) return null;
-                        sibling = temporary.nextSibling;
-                        if (sibling !== null) { node = sibling; break; }
-                        temporary = temporary.parentNode;
-                    }
-                    if (sibling === null) return null;
-                    result = filterNode(s, node);
-                    if (result === ACCEPT) { s.current = node; return node; }
-                }
-            }
-            function walkerPrevious(s) {
-                var node = s.current;
-                while (node !== s.root) {
-                    var sibling = node.previousSibling;
-                    while (sibling !== null) {
-                        node = sibling;
-                        var result = filterNode(s, node);
-                        while (result !== REJECT && node.lastChild !== null) {
-                            node = node.lastChild;
-                            result = filterNode(s, node);
-                        }
-                        if (result === ACCEPT) { s.current = node; return node; }
-                        sibling = node.previousSibling;
-                    }
-                    if (node === s.root || node.parentNode === null) return null;
-                    node = node.parentNode;
-                    if (filterNode(s, node) === ACCEPT) { s.current = node; return node; }
-                }
-                return null;
-            }
-            function method(Type, name, length, body) {
-                Object.defineProperty(Type.prototype, name, {
-                    value: { [name]: function () { return body(stateOf(this)); } }[name], writable: true, configurable: true, enumerable: true
-                });
-            }
-            method(TreeWalker, "parentNode", 0, walkerParent);
-            method(TreeWalker, "firstChild", 0, function (s) { return walkerChild(s, true); });
-            method(TreeWalker, "lastChild", 0, function (s) { return walkerChild(s, false); });
-            method(TreeWalker, "previousSibling", 0, function (s) { return walkerSibling(s, false); });
-            method(TreeWalker, "nextSibling", 0, function (s) { return walkerSibling(s, true); });
-            method(TreeWalker, "previousNode", 0, walkerPrevious);
-            method(TreeWalker, "nextNode", 0, walkerNext);
+            ["parentNode", "firstChild", "lastChild", "previousSibling", "nextSibling", "previousNode", "nextNode"].forEach(function (name) {
+                method(TreeWalker, name, 0, function (s) { return traversal.step(s.handle, name); });
+            });
             tag(TreeWalker, "TreeWalker");
 
             function NodeIterator() { throw new TypeError("Illegal constructor"); }
             readonly(NodeIterator, "root", function (s) { return s.root; });
             readonly(NodeIterator, "whatToShow", function (s) { return s.whatToShow; });
             readonly(NodeIterator, "filter", function (s) { return s.filter; });
-            readonly(NodeIterator, "referenceNode", function (s) { return s.reference; });
-            readonly(NodeIterator, "pointerBeforeReferenceNode", function (s) { return s.before; });
-            function following(node, root) {
-                if (node.firstChild !== null) return node.firstChild;
-                for (var n = node; n !== null; n = n.parentNode) {
-                    if (n === root) return null;
-                    if (n.nextSibling !== null) return n.nextSibling;
-                }
-                return null;
-            }
-            function preceding(node, root) {
-                if (node === root) return null;
-                var sibling = node.previousSibling;
-                if (sibling !== null) {
-                    while (sibling.lastChild !== null) sibling = sibling.lastChild;
-                    return sibling;
-                }
-                return node.parentNode;
-            }
-            function iterate(s, next) {
-                var node = s.reference, before = s.before;
-                while (true) {
-                    if (next) {
-                        if (!before) { node = following(node, s.root); if (node === null) return null; }
-                        else before = false;
-                    } else {
-                        if (before) { node = preceding(node, s.root); if (node === null) return null; }
-                        else before = true;
-                    }
-                    if (filterNode(s, node) === ACCEPT) break;
-                }
-                s.reference = node;
-                s.before = before;
-                return node;
-            }
-            method(NodeIterator, "nextNode", 0, function (s) { return iterate(s, true); });
-            method(NodeIterator, "previousNode", 0, function (s) { return iterate(s, false); });
+            readonly(NodeIterator, "referenceNode", function (s) { return traversal.current(s.handle); });
+            readonly(NodeIterator, "pointerBeforeReferenceNode", function (s) { return traversal.before(s.handle); });
+            method(NodeIterator, "nextNode", 0, function (s) { return traversal.step(s.handle, "nextNode"); });
+            method(NodeIterator, "previousNode", 0, function (s) { return traversal.step(s.handle, "previousNode"); });
             method(NodeIterator, "detach", 0, function () { });
             tag(NodeIterator, "NodeIterator");
             define("TreeWalker", TreeWalker);
@@ -347,14 +213,14 @@ internal static class ExtrasScripts
             Object.defineProperty(documentPrototype, "createTreeWalker", {
                 value: function createTreeWalker(root, whatToShow, filter) {
                     if (arguments.length === 0) throw new TypeError("1 argument required, but only 0 present.");
-                    return make(TreeWalker, root, whatToShow, filter, { current: root });
+                    return make(TreeWalker, root, whatToShow, filter, traversal.walker);
                 },
                 writable: true, configurable: true, enumerable: true
             });
             Object.defineProperty(documentPrototype, "createNodeIterator", {
                 value: function createNodeIterator(root, whatToShow, filter) {
                     if (arguments.length === 0) throw new TypeError("1 argument required, but only 0 present.");
-                    return make(NodeIterator, root, whatToShow, filter, { reference: root, before: true });
+                    return make(NodeIterator, root, whatToShow, filter, traversal.iterator);
                 },
                 writable: true, configurable: true, enumerable: true
             });
