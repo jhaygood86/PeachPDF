@@ -124,6 +124,27 @@ same way. F: delete the box paths, then `ICssDomNode` from `CssBox` if nothing e
   158-177): no regression; the one virtual call per accessor write (`Transitions`, and `Derived` for the 38 that invalidate) did not show.
 - **Stages B-F are not started.** B (a `StyleResolution` that `CssValueParser` and the carrier's `NoEms*`/`Resolve*ValueComputation` take instead of a box) is next; the other stages follow the order above.
 
+## Stages B-F measured, and why they are not started
+
+What stage B (the resolution context) turned out to need, counted on the code after stage A:
+
+- `DerivedStyle` (`record DerivedStyle(CssBox Owner)`, 2437 lines) reads its owner in 56 places through about 20 members: `GetCachedFont`/`GetCachedFontForCodepoint`, `GetActualColor`, `HtmlContainer`, `ParentBox`,
+  `ActualBoxSizingWidth/Height`, `IsScreenMedia`, `Size`, `ContainingBlock`, `PaddingApplies`, `Language`, `IsInlineBoxSplitByBlock`, `GetViewportUnitBasis`, `GetContainerRelativeUnitBasis`, `FormulaOwner`,
+  `FontSize`, `FontFamily`, `FontPaletteValuesRegistry`, `FontFeatureValuesRegistry`, `TabSize`. Typing the owner as `StyleCarrier` gives 35 errors: about a dozen of them are those members (they would become abstract
+  or virtual on the carrier, the layout-time ones - `Size`, `ContainingBlock`, `ActualBoxSizing*` - answering nothing for a carrier with no layout), and the rest are `CssValueParser.ParseLength(.., CssBox)` calls.
+- `CssValueParser`'s box parameter (15 methods, 3197 lines) reaches only `GetEmHeight`, `GetRemHeight`, `DerivedStyle`, `GetViewportUnitBasis`, `GetContainerRelativeUnitBasis` and `HtmlContainer` for lengths, and layout
+  geometry (`Bounds`, rectangles, `Width`) for transforms, which is layout-time and stays on the box. So stage B is a bounded job (the 20 members on the carrier, `ParentBox` as `ParentCarrier`, the length overloads over
+  the carrier) and it is the next thing to do; it changes no output and the corpus is the check.
+- It is not enough for stage C. `CascadeApplyStylesAlongPath` uses 30 distinct box members; 14 are the style (`ComputedStyle`, `AdoptComputedStyle`, `Display`, `Position`, `InheritStyle`, `ResetComputedStyleToInitial`,
+  `ResolveLogicalProperties`, `CustomProperties`, `ShareCustomProperties`, `CascadeResult`, ...) but the rest are the tree and the box's own state: `Boxes` (the pseudo-element and shell effects), `ParentBox`, `HtmlTag` (19 uses:
+  attributes, `style`, the cache keys), `ShadowRoot`, `AssignedSlot`, `TreeScope`, `IsShadowSlot`, `MatchesFirstLetterSelector`, `HasStatefulCandidates`/`HasRelationalStatefulCandidates`, `PlaceholderStyleProcessed`,
+  `FirstLineProcessed`, `WasBlockLevelBeforeBlockification`, `UsesSiblingPosition`, `GetType()` (the key of both caches). Selector matching runs on the box as `ICssDomNode` and notes its candidates on it. A cascade over
+  elements first needs (1) the selector services on elements (step 6: interaction state, `@container`, shadow scope, slots, quirk siblings, `:empty`, pseudo subjects), and (2) the cascade split into the style it
+  computes for an element and the effects it has on the box tree (the pseudo-element names, the shell, the first-letter mark, the stateful-candidate flags, the sibling-position use) reported as output, as the pseudo-elements
+  already are (`PseudoMatchSink`). Only then can a `StyleCarrier` that is not a box take the apply steps.
+- Order that follows from this: B (de-box `DerivedStyle` and the length parsing) -> step 6 on elements with a side-by-side assertion per service -> the effects of the cascade as output -> C (a builder cascade beside the box
+  cascade, equality asserted over the corpus) -> D -> F. Each is its own change; none was started past A because B alone is a day of work with nothing to read it yet, and the rest depends on 6.
+
 ## Risks for the gates
 
 - Output is unchanged for the 256 showcases (box hashes, geometry included). The change a page can see is **when a pseudo-element box is made on the indexed path**: after all the
