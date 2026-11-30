@@ -25,7 +25,7 @@ parsed the markup again, so no `Element` outlived a reload and everything a page
   DOM cannot say, so building their boxes from a DOM would have changed output). Instead the binder makes a DOM mirror of the parsed boxes once and, on a
   reload of the same markup, walks the new boxes and the kept elements in the same order and binds them (a count or name mismatch starts the mirror
   again). `HtmlTag.Node` is now set for every box of a loaded document that stands for an element; boxes of fragments and declarative pages still lack it.
-- **Keyed by `Element` now:** `InteractionState` (hover, active, focus-within, focused), the sets a restyle repaints (`StyleUpdater.DirtyRegionsFor`,
+- **Keyed by `Element` now (steps 5-8):** `InteractionState` (hover, active, focus-within, focused), the sets a restyle repaints (`StyleUpdater.DirtyRegionsFor`,
   `InteractionRestyler`), `_restyleElements`, the host's attribute and form overrides (`_attributeChanges`, `_formChanges`, `_chosenFiles`,
   `HtmlContainerInt.AttributeOverrides`), `TextAreaScroll`, the edited field (`FormEditSession.Element`), `RememberedAutoSizes`,
   `RelevantAutoElements`, the scroll carried over a reload, `AnimationClock`'s carried tracks and transitions, and the style snapshots transitions start from.
@@ -40,13 +40,27 @@ parsed the markup again, so no `Element` outlived a reload and everything a page
   `HtmlContainerInt.OrdinalAttributeOverrides` carries them by place in the source (`LoadWithOverridesAsync`). The ordinals remain for exactly that and for the script host's seam.
 - `IsFocused(null)` must be false: comparing two null keys with `==` would focus every box without an element.
 
+## Finishing steps (container queries, accessibility ids, anchors)
+
+- `ContainerQuerySizes` names a size container by `ContainerKey(element, 0)`, or `ContainerKey(null, CssBox.Id)` for a box that is no element's (a pseudo-element,
+  an anonymous box). The per-parse `CssBox.Id` counter (AsyncLocal, cleared by `ClearCounter`) therefore stays: it is still the key of those boxes, and the
+  convergence loop still needs it to be the same on every pass.
+- **Accessibility ids (public format kept, numbering rule changed):** `AccessibilityNode.Id` is still `e<number>`. The number is the element's place in the source
+  the first time the element is asked for, and the container (`HtmlContainerInt.AccessibilityIdOf`/`ElementOfAccessibilityId`) keeps it for the element from then on,
+  so an unchanged page has the ids it always had, and elements added or removed before an element no longer renumber it. An id that would collide with a kept one
+  takes the next free number. `FocusAsync`, `GetElementOf` and `FocusedNode` go through the registry and no longer parse the id. Hosts that treat the id as opaque are
+  unaffected; one that computed an id as `"e" + ordinal` of a later element would now be wrong.
+- `ScrollAnchorAt`/`KeepViewportOver` and the text-run keys `RunKeys` (selection, highlights carried over a reload) are keyed by element.
+
 ## Not done, and why
 
-- `ContainerQuerySizes` still keys by `CssBox.Id`: its containers include pseudo-element and anonymous boxes that have no element, and the id counter (reset
-  per parse) is deterministic, so it works; a key of `(Element?, pseudo kind)` with a box fallback is a separate change.
-- `CanvasPaintings`, the scroll anchors (`ScrollAnchorAt`), `AccessibilityNode.Id` (`e<ordinal>`), the `Probe*` entry points and the script host's seams
-  (`OrdinalOf`, `ElementsInOrder`, `ProbeHostAsync(.., int focusedOrdinal, ..)`) still use ordinals, as do `SourceOrdinal`, `NumberElements` and the ordinal
-  shifting of in-place content updates (which the retained state no longer depends on).
+- **`SourceOrdinal`, `NumberElements`, the ordinal shifting of in-place updates and `HtmlDocument.ProbeContent`'s ordinal rebuilds stay.** What still reads them: the
+  script host seam, which bridges two DOMs of one page (the live document the scripts run over, and the shown one the boxes are made from): `OrdinalOf`,
+  `ElementsInOrder`, `ProbeHostAsync(.., int focusedOrdinal, ..)`, `BoxReport.Element` (`ElementAt(ordinal)`), `CanvasPaintings` (published to the host by ordinal), the
+  media position callback and the caret position the host receives; the disclosure twin (a third DOM); and the in-place content rebuild (`RebuildContentsAsync`), which
+  numbers what it makes the way a load does. Deleting them needs the live and the shown DOM to be one (the plan's next step), not a re-keying.
+- `StructureNode` stays keyed by box: an element with several boxes (a split inline) is tagged once per box today; keying by element would merge them and change the
+  tagged-PDF output, which the plan said to do only if it stayed byte-identical.
 - Nothing measured for memory: the DOM is kept next to the boxes on every path, a deliberate cost.
 
 ## Verified (net10.0, Debug)
