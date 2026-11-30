@@ -628,6 +628,9 @@ namespace PeachBrackets.Html.Dom
         /// of this box's descendants until their own cascade pass has run (this box's own cascade
         /// pass, where selector matching happens, completes *before* recursing into children).
         /// </summary>
+        /// <summary>The pseudo-elements the match of this box's rules has found, while a match is under way (see <see cref="PseudoMatchSink"/>); null otherwise.</summary>
+        internal PseudoMatchSink? PseudoMatch { get; set; }
+
         internal bool MatchesFirstLetterSelector { get => _rare is null ? default(bool) : _rare.MatchesFirstLetterSelector; set { if (_rare is null) { if (EqualityComparer<bool>.Default.Equals(value, default(bool))) return; _rare = new BoxRareState(); } _rare.MatchesFirstLetterSelector = value; } }
 
         /// <summary>

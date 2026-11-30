@@ -2625,7 +2625,30 @@ namespace PeachBrackets.Html.Parse
             var media = MediaQueryContext.FromContainer(container, container.Media);
             var valueParser = new CssValueParser(container.RenderContext);
             var sizes = container.PreviousPassContainerSizes;
-            CssData.WithoutPseudoElementCreation(() => CascadeApplyStyles(valueParser, box, cssData, media, sizes));
+            // Matching finds the pseudo-elements the boxes have but makes no box of them: the load made them. The cascade of a box goes on to its children, so each is told.
+            var told = new List<CssBox>();
+            void Tell(CssBox each)
+            {
+                if (each.PseudoMatch is null)
+                {
+                    each.PseudoMatch = new PseudoMatchSink { CreateBoxes = false };
+                    told.Add(each);
+                }
+
+                foreach (var child in each.Boxes)
+                    Tell(child);
+            }
+
+            Tell(box);
+            try
+            {
+                CascadeApplyStyles(valueParser, box, cssData, media, sizes);
+            }
+            finally
+            {
+                foreach (var each in told)
+                    each.PseudoMatch = null;
+            }
         }
 
         /// <summary>

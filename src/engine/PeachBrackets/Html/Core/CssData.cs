@@ -1310,28 +1310,36 @@ namespace PeachBrackets.Html
 
         internal List<IndexedRule> GatherMatchedRulesLegacy(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes = null, string pseudoName = PseudoElementNames.FirstLine, int statefulMode = 0)
         {
-            // Matching only says which pseudo-elements the element has (the requests collect in order); the boxes are made here once the rules are known,
-            // so what matching reads is the element's own tree and not one it is adding to.
-            var outer = _pseudoRequests is null;
-            if (outer) _pseudoRequests = [];
-            try
-            {
-                var matched = GatherMatchedRulesScoped(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode);
-                if (outer && _pseudoRequests is { Count: > 0 } requests) CreatePseudoElementBoxes(requests);
-                return matched;
-            }
-            finally
-            {
-                if (outer) _pseudoRequests = null;
-            }
+            return GatherMatchedRulesScoped(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode);
         }
 
-        [ThreadStatic]
-        private static List<(CssBox Box, string Name)>? _pseudoRequests;
-
-        private static void CreatePseudoElementBoxes(List<(CssBox Box, string Name)> requests)
+        // Makes the boxes of the pseudo-elements a match found, or says which ones it would make, as the sink asks, and clears the names.
+        private static void TakePseudoElements(CssBox box, PseudoMatchSink sink)
         {
-            foreach (var (box, name) in requests) CreatePseudoElementBox(box, name);
+            var names = sink.Names.Distinct().ToArray();
+            sink.Names.Clear();
+            foreach (var name in names)
+            {
+                if (sink.CreateBoxes)
+                {
+                    CreatePseudoElementBox(box, name);
+                    continue;
+                }
+
+                if (sink.WouldCreate is { } probe)
+                {
+                    var wouldCreate = name switch
+                    {
+                        PseudoElementNames.Before => !box.Boxes.Any(b => b.IsBeforePseudoElement),
+                        PseudoElementNames.After => !box.Boxes.Any(b => b.IsAfterPseudoElement),
+                        PseudoElementNames.Marker => !box.Boxes.Any(b => b.IsMarkerPseudoElement),
+                        PseudoElementNames.FirstLetter => true,
+                        _ => false,
+                    };
+
+                    if (wouldCreate) probe.Add(name);
+                }
+            }
         }
 
         private static void CreatePseudoElementBox(CssBox box, string name)
@@ -2197,11 +2205,6 @@ namespace PeachBrackets.Html
             _ => false
         };
 
-        // Set while the incremental restyle compares a box's matches under two states: matching then adds no box and marks no element, and
-        // records what it would have done instead. The restyle runs on one thread from start to end, so this needs no more than that.
-        [ThreadStatic]
-        private static HashSet<string>? _creationProbe;
-
         /// <summary>
         /// Compares the rules that read the interaction state and match <paramref name="box"/> under two states, without changing the tree.
         /// </summary>
@@ -2222,8 +2225,8 @@ namespace PeachBrackets.Html
             HtmlContainerInt container, InteractionState state, int mode)
         {
             var probe = new HashSet<string>(StringComparer.Ordinal);
-            var saved = _creationProbe;
-            _creationProbe = probe;
+            var saved = box.PseudoMatch;
+            box.PseudoMatch = new PseudoMatchSink { CreateBoxes = false, WouldCreate = probe };
             container.Interaction = state;
             try
             {
@@ -2235,22 +2238,7 @@ namespace PeachBrackets.Html
             }
             finally
             {
-                _creationProbe = saved;
-            }
-        }
-
-        /// <summary>Runs <paramref name="action"/> with pseudo-element synthesis switched off (see <see cref="CompareStatefulMatches"/>).</summary>
-        internal static void WithoutPseudoElementCreation(Action action)
-        {
-            var saved = _creationProbe;
-            _creationProbe = [with(StringComparer.Ordinal)];
-            try
-            {
-                action();
-            }
-            finally
-            {
-                _creationProbe = saved;
+                box.PseudoMatch = saved;
             }
         }
 
@@ -2336,26 +2324,10 @@ namespace PeachBrackets.Html
                 // FragmentEmitter drop the word entirely - the text simply disappeared from the PDF.
                 if (box.HtmlTag is null) return false;
 
-                // A probe asks whether the selector would add a box (or mark the element) without doing it.
-                if (_creationProbe is { } probe)
-                {
-                    var wouldCreate = pseudoElementSelector.Name switch
-                    {
-                        PseudoElementNames.Before => !box.Boxes.Any(b => b.IsBeforePseudoElement),
-                        PseudoElementNames.After => !box.Boxes.Any(b => b.IsAfterPseudoElement),
-                        PseudoElementNames.Marker => !box.Boxes.Any(b => b.IsMarkerPseudoElement),
-                        PseudoElementNames.FirstLetter => true,
-                        _ => false,
-                    };
-
-                    if (wouldCreate) probe.Add(pseudoElementSelector.Name);
-                    return false;
-                }
-
                 // Not made here: the request is kept and GatherMatchedRules makes the box once every rule has been matched (a marker is the UA
                 // stylesheet's li::marker, a first-letter is resolved after the cascade - see CssBox.MatchesFirstLetterSelector and
                 // DomParser.ApplyFirstLetterPseudoElements; neither needs the box to exist while matching).
-                if (_pseudoRequests is { } requests) requests.Add((box, pseudoElementSelector.Name));
+                if (box.PseudoMatch is { } sink) sink.Names.Add(pseudoElementSelector.Name);
                 else CreatePseudoElementBox(box, pseudoElementSelector.Name);
             }
 

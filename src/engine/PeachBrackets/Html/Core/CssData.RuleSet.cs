@@ -501,6 +501,25 @@ namespace PeachBrackets.Html
 
         private List<IndexedRule> GatherMatchedRules(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes = null, string pseudoName = PseudoElementNames.FirstLine, int statefulMode = 0)
         {
+            // Matching only says which pseudo-elements the element has (the names collect in the box's sink, in order); the boxes are made here once the rules are known,
+            // so what matching reads is the element's own tree and not one it is adding to. A caller that wants no box made (a restyle comparing two states) sets a sink of its own.
+            var box = node as CssBox;
+            var own = box is not null && box.PseudoMatch is null;
+            if (own) box!.PseudoMatch = new PseudoMatchSink();
+            try
+            {
+                var matched = GatherMatchedRulesOf(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode);
+                if (box?.PseudoMatch is { Names.Count: > 0 } sink) TakePseudoElements(box, sink);
+                return matched;
+            }
+            finally
+            {
+                if (own) box!.PseudoMatch = null;
+            }
+        }
+
+        private List<IndexedRule> GatherMatchedRulesOf(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes, string pseudoName, int statefulMode)
+        {
             if (!UseIndexedRuleSet)
                 return GatherMatchedRulesLegacy(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode);
 
