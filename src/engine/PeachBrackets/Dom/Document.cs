@@ -200,12 +200,12 @@ public sealed partial class Document : Node
     public Element CreateElement(string localName)
     {
         ArgumentNullException.ThrowIfNull(localName);
-        if (!IsValidName(localName))
+        if (!DomNames.IsElementLocalName(localName))
         {
             throw new DomException(DomException.InvalidCharacterError, "The tag name provided is not a valid name.");
         }
 
-        return NewElement(IsHtml ? Namespaces.Html : null, null, IsHtml ? Ascii.ToLower(localName) : localName);
+        return NewElement(IsHtml || ContentType == "application/xhtml+xml" ? Namespaces.Html : null, null, IsHtml ? Ascii.ToLower(localName) : localName);
     }
 
     /// <summary>Makes an element in a namespace.</summary>
@@ -376,46 +376,28 @@ public sealed partial class Document : Node
         return copy;
     }
 
-    internal static bool IsValidName(string name)
-    {
-        if (name.Length == 0)
-        {
-            return false;
-        }
-
-        for (var i = 0; i < name.Length; i++)
-        {
-            var c = name[i];
-            var letter = char.IsLetter(c) || c is '_' or ':' || c > 0x7F;
-            if (i == 0 ? !letter : !(letter || char.IsDigit(c) || c is '-' or '.'))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
+    // The XML Name production: what a processing instruction target and an attribute name are checked against.
+    internal static bool IsValidName(string name) => DomNames.IsName(name);
 
     // The standard's "validate and extract": the prefix and local name of a qualified name, checked against the namespace.
     internal static (string? Prefix, string LocalName) ValidateAndExtract(string? namespaceUri, string qualifiedName)
     {
-        if (!IsValidName(qualifiedName))
-        {
-            throw new DomException(DomException.InvalidCharacterError, "The qualified name is not valid.");
-        }
-
         var ns = string.IsNullOrEmpty(namespaceUri) ? null : namespaceUri;
         string? prefix = null;
         var local = qualifiedName;
-        var colon = qualifiedName.IndexOf(':');
-        if (colon >= 0)
+        if (qualifiedName.IndexOf(':') is var colon and >= 0)
         {
             prefix = qualifiedName[..colon];
             local = qualifiedName[(colon + 1)..];
-            if (prefix.Length == 0 || local.Length == 0 || local.Contains(':'))
+            if (!DomNames.IsNamespacePrefix(prefix))
             {
-                throw new DomException(DomException.InvalidCharacterError, "The qualified name is not valid.");
+                throw new DomException(DomException.InvalidCharacterError, $"'{qualifiedName}' is not a valid qualified name.");
             }
+        }
+
+        if (!DomNames.IsElementLocalName(local))
+        {
+            throw new DomException(DomException.InvalidCharacterError, $"'{qualifiedName}' is not a valid qualified name.");
         }
 
         if (prefix is not null && ns is null)
@@ -425,12 +407,17 @@ public sealed partial class Document : Node
 
         if (prefix == "xml" && ns != Namespaces.Xml)
         {
-            throw new DomException(DomException.NamespaceError, "The xml prefix needs the XML namespace.");
+            throw new DomException(DomException.NamespaceError, "The xml prefix belongs to the XML namespace.");
         }
 
-        if ((qualifiedName == "xmlns" || prefix == "xmlns") != (ns == Namespaces.Xmlns))
+        if ((qualifiedName == "xmlns" || prefix == "xmlns") && ns != Namespaces.Xmlns)
         {
-            throw new DomException(DomException.NamespaceError, "The xmlns name and the XMLNS namespace go together.");
+            throw new DomException(DomException.NamespaceError, "The xmlns name belongs to the XMLNS namespace.");
+        }
+
+        if (ns == Namespaces.Xmlns && qualifiedName != "xmlns" && prefix != "xmlns")
+        {
+            throw new DomException(DomException.NamespaceError, "The XMLNS namespace is for the xmlns name.");
         }
 
         return (prefix, local);

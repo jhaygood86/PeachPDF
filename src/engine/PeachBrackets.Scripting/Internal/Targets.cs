@@ -43,11 +43,8 @@ internal sealed class NodeObject : TargetObject
 
     public ObjectInstance? Style { get; set; }
 
-    /// <summary>The namespace, prefix and local name of an element made with <c>createElementNS</c>; null for one the parser made.</summary>
-    public ElementNamespace? NamespaceInfo { get; set; }
-
-    /// <summary>The namespace, prefix and local name of each attribute set with a namespace, by qualified name; an attribute not listed has none.</summary>
-    public Dictionary<string, ElementNamespace> AttributeNames { get; } = [];
+    /// <summary>The namespace, prefix and local name of an element, which the DOM holds; null for a node that is not one.</summary>
+    public ElementNamespace? NamespaceInfo => Node.Kind == ScriptNodeKind.Element ? new ElementNamespace(Node.NamespaceUri, Node.Prefix, Node.TagName!) : null;
 
     /// <summary>The <c>Attr</c> objects made for the element's attributes, by qualified name, so the same attribute is the same object.</summary>
     public Dictionary<string, AttrObject> AttrNodes { get; } = [];

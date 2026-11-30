@@ -94,28 +94,12 @@ internal sealed partial class ScriptRuntime
         return info.Namespace == HtmlNamespace && html ? name.ToUpperInvariant() : name;
     }
 
-    // A copy of a node keeps the namespace its original was made with.
-    private void CopyNamespaces(ScriptNode original, ScriptNode copy, bool deep)
-    {
-        if (Wrap(original).NamespaceInfo is { } info)
-            Wrap(copy).NamespaceInfo = info;
-
-        if (!deep)
-            return;
-
-        var from = original.Children;
-        var to = copy.Children;
-        for (var i = 0; i < from.Count && i < to.Count; i++)
-            CopyNamespaces(from[i], to[i], true);
-    }
-
     // createElementNS: validate and extract the namespace, prefix and local name, then make the element.
     private JsValue CreateElementNs(ScriptDocument document, JsValue namespaceArg, string qualifiedName)
     {
         var (ns, prefix, local) = ValidateAndExtract(namespaceArg, qualifiedName);
 
-        var element = Wrap(document.CreateElement(local));
-        element.NamespaceInfo = new ElementNamespace(ns, prefix, local);
+        var element = Wrap(Dom(() => document.CreateElementNs(ns, qualifiedName)));
         // The interface of an HTML element belongs to the HTML namespace only.
         if (ns != HtmlNamespace)
             element.Prototype = ElementPrototype;

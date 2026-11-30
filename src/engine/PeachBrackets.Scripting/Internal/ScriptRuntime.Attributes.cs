@@ -134,7 +134,7 @@ internal sealed partial class ScriptRuntime
         element.Node.OwnerDocument.IsHtml && (element.NamespaceInfo is null || element.NamespaceInfo.Namespace == HtmlNamespace);
 
     private static ElementNamespace AttributeName(NodeObject element, string name) =>
-        element.AttributeNames.TryGetValue(name, out var known) ? known : new ElementNamespace(null, null, name);
+        element.Node.TryGetAttributeName(name, out var ns, out var prefix, out var local) && (ns is not null || prefix is not null) ? new ElementNamespace(ns, prefix, local) : new ElementNamespace(null, null, name);
 
     // The name an attribute with this name has on the element, or null: HTML elements in HTML documents match a lower-cased name.
     private static string? FindAttribute(NodeObject element, string qualifiedName)
@@ -180,7 +180,6 @@ internal sealed partial class ScriptRuntime
             attr.Owner = null;
         }
 
-        element.AttributeNames.Remove(name);
         element.Node.RemoveAttribute(name);
     }
 
@@ -188,9 +187,9 @@ internal sealed partial class ScriptRuntime
     {
         var qualified = name.Prefix is null ? name.LocalName : name.Prefix + ":" + name.LocalName;
         if (name.Namespace is not null || name.Prefix is not null)
-            element.AttributeNames[qualified] = name;
-
-        element.Node.SetAttribute(qualified, value);
+            element.Node.SetAttributeNs(name.Namespace, qualified, value);
+        else
+            element.Node.SetAttribute(qualified, value);
     }
 
     private static NodeObject ElementOf(JsValue self, Func<JsValue, NodeObject> node) => node(self);
@@ -215,9 +214,9 @@ internal sealed partial class ScriptRuntime
         }
 
         if (attr.Name.Namespace is not null || attr.Name.Prefix is not null)
-            element.AttributeNames[attr.QualifiedName] = attr.Name;
-
-        element.Node.SetAttribute(attr.QualifiedName, attr.DetachedValue);
+            element.Node.SetAttributeNs(attr.Name.Namespace, attr.QualifiedName, attr.DetachedValue);
+        else
+            element.Node.SetAttribute(attr.QualifiedName, attr.DetachedValue);
         attr.Owner = element;
         attr.Document = element.Node.OwnerDocument;
         element.AttrNodes[attr.QualifiedName] = attr;

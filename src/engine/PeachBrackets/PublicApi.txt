@@ -619,6 +619,18 @@ PeachBrackets.Dom.DomException : sealed class
   field const String SyntaxError
   field const String WrongDocumentError
   property String Name { get; }
+PeachBrackets.Dom.DomParser : sealed class
+  ctor()
+  method Document ParseFromString(String markup, DomParserType type)
+  method static Boolean TryParseMediaType(String mediaType, out DomParserType type)
+  method static Document ParseXml(String markup, String mediaType = application/xml)
+  method static String MediaType(DomParserType type)
+PeachBrackets.Dom.DomParserType : enum Int32
+  ApplicationXhtmlXml = 3
+  ApplicationXml = 2
+  ImageSvgXml = 4
+  TextHtml = 0
+  TextXml = 1
 PeachBrackets.Dom.Element : class
   method Attr GetAttributeNode(String name)
   method Boolean HasAttribute(String name)
@@ -980,6 +992,10 @@ PeachBrackets.Dom.UIEvent : class
   property Int32 Detail { get; }
 PeachBrackets.Dom.Window : sealed class
   property Document Document { get; }
+PeachBrackets.Dom.XmlSerializer : sealed class
+  ctor()
+  method String SerializeToString(Node root)
+  method static String Serialize(Node root, Boolean requireWellFormed)
 PeachBrackets.FontDefaults : static class
   method static IReadOnlyList<AxisSetting> ToAxisSettings(String encoded, Double sizeInPixels)
   property static Double DefaultSizePoints { get; }
@@ -1459,6 +1475,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   method Range CreateRange()
   method ScriptBox? GetLayoutBox(ScriptNode element)
   method ScriptDocument CreateDocument(Boolean html, Boolean withDocumentType, String contentType = null)
+  method ScriptDocument FromParsed(Document parsed)
   method ScriptDocument ParseDocument(String html)
   method ScriptElementPicture RenderElement(ScriptNode element)
   method ScriptNode AdoptNode(ScriptNode node)
@@ -1466,6 +1483,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   method ScriptNode CreateComment(String data)
   method ScriptNode CreateDocumentType(String name, String publicId, String systemId)
   method ScriptNode CreateElement(String tagName)
+  method ScriptNode CreateElementNs(String namespaceUri, String qualifiedName)
   method ScriptNode CreateEmptyFragment()
   method ScriptNode CreateFragment(String html)
   method ScriptNode CreateFragment(String html, Boolean declarativeShadowRoots)
@@ -1647,6 +1665,7 @@ PeachBrackets.ScriptHosting.ScriptNode : sealed class
   method Boolean IsEqualNode(ScriptNode other)
   method Boolean Matches(String selector)
   method Boolean RemoveAttribute(String name)
+  method Boolean TryGetAttributeName(String qualifiedName, out String namespaceUri, out String prefix, out String localName)
   method IReadOnlyList<ScriptNode> QuerySelectorAll(String selector)
   method ScriptNode AppendChild(ScriptNode child)
   method ScriptNode AttachShadow(ScriptShadowRootOptions options)
@@ -1663,6 +1682,7 @@ PeachBrackets.ScriptHosting.ScriptNode : sealed class
   method Void Remove()
   method Void SetAdoptedStyleSheets(IReadOnlyList<String> sheets)
   method Void SetAttribute(String name, String value)
+  method Void SetAttributeNs(String namespaceUri, String qualifiedName, String value)
   method Void SetHtmlUnsafe(String markup)
   method virtual String ToString()
   property Boolean IsCDataSection { get; }
@@ -1694,8 +1714,11 @@ PeachBrackets.ScriptHosting.ScriptNode : sealed class
   property String Id { get; }
   property String InnerHtml { get; set; }
   property String Name { get; }
+  property String NamespaceUri { get; }
   property String OuterHtml { get; }
+  property String Prefix { get; }
   property String PublicId { get; }
+  property String QualifiedTagName { get; }
   property String SystemId { get; }
   property String TagName { get; }
   property String TextContent { get; set; }

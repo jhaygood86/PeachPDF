@@ -1052,8 +1052,19 @@ public sealed class ScriptDocument
         ArgumentException.ThrowIfNullOrEmpty(tagName);
 
         var name = IsHtml ? tagName.ToLowerInvariant() : tagName;
-        return Wrap(Dom.CreateParsedElement(IsHtml ? Namespaces.Html : null, name));
+        return Wrap(Dom.CreateParsedElement(IsHtml || ContentType == "application/xhtml+xml" ? Namespaces.Html : null, name));
     }
+
+    /// <summary>Makes an element in a namespace that is not in the tree (the standard's <c>createElementNS</c>).</summary>
+    /// <param name="namespaceUri">the namespace, or null</param>
+    /// <param name="qualifiedName">the name, with its prefix if it has one</param>
+    /// <returns>the element</returns>
+    public ScriptNode CreateElementNs(string? namespaceUri, string qualifiedName) => Wrap(Dom.CreateElementNS(namespaceUri, qualifiedName));
+
+    /// <summary>Makes a document of this one's kind from a DOM document the DOM parsed (what <c>DOMParser</c> hands a script).</summary>
+    /// <param name="parsed">the parsed document</param>
+    /// <returns>the document</returns>
+    public ScriptDocument FromParsed(Document parsed) => new(_container, parsed) { Probe = Probe };
 
     /// <summary>The document type node among the document's children, or null.</summary>
     public ScriptNode? DocumentType => Root.Children.FirstOrDefault(c => c.Kind == ScriptNodeKind.DocumentType);

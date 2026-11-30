@@ -4,6 +4,7 @@ using Jint.Native.Object;
 using Jint.Native.Symbol;
 using Jint.Runtime;
 using Jint.Runtime.Descriptors;
+using PeachBrackets.Dom;
 using PeachBrackets.ScriptHosting;
 using System;
 using System.Collections.Generic;
@@ -141,15 +142,13 @@ internal sealed partial class ScriptRuntime
         {
             var markup = Js.AsText(Js.Arg(args, 0));
             var type = Js.AsText(Js.Arg(args, 1));
-            switch (type)
-            {
-                case "text/html":
-                    return Wrap(Document.ParseDocument(markup).Root);
-                case "text/xml" or "application/xml" or "application/xhtml+xml" or "image/svg+xml":
-                    return Wrap(ParseXml(markup, type).Root);
-                default:
-                    throw TypeError($"The provided value '{type}' is not a valid enum value of type SupportedType.");
-            }
+            if (!DomParser.TryParseMediaType(type, out var kind))
+                throw TypeError($"The provided value '{type}' is not a valid enum value of type SupportedType.");
+
+            var made = Document.FromParsed(new DomParser().ParseFromString(markup, kind));
+            if (kind != DomParserType.TextHtml)
+                _plainDocuments.Add(made);
+            return Wrap(made.Root);
         });
         Tag(prototype, "DOMParser");
         return _parserPrototype = prototype;
@@ -228,75 +227,11 @@ internal sealed partial class ScriptRuntime
         };
     }
 
-    // An XML text as a document: elements, text, comments, processing instructions and a document type. A document that is not well formed is a
-    // document with one parsererror element, which is what a browser gives.
+    // An XML text as a document (the DOM parses it).
     private ScriptDocument ParseXml(string markup, string type)
     {
-        var made = Document.CreateDocument(html: false, withDocumentType: false, contentType: type);
+        var made = Document.FromParsed(DomParser.ParseXml(markup, type));
         _plainDocuments.Add(made);
-        try
-        {
-            var settings = new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Ignore, XmlResolver = null };
-            using var reader = System.Xml.XmlReader.Create(new System.IO.StringReader(markup), settings);
-            var stack = new Stack<ScriptNode>();
-            stack.Push(made.Root);
-            while (reader.Read())
-            {
-                switch (reader.NodeType)
-                {
-                    case System.Xml.XmlNodeType.Element:
-                    {
-                        var elementObject = (NodeObject)CreateElementNs(made, reader.NamespaceURI.Length == 0 ? JsValue.Null : Js.Str(reader.NamespaceURI), reader.Name);
-                        var element = elementObject.Node;
-                        var empty = reader.IsEmptyElement;
-                        if (reader.HasAttributes)
-                        {
-                            // Each attribute keeps its namespace, prefix and local name (the xmlns declarations are in the XMLNS namespace).
-                            while (reader.MoveToNextAttribute())
-                            {
-                                var attributeNamespace = reader.NamespaceURI.Length == 0 ? null : reader.NamespaceURI;
-                                var attributePrefix = reader.Prefix.Length == 0 ? null : reader.Prefix;
-                                SetAttributeValue(elementObject, new ElementNamespace(attributeNamespace, attributePrefix, reader.LocalName), reader.Value);
-                            }
-
-                            reader.MoveToElement();
-                        }
-
-                        stack.Peek().AppendChild(element);
-                        if (!empty)
-                            stack.Push(element);
-                        break;
-                    }
-
-                    case System.Xml.XmlNodeType.EndElement:
-                        stack.Pop();
-                        break;
-                    case System.Xml.XmlNodeType.Text or System.Xml.XmlNodeType.CDATA or System.Xml.XmlNodeType.Whitespace or System.Xml.XmlNodeType.SignificantWhitespace:
-                        if (stack.Count > 1)
-                            stack.Peek().AppendChild(made.CreateTextNode(reader.Value));
-                        break;
-                    case System.Xml.XmlNodeType.Comment:
-                        stack.Peek().AppendChild(made.CreateComment(reader.Value));
-                        break;
-                    case System.Xml.XmlNodeType.ProcessingInstruction:
-                        stack.Peek().AppendChild(made.CreateProcessingInstruction(reader.Name, reader.Value));
-                        break;
-                    case System.Xml.XmlNodeType.DocumentType:
-                        stack.Peek().AppendChild(made.CreateDocumentType(reader.Name, reader.GetAttribute("PUBLIC") ?? string.Empty, reader.GetAttribute("SYSTEM") ?? string.Empty));
-                        break;
-                }
-            }
-        }
-        catch (System.Xml.XmlException error)
-        {
-            foreach (var child in made.Root.Children.ToArray())
-                made.Root.RemoveChild(child);
-
-            var failed = ((NodeObject)CreateElementNs(made, Js.Str("http://www.mozilla.org/newlayout/xml/parsererror.xml"), "parsererror")).Node;
-            failed.AppendChild(made.CreateTextNode(error.Message));
-            made.Root.AppendChild(failed);
-        }
-
         return made;
     }
 

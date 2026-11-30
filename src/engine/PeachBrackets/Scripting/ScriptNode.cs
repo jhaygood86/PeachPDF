@@ -231,6 +231,40 @@ public sealed class ScriptNode
         }
     }
 
+    /// <summary>The namespace of an element, or null.</summary>
+    public string? NamespaceUri => Self?.NamespaceURI;
+
+    /// <summary>The prefix of an element's name, or null.</summary>
+    public string? Prefix => Self?.Prefix;
+
+    /// <summary>The standard's <c>tagName</c> of an element: the qualified name, in upper case for an HTML element in an HTML document.</summary>
+    public string? QualifiedTagName => Self?.TagName;
+
+    /// <summary>The namespace, prefix and local name of the attribute with a qualified name.</summary>
+    /// <param name="qualifiedName">the attribute's name, exactly as it is on the element</param>
+    /// <param name="namespaceUri">its namespace, or null</param>
+    /// <param name="prefix">its prefix, or null</param>
+    /// <param name="localName">its name without the prefix</param>
+    /// <returns>whether the element has such an attribute</returns>
+    public bool TryGetAttributeName(string qualifiedName, out string? namespaceUri, out string? prefix, out string localName)
+    {
+        var attribute = Self?.Attributes.FirstOrDefault(a => a.Name == qualifiedName);
+        namespaceUri = attribute?.NamespaceURI;
+        prefix = attribute?.Prefix;
+        localName = attribute?.LocalName ?? qualifiedName;
+        return attribute is not null;
+    }
+
+    /// <summary>Sets an attribute with a namespace (the standard's <c>setAttributeNS</c>).</summary>
+    /// <param name="namespaceUri">its namespace, or null</param>
+    /// <param name="qualifiedName">its name, with the prefix</param>
+    /// <param name="value">the value</param>
+    public void SetAttributeNs(string? namespaceUri, string qualifiedName, string value)
+    {
+        RequireElement();
+        Self!.SetAttributeNS(namespaceUri, qualifiedName, value);
+    }
+
     /// <summary>The value of an attribute, or null when the element has none by that name. The name is matched without regard to case.</summary>
     /// <param name="name">the attribute name</param>
     /// <returns>the value, or null</returns>

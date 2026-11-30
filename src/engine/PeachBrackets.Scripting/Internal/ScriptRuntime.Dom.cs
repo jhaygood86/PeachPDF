@@ -122,7 +122,6 @@ internal sealed partial class ScriptRuntime
 
         var copy = node.CloneNode(deep);
         into.AdoptNode(copy);
-        CopyNamespaces(node, copy, deep);
         return Wrap(copy);
     }
 
@@ -262,7 +261,6 @@ internal sealed partial class ScriptRuntime
             if (Sn(self).Kind == ScriptNodeKind.ShadowRoot)
                 throw DomError("NotSupportedError", "A shadow root cannot be cloned.");
             var copy = Sn(self).CloneNode(TypeConverter.ToBoolean(Js.Arg(args, 0)));
-            CopyNamespaces(Sn(self), copy, TypeConverter.ToBoolean(Js.Arg(args, 0)));
             return Wrap(copy);
         });
         Js.Method(Engine, p, "contains", 1, (self, args) =>
@@ -634,7 +632,6 @@ internal sealed partial class ScriptRuntime
             // In an XML document that is not XHTML an element made by createElement has no namespace.
             if (!D(self).IsHtml && D(self).ContentType != "application/xhtml+xml")
             {
-                created.NamespaceInfo = new ElementNamespace(null, null, name);
                 created.Prototype = ElementPrototype;
             }
 
