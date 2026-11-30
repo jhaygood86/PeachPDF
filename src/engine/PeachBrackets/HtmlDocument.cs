@@ -407,11 +407,7 @@ public sealed partial class HtmlDocument : IDisposable
     private PeachBrackets.ScriptHosting.ScriptLayout MakeScriptLayout(PeachBrackets.ScriptHosting.ScriptHostServices live, int pass)
     {
         var fragmentainers = _container.FragmentTree?.Fragmentainers ?? [];
-        return new PeachBrackets.ScriptHosting.ScriptLayout(_pages!.Count, pass, () =>
-        {
-            var elements = live.ElementsInOrder();
-            return Html.Boxes.BoxReportCollector.Collect(_container, fragmentainers, ordinal => ordinal >= 0 && ordinal < elements.Count ? elements[ordinal] : null);
-        });
+        return new PeachBrackets.ScriptHosting.ScriptLayout(_pages!.Count, pass, () => Html.Boxes.BoxReportCollector.Collect(_container, fragmentainers));
     }
 
     // A script host that kept the document live is told it has been laid out. When it changes the document the markup is taken from its tree and the
@@ -474,10 +470,8 @@ public sealed partial class HtmlDocument : IDisposable
     // The element a script focused has the focus of the document, so the rules of the :focus family paint on it.
     private async ValueTask SyncScriptFocusAsync(PeachBrackets.ScriptHosting.ScriptHostServices live, Canvas measuringCanvas)
     {
-        // The live document the scripts run over and the one shown are two DOMs of the same page (what the scripts changed is loaded into the shown one), so the element is
-        // found again by its place in the source.
-        var ordinal = live.FocusedElement is { IsConnected: true } element ? live.OrdinalOf(element) : -1;
-        var focused = ordinal >= 0 ? BoxOfOrdinal(ordinal)?.HtmlTag?.Node : null;
+        // The boxes are made of the DOM the scripts hold, so the element a script focused is the one the document focuses.
+        var focused = live.FocusedElement is { IsConnected: true } element ? element : null;
         if (!ReferenceEquals(focused, _focused))
             await ApplyStateAsync(_pointerChain, _pressed, focused, _focusVisible, measuringCanvas);
     }
@@ -499,7 +493,7 @@ public sealed partial class HtmlDocument : IDisposable
         if (_container.ScriptHost is not { } host || _container.LiveScriptDocument is not { } live || _options is null)
             throw new InvalidOperationException("The document has no live script host. Load it with a script host that keeps the document alive.");
 
-        var node = target is { Box.HtmlTag.SourceOrdinal: var ordinal and >= 0 } && ordinal < live.ElementsInOrder().Count ? live.ElementsInOrder()[ordinal] : null;
+        var node = target?.Box.HtmlTag?.Node is { } targetNode && ReferenceEquals(targetNode.OwnerDocument, live.Dom) ? targetNode : null;
         var version = live.Version;
         var navigations = new List<PeachBrackets.ScriptHosting.ScriptNavigation>();
         live.NavigationRequested += navigations.Add;
