@@ -5,7 +5,7 @@ using System.Linq;
 namespace PeachBrackets.Dom;
 
 /// <summary>A document type declaration (<c>&lt;!DOCTYPE html&gt;</c>), the standard's <see href="https://developer.mozilla.org/docs/Web/API/DocumentType">DocumentType</see>.</summary>
-public sealed class DocumentType : Node
+public sealed partial class DocumentType : Node
 {
     internal DocumentType(Document? ownerDocument, string name, string publicId, string systemId) : base(ownerDocument)
     {

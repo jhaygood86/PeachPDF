@@ -494,6 +494,12 @@ PeachBrackets.DocumentPaintLayer : enum Int32
 PeachBrackets.DocumentSyntax : enum Int32
   Html = 0
   Xml = 1
+PeachBrackets.Dom.AssignedNodesOptions : struct
+  method virtual Boolean Equals(AssignedNodesOptions other)
+  method virtual Boolean Equals(Object obj)
+  method virtual Int32 GetHashCode()
+  method virtual String ToString()
+  property Boolean Flatten { get; init; }
 PeachBrackets.Dom.Attr : sealed class
   property Element OwnerElement { get; }
   property String LocalName { get; }
@@ -506,8 +512,11 @@ PeachBrackets.Dom.CDataSection : sealed class
   property String NodeName { get; }
 PeachBrackets.Dom.CharacterData : abstract class
   method String SubstringData(Int32 offset, Int32 count)
+  method Void After(Node[] nodes)
   method Void AppendData(String data)
+  method Void Before(Node[] nodes)
   method Void ReplaceData(Int32 offset, Int32 count, String data)
+  method Void ReplaceWith(Node[] nodes)
   property Int32 Length { get; }
   property String Data { get; set; }
   property String TextContent { get; set; }
@@ -525,12 +534,16 @@ PeachBrackets.Dom.Document : sealed class
   method Element CreateElementNS(String namespaceUri, String qualifiedName)
   method Element GetElementById(String elementId)
   method Element QuerySelector(String selectors)
+  method IReadOnlyList<Element> GetElementsByClassName(String classNames)
   method IReadOnlyList<Element> GetElementsByTagName(String qualifiedName)
   method IReadOnlyList<Element> QuerySelectorAll(String selectors)
   method Node AdoptNode(Node node)
   method Node ImportNode(Node node, Boolean deep = False)
   method ProcessingInstruction CreateProcessingInstruction(String target, String data)
   method Text CreateTextNode(String data)
+  method Void Append(Node[] nodes)
+  method Void Prepend(Node[] nodes)
+  method Void ReplaceChildren(Node[] nodes)
   method static Document ParseHtmlUnsafe(String markup)
   property Boolean IsHtml { get; }
   property DocumentMode Mode { get; set; }
@@ -544,14 +557,21 @@ PeachBrackets.Dom.Document : sealed class
   property String ContentType { get; set; }
   property String NodeName { get; }
   property String TextContent { get; set; }
+  property String Title { get; set; }
 PeachBrackets.Dom.DocumentFragment : class
   ctor()
   method Element GetElementById(String elementId)
   method Element QuerySelector(String selectors)
   method IReadOnlyList<Element> QuerySelectorAll(String selectors)
+  method Void Append(Node[] nodes)
+  method Void Prepend(Node[] nodes)
+  method Void ReplaceChildren(Node[] nodes)
   property NodeType NodeType { get; }
   property String NodeName { get; }
 PeachBrackets.Dom.DocumentType : sealed class
+  method Void After(Node[] nodes)
+  method Void Before(Node[] nodes)
+  method Void ReplaceWith(Node[] nodes)
   property NodeType NodeType { get; }
   property String Name { get; }
   property String NodeName { get; }
@@ -576,23 +596,33 @@ PeachBrackets.Dom.Element : class
   method Boolean ToggleAttribute(String name, Boolean? force = null)
   method Element Closest(String selectors)
   method Element QuerySelector(String selectors)
+  method IReadOnlyList<Element> AssignedElements(AssignedNodesOptions options = null)
   method IReadOnlyList<Element> GetElementsByClassName(String classNames)
   method IReadOnlyList<Element> GetElementsByTagName(String qualifiedName)
   method IReadOnlyList<Element> QuerySelectorAll(String selectors)
+  method IReadOnlyList<Node> AssignedNodes(AssignedNodesOptions options = null)
   method IReadOnlyList<String> GetAttributeNames()
   method ShadowRoot AttachShadow(ShadowRootInit init)
   method String GetAttribute(String name)
   method String GetAttributeNS(String namespaceUri, String localName)
   method String GetHtml(GetHtmlOptions options = null)
+  method Void After(Node[] nodes)
+  method Void Append(Node[] nodes)
+  method Void Assign(Node[] nodes)
+  method Void Before(Node[] nodes)
   method Void InsertAdjacentHtml(String position, String markup)
+  method Void Prepend(Node[] nodes)
   method Void RemoveAttribute(String name)
   method Void RemoveAttributeNS(String namespaceUri, String localName)
+  method Void ReplaceChildren(Node[] nodes)
+  method Void ReplaceWith(Node[] nodes)
   method Void SetAttribute(String name, String value)
   method Void SetAttributeNS(String namespaceUri, String qualifiedName, String value)
   method Void SetHtmlUnsafe(String markup)
   property Boolean HasAttributes { get; }
   property Boolean IsHtmlElement { get; }
   property DocumentFragment Content { get; }
+  property Element AssignedSlot { get; }
   property Element FirstElementChild { get; }
   property Element LastElementChild { get; }
   property Element NextElementSibling { get; }
@@ -611,6 +641,7 @@ PeachBrackets.Dom.Element : class
   property String OuterHtml { get; set; }
   property String Prefix { get; }
   property String QualifiedName { get; }
+  property String Slot { get; set; }
   property String TagName { get; }
 PeachBrackets.Dom.GetHtmlOptions : struct
   method virtual Boolean Equals(GetHtmlOptions other)
@@ -714,6 +745,7 @@ PeachBrackets.Dom.SlotAssignmentMode : enum Int32
   Named = 0
 PeachBrackets.Dom.Text : class
   ctor(String data)
+  property Element AssignedSlot { get; }
   property NodeType NodeType { get; }
   property String NodeName { get; }
   property String WholeText { get; }

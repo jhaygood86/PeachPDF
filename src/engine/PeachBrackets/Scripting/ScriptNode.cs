@@ -171,58 +171,24 @@ public sealed class ScriptNode
         if (Self is not { CanBeShadowHost: true } host)
             throw new NotSupportedException("This element cannot have a shadow root.");
 
-        var mode = options.Closed ? Dom.ShadowRootMode.Closed : Dom.ShadowRootMode.Open;
-        if (host.AttachedShadowRoot is { } existing)
-        {
-            // A declarative shadow root that no script has taken yet is given to the first attachShadow of the same mode, emptied.
-            if (!existing.Declarative || existing.Mode != mode)
-                throw new InvalidOperationException("The element already has a shadow root.");
-
-            existing.ReplaceAllChildren([]);
-            existing.Declarative = false;
-            existing.DelegatesFocus = options.DelegatesFocus;
-            existing.Clonable = options.Clonable;
-            existing.Serializable = options.Serializable;
-            existing.SlotAssignment = options.ManualSlotAssignment ? SlotAssignmentMode.Manual : SlotAssignmentMode.Named;
-            OwnerDocument.NoteChanged();
-            return OwnerDocument.Wrap(existing);
-        }
-
-        var shadow = host.AttachShadow(new ShadowRootInit(mode)
+        return OwnerDocument.Wrap(host.AttachShadow(new ShadowRootInit(options.Closed ? Dom.ShadowRootMode.Closed : Dom.ShadowRootMode.Open)
         {
             DelegatesFocus = options.DelegatesFocus,
             Clonable = options.Clonable,
             Serializable = options.Serializable,
             SlotAssignment = options.ManualSlotAssignment ? SlotAssignmentMode.Manual : SlotAssignmentMode.Named,
-        });
-        return OwnerDocument.Wrap(shadow);
+        }));
     }
 
     /// <summary>The slot an element or text node a host has as a child is assigned to, or null (DOM Standard "assigned slot").</summary>
-    public ScriptNode? AssignedSlot =>
-        DomNode.ParentNode is Element { AttachedShadowRoot: { } shadow } && Slots.SlotFor(shadow, DomNode) is { } slot ? OwnerDocument.Wrap(slot) : null;
+    public ScriptNode? AssignedSlot => SlotAlgorithms.AssignedSlotAnyMode(DomNode) is { } slot ? OwnerDocument.Wrap(slot) : null;
 
-    /// <summary>Assigns nodes to this slot (<c>slot.assign()</c>) when its shadow root has manual slot assignment; a node that is not a child of the host is ignored, and one given before goes to this slot instead.</summary>
+    /// <summary>Assigns nodes to this slot (<c>slot.assign()</c>) when its shadow root has manual slot assignment; a node that is not a child of the host is ignored, and one given before goes to this slot.</summary>
     /// <param name="nodes">the nodes</param>
     public void AssignSlottables(IReadOnlyList<ScriptNode> nodes)
     {
-        if (Self is not { } slot || DomNode.GetRootNode() is not DomShadowRoot { SlotAssignment: SlotAssignmentMode.Manual } shadow)
-            return;
-
-        var given = new List<Node>();
-        foreach (var node in nodes)
-        {
-            if (!ReferenceEquals(node.DomNode.ParentNode, shadow.Host) || node.DomNode is not (Element or DomText))
-                continue;
-
-            foreach (var list in shadow.ManualAssignments.Values)
-                list.Remove(node.DomNode);
-
-            given.Add(node.DomNode);
-        }
-
-        shadow.ManualAssignments[slot] = given;
-        shadow.OwnerDocument?.RaiseMutation(new MutationRecord(MutationKind.Attributes, slot, [], [], AttributeName: "slot-assignment"));
+        if (Self is { } slot)
+            SlotAlgorithms.Assign(slot, [.. nodes.Select(node => node.DomNode)]);
     }
 
     /// <summary>Gives the CSS text of the constructed style sheets adopted onto the document or a shadow root, which style it after its own style sheets.</summary>
@@ -237,20 +203,7 @@ public sealed class ScriptNode
     }
 
     /// <summary>The nodes assigned to a slot (the nodes of its host that name it), in tree order; empty for a node that is not a slot of a shadow tree.</summary>
-    public IReadOnlyList<ScriptNode> AssignedNodes
-    {
-        get
-        {
-            if (Self is not { } slot || DomNode.GetRootNode() is not DomShadowRoot shadow)
-                return [];
-
-            var assigned = shadow.Host.ChildNodes.Where(node => ReferenceEquals(Slots.SlotFor(shadow, node), slot)).ToList();
-            if (shadow.SlotAssignment == SlotAssignmentMode.Manual && shadow.ManualAssignments.TryGetValue(slot, out var order))
-                assigned = [.. order.Where(assigned.Contains)];
-
-            return [.. assigned.Select(OwnerDocument.Wrap)];
-        }
-    }
+    public IReadOnlyList<ScriptNode> AssignedNodes => Self is { } slot ? [.. SlotAlgorithms.AssignedNodesOf(slot).Select(OwnerDocument.Wrap)] : [];
 
     private void RequireElement()
     {

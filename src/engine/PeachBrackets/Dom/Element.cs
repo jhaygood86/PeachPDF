@@ -356,9 +356,22 @@ public partial class Element : Node
             throw new DomException(DomException.NotSupportedError, "This element does not support attachShadow.");
         }
 
-        if (AttachedShadowRoot is not null)
+        if (AttachedShadowRoot is { } existing)
         {
-            throw new DomException(DomException.NotSupportedError, "Shadow root cannot be created on a host which already hosts a shadow tree.");
+            // A declarative shadow root that nothing has taken yet is given to the first attachShadow of the same mode, emptied (the standard's "attach a shadow root").
+            if (!existing.Declarative || existing.Mode != init.Mode)
+            {
+                throw new DomException(DomException.NotSupportedError, "Shadow root cannot be created on a host which already hosts a shadow tree.");
+            }
+
+            existing.ReplaceAllChildren([]);
+            existing.Declarative = false;
+            existing.DelegatesFocus = init.DelegatesFocus;
+            existing.Clonable = init.Clonable;
+            existing.Serializable = init.Serializable;
+            existing.SlotAssignment = init.SlotAssignment;
+            OwnerDocument?.NoteChanged();
+            return existing;
         }
 
         AttachedShadowRoot = new ShadowRoot(OwnerDocument, this, init);

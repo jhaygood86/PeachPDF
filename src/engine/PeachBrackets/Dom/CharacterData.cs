@@ -8,7 +8,7 @@ namespace PeachBrackets.Dom;
 /// A node that holds text and has no children: <see cref="Text"/>, <see cref="CDataSection"/>, <see cref="Comment"/> and
 /// <see cref="ProcessingInstruction"/> (the standard's <see href="https://developer.mozilla.org/docs/Web/API/CharacterData">CharacterData</see>).
 /// </summary>
-public abstract class CharacterData : Node
+public abstract partial class CharacterData : Node
 {
     private string _data;
 
@@ -78,7 +78,7 @@ public abstract class CharacterData : Node
 }
 
 /// <summary>Text in an element, the standard's <see href="https://developer.mozilla.org/docs/Web/API/Text">Text</see>.</summary>
-public class Text : CharacterData
+public partial class Text : CharacterData
 {
     /// <summary>Makes a text node that belongs to no document yet (it takes on the document of the node it is added to).</summary>
     /// <param name="data">the text</param>
