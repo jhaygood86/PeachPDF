@@ -19,7 +19,7 @@ public sealed partial class HtmlDocument
     private static readonly HashSet<string> ProbeContentElements = [with(StringComparer.OrdinalIgnoreCase),
         "div", "p", "span", "a", "b", "i", "em", "strong", "u", "s", "small", "sub", "sup", "code", "mark", "abbr", "cite", "q", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6",
         "ul", "ol", "li", "dl", "dd", "dt", "blockquote", "section", "article", "header", "footer", "nav", "main", "aside", "address", "figcaption",
-        "script", "title", "meta",
+        "script", "title", "meta", "base", "bdi", "bdo", "time", "kbd", "samp", "var", "dfn", "ins", "del", "figure", "noscript", "template",
     ];
 
     // Besides those: tables, images, and the controls of a form. The boxes of these are the load's, made by the same builder.
@@ -40,6 +40,92 @@ public sealed partial class HtmlDocument
 
     // Whether the change being applied added, took out or changed an element that holds style sheets: one in the new content is then one the sheets are collected from.
     private bool _sheetsChanged;
+
+    // Whether some :has() rule is asked of an element that is in the document, before the change or after it.
+    private bool _hasMatchable;
+
+    /// <summary>The selectors of the author rules that use <c>:has()</c>.</summary>
+    internal IReadOnlyCollection<(string Compound, string Subject)> ProbeHasCompounds => _container.CssData?.HasCompounds ?? [];
+
+    /// <summary>Set by the caller that knows it: the elements every <c>:has()</c> selector matches are the same as before the change, so none of the rules changes what it styles.</summary>
+    internal bool ProbeHasOutcomesUnchanged { get; set; }
+    private string? _hasMatchableRule;
+
+    private bool HasMatchable(PeachBrackets.Html.CssData cssData, IReadOnlyList<PeachBrackets.Dom.Element> changed)
+    {
+        if (cssData.HasSubjectTags is not { Count: > 0 } pairs)
+            return false;
+
+        // A :has() rule matches only where an element it is asked of and one it asks for both are: what is named is looked for in the boxes (the document as it was, with
+        // the attributes it has now) and in what was added.
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (subject, argument) in pairs)
+        {
+            keys.Add(subject);
+            if (argument is not null)
+                keys.Add(argument);
+        }
+
+        // The outcome of :has() on an element changes only when what it asks for is added, taken out or changed under it: so what it asks for is looked for in the region
+        // the change is in (the boxes the elements have now, which are the old content, and the DOM under them, which is the new), and who it is asked of anywhere.
+        var found = new HashSet<string>(StringComparer.Ordinal);
+        if (_container.Root is { } root)
+            FromBoxes(root, keys, found);
+
+        var inChange = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var element in changed)
+        {
+            FromElements(element, keys, found);
+            FromElements(element, keys, inChange);
+            if (BoxOfElement(element) is { } box)
+                FromBoxes(box, keys, inChange);
+        }
+
+        foreach (var pair in pairs)
+        {
+            if (found.Contains(pair.Subject) && (pair.Argument is null || inChange.Contains(pair.Argument)))
+            {
+                _hasMatchableRule = $"{pair.Subject}:has({pair.Argument})";
+                return true;
+            }
+        }
+
+        return false;
+
+        static void Note(PeachBrackets.Dom.Element element, HashSet<string> keys, HashSet<string> found)
+        {
+            var classes = keys.Any(key => key[0] == '.') ? element.ClassName.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) : [];
+            foreach (var key in keys)
+            {
+                if (key[0] switch
+                {
+                    '.' => classes.Contains(key[1..], StringComparer.Ordinal),
+                    '#' => string.Equals(element.Id, key[1..], StringComparison.Ordinal),
+                    _ => string.Equals(element.LocalName, key, StringComparison.OrdinalIgnoreCase),
+                })
+                    found.Add(key);
+            }
+        }
+
+        static void FromElements(PeachBrackets.Dom.Element element, HashSet<string> keys, HashSet<string> found)
+        {
+            Note(element, keys, found);
+            foreach (var child in element.ChildNodes)
+            {
+                if (child is PeachBrackets.Dom.Element childElement)
+                    FromElements(childElement, keys, found);
+            }
+        }
+
+        static void FromBoxes(CssBox box, HashSet<string> keys, HashSet<string> found)
+        {
+            if (box.HtmlTag?.Node is { } node)
+                Note(node, keys, found);
+
+            foreach (var child in box.Boxes)
+                FromBoxes(child, keys, found);
+        }
+    }
 
     private const string SvgNamespace = "http://www.w3.org/2000/svg";
     private const string MathNamespace = "http://www.w3.org/1998/Math/MathML";
@@ -227,7 +313,10 @@ public sealed partial class HtmlDocument
             return Refuse("a rule reads the text of elements (:empty, ::first-letter, ::first-line)");
 
         if (cssData.ReadsStyleAttributeOrHas)
-            return Refuse("a rule reads the style attribute or uses :has()");
+            return Refuse($"a rule reads the style attribute or uses :has(): {cssData.ReadsStyleSelector}");
+
+        if (_hasMatchable)
+            return Refuse($"a rule uses :has() and the document has an element it is asked of and one it asks for ({_hasMatchableRule})");
 
         if (_container.AnimationClock is not null)
             return Refuse("the document is animated");
@@ -270,8 +359,8 @@ public sealed partial class HtmlDocument
         if (ArePlainContents(element, existing, ref elements) is { } newReason)
             return Refuse(newReason);
 
-        if (elements > 500)
-            return Refuse("more than 500 elements are made again");
+        if (elements > 5000)
+            return Refuse("more than 5000 elements are made again");
 
         var oldCount = firstAfter == int.MaxValue ? 0 : firstAfter - (ordinal + 1);
         _container.DisplayContentsShells.RemoveAll(shells.Contains);
@@ -373,10 +462,7 @@ public sealed partial class HtmlDocument
                         || element.LocalName is "style" or "link" && (inShadow || _sheetsChanged || existing.Contains(element)) || inShadow && element.LocalName == "slot");
 
             if (!allowed)
-                return $"the content has <{element.LocalName}>";
-
-            if (element.Content is not null)
-                return $"the content has <{element.LocalName}> with template content";
+                return $"the content has <{element.LocalName}> ({(element.IsHtmlElement ? "html" : element.NamespaceURI)}{(inGraphic ? ", in a graphic" : "")})";
 
             if (element.LocalName == "li" && parent is not PeachBrackets.Dom.Element { LocalName: "ul" or "ol" })
                 return "the content has an li outside a list";

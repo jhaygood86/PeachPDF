@@ -41,6 +41,7 @@ public sealed partial class HtmlDocument
         if (_pages is null || _container.CssData is not { } cssData)
             return Refuse("the copy has not been laid out");
 
+        _hasMatchable = !ProbeHasOutcomesUnchanged && HasMatchable(cssData, contentOwners.Concat(attributes.Select(each => each.Element)).ToList());
         var remade = new List<PeachBrackets.Dom.Element>();
         if (contentOwners.Count > 0 && !await ApplyContentsAsync(contentOwners, remade, cssData))
             return false;
@@ -62,7 +63,7 @@ public sealed partial class HtmlDocument
 
         // What is inside a block that was made again is already as the DOM has it.
         var live = attributes.Where(each => !remade.Any(block => block.Contains(each.Element)) && !(each.Element.IsHtmlElement && each.Element.LocalName is "style" or "link")).ToList();
-        if (live.Count > 0 && !(!cssData.ReadsStyleAttributeOrHas && TryRestyleAttributes(live, cssData)))
+        if (live.Count > 0 && !(!cssData.ReadsStyleAttributeOrHas && !_hasMatchable && TryRestyleAttributes(live, cssData)))
         {
             // Not a change the style of the boxes can take: the block around each element is made again from the DOM, which has the attribute.
             var around = new List<PeachBrackets.Dom.Element>();

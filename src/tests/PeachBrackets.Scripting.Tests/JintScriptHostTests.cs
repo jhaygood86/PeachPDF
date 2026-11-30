@@ -391,6 +391,8 @@ public class JintScriptHostTests
     [InlineData("", "<canvas id=t width=100 height=40></canvas><p id=p2>after the canvas</p>")]
     [InlineData("", "<object id=t data=\"data:text/html,x\" width=60 height=30></object><p id=p2>after</p>")]
     [InlineData("", "<math id=t><mfrac><mi>a</mi><mn>2</mn></mfrac></math><p id=p2>after the formula</p>")]
+    [InlineData("<style>figure:has(> img.x) { margin-left: 30px } ::selection { color: red } .card:has(.nothing) { color: blue }</style>", "<figure id=t><figcaption>cap</figcaption></figure><p id=p2>after</p>")]
+    [InlineData("", "<noscript id=t>enable scripts</noscript><p id=p2>x</p><template><p>t</p></template><time id=p3>now</time><bdi>b</bdi>")]
     public async Task ChildListWrites_WithCountersContentsAndPlayers_ReadBackAsAFreshLoadWould(string extra, string markup)
     {
         var read = @"var r = function (id) { var b = document.getElementById(id).getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };
@@ -407,6 +409,25 @@ public class JintScriptHostTests
 
         Assert.Equal(freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r"), document.GetAttribute(document.GetElement("out")!, "data-r"));
         Assert.Contains("loaded the document again 1 times", string.Join(" ", reporter.Logger.Entries.Where(e => e.Id == ScriptLogEvents.PendingWork).Select(e => e.Text)));
+    }
+
+    [Fact]
+    public async Task ChildListWrites_ThatChangeWhatAHasRuleMatches_ReadBackAsAFreshLoadWould()
+    {
+        const string extra = "<style>.card:has(> .x) { margin-left: 30px; width: 120px }</style>";
+        const string markup = "<div class=card id=t><span class=x>match</span> text</div><p id=p2>after</p>";
+        var read = @"var r = function (id) { var b = document.getElementById(id).getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };
+            var ids = ['pre', 'list', 'mid', 'ul', 'last', 't', 'p2'];";
+        var (reporter, _, document) = await RunAsync(extra + RebuildSheet + RebuildFirst + "<div id=out></div><script>" + read
+            + "document.getElementById('list').innerHTML = '" + markup + "'; document.getElementById('out').setAttribute('data-r', ids.map(r).join(' | '));</script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+
+        var (fresh, _, freshDocument) = await RunAsync(extra + RebuildSheet
+            + "<div id=pre>before</div><div id=list>" + markup + "</div><div id=mid>middle</div><ul id=ul><li id=l1>one</li></ul><div id=last>last</div><div id=out></div><script>" + read
+            + "document.getElementById('out').setAttribute('data-r', ids.map(r).join(' | '));</script>");
+        Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+        Assert.Equal(freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r"), document.GetAttribute(document.GetElement("out")!, "data-r"));
     }
 
     [Theory]

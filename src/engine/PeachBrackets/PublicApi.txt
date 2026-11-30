@@ -1227,6 +1227,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   property String ProbeRefusals { get; }
   property String Title { get; }
   property TimeSpan ProbeTime { get; }
+  property TimeSpan ProbeUpdateTime { get; }
   property Uri BaseAddress { get; }
   property Uri BaseUri { get; }
 PeachBrackets.ScriptHosting.ScriptElementPicture : sealed class

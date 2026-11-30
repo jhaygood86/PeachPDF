@@ -69,6 +69,24 @@ After layout a script can ask where things ended up. Set `Prince.trackBoxes = tr
 
 `LINE`, `COLUMN`, `FLEXLINE` and `FLOATS` boxes are not reported, and a box has no `baseline`: text sits in the box that owns it, one `TEXT` box for each line of it, and a float or a column is an ordinary box of its element. The text of a box comes before its child boxes whatever their order in the source.
 
+## Layout reads while scripts run
+
+A script that asks where something is (`getBoundingClientRect`, `offsetWidth`, `getComputedStyle` for a used value, `elementFromPoint`, the caret and selection geometry) is answered from a **laid-out copy** of the document: the engine builds the boxes of the tree the script has now, lays them out, and reads the answer there. The copy is kept between reads. When the script has changed the document since the last read, the copy is **brought up to date in place** where it can be, and loaded again from the tree where it cannot; both give the answer a fresh load of the same markup gives, and the difference is only the time they take (an update costs a part of a load, as the work is the changed block and one layout pass, not the whole page).
+
+What a script can change that is followed in place:
+
+- the `style` attribute, `class`, and attributes the boxes do not read when they are made (`id`, `data-*`, `aria-*`, `title`, `role`, `hidden`, `href`, the presentational ones...), by cascading again the element and what is under it (under its parent when a rule uses `+` or `~`);
+- the children and the text of an element (`textContent`, `innerHTML`, `appendChild`, `replaceChildren`...), by making the boxes of the block that holds it again: lists, tables, images, form controls, inline SVG, players (`video`, `audio`, `iframe`, `canvas`, `object`), MathML, shadow trees and their hosts, counters and quotes, `display: contents`, page floats, `dir` and `lang`;
+- an attribute the boxes do read when they are made (`src`, `value`, `size`, an image's `width`, a `display` toggle...), by making the block around the element again;
+- a `style` or `link` element added, taken out or changed, by collecting the style sheets again (not in a document with shadow trees, and not when the rules on pseudo-elements differ);
+- container queries, which the layout answers by loading again from the tree as part of laying out.
+
+A `:has()` rule does not stop any of that unless the change can alter what it matches: the update compares what each such rule matched before and after, and loads again only when it differs. A `::selection` or `:read-only` rule changes nothing about layout and is ignored; `:empty`, `::first-letter`, `::first-line`, `:placeholder-shown` and `:blank` read the text of an element, so a text or child-list change under them loads the copy again.
+
+What is still loaded again: footnotes, `string-set`, running elements and `target-counter()`/`target-text()` (they are numbered or collected through the whole document), a style-sheet change in a document with shadow trees, a block that is itself a shadow host, an element with a shadow tree in the changed content that is assigned to a slot, an `svg` element created without the SVG namespace, an inline split by a block, more than 5000 elements in the changed content, and more than 256 changes between two reads.
+
+To see which applies to a page, read the log: when the scripts finish, an information entry (`ScriptPendingWork`) says how many times the document was loaded again for a layout read, how many times it was brought up to date, how long each took, and, after "what could not be followed", the reason for each reload with its count. In C# the same figures are `ScriptDocument.ProbeBuilds`, `ProbeUpdates`, `ProbeTime`, `ProbeUpdateTime` and `ProbeRefusals`.
+
 ## The PDF object
 
 With PeachPDF and a script host, a script can set properties of the PDF it is turned into. `PDF` and `Prince.failStatus` are added by PeachPDF itself through the mechanism below, so they exist only when PeachPDF runs the document:

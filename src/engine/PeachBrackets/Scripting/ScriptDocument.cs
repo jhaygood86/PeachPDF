@@ -188,6 +188,7 @@ public sealed class ScriptDocument
         {
             _probeVersion = LayoutVersion;
             ResetPendingStyleChanges();
+            SnapshotHasMatches();
             return _probe;
         }
 
@@ -212,9 +213,55 @@ public sealed class ScriptDocument
 
             _probeVersion = LayoutVersion;
             ResetPendingStyleChanges();
+            SnapshotHasMatches();
         }
 
         return _probe;
+    }
+
+    // What every :has() selector of the author's rules matches, as of the copy being in step with the tree: a change that leaves them the same leaves what those rules
+    // style the same, whatever it was.
+    private Dictionary<string, HashSet<Element>>? _hasMatches;
+
+    private Dictionary<string, HashSet<Element>>? HasMatchesNow()
+    {
+        if (_probe is not { ProbeHasCompounds: { Count: > 0 } compounds })
+            return null;
+
+        // Only the elements the pseudo-class is asked of are tried, and the compound alone (no ancestors), which is all :has() is about.
+        var matches = new Dictionary<string, HashSet<Element>>(compounds.Count, StringComparer.Ordinal);
+        foreach (var (compound, subject) in compounds)
+        {
+            if (new PeachBrackets.Css.StylesheetParser().ParseSelector(compound) is not { } parsed)
+                return null;
+
+            IEnumerable<Element> named = subject[0] switch
+            {
+                '.' => Dom.DocumentElement?.GetElementsByClassName(subject[1..]) ?? [],
+                '#' => Dom.GetElementById(subject[1..]) is { } byId ? [byId] : [],
+                _ => Dom.GetElementsByTagName(subject),
+            };
+
+            matches[compound] = [.. named.Where(element => PeachBrackets.Html.CssData.SelectorMatches(parsed, element))];
+        }
+
+        return matches;
+    }
+
+    private void SnapshotHasMatches() => _hasMatches = HasMatchesNow();
+
+    private bool HasMatchesUnchanged()
+    {
+        if (_hasMatches is not { } before || HasMatchesNow() is not { } after || before.Count != after.Count)
+            return false;
+
+        foreach (var (selector, nodes) in before)
+        {
+            if (!after.TryGetValue(selector, out var now) || !now.SetEquals(nodes))
+                return false;
+        }
+
+        return true;
     }
 
     // What changed the layout since the probe was made, as the DOM named it: the node and, for an announced change, its record. A change no node can be named
@@ -284,13 +331,17 @@ public sealed class ScriptDocument
             if (_container.MeasuringCanvasFactory is not { } canvasFactory)
                 return false;
 
+            _probe.ProbeHasOutcomesUnchanged = HasMatchesUnchanged();
             var applied = _probe.TryApplyChangesAsync(attributes, textOwners, sheetsChanged, canvasFactory).AsTask().GetAwaiter().GetResult();
             if (!applied)
                 NoteRefusal(_probe.ProbeRefusal ?? "a change the style of the boxes cannot take");
             EngineWorkBytes += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
             ProbeTime += System.Diagnostics.Stopwatch.GetElapsedTime(started);
             if (applied)
+            {
                 ProbeUpdates++;
+                ProbeUpdateTime += System.Diagnostics.Stopwatch.GetElapsedTime(started);
+            }
 
             return applied;
         }
@@ -312,6 +363,9 @@ public sealed class ScriptDocument
 
     /// <summary>How many times the laid-out copy of the document was brought up to date by applying a script's style changes to it, instead of being made again.</summary>
     public int ProbeUpdates { get; private set; }
+
+    /// <summary>The part of <see cref="ProbeTime"/> that went to the updates counted in <see cref="ProbeUpdates"/> (the rest went to loading the document again).</summary>
+    public TimeSpan ProbeUpdateTime { get; private set; }
 
     /// <summary>
     /// What the engine itself allocated, on the scripts' thread, answering their layout reads: loading and laying out the document again. It is the document's

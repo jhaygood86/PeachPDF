@@ -225,6 +225,92 @@ namespace PeachBrackets.Html
         private bool _hasSelectionRules;
         private bool _indexSawSelectionRule;
         private bool _indexReadsStyleAttributeOrHas;
+        private string? _indexReadsStyleSelector;
+        private HashSet<(string Compound, string Subject)>? _indexHasCompounds;
+        private HashSet<(string Compound, string Subject)>? _hasCompounds;
+
+        /// <summary>
+        /// The compound selectors of the author rules that carry <c>:has()</c> (<c>figure:has(> img)</c>) with what names the element each is asked of: whether each matches
+        /// an element, before and after a change, says whether any of those rules changed what it styles.
+        /// </summary>
+        internal IReadOnlyCollection<(string Compound, string Subject)> HasCompounds => _hasCompounds ?? [];
+
+        private HashSet<(string Subject, string? Argument)>? _indexHasSubjectTags;
+        private HashSet<(string Subject, string? Argument)>? _hasSubjectTags;
+
+        /// <summary>
+        /// What names the elements <c>:has()</c> is asked of in the author rules (a tag <c>figure</c>, a class <c>.card</c> or an id <c>#x</c>), when every rule names one: no element
+        /// so named in the document means no <c>:has()</c> can match, whatever changes. Null when none asks; when some rule asks it of an element nothing names (that case also sets <see cref="ReadsStyleAttributeOrHas"/>).
+        /// </summary>
+        internal IReadOnlyCollection<(string Subject, string? Argument)>? HasSubjectTags => _hasSubjectTags;
+
+        private void NoteHasSubjects(string selector)
+        {
+            for (var at = selector.IndexOf(":has", StringComparison.OrdinalIgnoreCase); at >= 0; at = selector.IndexOf(":has", at + 4, StringComparison.OrdinalIgnoreCase))
+            {
+                // The compound the pseudo-class is on: back over its characters, an attribute selector as a whole, to a combinator, a comma, a parenthesis or the start.
+                var start = at;
+                while (start > 0)
+                {
+                    var c = selector[start - 1];
+                    if (c == ']')
+                    {
+                        var open = selector.LastIndexOf('[', start - 1);
+                        if (open < 0) break;
+                        start = open;
+                    }
+                    else if (char.IsWhiteSpace(c) || c is '>' or '+' or '~' or ',' or '(' or ')') break;
+                    else start--;
+                }
+
+                // What names the element: a tag, or the first class or id.
+                var first = start;
+                if (first < at && selector[first] is '.' or '#') first++;
+                var end = first;
+                while (end < at && (char.IsLetterOrDigit(selector[end]) || selector[end] is '-' or '_')) end++;
+                if (end == first || !(char.IsLetter(selector[start]) || selector[start] is '.' or '#'))
+                {
+                    _indexReadsStyleAttributeOrHas = true;
+                    _indexReadsStyleSelector ??= selector;
+                    return;
+                }
+
+                // What the pseudo-class asks for: the first compound of its argument, when it is one name and no list (a rule matches only where both exist).
+                string? argument = null;
+                var paren = at + 4;
+                if (paren < selector.Length && selector[paren] == '(')
+                {
+                    var from = paren + 1;
+                    while (from < selector.Length && (char.IsWhiteSpace(selector[from]) || selector[from] is '>' or '+' or '~')) from++;
+                    var close = selector.IndexOf(')', from);
+                    var nestedOrList = close < 0 || selector.IndexOf(',', from, close - from) >= 0 || selector.IndexOf('(', from, close - from) >= 0;
+                    var nameStart = from < selector.Length && selector[from] is '.' or '#' ? from + 1 : from;
+                    var nameEnd = nameStart;
+                    while (nameEnd < selector.Length && (char.IsLetterOrDigit(selector[nameEnd]) || selector[nameEnd] is '-' or '_')) nameEnd++;
+                    if (!nestedOrList && nameEnd > nameStart && from < selector.Length && (char.IsLetter(selector[from]) || selector[from] is '.' or '#'))
+                        argument = selector[from..nameEnd];
+                }
+
+                (_indexHasSubjectTags ??= []).Add((selector[start..end], argument));
+
+                // The compound as a selector of its own: through the :has() and what follows it up to a combinator.
+                var stop = at + 4;
+                var depth = 0;
+                for (; stop < selector.Length; stop++)
+                {
+                    var c = selector[stop];
+                    if (c is '(' or '[') depth++;
+                    else if (c is ')' or ']') { if (depth == 0) break; depth--; }
+                    else if (depth == 0 && (char.IsWhiteSpace(c) || c is '>' or '+' or '~' or ',')) break;
+                }
+
+                (_indexHasCompounds ??= []).Add((selector[start..stop], selector[start..end]));
+            }
+        }
+        private string? _readsStyleSelector;
+
+        /// <summary>The first selector that read the style attribute or used <c>:has()</c>, for saying why an update was refused.</summary>
+        internal string? ReadsStyleSelector => _readsStyleSelector;
         private bool _readsStyleAttributeOrHas;
 
         // An attribute selector on style: [style], [ style*=...], [*|style]. The type selector `style` is not one.
@@ -284,7 +370,7 @@ namespace PeachBrackets.Html
         /// <summary>Whether an author rule numbers or nests anything (counters, quotes): what follows an element that is added or taken out then has other numbers, and its generated content is resolved again.</summary>
         internal bool UsesCounters => _usesCounters;
 
-        [System.Text.RegularExpressions.GeneratedRegex(@":empty|first-letter|first-line|:placeholder-shown|:blank|:has|::selection|::highlight|:read-only|:read-write", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+        [System.Text.RegularExpressions.GeneratedRegex(@":empty|first-letter|first-line|:placeholder-shown|:blank", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
         private static partial System.Text.RegularExpressions.Regex ReadsTextSelector();
 
         /// <summary>Whether some rule reads the text of the elements it matches or styles part of it (<c>:empty</c>, <c>::first-letter</c>, <c>::first-line</c>...): a change to the text of an element can then change more than the text.</summary>
@@ -392,6 +478,9 @@ namespace PeachBrackets.Html
             _indexPartRules = [];
             _indexSawSelectionRule = false;
             _indexReadsStyleAttributeOrHas = false;
+            _indexReadsStyleSelector = null;
+            _indexHasSubjectTags = null;
+            _indexHasCompounds = null;
             _indexClassChangeReachesBoxes = false;
             _indexHasSiblingCombinator = false;
             _indexReadsText = false;
@@ -411,6 +500,9 @@ namespace PeachBrackets.Html
             HasFirstLineRules = hasFirstLineRules;
             _hasSelectionRules = _indexSawSelectionRule;
             _readsStyleAttributeOrHas = _indexReadsStyleAttributeOrHas;
+            _readsStyleSelector = _indexReadsStyleSelector;
+            _hasSubjectTags = _indexHasSubjectTags;
+            _hasCompounds = _indexHasCompounds;
             _classChangeReachesBoxes = _indexClassChangeReachesBoxes;
             _hasSiblingCombinator = _indexHasSiblingCombinator;
             _readsText = _indexReadsText;
@@ -556,9 +648,14 @@ namespace PeachBrackets.Html
                         if (!_indexSawSelectionRule && CouldEndInHighlightPseudo(styleRule.Selector))
                             _indexSawSelectionRule = true;
 
-                        if (!_indexReadsStyleAttributeOrHas && styleRule.Selector.Text is { } selectorText
-                            && (StyleAttributeSelector().IsMatch(selectorText) || selectorText.Contains(":has", StringComparison.OrdinalIgnoreCase)))
+                        if (styleRule.Selector.Text is { } hasText && hasText.Contains(":has", StringComparison.OrdinalIgnoreCase))
+                            NoteHasSubjects(hasText);
+
+                        if (!_indexReadsStyleAttributeOrHas && styleRule.Selector.Text is { } selectorText && StyleAttributeSelector().IsMatch(selectorText))
+                        {
                             _indexReadsStyleAttributeOrHas = true;
+                            _indexReadsStyleSelector = selectorText;
+                        }
 
                         if (!_indexUsesCounters && !isUserAgent && UsesCountersDeclaration().IsMatch(styleRule.Style.CssText))
                             _indexUsesCounters = true;
