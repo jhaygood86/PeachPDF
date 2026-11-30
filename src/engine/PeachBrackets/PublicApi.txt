@@ -1202,6 +1202,7 @@ PeachBrackets.Dom.Document : sealed class
   method Void DeliverMutationRecords()
   method Void Prepend(Node[] nodes)
   method Void ReplaceChildren(Node[] nodes)
+  method Void TrackSlotChanges()
   method Window AttachWindow()
   method static Document ParseHtmlUnsafe(String markup)
   property Boolean IsHtml { get; }
@@ -1519,7 +1520,6 @@ PeachBrackets.Dom.Namespaces : static class
 PeachBrackets.Dom.Node : abstract class
   method Boolean Contains(Node other)
   method Boolean IsEqualNode(Node other)
-  method Element FindSlot(Boolean openOnly = False)
   method Int32 CompareDocumentPosition(Node other)
   method Node AppendChild(Node node)
   method Node CloneNode(Boolean deep = False)

@@ -133,8 +133,6 @@ internal sealed partial class ScriptRuntime
     // A change was made: what the runtime keeps up to date (the observers are the DOM's own).
     private void OnMutated(ScriptMutation mutation)
     {
-        NoteSlotMutation(mutation);
-
         if (mutation.Kind == ScriptMutationKind.Attributes && string.Equals(mutation.AttributeName, "id", StringComparison.OrdinalIgnoreCase) && ReferenceEquals(mutation.Target.OwnerDocument, Document))
             NameElement(mutation.Target);
 

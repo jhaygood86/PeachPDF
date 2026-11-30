@@ -358,6 +358,8 @@ public sealed partial class Document : Node
             AdjustRangesForChildList(record);
         }
 
+        NoteSlotMutation(record);
+
         // What happens to a node that is in no document (a script builds a subtree before it inserts it) changes nothing that is laid out.
         if (record.Target.IsConnected)
         {

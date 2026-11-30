@@ -207,7 +207,6 @@ internal sealed partial class ScriptRuntime
     /// <summary>Runs the document's scripts, fires its load events and plays the timers until the page settles.</summary>
     public async ValueTask RunAsync()
     {
-        SnapshotSlots();
         // The host's scripts run first, whether or not the document's own do.
         foreach (var userScript in _options.UserScripts)
             Execute(userScript.Code, userScript.Name);

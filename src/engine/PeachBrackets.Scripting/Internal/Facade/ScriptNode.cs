@@ -192,7 +192,7 @@ internal sealed class ScriptNode
     }
 
     /// <summary>The slot an element or text node a host has as a child is assigned to, or null (DOM Standard "assigned slot").</summary>
-    public ScriptNode? AssignedSlot => DomNode.FindSlot() is { } slot ? OwnerDocument.Wrap(slot) : null;
+    public ScriptNode? AssignedSlot => ((DomNode as Element)?.AssignedSlot ?? (DomNode as DomText)?.AssignedSlot) is { } slot ? OwnerDocument.Wrap(slot) : null;
 
     /// <summary>Assigns nodes to this slot (<c>slot.assign()</c>) when its shadow root has manual slot assignment; a node that is not a child of the host is ignored, and one given before goes to this slot.</summary>
     /// <param name="nodes">the nodes</param>

@@ -404,6 +404,7 @@ public partial class Element : Node
 
         AttachedShadowRoot = new ShadowRoot(OwnerDocument, this, init);
         OwnerDocument?.NoteChanged();
+        OwnerDocument?.TrackSlotChanges();
         return AttachedShadowRoot;
     }
 

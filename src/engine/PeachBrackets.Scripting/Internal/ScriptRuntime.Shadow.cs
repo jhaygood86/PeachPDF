@@ -115,7 +115,6 @@ internal sealed partial class ScriptRuntime
 
         try
         {
-            _anyShadow = true;
             return Wrap(host.AttachShadow(new ScriptShadowRootOptions(
                 Closed: mode == "closed",
                 DelegatesFocus: TypeConverter.ToBoolean(options.Get("delegatesFocus")),
@@ -131,72 +130,6 @@ internal sealed partial class ScriptRuntime
         {
             throw DomError("NotSupportedError", error.Message);
         }
-    }
-
-    // slotchange: a slot whose assigned nodes changed gets the event (bubbling, not composed) on a microtask after the change that made it so (DOM Standard "signal a slot change").
-    private readonly Dictionary<ScriptNode, List<ScriptNode>> _slotSnapshots = [];
-    private bool _slotSignalQueued;
-    private bool _anyShadow;
-
-    private IEnumerable<ScriptNode> AllSlots(ScriptNode node)
-    {
-        foreach (var child in node.ChildElements)
-        {
-            if (string.Equals(child.TagName, "slot", System.StringComparison.OrdinalIgnoreCase) && child.GetRootNode(composed: false).Kind == ScriptNodeKind.ShadowRoot)
-                yield return child;
-
-            foreach (var inner in AllSlots(child))
-                yield return inner;
-            if (child.ShadowRoot is { } shadow)
-            {
-                foreach (var inner in AllSlots(shadow))
-                    yield return inner;
-            }
-        }
-    }
-
-    /// <summary>Remembers what each slot has now, so a later change is noticed; called before the scripts run.</summary>
-    private void SnapshotSlots()
-    {
-        _slotSnapshots.Clear();
-        _anyShadow = HasShadowRoot(Document.Root);
-        foreach (var slot in AllSlots(Document.Root))
-            _slotSnapshots[slot] = [.. slot.AssignedNodes];
-    }
-
-    private static bool HasShadowRoot(ScriptNode node) => node.ChildElements.Any(child => child.ShadowRoot is not null || HasShadowRoot(child));
-
-    private void NoteSlotMutation(ScriptMutation mutation)
-    {
-        // Nothing to signal in a document with no shadow tree (the common case), so it pays nothing.
-        if (!_anyShadow && mutation.Added?.Any(added => added.Kind == ScriptNodeKind.Element && (added.ShadowRoot is not null || HasShadowRoot(added))) == true)
-            _anyShadow = true;
-        if (!_anyShadow || mutation.Kind == ScriptMutationKind.CharacterData || _slotSignalQueued)
-            return;
-        if (mutation.Kind == ScriptMutationKind.Attributes && mutation.AttributeName is not ("slot" or "name" or "slot-assignment"))
-            return;
-
-        _slotSignalQueued = true;
-        Engine.Evaluate("(function (f) { Promise.resolve().then(f); })").Call(JsValue.Undefined, [Js.Function(Engine, "signalSlots", 0, (_, _) =>
-        {
-            _slotSignalQueued = false;
-            var changed = new List<ScriptNode>();
-            foreach (var slot in AllSlots(Document.Root))
-            {
-                var now = slot.AssignedNodes;
-                _slotSnapshots.TryGetValue(slot, out var before);
-                if (!now.SequenceEqual(before ?? []))
-                {
-                    _slotSnapshots[slot] = [.. now];
-                    changed.Add(slot);
-                }
-            }
-
-            foreach (var slot in changed)
-                FireEvent(Wrap(slot), "slotchange", bubbles: true, cancelable: false);
-
-            return JsValue.Undefined;
-        })]);
     }
 
     // HTMLSlotElement: the nodes of the host that are assigned to the slot.

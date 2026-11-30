@@ -39,6 +39,7 @@ public sealed class ScriptHostServices : IDocumentStyleHost
         _baseVersion = dom.Version;
         _baseLayoutVersion = dom.LayoutVersion;
         dom.StyleHost = this;
+        dom.TrackSlotChanges();
         dom.LayoutChanged += OnLayoutChanged;
     }
 
