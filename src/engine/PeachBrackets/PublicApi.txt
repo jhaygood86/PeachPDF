@@ -1363,6 +1363,7 @@ PeachBrackets.Dom.Element : class
   method Void Show()
   method Void ShowModal()
   property Boolean HasAttributes { get; }
+  property Boolean IsFormListed { get; }
   property Boolean IsHtmlElement { get; }
   property Boolean IsModalDialog { get; }
   property Boolean PopoverOpen { get; set; }
@@ -1372,10 +1373,12 @@ PeachBrackets.Dom.Element : class
   property DomTokenList ClassList { get; }
   property Element AssignedSlot { get; }
   property Element FirstElementChild { get; }
+  property Element Form { get; }
   property Element LastElementChild { get; }
   property Element NextElementSibling { get; }
   property Element PreviousElementSibling { get; }
   property IReadOnlyList<Element> Children { get; }
+  property IReadOnlyList<Element> FormElements { get; }
   property Int32 ChildElementCount { get; }
   property NamedNodeMap Attributes { get; }
   property NodeType NodeType { get; }

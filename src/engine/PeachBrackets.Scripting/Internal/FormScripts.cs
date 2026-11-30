@@ -339,24 +339,11 @@ internal static class FormScripts
 
             // ---------------------------------------------------------------- form owner and form.elements
             function isListed(el) { return ["button", "fieldset", "input", "object", "output", "select", "textarea"].indexOf(el.localName) >= 0; }
-            function formOwner(el) {
-                if (!isListed(el) || el.nodeType !== 1) return null;
-                var id = el.getAttribute("form");
-                if (id !== null) {
-                    var target = el.getRootNode().getElementById ? el.getRootNode().getElementById(id) : null;
-                    return target && target.localName === "form" ? target : null;
-                }
-                for (var p = el.parentNode; p; p = p.parentNode) if (p.localName === "form") return p;
-                return null;
-            }
+            function formOwner(el) { return el.nodeType === 1 ? native.formOwner(el) : null; }
             [HTMLInput, HTMLButton, HTMLSelect, HTMLTextArea, HTMLFieldSet, HTMLOutput, global.HTMLObjectElement].forEach(function (c) {
                 if (c) define(c.prototype, "form", function () { return formOwner(this); });
             });
-            function formElements(form) {
-                return Array.prototype.filter.call(form.getRootNode().querySelectorAll("button,fieldset,input,object,output,select,textarea"), function (e) {
-                    return formOwner(e) === form && !(e.localName === "input" && inputType(e) === "image");
-                });
-            }
+            function formElements(form) { return native.formElements(form); }
             define(HTMLForm.prototype, "elements", function () { return formElements(this); });
             define(HTMLForm.prototype, "length", function () { return formElements(this).length; });
 

@@ -1,3 +1,4 @@
+using System.Linq;
 using Jint.Native;
 
 namespace PeachBrackets.Scripting.Internal;
@@ -14,6 +15,13 @@ internal sealed partial class ScriptRuntime
             return JsValue.Undefined;
         });
         InstallFocus();
+        // The form owner and the elements of a form are the DOM's own.
+        Js.Method(Engine, native, "formOwner", 1, (_, args) =>
+            Sn(Js.Arg(args, 0)).DomNode is PeachBrackets.Dom.Element { Form: { } form } ? Wrap(Sn(Js.Arg(args, 0)).OwnerDocument.Wrap(form)) : JsValue.Null);
+        Js.Method(Engine, native, "formElements", 1, (_, args) =>
+            Sn(Js.Arg(args, 0)).DomNode is PeachBrackets.Dom.Element form
+                ? Js.Array(Engine, [.. form.FormElements.Select(each => (JsValue)Wrap(Sn(Js.Arg(args, 0)).OwnerDocument.Wrap(each)))])
+                : Js.Array(Engine, []));
         Js.Method(Engine, native, "isModal", 1, (_, args) => Js.Bool(Sn(Js.Arg(args, 0)).DomNode is PeachBrackets.Dom.Element { IsModalDialog: true }));
         Engine.Invoke(Engine.Evaluate(PopoverScripts.Dataset), JsValue.Undefined, [Engine.Global]);
         InstallCssom();

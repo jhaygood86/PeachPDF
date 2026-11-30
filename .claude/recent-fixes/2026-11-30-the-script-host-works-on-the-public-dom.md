@@ -28,3 +28,7 @@ layout copy (`Document.FocusMoved`), it is not a change of the document. Autofoc
 
 Follow-up: the dialog element is in the DOM (`Element.Show/ShowModal/Close/RequestClose/ReturnValue/IsModalDialog`). It was never implemented in script (the popover code asked a flag, `__modal`, nothing set), so this
 is new behavior, not a port; see `.claude/accepted-gaps/dialog-is-not-drawn-in-a-top-layer-and-does-not-inert-the-page.md` for what it leaves out.
+
+Follow-up: the form owner and `form.elements` are the DOM's (`Element.Form`, `Element.FormElements`, `Element.IsFormListed`): the `form` attribute names the owner (and a name that is not a form means none, even inside one),
+else the closest form above; `elements` is the listed controls of the form's tree it owns, in tree order, without image inputs. The form scripts (constraint validation, value and checkedness, selection) still call them
+through `native.formOwner`/`native.formElements`; the constraint-validation port is next.
