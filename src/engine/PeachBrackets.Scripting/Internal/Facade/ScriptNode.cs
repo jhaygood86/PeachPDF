@@ -605,17 +605,6 @@ internal sealed class ScriptNode
         _ => string.Empty,
     };
 
-    /// <summary>Whether a <c>script</c> element has run or was made by the fragment parser, so that it does not run (again).</summary>
-    public bool ScriptAlreadyStarted
-    {
-        get => Self?.ScriptAlreadyStarted ?? false;
-        set
-        {
-            if (Self is { } element)
-                element.ScriptAlreadyStarted = value;
-        }
-    }
-
     /// <summary>The HTML of the node itself and its children.</summary>
     public string OuterHtml => DomNode is Element element ? element.OuterHtml : DomNode.TextContent ?? string.Empty;
 

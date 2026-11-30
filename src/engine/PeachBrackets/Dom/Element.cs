@@ -433,8 +433,8 @@ public partial class Element : Node
     /// <summary>Whether the element is a popover that is showing (<c>:popover-open</c> matches it). A host that plays the popover methods keeps it up to date.</summary>
     public bool PopoverOpen { get; set; }
 
-    /// <summary>Whether a <c>script</c> element has run or was made by the fragment parser, so that it does not run (again): the HTML standard's "already started" slot, which a cloned element copies. A host that runs scripts keeps it.</summary>
-    public bool ScriptAlreadyStarted { get; set; }
+    /// <summary>Whether a <c>script</c> element has run or was made by the fragment parser, so that it does not run (again): the HTML standard's "already started" slot, which a cloned element copies.</summary>
+    internal bool ScriptAlreadyStarted { get; set; }
 
     // The script host reads and writes attributes by name without regard to case, whatever the element's namespace (a name keeps the case it was first given).
     internal Attr? FindAttributeIgnoreCase(string name)
@@ -521,6 +521,8 @@ public partial class Element : Node
 
     internal void CopyStateTo(Element copy)
     {
+        copy.ScriptAlreadyStarted = ScriptAlreadyStarted;
+
         foreach (var attribute in _attributes)
         {
             copy._attributes.Add(new Attr(copy.OwnerDocument, attribute.NamespaceURI, attribute.Prefix, attribute.LocalName, attribute.Value) { OwnerElement = copy });

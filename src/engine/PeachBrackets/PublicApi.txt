@@ -1197,6 +1197,7 @@ PeachBrackets.Dom.Document : sealed class
   method Selection GetSelection()
   method Text CreateTextNode(String data)
   method TreeWalker CreateTreeWalker(Node root, NodeFilterShow whatToShow = All, NodeFilter filter = null)
+  method ValueTask RunScriptsAsync()
   method Void Append(Node[] nodes)
   method Void DeliverMutationRecords()
   method Void Prepend(Node[] nodes)
@@ -1207,11 +1208,13 @@ PeachBrackets.Dom.Document : sealed class
   property DocumentMode Mode { get; set; }
   property DocumentType Doctype { get; }
   property Element Body { get; }
+  property Element CurrentScript { get; }
   property Element DocumentElement { get; }
   property Element Head { get; }
   property Func<EventTarget, String, EventListener> EventHandlerResolver { get; set; }
   property IDocumentStyleHost StyleHost { get; set; }
   property IReadOnlyList<CssStyleSheet> AdoptedStyleSheets { get; set; }
+  property IScriptExecutor ScriptExecutor { get; set; }
   property Int32 Version { get; }
   property MicrotaskQueue Microtasks { get; set; }
   property NodeType NodeType { get; }
@@ -1324,7 +1327,6 @@ PeachBrackets.Dom.Element : class
   property Boolean HasAttributes { get; }
   property Boolean IsHtmlElement { get; }
   property Boolean PopoverOpen { get; set; }
-  property Boolean ScriptAlreadyStarted { get; set; }
   property CssStyleDeclaration Style { get; }
   property CssStyleSheet Sheet { get; }
   property DocumentFragment Content { get; }
@@ -1414,6 +1416,12 @@ PeachBrackets.Dom.IAbortSignalSource : interface
 PeachBrackets.Dom.IDocumentStyleHost : interface
   method abstract Boolean SupportsDeclaration(String property, String value)
   method abstract String GetComputedValue(Element element, String property)
+PeachBrackets.Dom.IScriptExecutor : interface
+  method abstract ValueTask<String> LoadAsync(String address)
+  method abstract Void Execute(Element script, String code, String source)
+  method virtual Void LoadFailed(Element script, String address)
+  property Boolean LoadsExternalScripts { get; }
+  property Boolean RunsModules { get; }
 PeachBrackets.Dom.KeyModifiers : enum Int32
   Alt = 4
   Control = 1

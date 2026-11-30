@@ -19,7 +19,6 @@ internal sealed partial class ScriptRuntime
 {
     private readonly JintScriptOptions _options;
     private readonly Dictionary<ScriptNode, NodeObject> _wrappers = [];
-    private readonly HashSet<ScriptNode> _ran = [];
     private bool _reporting;
 
     private ScriptMemoryConstraint? _memoryConstraint;
@@ -65,7 +64,7 @@ internal sealed partial class ScriptRuntime
     public NodeObject DocumentObject => Wrap(Document.Root);
 
     /// <summary>The script that is running, for <c>document.currentScript</c>.</summary>
-    public ScriptNode? CurrentScript { get; private set; }
+    public ScriptNode? CurrentScript => Document.Dom.CurrentScript is { } script ? Document.Wrap(script) : null;
 
     public string ReadyState { get; private set; } = "loading";
 
@@ -216,8 +215,8 @@ internal sealed partial class ScriptRuntime
         // Scripts that are not deferred run in document order; one a script adds is found by looking again each time.
         if (_options.RunAuthorScripts)
         {
-            await RunPendingScriptsAsync(deferred: false);
-            await RunPendingScriptsAsync(deferred: true);
+            Document.Dom.ScriptExecutor = new Executor(this);
+            await Document.Dom.RunScriptsAsync();
         }
 
         ReadyState = "interactive";
@@ -254,69 +253,25 @@ internal sealed partial class ScriptRuntime
         ReportPendingWork();
     }
 
-    private async ValueTask RunPendingScriptsAsync(bool deferred)
+    // What the document asks of the runtime for the scripts it runs (the HTML standard's script processing model is the document's).
+    private sealed class Executor(ScriptRuntime runtime) : PeachBrackets.Dom.IScriptExecutor
     {
-        while (true)
+        public bool RunsModules => runtime._options.RunModuleScripts;
+
+        public bool LoadsExternalScripts => runtime._options.LoadExternalScripts;
+
+        public async ValueTask<string?> LoadAsync(string address)
         {
-            var next = Document.Scripts.FirstOrDefault(s => !_ran.Contains(s) && IsDeferred(s) == deferred && IsRunnable(s));
-            if (next is null)
-                return;
-
-            _ran.Add(next);
-            string? code;
-            var source = "inline";
-            if (next.GetAttribute("src") is { Length: > 0 } src)
-            {
-                if (!_options.LoadExternalScripts)
-                    continue;
-
-                source = src;
-                var fetch = System.Diagnostics.Stopwatch.StartNew();
-                code = await Document.LoadTextAsync(src);
-                if (fetch.ElapsedMilliseconds >= 500)
-                    WriteLog(LogLevel.Information, ScriptLogEvents.PendingWork, $"Script fetch took {fetch.ElapsedMilliseconds} ms [{src}]");
-                if (code is null)
-                {
-                    WriteLog(LogLevel.Error, ScriptLogEvents.ScriptLoadFailed, $"The script '{src}' could not be loaded.");
-                    FireEvent(Wrap(next), "error", bubbles: false, cancelable: false);
-                    continue;
-                }
-            }
-            else
-            {
-                code = next.TextContent;
-            }
-
-            CurrentScript = next;
-            try
-            {
-                Execute(code, source);
-            }
-            finally
-            {
-                CurrentScript = null;
-            }
-
-            if (next.HasAttribute("src"))
-                FireEvent(Wrap(next), "load", bubbles: false, cancelable: false);
+            var fetch = System.Diagnostics.Stopwatch.StartNew();
+            var code = await runtime.Document.LoadTextAsync(address);
+            if (fetch.ElapsedMilliseconds >= 500)
+                runtime.WriteLog(LogLevel.Information, ScriptLogEvents.PendingWork, $"Script fetch took {fetch.ElapsedMilliseconds} ms [{address}]");
+            return code;
         }
-    }
 
-    private static bool IsDeferred(ScriptNode script) => script.HasAttribute("src") && (script.HasAttribute("defer") || script.HasAttribute("async"));
+        public void Execute(PeachBrackets.Dom.Element script, string code, string source) => runtime.Execute(code, source);
 
-    private bool IsRunnable(ScriptNode script)
-    {
-        if (!script.IsConnected || script.ScriptAlreadyStarted)
-            return false;
-
-        var type = script.GetAttribute("type")?.Trim().ToLowerInvariant();
-        if (string.IsNullOrEmpty(type))
-            return script.GetAttribute("language") is not { } language || language.Contains("javascript", StringComparison.OrdinalIgnoreCase);
-
-        if (type == "module")
-            return _options.RunModuleScripts;
-
-        return type is "text/javascript" or "application/javascript" or "application/x-javascript" or "text/ecmascript" or "application/ecmascript"
-            or "text/jscript" or "text/livescript" or "text/x-javascript";
+        public void LoadFailed(PeachBrackets.Dom.Element script, string address) =>
+            runtime.WriteLog(LogLevel.Error, ScriptLogEvents.ScriptLoadFailed, $"The script '{address}' could not be loaded.");
     }
 }
