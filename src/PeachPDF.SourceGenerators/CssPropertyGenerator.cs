@@ -72,7 +72,7 @@ namespace PeachPDF.SourceGenerators
 
             context.AddSource("CssomProperties.g.cs", CssomPropertiesEmitter.Emit(document.Entries));
 
-            context.AddSource("CssStyleDeclaration.Properties.g.cs", StyleDeclarationEmitter.Emit(document.Entries, document.Shorthands));
+            context.AddSource("CssStyleDeclaration.Properties.g.cs", StyleDeclarationEmitter.Emit(document.Entries, document.Shorthands, document.OtherLonghands));
         }
 
         private static bool IsError(DiagnosticCode code) => Diagnostics.For(code).DefaultSeverity == DiagnosticSeverity.Error;

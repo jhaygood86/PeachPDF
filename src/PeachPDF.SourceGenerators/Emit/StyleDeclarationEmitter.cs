@@ -24,12 +24,18 @@ namespace PeachPDF.SourceGenerators.Emit
             "Clear", "Children", "Parent", "Update", "Changed", "Declarations", "IsStrictMode", "StylesheetText", "ReplaceChild", "RemoveChild", "InsertChild", "InsertBefore", "AppendChild",
         };
 
-        public static string Emit(IReadOnlyList<PropertyEntry> entries, IReadOnlyList<string> shorthands)
+        public static string Emit(IReadOnlyList<PropertyEntry> entries, IReadOnlyList<string> shorthands, IReadOnlyList<string> otherLonghands)
         {
             var longhandNames = entries.Select(e => e.Name).ToList();
             var all = new List<(string Css, bool Shorthand)>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var name in longhandNames)
+            {
+                if (IsEngineVendor(name) || !seen.Add(name)) continue;
+                all.Add((name, false));
+            }
+
+            foreach (var name in otherLonghands)
             {
                 if (IsEngineVendor(name) || !seen.Add(name)) continue;
                 all.Add((name, false));

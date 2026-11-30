@@ -8,3 +8,7 @@ capitalized for a vendor name), so `"backgroundColor" in style` is true, `style.
 Traps: the table is the JSON's, so a vendor property the JSON lacks (`-webkit-box-shadow`) has no attribute (it had, by the proxy, before); `Clear` clashes with `StylesheetNode.Clear()` on the internal declaration
 and is skipped there; `PageName` (the `page` property) stays hand-written beside `PdfPageLabel`; exposing the shorthands changed `StyleDeclarationTests.EveryNamedProperty_RoundTripsInheritKeyword`, which now skips a shorthand whose
 `inherit` comes back as its longhands' values.
+
+Follow-up: the proxy this replaced had also served names the table lacked, and the scripting gate showed it: `css/css-transforms/transform-box/value-changed.html` sets `style.transformBox`, and `transform-box` is a
+longhand the CSS-OM registers that `properties` has no entry for (css-transforms scripting fell from 609 to 608 at the commit that removed the proxy). The JSON now has `otherLonghands` (26 longhands with no render-layer
+entry: SVG-only properties and the legacy box ones), `LonghandListDriftTests` holds `properties` + `otherLonghands` equal to what `PropertyFactory` registers, and the generator reads both lists.

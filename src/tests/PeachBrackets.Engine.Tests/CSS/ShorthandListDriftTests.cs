@@ -32,3 +32,24 @@ namespace PeachBrackets.Engine.Tests.CSS
         }
     }
 }
+
+namespace PeachBrackets.Engine.Tests.CSS
+{
+    /// <summary>The longhands the CSS-OM registers must all have an accessor: the JSON's <c>properties</c> and its <c>otherLonghands</c> together are the registered longhands.</summary>
+    public class LonghandListDriftTests
+    {
+        [Fact]
+        public void TheJsonLonghands_AreTheLonghandsTheFactoryRegisters()
+        {
+            var path = Path.GetFullPath(Path.Combine(System.IO.Path.GetDirectoryName(Source())!, "..", "..", "..", "engine", "PeachBrackets", "css-properties.json"));
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+            var known = doc.RootElement.GetProperty("properties").EnumerateArray().Select(e => e.GetProperty("name").GetString()!)
+                .Concat(doc.RootElement.GetProperty("otherLonghands").EnumerateArray().Select(e => e.GetString()!)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var registered = PeachBrackets.Css.PropertyFactory.Instance.LonghandNames.ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            Assert.Empty(registered.Except(known));
+        }
+
+        private static string Source([System.Runtime.CompilerServices.CallerFilePath] string file = "") => file;
+    }
+}

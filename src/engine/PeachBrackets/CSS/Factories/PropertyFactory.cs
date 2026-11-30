@@ -625,6 +625,9 @@ namespace PeachBrackets.Css
         /// <summary>The names of every shorthand (the logical ones too), as they are registered.</summary>
         internal IEnumerable<string> ShorthandNames => _shorthands.Keys;
 
+        /// <summary>The names of every longhand, as they are registered.</summary>
+        internal IEnumerable<string> LonghandNames => _longhands.Keys;
+
         public bool IsShorthand(string name)
         {
             return _shorthands.ContainsKey(VendorPropertyAliases.Canonicalize(name));

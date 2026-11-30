@@ -641,6 +641,7 @@ PeachBrackets.Dom.CssStyleDeclaration : sealed class
   property String AlignContent { get; set; }
   property String AlignItems { get; set; }
   property String AlignSelf { get; set; }
+  property String AlignmentBaseline { get; set; }
   property String All { get; set; }
   property String Animation { get; set; }
   property String AnimationComposition { get; set; }
@@ -669,6 +670,7 @@ PeachBrackets.Dom.CssStyleDeclaration : sealed class
   property String BackgroundPosition { get; set; }
   property String BackgroundRepeat { get; set; }
   property String BackgroundSize { get; set; }
+  property String BaselineShift { get; set; }
   property String Bleed { get; set; }
   property String BlockEllipsis { get; set; }
   property String BlockSize { get; set; }
@@ -763,7 +765,9 @@ PeachBrackets.Dom.CssStyleDeclaration : sealed class
   property String Clear { get; set; }
   property String Clip { get; set; }
   property String ClipPath { get; set; }
+  property String ClipRule { get; set; }
   property String Color { get; set; }
+  property String ColorInterpolationFilters { get; set; }
   property String ColorScheme { get; set; }
   property String ColumnCount { get; set; }
   property String ColumnFill { get; set; }
@@ -827,8 +831,10 @@ PeachBrackets.Dom.CssStyleDeclaration : sealed class
   property String Cursor { get; set; }
   property String Cx { get; set; }
   property String Cy { get; set; }
+  property String D { get; set; }
   property String Direction { get; set; }
   property String Display { get; set; }
+  property String DominantBaseline { get; set; }
   property String EmptyCells { get; set; }
   property String Fill { get; set; }
   property String FillOpacity { get; set; }
@@ -844,6 +850,8 @@ PeachBrackets.Dom.CssStyleDeclaration : sealed class
   property String FlexWrap { get; set; }
   property String Float { get; set; }
   property String FloatReference { get; set; }
+  property String FloodColor { get; set; }
+  property String FloodOpacity { get; set; }
   property String Font { get; set; }
   property String FontFamily { get; set; }
   property String FontFeatureSettings { get; set; }
@@ -922,6 +930,7 @@ PeachBrackets.Dom.CssStyleDeclaration : sealed class
   property String JustifySelf { get; set; }
   property String Left { get; set; }
   property String LetterSpacing { get; set; }
+  property String LightingColor { get; set; }
   property String LineBreak { get; set; }
   property String LineClamp { get; set; }
   property String LineHeight { get; set; }
@@ -941,7 +950,12 @@ PeachBrackets.Dom.CssStyleDeclaration : sealed class
   property String MarginLeft { get; set; }
   property String MarginRight { get; set; }
   property String MarginTop { get; set; }
+  property String Marker { get; set; }
+  property String MarkerEnd { get; set; }
+  property String MarkerMid { get; set; }
+  property String MarkerStart { get; set; }
   property String Marks { get; set; }
+  property String Mask { get; set; }
   property String MaskClip { get; set; }
   property String MaskComposite { get; set; }
   property String MaskImage { get; set; }
@@ -962,6 +976,10 @@ PeachBrackets.Dom.CssStyleDeclaration : sealed class
   property String MinInlineSize { get; set; }
   property String MinWidth { get; set; }
   property String MixBlendMode { get; set; }
+  property String MozBoxAlign { get; set; }
+  property String MozBoxDirection { get; set; }
+  property String MozBoxOrient { get; set; }
+  property String MozBoxPack { get; set; }
   property String ObjectFit { get; set; }
   property String ObjectPosition { get; set; }
   property String Opacity { get; set; }
@@ -1005,6 +1023,7 @@ PeachBrackets.Dom.CssStyleDeclaration : sealed class
   property String PageBreakAfter { get; set; }
   property String PageBreakBefore { get; set; }
   property String PageBreakInside { get; set; }
+  property String PaintOrder { get; set; }
   property String Perspective { get; set; }
   property String PerspectiveOrigin { get; set; }
   property String PlaceContent { get; set; }
@@ -1043,9 +1062,11 @@ PeachBrackets.Dom.CssStyleDeclaration : sealed class
   property String ScrollbarGutter { get; set; }
   property String ScrollbarWidth { get; set; }
   property String ShapeImageThreshold { get; set; }
+  property String ShapeInside { get; set; }
   property String ShapeMargin { get; set; }
   property String ShapeOutside { get; set; }
   property String ShapeRendering { get; set; }
+  property String ShapeSubtract { get; set; }
   property String Size { get; set; }
   property String StopColor { get; set; }
   property String StopOpacity { get; set; }
@@ -1096,6 +1117,7 @@ PeachBrackets.Dom.CssStyleDeclaration : sealed class
   property String Top { get; set; }
   property String TouchAction { get; set; }
   property String Transform { get; set; }
+  property String TransformBox { get; set; }
   property String TransformOrigin { get; set; }
   property String TransformStyle { get; set; }
   property String Transition { get; set; }
@@ -1115,6 +1137,10 @@ PeachBrackets.Dom.CssStyleDeclaration : sealed class
   property String ViewTimelineName { get; set; }
   property String Visibility { get; set; }
   property String WebkitBackdropFilter { get; set; }
+  property String WebkitBoxAlign { get; set; }
+  property String WebkitBoxDirection { get; set; }
+  property String WebkitBoxOrient { get; set; }
+  property String WebkitBoxPack { get; set; }
   property String WebkitBoxReflect { get; set; }
   property String WebkitColumnBreakAfter { get; set; }
   property String WebkitColumnBreakBefore { get; set; }

@@ -22,8 +22,12 @@ namespace PeachPDF.SourceGenerators.Model
         /// <summary>The shorthand properties the <c>properties</c> array does not hold (the document's top-level <c>shorthands</c> array of names).</summary>
         public IReadOnlyList<string> Shorthands { get; }
 
-        public ParsedDocument(string path, string sourceText, IReadOnlyList<PropertyEntry> entries, IReadOnlyList<ModelDiagnostic> diagnostics, IReadOnlyList<string>? shorthands = null)
+        /// <summary>The longhands the <c>properties</c> array does not hold (the document's top-level <c>otherLonghands</c> array of names).</summary>
+        public IReadOnlyList<string> OtherLonghands { get; }
+
+        public ParsedDocument(string path, string sourceText, IReadOnlyList<PropertyEntry> entries, IReadOnlyList<ModelDiagnostic> diagnostics, IReadOnlyList<string>? shorthands = null, IReadOnlyList<string>? otherLonghands = null)
         {
+            OtherLonghands = otherLonghands ?? System.Array.Empty<string>();
             Path = path;
             SourceText = sourceText;
             Entries = entries;
@@ -42,17 +46,22 @@ namespace PeachPDF.SourceGenerators.Model
             }
 
             var (entries, diagnostics2) = PropertyModelParser.Parse(root!);
-            var shorthands = new List<string>();
-            if (root!.IsObject && root.TryGetProperty("shorthands", out var shorthandValues) && shorthandValues.IsArray)
+            return new ParsedDocument(path, sourceText, entries, diagnostics2, NamesOf(root!, "shorthands"), NamesOf(root!, "otherLonghands"));
+        }
+
+        private static List<string> NamesOf(JsonValue root, string property)
+        {
+            var names = new List<string>();
+            if (root.IsObject && root.TryGetProperty(property, out var values) && values.IsArray)
             {
-                foreach (var item in shorthandValues.ArrayItems)
+                foreach (var item in values.ArrayItems)
                 {
                     if (item.IsString && item.StringValue is { Length: > 0 } name)
-                        shorthands.Add(name);
+                        names.Add(name);
                 }
             }
 
-            return new ParsedDocument(path, sourceText, entries, diagnostics2, shorthands);
+            return names;
         }
 
         public bool Equals(ParsedDocument? other) =>
