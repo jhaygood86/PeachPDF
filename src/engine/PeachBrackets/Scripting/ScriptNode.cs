@@ -197,16 +197,6 @@ public sealed class ScriptNode
             SlotAlgorithms.Assign(slot, [.. nodes.Select(node => node.DomNode)]);
     }
 
-    /// <summary>Gives the CSS text of the constructed style sheets adopted onto the document or a shadow root, which style it after its own style sheets.</summary>
-    /// <param name="sheets">the text of each sheet, in order</param>
-    public void SetAdoptedStyleSheets(IReadOnlyList<string> sheets)
-    {
-        if (Kind is not (ScriptNodeKind.Document or ScriptNodeKind.ShadowRoot))
-            return;
-
-        DomNode.AdoptedStyleSheets = sheets.Count == 0 ? null : [.. sheets];
-        OwnerDocument.NoteChanged();
-    }
 
     /// <summary>The nodes assigned to a slot (the nodes of its host that name it), in tree order; empty for a node that is not a slot of a shadow tree.</summary>
     public IReadOnlyList<ScriptNode> AssignedNodes => Self is { } slot ? [.. SlotAlgorithms.AssignedNodesOf(slot).Select(OwnerDocument.Wrap)] : [];
@@ -278,6 +268,35 @@ public sealed class ScriptNode
     {
         RequireElement();
         return Self!.OwnerDocument!.GetComputedStyle(Self!);
+    }
+
+    /// <summary>The style sheet of a <c>style</c> element (the standard's <c>sheet</c>), or null.</summary>
+    public PeachBrackets.Dom.CssStyleSheet? Sheet => Self?.Sheet;
+
+    /// <summary>The style sheets of a document or shadow root's own <c>style</c> elements (the standard's <c>styleSheets</c>).</summary>
+    public IReadOnlyList<PeachBrackets.Dom.CssStyleSheet> Sheets => DomNode switch
+    {
+        PeachBrackets.Dom.Document document => document.StyleSheets.ToList(),
+        PeachBrackets.Dom.ShadowRoot shadow => shadow.StyleSheets.ToList(),
+        _ => [],
+    };
+
+    /// <summary>The constructed style sheets adopted onto a document or shadow root (the standard's <c>adoptedStyleSheets</c>).</summary>
+    public IReadOnlyList<PeachBrackets.Dom.CssStyleSheet> AdoptedSheets
+    {
+        get => DomNode switch
+        {
+            PeachBrackets.Dom.Document document => document.AdoptedStyleSheets,
+            PeachBrackets.Dom.ShadowRoot shadow => shadow.AdoptedStyleSheets,
+            _ => [],
+        };
+        set
+        {
+            if (DomNode is PeachBrackets.Dom.Document document)
+                document.AdoptedStyleSheets = value;
+            else if (DomNode is PeachBrackets.Dom.ShadowRoot shadow)
+                shadow.AdoptedStyleSheets = value;
+        }
     }
 
     /// <summary>The namespace of an element, or null.</summary>

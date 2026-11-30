@@ -83,7 +83,7 @@ namespace PeachBrackets.Html.Parse
             try
             {
                 var root = CssBox.CreateBlock();
-                if (options.Scripted && document.AdoptedStyleSheets is { } adopted)
+                if (options.Scripted && document.AdoptedStyleSheetTexts is { } adopted)
                     root.AdoptedCss = [.. adopted];
 
                 new Builder(options).AppendChildren(document, root);
@@ -214,7 +214,7 @@ namespace PeachBrackets.Html.Parse
                     info.Clonable = shadow.Clonable;
                     info.Serializable = shadow.Serializable;
                     info.ManualSlotAssignment = shadow.SlotAssignment == SlotAssignmentMode.Manual;
-                    if (options.Scripted && shadow.AdoptedStyleSheets is { } adopted)
+                    if (options.Scripted && shadow.AdoptedStyleSheetTexts is { } adopted)
                         info.Root.AdoptedCss = [.. adopted];
 
                     AppendChildren(shadow, info.Root);

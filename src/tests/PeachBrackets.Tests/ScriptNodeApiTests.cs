@@ -38,7 +38,7 @@ public class ScriptNodeApiTests
     }
 
     [Fact]
-    public async Task OnlyATemplateHasContent_AndOnlyADocumentOrAShadowRootTakesAdoptedStyleSheets()
+    public async Task OnlyATemplateHasContent_AndAShadowRootTakesAdoptedStyleSheets()
     {
         using var _ = await LoadAsync(TestDocument.Wrap("<div id=\"h\"></div><p id=\"p\">text</p>"), document =>
         {
@@ -53,11 +53,12 @@ public class ScriptNodeApiTests
             Assert.Empty(host.AssignedNodes);
             Assert.Null(text.AssignedSlot);
 
-            // A sheet adopted onto an element is ignored; onto a shadow root it styles that tree.
-            host.SetAdoptedStyleSheets(["#p { color: red }"]);
+            // Onto a shadow root a sheet styles that tree.
             var root = host.AttachShadow(new ScriptShadowRootOptions());
             root.InnerHtml = "<p id=\"inside\">in</p>";
-            root.SetAdoptedStyleSheets(["p { width: 123pt }"]);
+            var sheet = new PeachBrackets.Dom.CssStyleSheet();
+            sheet.ReplaceSync("p { width: 123pt }");
+            ((PeachBrackets.Dom.ShadowRoot)root.AsDomNode).AdoptedStyleSheets = [sheet];
         });
 
         // What the shadow root's sheet did shows in the laid-out document.
@@ -65,9 +66,12 @@ public class ScriptNodeApiTests
         {
             var root = document.GetElementById("h")!.AttachShadow(new ScriptShadowRootOptions());
             root.InnerHtml = "<p id=\"inside\">in</p>";
-            root.SetAdoptedStyleSheets(["p { width: 123pt }"]);
-            root.SetAdoptedStyleSheets([]);
-            root.SetAdoptedStyleSheets(["p { width: 123pt }"]);
+            var sheet = new PeachBrackets.Dom.CssStyleSheet();
+            sheet.ReplaceSync("p { width: 123pt }");
+            var shadow = (PeachBrackets.Dom.ShadowRoot)root.AsDomNode;
+            shadow.AdoptedStyleSheets = [sheet];
+            shadow.AdoptedStyleSheets = [];
+            shadow.AdoptedStyleSheets = [sheet];
         });
         Assert.NotNull(styled.Pages);
     }

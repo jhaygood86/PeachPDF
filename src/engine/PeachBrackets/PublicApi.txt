@@ -543,6 +543,75 @@ PeachBrackets.Dom.Comment : sealed class
   ctor(String data)
   property NodeType NodeType { get; }
   property String NodeName { get; }
+PeachBrackets.Dom.CssContainerRule : sealed class
+  property String ContainerName { get; }
+  property String ContainerQuery { get; }
+PeachBrackets.Dom.CssCounterStyleRule : sealed class
+  property CssStyleDeclaration Style { get; }
+  property String Name { get; }
+PeachBrackets.Dom.CssFontFaceRule : sealed class
+  property CssStyleDeclaration Style { get; }
+PeachBrackets.Dom.CssGroupingRule : class
+  method Int32 InsertRule(String rule, Int32 index = 0)
+  method Void DeleteRule(Int32 index)
+  property CssRuleList CssRules { get; }
+PeachBrackets.Dom.CssImportRule : sealed class
+  property CssStyleSheet StyleSheet { get; }
+  property MediaList Media { get; }
+  property String Href { get; }
+PeachBrackets.Dom.CssKeyframeRule : sealed class
+  property CssStyleDeclaration Style { get; }
+  property String KeyText { get; }
+PeachBrackets.Dom.CssKeyframesRule : sealed class
+  method CssKeyframeRule FindRule(String select)
+  method Void AppendRule(String rule)
+  method Void DeleteRule(String select)
+  property CssRuleList CssRules { get; }
+  property String Name { get; set; }
+PeachBrackets.Dom.CssLayerBlockRule : sealed class
+  property String Name { get; }
+PeachBrackets.Dom.CssLayerStatementRule : sealed class
+  property IReadOnlyList<String> NameList { get; }
+PeachBrackets.Dom.CssMediaRule : sealed class
+  property MediaList Media { get; }
+  property String ConditionText { get; }
+PeachBrackets.Dom.CssNamespaceRule : sealed class
+  property String NamespaceUri { get; }
+  property String Prefix { get; }
+PeachBrackets.Dom.CssPageRule : sealed class
+  property CssStyleDeclaration Style { get; }
+  property String SelectorText { get; }
+PeachBrackets.Dom.CssPropertyRule : sealed class
+  property Boolean Inherits { get; }
+  property String InitialValue { get; }
+  property String Name { get; }
+  property String Syntax { get; }
+PeachBrackets.Dom.CssRule : class
+  method virtual String ToString()
+  property CssRule ParentRule { get; }
+  property CssRuleType Type { get; }
+  property CssStyleSheet ParentStyleSheet { get; }
+  property String CssText { get; }
+PeachBrackets.Dom.CssRuleList : sealed class
+  method CssRule Item(Int32 index)
+  method virtual IEnumerator<CssRule> GetEnumerator()
+  property CssRule RuleAt[Int32 index] { get; }
+  property Int32 Count { get; }
+  property Int32 Length { get; }
+PeachBrackets.Dom.CssRuleType : enum Int32
+  Charset = 2
+  CounterStyle = 11
+  FontFace = 5
+  Import = 3
+  Keyframe = 8
+  Keyframes = 7
+  Margin = 9
+  Media = 4
+  Namespace = 10
+  Other = 0
+  Page = 6
+  Style = 1
+  Supports = 12
 PeachBrackets.Dom.CssStyleDeclaration : sealed class
   method String GetPropertyPriority(String property)
   method String GetPropertyValue(String property)
@@ -558,6 +627,33 @@ PeachBrackets.Dom.CssStyleDeclaration : sealed class
   property Int32 Length { get; }
   property String CssText { get; set; }
   property String PropertyAt[Int32 index] { get; }
+PeachBrackets.Dom.CssStyleRule : sealed class
+  property CssRuleList CssRules { get; }
+  property CssStyleDeclaration Style { get; }
+  property String SelectorText { get; set; }
+PeachBrackets.Dom.CssStyleSheet : sealed class
+  ctor(CssStyleSheetInit options = null)
+  method Int32 InsertRule(String rule, Int32 index = 0)
+  method String ToCssText()
+  method Task<CssStyleSheet> Replace(String text)
+  method Void DeleteRule(Int32 index)
+  method Void ReplaceSync(String text)
+  property Boolean Disabled { get; set; }
+  property CssRule OwnerRule { get; }
+  property CssRuleList CssRules { get; }
+  property CssRuleList Rules { get; }
+  property CssStyleSheet ParentStyleSheet { get; }
+  property Element OwnerNode { get; }
+  property MediaList Media { get; }
+  property String Href { get; }
+  property String Title { get; }
+  property String Type { get; }
+PeachBrackets.Dom.CssStyleSheetInit : sealed class
+  ctor()
+  property Boolean Disabled { get; init; }
+  property String Media { get; init; }
+PeachBrackets.Dom.CssSupportsRule : sealed class
+  property String ConditionText { get; }
 PeachBrackets.Dom.CustomEvent : class
   ctor(String type, Object detail = null, EventInit init = null)
   property Object Detail { get; }
@@ -599,6 +695,7 @@ PeachBrackets.Dom.Document : sealed class
   property Element Head { get; }
   property Func<EventTarget, String, EventListener> EventHandlerResolver { get; set; }
   property IDocumentStyleHost StyleHost { get; set; }
+  property IReadOnlyList<CssStyleSheet> AdoptedStyleSheets { get; set; }
   property Int32 Version { get; }
   property MicrotaskQueue Microtasks { get; set; }
   property NodeType NodeType { get; }
@@ -607,6 +704,7 @@ PeachBrackets.Dom.Document : sealed class
   property String NodeName { get; }
   property String TextContent { get; set; }
   property String Title { get; set; }
+  property StyleSheetList StyleSheets { get; }
   property Window DefaultView { get; }
 PeachBrackets.Dom.DocumentFragment : class
   ctor()
@@ -638,6 +736,7 @@ PeachBrackets.Dom.DomException : sealed class
   field const String InvalidStateError
   field const String NamespaceError
   field const String NoModificationAllowedError
+  field const String NotAllowedError
   field const String NotFoundError
   field const String NotSupportedError
   field const String SyntaxError
@@ -709,6 +808,7 @@ PeachBrackets.Dom.Element : class
   property Boolean HasAttributes { get; }
   property Boolean IsHtmlElement { get; }
   property CssStyleDeclaration Style { get; }
+  property CssStyleSheet Sheet { get; }
   property DocumentFragment Content { get; }
   property DomTokenList ClassList { get; }
   property Element AssignedSlot { get; }
@@ -807,6 +907,16 @@ PeachBrackets.Dom.KeyboardEvent : class
   property KeyModifiers Modifiers { get; init; }
   property String Code { get; init; }
   property String Key { get; init; }
+PeachBrackets.Dom.MediaList : sealed class
+  method String Item(Int32 index)
+  method Void AppendMedium(String medium)
+  method Void DeleteMedium(String medium)
+  method virtual IEnumerator<String> GetEnumerator()
+  method virtual String ToString()
+  property Int32 Count { get; }
+  property Int32 Length { get; }
+  property String MediaText { get; set; }
+  property String MediumAt[Int32 index] { get; }
 PeachBrackets.Dom.MicrotaskQueue : sealed class
   ctor()
   method Void Enqueue(Action microtask)
@@ -1008,9 +1118,11 @@ PeachBrackets.Dom.ShadowRoot : sealed class
   property Boolean DelegatesFocus { get; }
   property Boolean Serializable { get; }
   property Element Host { get; }
+  property IReadOnlyList<CssStyleSheet> AdoptedStyleSheets { get; set; }
   property ShadowRootMode Mode { get; }
   property SlotAssignmentMode SlotAssignment { get; }
   property String InnerHtml { get; set; }
+  property StyleSheetList StyleSheets { get; }
 PeachBrackets.Dom.ShadowRootInit : struct
   ctor(ShadowRootMode Mode)
   method Void Deconstruct(out ShadowRootMode Mode)
@@ -1031,6 +1143,12 @@ PeachBrackets.Dom.SlotAssignmentMode : enum Int32
   Named = 0
 PeachBrackets.Dom.StaticRange : sealed class
   ctor(Node startContainer, Int32 startOffset, Node endContainer, Int32 endOffset)
+PeachBrackets.Dom.StyleSheetList : sealed class
+  method CssStyleSheet Item(Int32 index)
+  method virtual IEnumerator<CssStyleSheet> GetEnumerator()
+  property CssStyleSheet SheetAt[Int32 index] { get; }
+  property Int32 Count { get; }
+  property Int32 Length { get; }
 PeachBrackets.Dom.Text : class
   ctor(String data)
   method Text SplitText(Int32 offset)
@@ -1750,7 +1868,6 @@ PeachBrackets.ScriptHosting.ScriptNode : sealed class
   method String GetHtml(Boolean serializableShadowRoots, IReadOnlyList<ScriptNode> shadowRoots = null)
   method Void AssignSlottables(IReadOnlyList<ScriptNode> nodes)
   method Void Remove()
-  method Void SetAdoptedStyleSheets(IReadOnlyList<String> sheets)
   method Void SetAttribute(String name, String value)
   method Void SetAttributeNs(String namespaceUri, String qualifiedName, String value)
   method Void SetHtmlUnsafe(String markup)
@@ -1761,7 +1878,10 @@ PeachBrackets.ScriptHosting.ScriptNode : sealed class
   property Boolean IsPopoverOpen { get; set; }
   property Boolean ScriptAlreadyStarted { get; set; }
   property CssStyleDeclaration Style { get; }
+  property CssStyleSheet Sheet { get; }
   property EventTarget Events { get; }
+  property IReadOnlyList<CssStyleSheet> AdoptedSheets { get; set; }
+  property IReadOnlyList<CssStyleSheet> Sheets { get; }
   property IReadOnlyList<ScriptNode> AssignedNodes { get; }
   property IReadOnlyList<ScriptNode> ChildElements { get; }
   property IReadOnlyList<ScriptNode> Children { get; }

@@ -150,6 +150,23 @@ public sealed class CssStyleDeclaration : IReadOnlyList<string>
 {
     private readonly Element? _inlineOwner;
     private readonly Element? _computedFor;
+    private readonly PeachBrackets.Css.StyleDeclaration? _ruleStyle;
+    private readonly PeachBrackets.Css.DeclarationRule? _ruleDescriptors;
+    private readonly CssStyleSheet? _sheet;
+
+    // The declarations of a style rule, a page rule or a keyframe: live, and a change styles the document again.
+    internal CssStyleDeclaration(PeachBrackets.Css.StyleDeclaration inner, CssStyleSheet sheet)
+    {
+        _ruleStyle = inner;
+        _sheet = sheet;
+    }
+
+    // The descriptors of a rule that has no style of its own (@font-face, @counter-style).
+    internal CssStyleDeclaration(PeachBrackets.Css.DeclarationRule inner, CssStyleSheet sheet)
+    {
+        _ruleDescriptors = inner;
+        _sheet = sheet;
+    }
 
     internal CssStyleDeclaration(Element inlineOwner, bool computed)
     {
@@ -189,7 +206,7 @@ public sealed class CssStyleDeclaration : IReadOnlyList<string>
     }
 
     /// <summary>How many declarations there are (none for a computed style).</summary>
-    public int Length => _computedFor is not null ? 0 : Declarations.Count;
+    public int Length => _ruleStyle is not null ? _ruleStyle.Length : _ruleDescriptors is not null ? _ruleDescriptors.Length : _computedFor is not null ? 0 : Declarations.Count;
 
     /// <inheritdoc/>
     public int Count => Length;
@@ -203,6 +220,16 @@ public sealed class CssStyleDeclaration : IReadOnlyList<string>
     /// <returns>the name</returns>
     public string Item(int index)
     {
+        if (_ruleStyle is not null)
+        {
+            return index >= 0 && index < _ruleStyle.Length ? _ruleStyle[index] : string.Empty;
+        }
+
+        if (_ruleDescriptors is not null)
+        {
+            return _ruleDescriptors.Declarations.ElementAtOrDefault(index)?.Name ?? string.Empty;
+        }
+
         if (_computedFor is not null)
         {
             return string.Empty;
@@ -215,9 +242,16 @@ public sealed class CssStyleDeclaration : IReadOnlyList<string>
     /// <summary>The declarations as text. Setting it replaces them all (and removes the <c>style</c> attribute when it is empty).</summary>
     public string CssText
     {
-        get => _computedFor is not null ? string.Empty : Declarations.ToString();
+        get => _ruleStyle is not null ? _ruleStyle.CssText : _ruleDescriptors is not null ? string.Join(' ', _ruleDescriptors.Declarations.Select(d => d.Name + ": " + d.Value + ";")) : _computedFor is not null ? string.Empty : Declarations.ToString();
         set
         {
+            if (_ruleStyle is not null)
+            {
+                _ruleStyle.CssText = value ?? string.Empty;
+                _sheet!.Changed();
+                return;
+            }
+
             if (_inlineOwner is null)
             {
                 return;
@@ -240,6 +274,16 @@ public sealed class CssStyleDeclaration : IReadOnlyList<string>
     public string GetPropertyValue(string property)
     {
         ArgumentNullException.ThrowIfNull(property);
+        if (_ruleStyle is not null)
+        {
+            return _ruleStyle.GetPropertyValue(property) ?? string.Empty;
+        }
+
+        if (_ruleDescriptors is not null)
+        {
+            return _ruleDescriptors.GetPropertyValue(property) ?? string.Empty;
+        }
+
         return _computedFor is not null
             ? Host?.GetComputedValue(_computedFor, property.ToLowerInvariant()) ?? string.Empty
             : Declarations.Get(property) ?? string.Empty;
@@ -251,7 +295,12 @@ public sealed class CssStyleDeclaration : IReadOnlyList<string>
     public string GetPropertyPriority(string property)
     {
         ArgumentNullException.ThrowIfNull(property);
-        return _computedFor is null && Declarations.IsImportant(property) ? "important" : string.Empty;
+        if (_ruleStyle is not null)
+        {
+            return _ruleStyle.GetPropertyPriority(property) ?? string.Empty;
+        }
+
+        return _inlineOwner is not null && Declarations.IsImportant(property) ? "important" : string.Empty;
     }
 
     /// <summary>Sets a declaration, or removes it when the value is empty. A value the property does not take is dropped, and the declaration stays as it was.</summary>
@@ -261,6 +310,27 @@ public sealed class CssStyleDeclaration : IReadOnlyList<string>
     public void SetProperty(string property, string? value, string? priority = "")
     {
         ArgumentNullException.ThrowIfNull(property);
+        if (_ruleStyle is not null || _ruleDescriptors is not null)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                RemoveProperty(property);
+                return;
+            }
+
+            if (_ruleStyle is not null)
+            {
+                _ruleStyle.SetProperty(property, value, string.IsNullOrEmpty(priority) ? null : priority);
+            }
+            else
+            {
+                _ruleDescriptors!.SetProperty(property, value);
+            }
+
+            _sheet!.Changed();
+            return;
+        }
+
         if (_inlineOwner is null)
         {
             return;
@@ -291,6 +361,13 @@ public sealed class CssStyleDeclaration : IReadOnlyList<string>
     public string RemoveProperty(string property)
     {
         ArgumentNullException.ThrowIfNull(property);
+        if (_ruleStyle is not null || _ruleDescriptors is not null)
+        {
+            var removed = (_ruleStyle is not null ? _ruleStyle.RemoveProperty(property) : _ruleDescriptors!.RemoveProperty(property)) ?? string.Empty;
+            _sheet!.Changed();
+            return removed;
+        }
+
         if (_inlineOwner is null)
         {
             return string.Empty;
@@ -345,10 +422,9 @@ public sealed class CssStyleDeclaration : IReadOnlyList<string>
     /// <inheritdoc/>
     public IEnumerator<string> GetEnumerator()
     {
-        var declarations = _computedFor is not null ? new InlineDeclarations() : Declarations;
-        for (var i = 0; i < declarations.Count; i++)
+        for (var i = 0; i < Length; i++)
         {
-            yield return declarations.NameAt(i);
+            yield return Item(i);
         }
     }
 

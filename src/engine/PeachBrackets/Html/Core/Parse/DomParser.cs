@@ -907,7 +907,7 @@ namespace PeachBrackets.Html.Parse
                     // CSS contains a '<' (e.g. an @property `syntax: "<color>"` descriptor, or content: "<"),
                     // producing several child text boxes. They are one stylesheet and must be concatenated
                     // before parsing — parsing each fragment separately splits declarations mid-value.
-                    var styleText = string.Concat(box.Boxes.Select(child => child.Text));
+                    var styleText = box.HtmlTag.Node?.SheetOverrideText ?? string.Concat(box.Boxes.Select(child => child.Text));
                     if (htmlContainer?.StylePolicy is not { } policy || policy.AllowsStyleElement(styleText, box.HtmlTag.TryGetAttribute("nonce")))
                         await _cssParser.ParseStyleSheet(cssData, styleText);
                 }

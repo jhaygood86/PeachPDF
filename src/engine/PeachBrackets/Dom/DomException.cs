@@ -46,6 +46,9 @@ public sealed class DomException : InvalidOperationException
     /// <summary>An attribute is already on another element.</summary>
     public const string InUseAttributeError = nameof(InUseAttributeError);
 
+    /// <summary>The operation is not allowed on this object.</summary>
+    public const string NotAllowedError = nameof(NotAllowedError);
+
     /// <summary>Makes an exception.</summary>
     /// <param name="name">the standard's name of the error, one of the constants of this type</param>
     /// <param name="message">what went wrong</param>

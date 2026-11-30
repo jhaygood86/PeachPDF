@@ -1,0 +1,77 @@
+namespace PeachBrackets.Scripting.Tests;
+
+/// <summary>The style sheet object model a page reaches: constructed sheets, rules, adopting sheets and the sheet of a style element.</summary>
+public class CssomScriptTests
+{
+    private static async Task<List<string>> LogAsync(string script, string body = "")
+    {
+        var logger = new CollectingLogger();
+        var host = new JintScriptHost(new JintScriptOptions { Logger = logger });
+        var context = await TestDocument.NewContextAsync();
+        using var document = await HtmlDocument.LoadAsync(
+            TestDocument.Wrap(body + "<script>" + script + "</script>"),
+            context,
+            new HtmlDocumentOptions { MediaType = MediaType.Screen, PageWidthPoints = 400, ScriptHost = host, MeasuringCanvasFactory = () => context.CreateCanvas(1, 1) });
+        Assert.True(logger.Errors.Count == 0, string.Join(" / ", logger.Errors));
+        return logger.Texts;
+    }
+
+    [Fact]
+    public async Task ASheetListsAndChangesItsRules()
+    {
+        var log = await LogAsync("""
+            var sheet = new CSSStyleSheet();
+            sheet.replaceSync('a { top: 1px } @media print { b { top: 2px } }');
+            console.log([sheet.cssRules.length, sheet.cssRules[0].type, sheet.cssRules[0] instanceof CSSStyleRule, sheet.cssRules[1] instanceof CSSMediaRule].join());
+            var rule = sheet.cssRules[0];
+            rule.style.setProperty('color', 'blue');
+            rule.selectorText = 'p, i';
+            console.log([rule.selectorText, rule.style.getPropertyValue('color'), rule.style === rule.style, rule.parentStyleSheet === sheet].join('|'));
+            sheet.insertRule('u { top: 3px }', 1);
+            sheet.deleteRule(0);
+            console.log(sheet.cssRules.length + ' ' + sheet.cssRules[0].cssText.replace(/\s+/g, ' '));
+            var media = sheet.cssRules[1];
+            console.log([media.media.mediaText, media.cssRules.length, media.cssRules[0].parentRule === media].join());
+            try { sheet.deleteRule(9); } catch (e) { console.log(e.name); }
+            try { sheet.insertRule('not css', 0); } catch (e) { console.log(e.name); }
+            """);
+
+        Assert.Equal(["2,1,true,true", "p, i|rgb(0, 0, 255)|true|true", "2 u { top: 3px }", "print,1,true", "IndexSizeError", "SyntaxError"], log);
+    }
+
+    [Fact]
+    public async Task AdoptedSheets_StyleTheDocument_AndFollowChangesToTheSheet()
+    {
+        var log = await LogAsync("""
+            var sheet = new CSSStyleSheet();
+            sheet.replaceSync('p { color: red }');
+            document.adoptedStyleSheets = [sheet];
+            var p = document.getElementById('p');
+            console.log(getComputedStyle(p).color + ' ' + (document.adoptedStyleSheets[0] === sheet));
+            sheet.insertRule('p { color: blue }', 1);
+            console.log(getComputedStyle(p).color);
+            sheet.disabled = true;
+            console.log(getComputedStyle(p).color);
+            try { document.adoptedStyleSheets = [{}]; } catch (e) { console.log(e.name); }
+            """, "<p id=p>x</p>");
+
+        Assert.Equal(["rgb(255, 0, 0) true", "rgb(0, 0, 255)", "rgb(0, 0, 0)", "TypeError"], log);
+    }
+
+    [Fact]
+    public async Task TheSheetOfAStyleElement_CanBeChanged_AndTheDocumentFollows()
+    {
+        var log = await LogAsync("""
+            var style = document.getElementById('s');
+            var sheet = style.sheet;
+            console.log([Array.prototype.indexOf.call(document.styleSheets, sheet) >= 0, sheet.ownerNode === style, sheet.cssRules.length].join());
+            var p = document.getElementById('p');
+            console.log(getComputedStyle(p).color);
+            sheet.insertRule('p { color: blue }', 1);
+            console.log(getComputedStyle(p).color);
+            try { sheet.replaceSync('p {}'); } catch (e) { console.log(e.name); }
+            """, "<style id=s>p { color: red }</style><p id=p>x</p>");
+
+        Assert.Equal(["true,true,1", "rgb(255, 0, 0)", "rgb(0, 0, 255)", "NotAllowedError"], log);
+    }
+}

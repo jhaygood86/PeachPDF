@@ -22,9 +22,6 @@ public abstract partial class Node
 
     internal Node(Document? ownerDocument) => OwnerDocument = ownerDocument;
 
-    /// <summary>The text of the constructed style sheets adopted onto a document or shadow root, which style it after its own sheets; null for none.</summary>
-    internal IReadOnlyList<string>? AdoptedStyleSheets { get; set; }
-
     /// <summary>The kind of this node (the standard's <c>nodeType</c>).</summary>
     public abstract NodeType NodeType { get; }
 

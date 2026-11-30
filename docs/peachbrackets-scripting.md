@@ -217,8 +217,11 @@ painted in place of the host's children, and the host's own children (its *light
 - **Templates and cloning**: `template.content` is a fragment (a template has no children; `innerHTML` sets the content). `cloneNode` of a host clones a clonable shadow
   root with it; a shadow root itself cannot be cloned, imported or adopted. `compareDocumentPosition` puts a shadow tree before its host's light children.
 - **Focus**: `document.activeElement` is the host of a focused element inside a shadow tree, and `shadowRoot.activeElement` the element itself.
-- **`adoptedStyleSheets`**: `new CSSStyleSheet()` (`replaceSync`, `replace`, `insertRule`, `deleteRule`, `cssRules`) on a document or a shadow root, applied after the
-  sheets the tree holds. Media, `disabled` and `@import` in a constructed sheet are ignored.
+- **Style sheets**: `CSSStyleSheet` (`new CSSStyleSheet({ media, disabled })`, `replaceSync`, `replace`, `insertRule`, `deleteRule`, `cssRules`, `media`, `disabled`) and the rules a sheet holds (`CSSStyleRule`
+  with a live `style`, `CSSMediaRule`, `CSSSupportsRule`, `CSSContainerRule`, `CSSLayerBlockRule`, `CSSImportRule`, `CSSFontFaceRule`, `CSSKeyframesRule`, `CSSPageRule` and the others), all faces over the
+  `CssStyleSheet` and `CssRule` objects of `PeachBrackets.Dom`, so C# can do everything a script does. `adoptedStyleSheets` on a document or a shadow root is applied after the sheets the tree
+  holds, and a change to an adopted sheet styles the document again. `document.styleSheets` and `style.sheet` give the sheet of each `style` element, and a change to it applies to the cascade. `@import` in a
+  constructed sheet is dropped. The sheet of a `link` element is not among `styleSheets`, and `document.adoptedStyleSheets` returns a copy of the list (`push` on it does nothing: assign it).
 - **Tree algorithms**: `getRootNode({ composed })`, a shadow-including `isConnected`, `contains` (which does not cross into a shadow tree) and the
   host-including ancestor checks of `appendChild` and the like. Query methods and `getElementById` of the document do not see into a shadow tree.
 - **Events**: an event is dispatched along the *event path* through slots and out of a shadow tree to its host if it is `composed`, with `target` and

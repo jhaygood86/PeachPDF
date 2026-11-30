@@ -84,6 +84,8 @@ internal sealed partial class ScriptRuntime
             InstallReflected(prototype, ReflectedFor(name));
             if (name == "HTMLSlotElement")
                 InstallSlotElement(prototype);
+            if (name == "HTMLStyleElement")
+                Js.Accessor(Engine, prototype, "sheet", self => CssFaceOf(Sn(self).Sheet));
             if (name == "HTMLTemplateElement")
                 Js.Accessor(Engine, prototype, "content", self => WrapOrNull(Sn(self).TemplateContent));
         }
@@ -622,7 +624,6 @@ internal sealed partial class ScriptRuntime
         Js.Accessor(Engine, p, "images", self => WrapLive(D(self), () => ElementsByTagName(D(self).Root, "img"), true));
         Js.Accessor(Engine, p, "links", self => WrapLive(D(self), () => D(self).QuerySelectorAll("a[href], area[href]"), true));
         Js.Accessor(Engine, p, "fonts", self => FontFaceSet());
-        Js.Accessor(Engine, p, "styleSheets", self => Js.Array(Engine, []));
         Js.Method(Engine, p, "createElement", 1, (self, args) =>
         {
             var name = Js.AsText(Js.Arg(args, 0));
