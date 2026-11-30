@@ -58,8 +58,12 @@ public class Event
         Initialized = true;
     }
 
-    /// <summary>An event that has not been initialized (the legacy <c>document.createEvent</c>): it cannot be dispatched until <see cref="Init"/> gives it a type.</summary>
-    internal Event() => Type = string.Empty;
+    /// <summary>An event that has not been initialized (the legacy <c>document.createEvent</c>): it cannot be dispatched until <see cref="InitEvent"/> gives it a type.</summary>
+    internal Event()
+    {
+        Type = string.Empty;
+        TimeStamp = Clock();
+    }
 
     /// <summary>The kind of event.</summary>
     public string Type { get; private set; }
@@ -81,6 +85,35 @@ public class Event
 
     /// <summary>Where the event is in its dispatch.</summary>
     public EventPhase Phase { get; internal set; }
+
+    /// <summary>Whether the event is being dispatched now.</summary>
+    public bool IsDispatching => Dispatching;
+
+    /// <summary>The legacy <c>cancelBubble</c>: whether propagation was stopped; setting it to true stops it.</summary>
+    public bool CancelBubble
+    {
+        get => StopPropagationFlag;
+        set
+        {
+            if (value)
+            {
+                StopPropagation();
+            }
+        }
+    }
+
+    /// <summary>The legacy <c>returnValue</c>: false once the default was prevented; setting it to false prevents it.</summary>
+    public bool ReturnValue
+    {
+        get => !_canceled;
+        set
+        {
+            if (!value)
+            {
+                PreventDefault();
+            }
+        }
+    }
 
     /// <summary>Whether <see cref="PreventDefault"/> has been called on a cancelable event outside a passive listener.</summary>
     public bool DefaultPrevented => _canceled;
@@ -104,12 +137,24 @@ public class Event
 
     internal bool InPassiveListener { get; set; }
 
+    /// <summary>What the legacy pre-activation behavior of the target kept for the activation behavior or its undoing (a checkbox's checkedness before the click).</summary>
+    internal object? ActivationState { get; set; }
+
     internal List<EventPathItem> Path { get; set; } = [];
 
     /// <summary>Whether the event is one a click activates (a click of a mouse); the dispatch looks for an element with an activation behavior.</summary>
     internal virtual bool IsActivationEvent => false;
 
-    /// <summary>Gives an event made without a type (the legacy <c>initEvent</c>) its type and options; refused while it is dispatched.</summary>
+    /// <summary>Gives an event its type and options again (the legacy <c>initEvent</c>, which an event from <see cref="Document.CreateEvent(string)"/> needs); it does nothing while the event is dispatched.</summary>
+    /// <param name="type">the type of event</param>
+    /// <param name="bubbles">whether the event goes back up the path</param>
+    /// <param name="cancelable">whether the default action can be prevented</param>
+    public void InitEvent(string type, bool bubbles = false, bool cancelable = false)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        Init(type, bubbles, cancelable);
+    }
+
     internal void Init(string type, bool bubbles, bool cancelable)
     {
         if (Dispatching)
@@ -255,6 +300,10 @@ public class CustomEvent : Event
     /// <param name="detail">what the sender wants the listeners to have</param>
     /// <param name="init">the options of the event</param>
     public CustomEvent(string type, object? detail = null, EventInit init = default) : base(type, init) => Detail = detail;
+
+    internal CustomEvent()
+    {
+    }
 
     /// <summary>What the sender gave the event.</summary>
     public object? Detail { get; }

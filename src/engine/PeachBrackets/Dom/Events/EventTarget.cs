@@ -224,12 +224,28 @@ public class EventTarget
         return Dispatch(e);
     }
 
-    /// <summary>Dispatches an event the user agent made (<see cref="Event.IsTrusted"/>).</summary>
-    internal bool DispatchTrusted(Event e)
+    /// <summary>
+    /// Dispatches an event the user agent made and not page code (<see cref="Event.IsTrusted"/>): a key press or a click the host of the document passes in. Page code can only dispatch
+    /// untrusted events, with <see cref="DispatchEvent(Event)"/>.
+    /// </summary>
+    /// <param name="e">the event, not being dispatched already</param>
+    /// <returns>false when a listener canceled a cancelable event</returns>
+    public bool DispatchTrustedEvent(Event e)
     {
+        ArgumentNullException.ThrowIfNull(e);
         e.IsTrusted = true;
         return DispatchEvent(e);
     }
+
+    /// <summary>
+    /// Where the handlers of this target come from that are not added as listeners (the <c>on&lt;type&gt;</c> properties and attributes), by type of event, or null for none. A handler
+    /// runs after the listeners of its target, once, as a listener that is not capturing. A node or a window asks the resolver of its document
+    /// (<see cref="Document.EventHandlerResolver"/>) instead.
+    /// </summary>
+    public Func<string, EventListener?>? HandlerResolver { get; set; }
+
+    /// <summary>The handler this target has for the type of event, or null.</summary>
+    internal virtual EventListener? ResolveHandler(string type) => HandlerResolver?.Invoke(type);
 
     // The standard's "dispatch" (DOM Standard 2.9).
     private bool Dispatch(Event e)
@@ -391,41 +407,50 @@ public class EventTarget
 
         e.CurrentTarget = item.InvocationTarget;
         var target = item.InvocationTarget;
-        if (target._listeners is null || !target._listeners.TryGetValue(e.Type, out var listeners))
+        if (target._listeners is not null && target._listeners.TryGetValue(e.Type, out var listeners))
         {
-            return;
+            foreach (var entry in listeners)
+            {
+                if (e.StopImmediatePropagationFlag)
+                {
+                    return;
+                }
+
+                if (entry.Removed || (capturing && !entry.Capture) || (!capturing && entry.Capture))
+                {
+                    continue;
+                }
+
+                if (entry.Once)
+                {
+                    target.RemoveEntry(e.Type, entry);
+                }
+
+                Run(target, entry.Callback, e, entry.Passive);
+            }
         }
 
-        foreach (var entry in listeners)
+        // The handler (the on<type> property or attribute) runs after the listeners of the target, and only on the way back up.
+        if (!capturing && !e.StopImmediatePropagationFlag && target.ResolveHandler(e.Type) is { } handler)
         {
-            if (e.StopImmediatePropagationFlag)
-            {
-                return;
-            }
+            Run(target, handler, e, passive: false);
+        }
+    }
 
-            if (entry.Removed || (capturing && !entry.Capture) || (!capturing && entry.Capture))
-            {
-                continue;
-            }
-
-            if (entry.Once)
-            {
-                target.RemoveEntry(e.Type, entry);
-            }
-
-            e.InPassiveListener = entry.Passive;
-            try
-            {
-                entry.Callback.HandleEvent(e);
-            }
-            catch (Exception exception) when (exception is not OutOfMemoryException)
-            {
-                target.ReportListenerException(exception, e);
-            }
-            finally
-            {
-                e.InPassiveListener = false;
-            }
+    private static void Run(EventTarget target, EventListener callback, Event e, bool passive)
+    {
+        e.InPassiveListener = passive;
+        try
+        {
+            callback.HandleEvent(e);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            target.ReportListenerException(exception, e);
+        }
+        finally
+        {
+            e.InPassiveListener = false;
         }
     }
 
@@ -481,6 +506,8 @@ public class EventTarget
 public sealed class Window : EventTarget
 {
     internal Window(Document document) => Document = document;
+
+    internal override EventListener? ResolveHandler(string type) => Document.EventHandlerResolver?.Invoke(this, type) ?? base.ResolveHandler(type);
 
     /// <summary>The document the window shows.</summary>
     public Document Document { get; }

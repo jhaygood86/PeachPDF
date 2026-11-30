@@ -28,11 +28,11 @@ internal sealed partial class ScriptRuntime
 
     /// <summary>Whether the scripts asked to be called after layout (a post-layout function or a <c>complete</c> listener), so the document must be kept live.</summary>
     public bool WantsLayoutCallbacks =>
-        _postLayoutFunctions.Count > 0 || _scriptFunctions.Count > 0 || (_prince is { } prince && (prince.Handlers.ContainsKey("complete") || (prince.Listeners.TryGetValue("complete", out var list) && list.Count > 0)));
+        _postLayoutFunctions.Count > 0 || _scriptFunctions.Count > 0 || (_prince is { } prince && (prince.Handlers.ContainsKey("complete") || prince.Core.HasEventListeners("complete")));
 
     private ObjectInstance PrinceObject()
     {
-        var prince = new TargetObject(Engine, EventTargetPrototype);
+        var prince = NewTarget(EventTargetPrototype);
         _prince = prince;
 
         Js.Method(Engine, prince, "registerPostLayoutFunc", 1, (_, args) =>

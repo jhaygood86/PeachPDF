@@ -45,6 +45,7 @@ public sealed class ScriptDocument
         Root = Wrap(dom);
         dom.Mutated += OnDomMutated;
         dom.LayoutChanged += OnLayoutChanged;
+        dom.LinkActivated += link => LinkActivated?.Invoke(Wrap(link));
     }
 
     /// <summary>The DOM the scripts change: the document as it is now.</summary>
@@ -769,6 +770,28 @@ public sealed class ScriptDocument
             _ => new ScriptMutation(ScriptMutationKind.CharacterData, Wrap(record.Target), OldValue: record.OldValue),
         });
     }
+
+    /// <summary>The window of the document, the last stop of an event that goes up from it: the one a script sees as its global object.</summary>
+    public Window Window => Dom.DefaultView ?? Dom.AttachWindow();
+
+    /// <summary>Where the handlers of the document's nodes and window come from that are not listeners (<c>on&lt;type&gt;</c>); see <see cref="Document.EventHandlerResolver"/>.</summary>
+    public Func<EventTarget, string, EventListener?>? EventHandlerResolver
+    {
+        get => Dom.EventHandlerResolver;
+        set => Dom.EventHandlerResolver = value;
+    }
+
+    /// <summary>Told when a click that nothing canceled activated a link of the document.</summary>
+    public event Action<ScriptNode>? LinkActivated;
+
+    /// <summary>The node an event target is, when it is one of this document's (or already known to a script), or null.</summary>
+    /// <param name="target">the event target</param>
+    public ScriptNode? ScriptNodeOf(EventTarget? target) =>
+        target is Node node ? node.Handle as ScriptNode ?? (ReferenceEquals(node, Dom) || ReferenceEquals(node.OwnerDocument, Dom) ? Wrap(node) : null) : null;
+
+    /// <summary>Makes an event of the legacy <c>createEvent</c> that has no type yet; an interface the DOM does not have gives a plain event.</summary>
+    /// <param name="interfaceName"><c>Event</c>, <c>CustomEvent</c>, <c>UIEvent</c>, <c>MouseEvent</c>, <c>KeyboardEvent</c> or <c>FocusEvent</c></param>
+    public Event CreateEvent(string interfaceName) => Dom.CreateEvent(interfaceName);
 
     internal ScriptNode Wrap(Node node)
     {

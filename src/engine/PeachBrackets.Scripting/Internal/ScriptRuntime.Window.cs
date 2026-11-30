@@ -135,7 +135,9 @@ internal sealed partial class ScriptRuntime
     {
         var global = Engine.Global;
         global.Prototype = EventTargetPrototype;
-        var window = new WindowObject(Engine, EventTargetPrototype);
+        var window = new WindowObject(Engine, EventTargetPrototype, Document.Window);
+        _coreTargets.Add(Document.Window, window);
+        Serve(Document);
 
         void Define(string name, JsValue value) => global.FastSetProperty(name, new PropertyDescriptor(value, PropertyFlag.Writable | PropertyFlag.Configurable));
 

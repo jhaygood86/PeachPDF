@@ -11,6 +11,10 @@ public class UIEvent : Event
     /// <param name="detail">a number the type gives a meaning (the click count of a click)</param>
     public UIEvent(string type, EventInit init = default, int detail = 0) : base(type, init) => Detail = detail;
 
+    internal UIEvent()
+    {
+    }
+
     /// <summary>A number the type gives a meaning.</summary>
     public int Detail { get; }
 }
@@ -44,6 +48,10 @@ public class MouseEvent : UIEvent
     /// <param name="relatedTarget">the other target the event concerns (the element the pointer came from or goes to)</param>
     public MouseEvent(string type, EventInit init = default, EventTarget? relatedTarget = null) : base(type, init) => RelatedTarget = relatedTarget;
 
+    internal MouseEvent()
+    {
+    }
+
     /// <summary>Where the pointer was in the viewport.</summary>
     public (double X, double Y) Client { get; init; }
 
@@ -74,6 +82,10 @@ public class KeyboardEvent : UIEvent
     {
     }
 
+    internal KeyboardEvent()
+    {
+    }
+
     /// <summary>The value of the key (<c>a</c>, <c>Enter</c>).</summary>
     public string Key { get; init; } = string.Empty;
 
@@ -95,6 +107,10 @@ public class FocusEvent : UIEvent
     /// <param name="init">the options of the event</param>
     /// <param name="relatedTarget">the target that lost the focus (for focus) or takes it (for blur)</param>
     public FocusEvent(string type, EventInit init = default, EventTarget? relatedTarget = null) : base(type, init) => RelatedTarget = relatedTarget;
+
+    internal FocusEvent()
+    {
+    }
 
     /// <summary>The target that lost the focus (for focus) or takes it (for blur), as the current target sees it; null for the targets that may not see it.</summary>
     public EventTarget? RelatedTarget { get; private set; }

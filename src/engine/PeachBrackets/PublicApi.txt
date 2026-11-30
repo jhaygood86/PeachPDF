@@ -546,6 +546,7 @@ PeachBrackets.Dom.Document : sealed class
   method Element CreateElementNS(String namespaceUri, String qualifiedName)
   method Element GetElementById(String elementId)
   method Element QuerySelector(String selectors)
+  method Event CreateEvent(String interfaceName)
   method IReadOnlyList<Element> GetElementsByClassName(String classNames)
   method IReadOnlyList<Element> GetElementsByTagName(String qualifiedName)
   method IReadOnlyList<Element> QuerySelectorAll(String selectors)
@@ -563,6 +564,7 @@ PeachBrackets.Dom.Document : sealed class
   property Element Body { get; }
   property Element DocumentElement { get; }
   property Element Head { get; }
+  property Func<EventTarget, String, EventListener> EventHandlerResolver { get; set; }
   property Int32 Version { get; }
   property NodeType NodeType { get; }
   property String CompatMode { get; }
@@ -659,14 +661,18 @@ PeachBrackets.Dom.Element : class
 PeachBrackets.Dom.Event : class
   ctor(String type, EventInit init = null)
   method IReadOnlyList<EventTarget> ComposedPath()
+  method Void InitEvent(String type, Boolean bubbles = False, Boolean cancelable = False)
   method Void PreventDefault()
   method Void StopImmediatePropagation()
   method Void StopPropagation()
   property Boolean Bubbles { get; }
+  property Boolean CancelBubble { get; set; }
   property Boolean Cancelable { get; }
   property Boolean Composed { get; }
   property Boolean DefaultPrevented { get; }
+  property Boolean IsDispatching { get; }
   property Boolean IsTrusted { get; }
+  property Boolean ReturnValue { get; set; }
   property Double TimeStamp { get; set; }
   property EventPhase Phase { get; }
   property EventTarget CurrentTarget { get; }
@@ -692,11 +698,13 @@ PeachBrackets.Dom.EventPhase : enum Int32
 PeachBrackets.Dom.EventTarget : class
   ctor()
   method Boolean DispatchEvent(Event e)
+  method Boolean DispatchTrustedEvent(Event e)
   method Boolean HasEventListeners(String type)
   method Void AddEventListener(String type, Action<Event> handler, Boolean capture = False)
   method Void AddEventListener(String type, EventListener callback, AddEventListenerOptions options = null)
   method Void RemoveEventListener(String type, Action<Event> handler, Boolean capture = False)
   method Void RemoveEventListener(String type, EventListener callback, Boolean capture = False)
+  property Func<String, EventListener> HandlerResolver { get; set; }
 PeachBrackets.Dom.FocusEvent : class
   ctor(String type, EventInit init = null, EventTarget relatedTarget = null)
   property EventTarget RelatedTarget { get; }
@@ -1292,6 +1300,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   method Boolean TryParseColor(String css, out PaintColor color)
   method Byte[] EncodeImage(Int32 width, Int32 height, Byte[] straightBytes, Single[] straightFloats, String colorSpace, String mimeType, Double? quality, out String writtenType)
   method Canvas CreateMeasuringCanvas()
+  method Event CreateEvent(String interfaceName)
   method Font GetFallbackFont(Rune rune, Double sizePixels, PaintFontStyle style, Double weight)
   method Font GetFont(String family, Double sizePixels, PaintFontStyle style, Double weight)
   method IReadOnlyList<ScriptBox> GetTextRects(ScriptNode element, Int32 from, Int32 to)
@@ -1325,6 +1334,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   method ScriptNode CreateTextNode(String text)
   method ScriptNode GetElementById(String id)
   method ScriptNode QuerySelector(String selector)
+  method ScriptNode ScriptNodeOf(EventTarget target)
   method ScriptSvgFilter GetSvgFilter(String id)
   method Single[] ConvertMediaPixelsToDisplayP3(Byte[] straightRgba, Int32 widthPixels, Int32 heightPixels, MediaColorSpace from)
   method String CanPlayMediaType(String mimeType)
@@ -1350,6 +1360,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   property Boolean HasMediaProvider { get; }
   property Boolean IsHtml { get; }
   property Boolean KeepAlive { get; set; }
+  property Func<EventTarget, String, EventListener> EventHandlerResolver { get; set; }
   property Func<ScriptNode, TimeSpan?> LiveMediaPosition { get; set; }
   property IReadOnlyList<ScriptApi> Apis { get; }
   property IReadOnlyList<ScriptNode> Scripts { get; }
@@ -1373,6 +1384,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   property Uri BaseAddress { get; }
   property Uri BaseUri { get; }
   property ValueTuple<Double, Double> ViewportSize { get; }
+  property Window Window { get; }
 PeachBrackets.ScriptHosting.ScriptElementPicture : sealed class
   ctor(Image Image, Double Width, Double Height)
   method ScriptElementPicture <Clone>$()
@@ -1514,6 +1526,7 @@ PeachBrackets.ScriptHosting.ScriptNode : sealed class
   property Boolean IsLeaf { get; }
   property Boolean IsPopoverOpen { get; set; }
   property Boolean ScriptAlreadyStarted { get; set; }
+  property EventTarget Events { get; }
   property IReadOnlyList<ScriptNode> AssignedNodes { get; }
   property IReadOnlyList<ScriptNode> ChildElements { get; }
   property IReadOnlyList<ScriptNode> Children { get; }

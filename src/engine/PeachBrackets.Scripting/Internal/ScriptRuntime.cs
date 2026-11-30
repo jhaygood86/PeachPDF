@@ -87,6 +87,7 @@ internal sealed partial class ScriptRuntime
         };
 
         WatchDocument(node.OwnerDocument);
+        Serve(node.OwnerDocument);
         var wrapper = new NodeObject(this, node, prototype);
         _wrappers[node] = wrapper;
         return wrapper;

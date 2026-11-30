@@ -1,6 +1,7 @@
 using Jint;
 using Jint.Native;
 using Jint.Native.Object;
+using PeachBrackets.Dom;
 using PeachBrackets.ScriptHosting;
 using System.Collections.Generic;
 
@@ -9,19 +10,17 @@ namespace PeachBrackets.Scripting.Internal;
 /// <summary>The name an element has in a namespace.</summary>
 internal sealed record ElementNamespace(string? Namespace, string? Prefix, string LocalName);
 
-/// <summary>One registered listener.</summary>
-internal sealed record Listener(JsValue Callback, bool Capture, bool Once, bool Passive = false);
-
 /// <summary>An object events can be sent to: a node, the document or the window.</summary>
 internal class TargetObject : ObjectInstance
 {
-    public TargetObject(Engine engine, ObjectInstance prototype) : base(engine)
+    public TargetObject(Engine engine, ObjectInstance prototype, EventTarget core) : base(engine)
     {
         Prototype = prototype;
+        Core = core;
     }
 
-    /// <summary>The listeners added with <c>addEventListener</c>, by event type.</summary>
-    public Dictionary<string, List<Listener>> Listeners { get; } = [];
+    /// <summary>The DOM's event target that holds the listeners and sends the events.</summary>
+    public EventTarget Core { get; }
 
     /// <summary>The <c>on&lt;type&gt;</c> handlers a script assigned, by event type.</summary>
     public Dictionary<string, JsValue> Handlers { get; } = [];
@@ -30,7 +29,7 @@ internal class TargetObject : ObjectInstance
 /// <summary>A node of the document, as a script sees it.</summary>
 internal sealed class NodeObject : TargetObject
 {
-    public NodeObject(ScriptRuntime runtime, ScriptNode node, ObjectInstance prototype) : base(runtime.Engine, prototype)
+    public NodeObject(ScriptRuntime runtime, ScriptNode node, ObjectInstance prototype) : base(runtime.Engine, prototype, node.Events)
     {
         Node = node;
     }
@@ -65,62 +64,38 @@ internal sealed class NodeObject : TargetObject
     public Dictionary<string, (string Code, JsValue Function)> AttributeHandlers { get; } = [];
 }
 
-/// <summary>One stop on an event's path (DOM Standard "event path" struct).</summary>
-/// <param name="Target">the object whose listeners run here</param>
-/// <param name="ShadowAdjustedTarget">what <c>event.target</c> is here when this stop is the target or a retargeting of it; null on the others</param>
-/// <param name="RelatedTarget"><c>relatedTarget</c> retargeted against this stop</param>
-/// <param name="SlotInClosedTree">whether the stop is a slot the event comes through out of a closed shadow tree</param>
-/// <param name="RootOfClosedTree">whether the stop is the root of a closed shadow tree</param>
-internal sealed record EventPathItem(TargetObject Target, TargetObject? ShadowAdjustedTarget, TargetObject? RelatedTarget, bool SlotInClosedTree, bool RootOfClosedTree);
-
 /// <summary>The window: the global object's face and the last stop of an event's way out.</summary>
-internal sealed class WindowObject(Engine engine, ObjectInstance prototype) : TargetObject(engine, prototype);
+internal sealed class WindowObject(Engine engine, ObjectInstance prototype, EventTarget core) : TargetObject(engine, prototype, core);
 
-/// <summary>An event, as a script sees it.</summary>
+/// <summary>An event, as a script sees it: the face of a DOM event, which holds what the dispatch needs.</summary>
 internal sealed class EventObject : ObjectInstance
 {
-    public EventObject(Engine engine, ObjectInstance prototype, string type, bool bubbles, bool cancelable) : base(engine)
+    public EventObject(Engine engine, ObjectInstance prototype, Event core) : base(engine)
     {
         Prototype = prototype;
-        EventType = type;
-        Bubbles = bubbles;
-        Cancelable = cancelable;
+        Core = core;
     }
 
-    public string EventType { get; set; }
+    public Event Core { get; }
 
-    public bool Bubbles { get; set; }
+    /// <summary>Whether the runtime, which stands for the user agent, made the event (input, a load): it is dispatched as a trusted event. A script's own events never are.</summary>
+    public bool Trusted { get; set; }
 
-    public bool Cancelable { get; set; }
+    public string EventType => Core.Type;
 
-    /// <summary>False for an event <c>document.createEvent</c> made until <c>initEvent</c> is called; such an event cannot be dispatched.</summary>
-    public bool Initialized { get; set; } = true;
+    public bool Bubbles => Core.Bubbles;
 
-    /// <summary>Whether the event is being dispatched now.</summary>
-    public bool Dispatching { get; set; }
+    public bool Cancelable => Core.Cancelable;
 
-    public TargetObject? Target { get; set; }
+    public bool Composed => Core.Composed;
 
-    public TargetObject? CurrentTarget { get; set; }
+    public bool DefaultPrevented => Core.DefaultPrevented;
 
-    public int Phase { get; set; }
+    public bool IsTrusted => Core.IsTrusted;
 
-    public bool DefaultPrevented { get; set; }
+    public double TimeStamp => Core.TimeStamp;
 
-    public bool PropagationStopped { get; set; }
+    public int Phase => (int)Core.Phase;
 
-    public bool ImmediatePropagationStopped { get; set; }
-
-    public bool IsTrusted { get; set; }
-
-    /// <summary>Whether the event goes out of the shadow trees it is in (the <c>composed</c> flag).</summary>
-    public bool Composed { get; set; }
-
-    /// <summary>The path of the dispatch in progress, from the target outwards; null when the event is not being dispatched.</summary>
-    public List<EventPathItem>? Path { get; set; }
-
-    /// <summary>True while a passive listener runs: preventDefault does nothing then.</summary>
-    public bool InPassiveListener { get; set; }
-
-    public double TimeStamp { get; set; }
+    public bool Dispatching => Core.IsDispatching;
 }

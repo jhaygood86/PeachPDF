@@ -22,7 +22,7 @@ internal sealed partial class ScriptRuntime
             """);
         var ev = (EventObject)make.Call(JsValue.Undefined,
             [Js.Str(input.Type), Js.Str(input.Key ?? string.Empty), Js.Str(input.Code ?? string.Empty), Js.Num(input.KeyCode), Js.Num(input.Button), Js.Num(input.ClientX), Js.Num(input.ClientY)]);
-        ev.IsTrusted = true;
+        ev.Trusted = true;
         return ev;
     }
 

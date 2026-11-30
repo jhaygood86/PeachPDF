@@ -470,7 +470,6 @@ internal sealed partial class ScriptRuntime
                 return JsValue.Undefined;
 
             var click = (EventObject)Engine.Evaluate("(function () { return new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }); })").Call(JsValue.Undefined, []);
-            click.IsTrusted = false;
             DispatchEvent(Node(self), click);
             return JsValue.Undefined;
         });

@@ -59,7 +59,7 @@ internal sealed partial class ScriptRuntime
 
         // EventTarget, Text and DocumentFragment can be made with new.
         Define(global, "EventTarget", Js.Constructor(Engine, "EventTarget", EventTargetPrototype, 0, (self, _, _) =>
-            new TargetObject(Engine, (self as ObjectInstance)?.Prototype ?? EventTargetPrototype)));
+            NewTarget((self as ObjectInstance)?.Prototype ?? EventTargetPrototype)));
         Define(global, "Text", Js.Constructor(Engine, "Text", TextPrototype, 0, (_, args, _) =>
             Wrap(Document.CreateTextNode(args.Length == 0 ? string.Empty : Js.AsText(args[0])))));
         Define(global, "DocumentFragment", Js.Constructor(Engine, "DocumentFragment", FragmentPrototype, 0, (_, _, _) => Wrap(Document.CreateEmptyFragment())));
@@ -331,7 +331,12 @@ internal sealed partial class ScriptRuntime
         if (!LegacyEventInterfaces.TryGetValue(interfaceName, out var name) || !_eventPrototypes.TryGetValue(name, out var prototype))
             throw DomError("NotSupportedError", $"The event interface '{interfaceName}' is not supported.");
 
-        var ev = new EventObject(Engine, prototype, string.Empty, false, false) { TimeStamp = NowMs, Initialized = false };
+        // The DOM makes the interfaces it has; the others are plain events with the members of their interface as properties.
+        var core = Document.CreateEvent(name is "MouseEvent" or "WheelEvent" or "DragEvent" or "PointerEvent" ? "MouseEvent" : name is "KeyboardEvent" or "FocusEvent" or "CustomEvent" or "UIEvent" ? name
+            : name is "TouchEvent" or "CompositionEvent" or "TextEvent" or "InputEvent" ? "UIEvent" : "Event");
+        core.TimeStamp = NowMs;
+        var ev = new EventObject(Engine, prototype, core);
+        _eventObjects.Add(core, ev);
         ApplyEventMembers(ev, name, null);
         return ev;
     }
@@ -357,14 +362,8 @@ internal sealed partial class ScriptRuntime
             });
         }
 
-        Js.Accessor(Engine, p, "cancelBubble", self => Js.Bool(Ev(self).PropagationStopped), (self, value) =>
-        {
-            if (TypeConverter.ToBoolean(value)) Ev(self).PropagationStopped = true;
-        });
-        Js.Accessor(Engine, p, "returnValue", self => Js.Bool(!Ev(self).DefaultPrevented), (self, value) =>
-        {
-            if (!TypeConverter.ToBoolean(value) && Ev(self) is { Cancelable: true } ev) ev.DefaultPrevented = true;
-        });
+        Js.Accessor(Engine, p, "cancelBubble", self => Js.Bool(Ev(self).Core.CancelBubble), (self, value) => Ev(self).Core.CancelBubble = TypeConverter.ToBoolean(value));
+        Js.Accessor(Engine, p, "returnValue", self => Js.Bool(Ev(self).Core.ReturnValue), (self, value) => Ev(self).Core.ReturnValue = TypeConverter.ToBoolean(value));
         Js.Accessor(Engine, p, "composed", _ => JsBoolean.False);
 
         foreach (var (name, value) in new[] { ("NONE", 0), ("CAPTURING_PHASE", 1), ("AT_TARGET", 2), ("BUBBLING_PHASE", 3) })
@@ -381,15 +380,8 @@ internal sealed partial class ScriptRuntime
             if (ev.Dispatching)
                 return;
 
-            ev.EventType = Js.AsText(args[0]);
-            ev.Bubbles = TypeConverter.ToBoolean(Js.Arg(args, 1));
-            ev.Cancelable = TypeConverter.ToBoolean(Js.Arg(args, 2));
-            ev.PropagationStopped = false;
-            ev.ImmediatePropagationStopped = false;
-            ev.DefaultPrevented = false;
-            ev.IsTrusted = false;
-            ev.Target = null;
-            ev.Initialized = true;
+            ev.Core.InitEvent(Js.AsText(args[0]), TypeConverter.ToBoolean(Js.Arg(args, 1)), TypeConverter.ToBoolean(Js.Arg(args, 2)));
+            ev.Trusted = false;
         }
     }
 

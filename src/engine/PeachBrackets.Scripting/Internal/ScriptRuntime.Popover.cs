@@ -39,7 +39,7 @@ internal sealed partial class ScriptRuntime
         Js.Method(Engine, native, "fire", 4, (_, args) =>
         {
             var ev = CreateEvent(Js.AsText(Js.Arg(args, 1)), Jint.Runtime.TypeConverter.ToBoolean(Js.Arg(args, 2)), Jint.Runtime.TypeConverter.ToBoolean(Js.Arg(args, 3)));
-            ev.IsTrusted = true;
+            ev.Trusted = true;
             return Js.Bool(DispatchEvent((TargetObject)Js.Arg(args, 0), ev));
         });
         Engine.Invoke(Engine.Evaluate(PopoverScripts.Source), JsValue.Undefined, [native, Engine.Global]);

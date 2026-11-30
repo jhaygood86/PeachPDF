@@ -62,7 +62,7 @@ internal sealed partial class ScriptRuntime
     {
         // An object with the name of a global the environment already has (Prince) adds its members to that global instead of replacing it.
         var existing = Engine.Global.Get(api.Name) as TargetObject;
-        var target = existing ?? new TargetObject(Engine, EventTargetPrototype);
+        var target = existing ?? NewTarget(EventTargetPrototype);
 
         foreach (var name in api.PropertyNames)
         {
@@ -99,7 +99,7 @@ internal sealed partial class ScriptRuntime
         {
             void Deliver(string type, ScriptValue detail)
             {
-                var ev = new EventObject(Engine, _eventPrototypes["CustomEvent"], type, false, false) { TimeStamp = NowMs };
+                var ev = MakeEventObject(_eventPrototypes["CustomEvent"], "CustomEvent", type, default, null);
                 ev.FastSetProperty("detail", new PropertyDescriptor(FromScriptValue(detail), PropertyFlag.ConfigurableEnumerableWritable));
                 DispatchEvent(target, ev);
                 RunMicrotasks();

@@ -118,6 +118,9 @@ public sealed class ScriptNode
     /// <summary>Whether the node is a CDATA section: a text node an XML document marks as such.</summary>
     public bool IsCDataSection => DomNode is CDataSection;
 
+    /// <summary>The node as an event target: where listeners are added and events dispatched.</summary>
+    public EventTarget Events => DomNode;
+
     /// <summary>Whether the node cannot have children: text, a comment, a processing instruction or a document type.</summary>
     public bool IsLeaf => Kind is ScriptNodeKind.Text or ScriptNodeKind.Comment or ScriptNodeKind.ProcessingInstruction or ScriptNodeKind.DocumentType;
 
