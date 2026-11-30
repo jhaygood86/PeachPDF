@@ -503,7 +503,12 @@ public partial class Element
     {
         if (_formState is not null)
         {
-            copy._formState = _formState.Copy();
+            // The cloning steps copy the value and the checkedness with their dirty flags; the selection and a custom validity message belong to the one element.
+            var state = _formState.Copy();
+            state.SelectionStart = state.SelectionEnd = 0;
+            state.SelectionDirection = "none";
+            state.Custom = string.Empty;
+            copy._formState = state;
         }
     }
 }

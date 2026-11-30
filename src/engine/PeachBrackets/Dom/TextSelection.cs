@@ -33,8 +33,9 @@ public partial class Element
 
     private void MoveSelectionToEndIfChanged(string before)
     {
+        // Only a control with a text entry cursor position (a type the selection applies to) moves it.
         var after = Value;
-        if (after != before)
+        if (after != before && HasTextSelection)
         {
             var state = FormState;
             state.SelectionStart = state.SelectionEnd = after.Length;

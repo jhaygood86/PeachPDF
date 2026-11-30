@@ -69,4 +69,24 @@ public class DomTextSelectionTests
         document.Microtasks.PerformCheckpoint();
         Assert.Equal(1, seen);
     }
+
+    [Fact]
+    public void ACloneStartsWithNoSelection_ButKeepsTheValue()
+    {
+        var input = Parse("<input id=i value=hello>").GetElementById("i")!;
+        input.SetSelectionRange(1, 3);
+        var clone = (Element)input.CloneNode(true);
+        Assert.Equal("hello", clone.Value);
+        Assert.Equal(0, clone.SelectionStart);
+        Assert.Equal(0, clone.SelectionEnd);
+    }
+
+    [Fact]
+    public void AValueWrittenToATypeWithNoCursorLeavesTheSelectionAlone()
+    {
+        var input = Parse("<input id=i type=email>").GetElementById("i")!;
+        input.Value = "abcdef";
+        input.SetAttribute("type", "text");
+        Assert.Equal(0, input.SelectionStart);
+    }
 }
