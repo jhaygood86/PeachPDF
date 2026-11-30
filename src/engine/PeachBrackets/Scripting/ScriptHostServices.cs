@@ -40,6 +40,7 @@ public sealed class ScriptHostServices : IDocumentStyleHost
         _baseLayoutVersion = dom.LayoutVersion;
         dom.StyleHost = this;
         dom.TrackSlotChanges();
+        dom.FocusMoved += () => _probeVersion = -1;
         dom.LayoutChanged += OnLayoutChanged;
     }
 
@@ -77,20 +78,11 @@ public sealed class ScriptHostServices : IDocumentStyleHost
 
     internal Func<Document, int, Func<Element, (double Width, double Height)?>?, ValueTask<HtmlDocument>>? Probe { get; set; }
 
-    private Element? _focused;
-
-    /// <summary>The element a script gave the focus, which matches <c>:focus</c> in the style the script reads; null when none has it.</summary>
+    /// <summary>The element that has the focus (see <see cref="Document.FocusedElement"/>), which matches <c>:focus</c> in the style the script reads; null when none has it. Setting it moves the focus without any event.</summary>
     public Element? FocusedElement
     {
-        get => _focused;
-        set
-        {
-            if (ReferenceEquals(_focused, value))
-                return;
-
-            _focused = value;
-            _probeVersion = -1;
-        }
+        get => Dom.FocusedElement;
+        set => Dom.SetFocusedElement(value);
     }
 
 
@@ -286,7 +278,7 @@ public sealed class ScriptHostServices : IDocumentStyleHost
                 var started = System.Diagnostics.Stopwatch.GetTimestamp();
                 ProbeBuilds++;
                 var make = HostProbe ?? Probe!;
-                _probe = make(Dom, _focused is { IsConnected: true } focused ? OrdinalOf(focused) : -1, PlaceholderSizeOf).AsTask().GetAwaiter().GetResult();
+                _probe = make(Dom, Dom.FocusedElement is { } focused ? OrdinalOf(focused) : -1, PlaceholderSizeOf).AsTask().GetAwaiter().GetResult();
                 EngineWorkBytes += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
                 ProbeTime += System.Diagnostics.Stopwatch.GetElapsedTime(started);
             }

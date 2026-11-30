@@ -31,7 +31,6 @@ internal sealed partial class ScriptRuntime
             Sn(self).SetHtmlUnsafe(Js.AsText(Js.Arg(args, 0)));
             return JsValue.Undefined;
         });
-        Js.Accessor(Engine, p, "activeElement", _ => JsValue.Null);
         Js.Method(Engine, p, "getHTML", 0, (self, args) => Js.Str(GetHtmlOf(Sn(self), Js.Arg(args, 0))));
 
         // NonElementParentNode: a fragment and a shadow root find an element by id among their descendants.

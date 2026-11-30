@@ -593,7 +593,6 @@ internal sealed partial class ScriptRuntime
         Js.Accessor(Engine, p, "head", self => WrapOrNull(D(self).Head));
         Js.Accessor(Engine, p, "body", self => WrapOrNull(D(self).Body));
         Js.Accessor(Engine, p, "scrollingElement", self => WrapOrNull(D(self).DocumentElement));
-        Js.Accessor(Engine, p, "activeElement", self => WrapOrNull(D(self).Body));
         Js.Accessor(Engine, p, "title", self => Js.Str(D(self).Title), (self, value) =>
         {
             var title = D(self).GetElementsByTagName("title").FirstOrDefault();

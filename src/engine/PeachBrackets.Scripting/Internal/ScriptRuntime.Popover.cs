@@ -13,13 +13,7 @@ internal sealed partial class ScriptRuntime
             Sn(Js.Arg(args, 0)).IsPopoverOpen = Jint.Runtime.TypeConverter.ToBoolean(Js.Arg(args, 1));
             return JsValue.Undefined;
         });
-        // The element that has the focus matches :focus in the style a script reads.
-        Js.Method(Engine, native, "setFocused", 1, (_, args) =>
-        {
-            Document.FocusedElement = Js.Arg(args, 0) is JsNull or JsUndefined ? null : Sn(Js.Arg(args, 0));
-            return JsValue.Undefined;
-        });
-        Engine.Invoke(Engine.Evaluate(PopoverScripts.Focus), JsValue.Undefined, [Engine.Global, native]);
+        InstallFocus();
         Engine.Invoke(Engine.Evaluate(PopoverScripts.Dataset), JsValue.Undefined, [Engine.Global]);
         InstallCssom();
         Engine.Invoke(Engine.Evaluate(FormScripts.Source), JsValue.Undefined, [native, Engine.Global]);
@@ -30,5 +24,25 @@ internal sealed partial class ScriptRuntime
             return Js.Bool(DispatchEvent((TargetObject)Js.Arg(args, 0), ev));
         });
         Engine.Invoke(Engine.Evaluate(PopoverScripts.Source), JsValue.Undefined, [native, Engine.Global]);
+    }
+
+    // Focus: the DOM's own (the focusable-area rules, the focus and blur events, activeElement and autofocus); the script objects are the faces of it.
+    private void InstallFocus()
+    {
+        Js.Method(Engine, ElementPrototype, "focus", 0, (self, _) =>
+        {
+            if (Sn(self).DomNode is PeachBrackets.Dom.Element element)
+                element.Focus();
+            return JsValue.Undefined;
+        });
+        Js.Method(Engine, ElementPrototype, "blur", 0, (self, _) =>
+        {
+            if (Sn(self).DomNode is PeachBrackets.Dom.Element element)
+                element.Blur();
+            return JsValue.Undefined;
+        });
+        Js.Accessor(Engine, DocumentPrototype, "activeElement", self => D(self).Dom.ActiveElement is { } active ? Wrap(D(self).Wrap(active)) : JsValue.Null);
+        Js.Accessor(Engine, ShadowRootPrototype, "activeElement", self =>
+            Sn(self).DomNode is PeachBrackets.Dom.ShadowRoot { ActiveElement: { } active } ? Wrap(Sn(self).OwnerDocument.Wrap(active)) : JsValue.Null);
     }
 }

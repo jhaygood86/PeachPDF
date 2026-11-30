@@ -220,6 +220,7 @@ internal sealed partial class ScriptRuntime
 
         ReadyState = "interactive";
         FireEvent(DocumentObject, "readystatechange", bubbles: false, cancelable: false);
+        Document.Dom.RunAutofocus();
         FireEvent(DocumentObject, "DOMContentLoaded", bubbles: true, cancelable: false);
         RunMicrotasks();
 

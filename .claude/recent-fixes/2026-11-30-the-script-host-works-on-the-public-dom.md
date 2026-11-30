@@ -21,3 +21,7 @@ Follow-up: `slotchange` moved into the DOM (`Document.NoteSlotMutation`, `TrackS
 `slot`/`name` attributes, `assign()`), and fires the event (bubbling, not composed) from the document's `Microtasks`. It is armed by `AttachShadow`, by inserting a subtree that holds a shadow root, and by
 `ScriptHostServices` for a parsed page; a parsed document used with no host and no `AttachShadow` must call `TrackSlotChanges()` first. The runtime's own snapshot/diff and `Node.FindSlot` (made public only for it) are gone.
 Trap: building a shadow tree is itself a change, so the first checkpoint tells the slots what they came to.
+
+Follow-up: focus moved into the DOM (`Element.Focus/Blur/IsFocusable`, `Document.FocusedElement/ActiveElement/RunAutofocus/SetFocusedElement`, `ShadowRoot.ActiveElement`): the focusable-area rules, the four focus events
+(trusted, composed, with their related targets) and the retargeted `activeElement`. The focused element is the document's, not the services'; a move of the focus (by a script or by the host) only invalidates the
+layout copy (`Document.FocusMoved`), it is not a change of the document. Autofocus runs from the runtime just before `DOMContentLoaded`. The popover port waits on forms and dialog (`.claude` order: dialog, forms, popovers).

@@ -1202,15 +1202,19 @@ PeachBrackets.Dom.Document : sealed class
   method Void DeliverMutationRecords()
   method Void Prepend(Node[] nodes)
   method Void ReplaceChildren(Node[] nodes)
+  method Void RunAutofocus()
+  method Void SetFocusedElement(Element element)
   method Void TrackSlotChanges()
   method Window AttachWindow()
   method static Document ParseHtmlUnsafe(String markup)
   property Boolean IsHtml { get; }
   property DocumentMode Mode { get; set; }
   property DocumentType Doctype { get; }
+  property Element ActiveElement { get; }
   property Element Body { get; }
   property Element CurrentScript { get; }
   property Element DocumentElement { get; }
+  property Element FocusedElement { get; }
   property Element Head { get; }
   property Func<EventTarget, String, EventListener> EventHandlerResolver { get; set; }
   property IDocumentStyleHost StyleHost { get; set; }
@@ -1297,6 +1301,7 @@ PeachBrackets.Dom.Element : class
   method Attr SetAttributeNode(Attr attribute)
   method Attr SetAttributeNodeNS(Attr attribute)
   method Boolean HasAttribute(String name)
+  method Boolean IsFocusable()
   method Boolean Matches(String selectors)
   method Boolean ToggleAttribute(String name, Boolean? force = null)
   method DomTokenList GetTokenList(String attribute)
@@ -1316,6 +1321,8 @@ PeachBrackets.Dom.Element : class
   method Void Append(Node[] nodes)
   method Void Assign(Node[] nodes)
   method Void Before(Node[] nodes)
+  method Void Blur()
+  method Void Focus()
   method Void InsertAdjacentHtml(String position, String markup)
   method Void Prepend(Node[] nodes)
   method Void RemoveAttribute(String name)
@@ -1645,6 +1652,7 @@ PeachBrackets.Dom.ShadowRoot : sealed class
   property Boolean Clonable { get; }
   property Boolean DelegatesFocus { get; }
   property Boolean Serializable { get; }
+  property Element ActiveElement { get; }
   property Element Host { get; }
   property IReadOnlyList<CssStyleSheet> AdoptedStyleSheets { get; set; }
   property ShadowRootMode Mode { get; }
