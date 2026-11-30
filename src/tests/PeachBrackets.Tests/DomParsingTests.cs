@@ -17,6 +17,18 @@ public class DomParsingTests
     }
 
     [Fact]
+    public void Xml_CDataSections_AreCDataSectionNodes_IncludingEmptyOnes()
+    {
+        var document = new DomParser().ParseFromString("<r><![CDATA[<b>&]]><![CDATA[]]></r>", DomParserType.TextXml);
+
+        var children = document.DocumentElement!.ChildNodes;
+        Assert.Equal(2, children.Count);
+        Assert.All(children, child => Assert.IsType<CDataSection>(child));
+        Assert.Equal("<b>&", children[0].TextContent);
+        Assert.Equal("#cdata-section", children[0].NodeName);
+    }
+
+    [Fact]
     public void Xml_KeepsNamespacesPrefixesAndEveryKindOfNode()
     {
         var document = new DomParser().ParseFromString(

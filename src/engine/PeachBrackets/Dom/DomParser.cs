@@ -125,7 +125,14 @@ public sealed class DomParser
                     case XmlNodeType.EndElement:
                         stack.Pop();
                         break;
-                    case XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace:
+                    case XmlNodeType.CDATA:
+                        if (stack.Count > 1)
+                        {
+                            stack.Peek().AppendChild(document.CreateCDataSection(reader.Value));
+                        }
+
+                        break;
+                    case XmlNodeType.Text or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace:
                         if (stack.Count > 1)
                         {
                             stack.Peek().AppendChild(document.CreateTextNode(reader.Value));
