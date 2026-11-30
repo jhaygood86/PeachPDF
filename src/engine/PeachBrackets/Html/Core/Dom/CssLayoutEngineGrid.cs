@@ -2134,7 +2134,11 @@ namespace PeachBrackets.Html.Dom
             if (items.Count == 0)
                 return false;
 
-            // Under `grid-auto-flow: column` the rows are the fixed axis and the columns grow with the items.
+            // An item an earlier layout pinned to the size it gave it is measured from what the author wrote (see ItemContentCommit.UnpinIfPinned), as this grid's own layout will.
+            foreach (var item in items)
+                ItemContentCommit.UnpinIfPinned(item);
+
+            // Under `grid-auto-flow: column' the rows are the fixed axis and the columns grow with the items.
             var explicitColDefs = colTemplate?.Tracks.ToList() ?? [];
             // A row subgrid has as many rows as the parent rows it spans.
             var rowCount = rowTemplate is { IsSubgrid: true }

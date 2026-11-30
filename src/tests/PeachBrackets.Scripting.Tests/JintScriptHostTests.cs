@@ -674,6 +674,78 @@ public class JintScriptHostTests
         Assert.Equal(freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r"), document.GetAttribute(document.GetElement("out")!, "data-r"));
     }
 
+    // The same, with the page before the script, the script and the page after it written out.
+    [Theory]
+    [InlineData("table-cell-made-a-container-with-an-absolute-child",
+        "<table><tbody><tr><td>A</td><td id=target>B</td></tr></tbody></table>",
+        "var target = document.getElementById('target'); target.getBoundingClientRect(); target.style.position = 'relative'; var a = document.createElement('div'); a.style = 'position: absolute; top: 0; left: 0; width: 100px; height: 100px; background-color: lime'; target.appendChild(a);",
+        "<table><tbody><tr><td>A</td><td id=target style=\"position: relative\">B<div style=\"position: absolute; top: 0; left: 0; width: 100px; height: 100px; background-color: lime\"></div></td></tr></tbody></table>")]
+    [InlineData("table-cell-made-a-container",
+        "<table><tbody><tr><td>A</td><td id=target>B<div style=\"position: absolute; top: 0; left: 0; width: 100px; height: 100px; background-color: lime\"></div></td></tr></tbody></table>",
+        "var target = document.getElementById('target'); target.getBoundingClientRect(); target.style.position = 'relative';",
+        "<table><tbody><tr><td>A</td><td id=target style=\"position: relative\">B<div style=\"position: absolute; top: 0; left: 0; width: 100px; height: 100px; background-color: lime\"></div></td></tr></tbody></table>")]
+    [InlineData("absolute-child-added-to-a-cell-that-is-a-container",
+        "<table><tbody><tr><td>A</td><td id=target style=\"position: relative\">B</td></tr></tbody></table>",
+        "var target = document.getElementById('target'); target.getBoundingClientRect(); var a = document.createElement('div'); a.style = 'position: absolute; top: 0; left: 0; width: 100px; height: 100px; background-color: lime'; target.appendChild(a);",
+        "<table><tbody><tr><td>A</td><td id=target style=\"position: relative\">B<div style=\"position: absolute; top: 0; left: 0; width: 100px; height: 100px; background-color: lime\"></div></td></tr></tbody></table>")]
+    [InlineData("nested-grid-relaid-out-after-a-child-is-added",
+        "<style>.grid { display: grid; grid-template-columns: minmax(min-content, 100px) auto; } .nested_grid { border: 5px solid; display: grid; justify-items: baseline; overflow-wrap: break-word; }</style><div class=grid><div id=extra_div1><div><div class=nested_grid><p>This content will overflow.</p></div></div></div></div>",
+        "document.body.offsetHeight; document.getElementById('extra_div1').appendChild(document.createElement('p'));",
+        "<style>.grid { display: grid; grid-template-columns: minmax(min-content, 100px) auto; } .nested_grid { border: 5px solid; display: grid; justify-items: baseline; overflow-wrap: break-word; }</style><div class=grid><div id=extra_div1><div><div class=nested_grid><p>This content will overflow.</p></div></div><p></p></div></div>")]
+    public async Task ARelaidOutPage_IsPaintedAsAFreshLoadOfTheFinalMarkupIs(string name, string before, string script, string after)
+    {
+        _ = name;
+        var (reporter, context, document) = await RunAsync(before + "<script>" + script + "</script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+        var (fresh, freshContext, freshDocument) = await RunAsync(after);
+        Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+        using var painted = await TestDocument.PaintAsync(context, document);
+        using var expected = await TestDocument.PaintAsync(freshContext, freshDocument);
+        Assert.Equal(expected.ToPixelBuffer().PremultipliedRgba.ToArray(), painted.ToPixelBuffer().PremultipliedRgba.ToArray());
+    }
+
+    [Fact]
+    public async Task ANestedGridLaidOutAgainAfterABlockIsAddedBesideIt_ReadsAsAFreshLoadDoes()
+    {
+        const string style = "<style>.grid { display: grid; grid-template-columns: minmax(min-content, 100px) auto; } .nested_grid { border: 5px solid; display: grid; justify-items: baseline; overflow-wrap: break-word; }</style>";
+        const string read = @"var r = function (e) { var b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };
+            var all = function () { return [].map.call(document.querySelectorAll('.grid, #extra_div1, .nested_grid, .nested_grid p, #extra_div1 > p'), r).join(' | '); };";
+        var (reporter, _, document) = await RunAsync(style + "<div class=grid><div id=extra_div1><div><div class=nested_grid><p>This content will overflow.</p></div></div></div></div><div id=out></div><script>" + read + @"
+            all();
+            document.getElementById('extra_div1').appendChild(document.createElement('p'));
+            document.getElementById('out').setAttribute('data-r', all());
+        </script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+        var (fresh, _, freshDocument) = await RunAsync(style + "<div class=grid><div id=extra_div1><div><div class=nested_grid><p>This content will overflow.</p></div></div><p></p></div></div><div id=out></div><script>" + read + @"
+            document.getElementById('out').setAttribute('data-r', all());
+        </script>");
+        Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+        Assert.Equal(freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r")!.Split(" | "), document.GetAttribute(document.GetElement("out")!, "data-r")!.Split(" | "));
+    }
+
+    // An element's own attribute changed together with its children: the boxes of its children are made again, and the element's own is still restyled.
+    [Fact]
+    public async Task AnElementWhoseStyleAndChildrenChangedTogether_ReadsAsAFreshLoadDoes()
+    {
+        const string absolute = "position: absolute; top: 0; left: 0; width: 100px; height: 100px";
+        const string read = @"var r = function (e) { var b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };";
+        var (reporter, _, document) = await RunAsync("<div style=\"margin: 30px 0 0 50px\"><div id=target>B</div></div><div id=out></div><script>" + read + @"
+            var target = document.getElementById('target'); target.getBoundingClientRect();
+            target.style.position = 'relative';
+            var a = document.createElement('div'); a.id = 'a'; a.style = '" + absolute + @"'; target.appendChild(a);
+            document.getElementById('out').setAttribute('data-r', r(a));
+        </script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+        var (fresh, _, freshDocument) = await RunAsync("<div style=\"margin: 30px 0 0 50px\"><div id=target style=\"position: relative\">B<div id=a style=\"" + absolute + "\"></div></div></div><div id=out></div><script>" + read + @"
+            document.getElementById('out').setAttribute('data-r', r(document.getElementById('a')));
+        </script>");
+        Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+        Assert.Equal(freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r"), document.GetAttribute(document.GetElement("out")!, "data-r"));
+    }
+
     [Fact]
     public async Task ChildListWrites_ThatChangeWhatAHasRuleMatches_ReadBackAsAFreshLoadWould()
     {

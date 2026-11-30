@@ -62,8 +62,8 @@ public sealed partial class HtmlDocument
         if (sheetsChanged && !await ReloadStyleSheetsAsync())
             return false;
 
-        // What is inside a block that was made again is already as the DOM has it.
-        var live = attributes.Where(each => !remade.Any(block => block.Contains(each.Element)) && !(each.Element.IsHtmlElement && each.Element.LocalName is "style" or "link")).ToList();
+        // What is inside a block that was made again is already as the DOM has it; the block's own box is the one that was kept, and its attributes are still to be applied.
+        var live = attributes.Where(each => !remade.Any(block => !ReferenceEquals(block, each.Element) && block.Contains(each.Element)) && !(each.Element.IsHtmlElement && each.Element.LocalName is "style" or "link")).ToList();
         if (live.Count > 0 && !(!cssData.ReadsStyleAttributeOrHas && !_hasMatchable && TryRestyleAttributes(live, cssData)))
         {
             // Not a change the style of the boxes can take: the block around each element is made again from the DOM, which has the attribute.
