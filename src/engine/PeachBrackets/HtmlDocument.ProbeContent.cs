@@ -447,16 +447,18 @@ public sealed partial class HtmlDocument
             if (child is not PeachBrackets.Dom.Element element)
                 continue;
 
-            var graphic = inGraphic || element is { IsHtmlElement: false, NamespaceURI: SvgNamespace, LocalName: "svg" };
+            // An svg element is a graphic whichever namespace it was made in: the builder makes the box from the tag name, as the load does (a script's createElement('svg')
+            // is in the HTML namespace and is an svg box all the same).
+            var graphic = inGraphic || element is { LocalName: "svg" } && (element.IsHtmlElement || element.NamespaceURI == SvgNamespace);
             var formula = inMath || element is { IsHtmlElement: false, NamespaceURI: MathNamespace, LocalName: "math" };
             var allowed = inMath
                 ? element.NamespaceURI == MathNamespace && element.LocalName != "annotation-xml"
                 : formula
                 ? true
                 : inGraphic
-                ? element.NamespaceURI == SvgNamespace && ProbeGraphicElements.Contains(element.LocalName)
+                ? (element.NamespaceURI == SvgNamespace || element.IsHtmlElement) && ProbeGraphicElements.Contains(element.LocalName)
                 : graphic
-                    ? element.NamespaceURI == SvgNamespace
+                    ? element.NamespaceURI == SvgNamespace || element.IsHtmlElement && element.LocalName == "svg"
                     : element.IsHtmlElement && (ProbeContentElements.Contains(element.LocalName) || ProbeRichElements.Contains(element.LocalName) && element.LocalName != "svg"
                         || ProbeMediaElements.Contains(element.LocalName)
                         || element.LocalName is "style" or "link" && (inShadow || _sheetsChanged || existing.Contains(element)) || inShadow && element.LocalName == "slot");

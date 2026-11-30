@@ -412,6 +412,27 @@ public class JintScriptHostTests
     }
 
     [Fact]
+    public async Task ScriptMadeSvgElements_InTheHtmlNamespace_AreFollowedInPlace_AndReadBackAsAFreshLoadWould()
+    {
+        // createElement('svg') makes an element in the HTML namespace; the builder makes an svg box of it by its name, as the load would.
+        const string make = @"var svg = document.createElement('svg'); svg.setAttribute('width', '40'); svg.setAttribute('height', '30');
+            var p = document.createElement('path'); p.setAttribute('d', 'M0 0 L10 10'); svg.appendChild(p);
+            var host = document.getElementById('list'); host.appendChild(svg); host.appendChild(document.createElement('p')).textContent = 'after the graphic';";
+        const string read = @"var r = function (id) { var b = document.getElementById(id).getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };
+            var ids = ['pre', 'list', 'mid', 'ul', 'last'];";
+        var (reporter, _, document) = await RunAsync(RebuildSheet + RebuildFirst + "<div id=out></div><script>" + read
+            + "ids.map(r); " + make + " document.getElementById('out').setAttribute('data-r', ids.map(r).join(' | '));</script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+
+        var (fresh, _, freshDocument) = await RunAsync(RebuildSheet + RebuildFirst + "<div id=out></div><script>" + read
+            + make + " document.getElementById('out').setAttribute('data-r', ids.map(r).join(' | '));</script>");
+        Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+        Assert.Equal(freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r"), document.GetAttribute(document.GetElement("out")!, "data-r"));
+        Assert.Contains("loaded the document again 1 times", string.Join(" ", reporter.Logger.Entries.Where(e => e.Id == ScriptLogEvents.PendingWork).Select(e => e.Text)));
+    }
+
+    [Fact]
     public async Task ChildListWrites_ThatChangeWhatAHasRuleMatches_ReadBackAsAFreshLoadWould()
     {
         const string extra = "<style>.card:has(> .x) { margin-left: 30px; width: 120px }</style>";
