@@ -604,6 +604,32 @@ public class JintScriptHostTests
         Assert.Contains(loaded, each => each.Context == mine && each.Source.Contains("one-document-marker-7421", StringComparison.Ordinal));
     }
 
+    // Laying out the boxes again after a change must give what laying out new boxes gives. Each case is a page from the web platform tests that regressed when the boxes of the
+    // document were the ones updated in place: the layout of the same boxes kept something of the layout before.
+    [Theory]
+    [InlineData("flex-wrap",
+        "<div id=flex style=\"display: flex; flex-wrap: wrap\"><div id=first><div id=inner style=\"height: 100%; background: green; width: 100px\"></div></div><div style=\"height: ITEMpx\" id=item></div></div>",
+        "document.getElementById('item').style.height = '100px';", "500", "100")]
+    public async Task ARelaidOutPage_IsWhatAFreshLoadOfTheSameMarkupGives(string name, string markup, string change, string before, string after)
+    {
+        _ = name;
+        const string read = @"var r = function (id) { var b = document.getElementById(id).getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };
+            var ids = ['flex', 'first', 'inner', 'item'];";
+        var (reporter, _, document) = await RunAsync(markup.Replace("ITEM", before) + "<div id=out></div><script>" + read + @"
+            ids.map(r);
+            " + change + @"
+            document.getElementById('out').setAttribute('data-r', ids.map(r).join(' | '));
+        </script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+
+        var (fresh, _, freshDocument) = await RunAsync(markup.Replace("ITEM", after) + "<div id=out></div><script>" + read + @"
+            document.getElementById('out').setAttribute('data-r', ids.map(r).join(' | '));
+        </script>");
+        Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+        Assert.Equal(freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r")!.Split(" | "), document.GetAttribute(document.GetElement("out")!, "data-r")!.Split(" | "));
+    }
+
     [Fact]
     public async Task ChildListWrites_ThatChangeWhatAHasRuleMatches_ReadBackAsAFreshLoadWould()
     {

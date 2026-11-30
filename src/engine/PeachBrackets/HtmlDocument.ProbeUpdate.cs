@@ -173,7 +173,28 @@ public sealed partial class HtmlDocument
                 ? InteractionRestyler.ChangedProperties(each, underOld, underNew)
                 : null;
 
+            // A flex or grid item whose content size was pinned by an earlier layout is put back to what the author wrote before the next one: when the change is to what
+            // the author wrote, that is the new value, not the one the pin saved.
+            var pinned = each.ItemContentSizeEverPinned;
+            string? widthUnderOld = null, heightUnderOld = null, widthUnderNew = null, heightUnderNew = null;
+            if (pinned)
+            {
+                each.AdoptComputedStyle(underOld);
+                (widthUnderOld, heightUnderOld) = (each.Width, each.Height);
+                each.AdoptComputedStyle(underNew);
+                (widthUnderNew, heightUnderNew) = (each.Width, each.Height);
+            }
+
             each.AdoptComputedStyle(InteractionRestyler.StateDelta(old, underOld, underNew));
+            if (pinned)
+            {
+                if (!string.Equals(widthUnderOld, widthUnderNew, StringComparison.Ordinal))
+                    each.WidthBeforeItemPin = widthUnderNew;
+
+                if (!string.Equals(heightUnderOld, heightUnderNew, StringComparison.Ordinal))
+                    each.HeightBeforeItemPin = heightUnderNew;
+            }
+
             if (text is not null)
             {
                 foreach (var (name, value) in text)
