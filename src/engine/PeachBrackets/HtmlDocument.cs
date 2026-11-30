@@ -2055,7 +2055,7 @@ public sealed partial class HtmlDocument : IDisposable
 
     // Whether the scripts of a document that is shown are running (an input, a hook after a layout): its layout reads are answered from its own boxes, which they change in place.
     private bool _livePhase;
-    private Dictionary<int, StyleSnapshot>? _liveBefore;
+    private Dictionary<PeachBrackets.Dom.Element, StyleSnapshot>? _liveBefore;
 
     private void BeginLiveScriptPhase(PeachBrackets.ScriptHosting.ScriptHostServices live)
     {
@@ -2869,11 +2869,11 @@ public sealed partial class HtmlDocument : IDisposable
     {
         ArgumentNullException.ThrowIfNull(element);
         ThrowIfDisposed();
-        if (!_container.AnimationsEnabled || element.Box.HtmlTag is not { SourceOrdinal: >= 0 } tag)
+        if (!_container.AnimationsEnabled || element.Box.HtmlTag is not { Node: { } node })
             return [];
 
         _container.AnimationClock ??= new PeachBrackets.Html.Animation.AnimationClock(_container);
-        return _container.AnimationClock.GetAnimations(tag.SourceOrdinal);
+        return _container.AnimationClock.GetAnimations(node);
     }
 
     /// <summary>Releases the document's cached images and layout state.</summary>

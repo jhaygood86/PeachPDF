@@ -16,7 +16,7 @@ public sealed partial class HtmlDocument
     private readonly Dictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>> _attributeChanges = [];
 
     // The styles the elements had before an in-place restyle that may have to give up and load the document again, for that load to start transitions from.
-    private Dictionary<int, StyleSnapshot>? _styleSnapshot;
+    private Dictionary<PeachBrackets.Dom.Element, StyleSnapshot>? _styleSnapshot;
 
     // What an element looked like before a restyle: its style, and whether it was not displayed (a box that is shown again takes its starting style).
     private readonly record struct StyleSnapshot(ComputedStyle Style, bool Hidden);
@@ -223,13 +223,13 @@ public sealed partial class HtmlDocument
     }
 
     // The computed style of each element, by its place in the source (the first box of an element that has several): immutable, so it can be read once the tree is gone.
-    private static Dictionary<int, StyleSnapshot> SnapshotStyles(CssBox? root)
+    private static Dictionary<PeachBrackets.Dom.Element, StyleSnapshot> SnapshotStyles(CssBox? root)
     {
-        var styles = new Dictionary<int, StyleSnapshot>();
+        var styles = new Dictionary<PeachBrackets.Dom.Element, StyleSnapshot>();
         void Walk(CssBox box)
         {
-            if (box.HtmlTag is { SourceOrdinal: >= 0 } tag)
-                styles.TryAdd(tag.SourceOrdinal, new StyleSnapshot(box.ComputedStyle, box.DerivedStyle.ActualDisplay == PeachBrackets.Css.Keywords.None));
+            if (box.HtmlTag is { Node: { } node })
+                styles.TryAdd(node, new StyleSnapshot(box.ComputedStyle, box.DerivedStyle.ActualDisplay == PeachBrackets.Css.Keywords.None));
 
             foreach (var child in box.Boxes)
                 Walk(child);
@@ -242,7 +242,7 @@ public sealed partial class HtmlDocument
     }
 
     // Starts a transition for each property of each element that has a different value than before and that the element's transition-* properties name.
-    private void StartTransitionsFrom(Dictionary<int, StyleSnapshot>? before)
+    private void StartTransitionsFrom(Dictionary<PeachBrackets.Dom.Element, StyleSnapshot>? before)
     {
         if (_container.Root is not { } root)
             return;
@@ -252,14 +252,14 @@ public sealed partial class HtmlDocument
 
         void Walk(CssBox box)
         {
-            if (box.HtmlTag is { SourceOrdinal: >= 0 } tag)
+            if (box.HtmlTag is { Node: { } node })
             {
                 ComputedStyle? old = null;
                 StyleSnapshot snapshot = default;
-                var known = before is not null && before.TryGetValue(tag.SourceOrdinal, out snapshot);
+                var known = before is not null && before.TryGetValue(node, out snapshot);
                 if (known) old = snapshot.Style;
                 if ((!known || snapshot.Hidden) && starting is not null && box.DerivedStyle.ActualDisplay != PeachBrackets.Css.Keywords.None
-                    && starting.TryGetValue(tag.SourceOrdinal, out var startingStyle))
+                    && starting.TryGetValue(node, out var startingStyle))
                     old = startingStyle;
 
                 var changes = old is null ? [] : InteractionRestyler.DiffStyles(box, old);
@@ -279,7 +279,7 @@ public sealed partial class HtmlDocument
 
     // What each element's style would be with the @starting-style rules taking part, by its place in the source; null when there are none. The tree is cascaded
     // again with them in, which gives every box the starting style it would have, and then every box is given its own style back.
-    private Dictionary<int, ComputedStyle>? StartingStyles()
+    private Dictionary<PeachBrackets.Dom.Element, ComputedStyle>? StartingStyles()
     {
         if (_container.Root is not { } root || _container.CssData is not { HasStartingStyleRules: true })
             return null;
@@ -304,15 +304,15 @@ public sealed partial class HtmlDocument
             foreach (var child in box.Boxes) Restore(child);
         }
 
-        var starting = new Dictionary<int, ComputedStyle>();
+        var starting = new Dictionary<PeachBrackets.Dom.Element, ComputedStyle>();
         try
         {
             PeachBrackets.Html.CssData.WithStartingStyle(() => DomParser.RecascadeForState(_container, root));
 
             void Take(CssBox box)
             {
-                if (box.HtmlTag is { SourceOrdinal: >= 0 } tag)
-                    starting.TryAdd(tag.SourceOrdinal, box.ComputedStyle);
+                if (box.HtmlTag is { Node: { } node })
+                    starting.TryAdd(node, box.ComputedStyle);
 
                 foreach (var child in box.Boxes) Take(child);
             }
