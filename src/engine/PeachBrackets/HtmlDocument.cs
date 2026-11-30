@@ -703,16 +703,16 @@ public sealed partial class HtmlDocument : IDisposable
 
     // The deepest element under the line `top` (layout units), not inside the contents of an auto element (an auto element itself counts, as it keeps its
     // size when its contents are skipped), with how far below its top the line is.
-    private (int Ordinal, double Offset)? ScrollAnchorAt(double top)
+    private (PeachBrackets.Dom.Element Element, double Offset)? ScrollAnchorAt(double top)
     {
-        (int Ordinal, double Offset)? found = null;
+        (PeachBrackets.Dom.Element Element, double Offset)? found = null;
         var box = _container.Root;
 
         while (box is not null)
         {
-            if (box.HtmlTag is { } tag && box.Bounds.Y <= top && top < box.Bounds.Bottom)
+            if (box.HtmlTag is { Node: { } node } && box.Bounds.Y <= top && top < box.Bounds.Bottom)
             {
-                found = (tag.SourceOrdinal, top - box.Bounds.Y);
+                found = (node, top - box.Bounds.Y);
 
                 if (box.ContentVisibility is { Length: > 0 } visibility && visibility.Equals(Keywords.Auto, StringComparison.OrdinalIgnoreCase))
                     break;
@@ -735,9 +735,9 @@ public sealed partial class HtmlDocument : IDisposable
     }
 
     // Moves the viewport so the line it had over `anchor` is over the same place in that element again.
-    private void KeepViewportOver((int Ordinal, double Offset) anchor)
+    private void KeepViewportOver((PeachBrackets.Dom.Element Element, double Offset) anchor)
     {
-        if (_viewport is not { } viewport || BoxOfOrdinal(anchor.Ordinal) is not { } box) return;
+        if (_viewport is not { } viewport || BoxOfElement(anchor.Element) is not { } box) return;
 
         var newTop = (box.Bounds.Y + anchor.Offset) / _unitsPerPoint;
         if (Math.Abs(newTop - viewport.Y) < 0.001) return;
@@ -748,10 +748,10 @@ public sealed partial class HtmlDocument : IDisposable
 
     // The element each text run belongs to and which of that element's runs it is, which stays the same when other parts of the document gain or lose
     // runs; null for a run with no element to name (it cannot be carried).
-    private static (int Ordinal, int Occurrence)?[] RunKeys(IReadOnlyList<TextRun> runs)
+    private static (PeachBrackets.Dom.Element Element, int Occurrence)?[] RunKeys(IReadOnlyList<TextRun> runs)
     {
-        var keys = new (int, int)?[runs.Count];
-        var counts = new Dictionary<int, int>();
+        var keys = new (PeachBrackets.Dom.Element, int)?[runs.Count];
+        var counts = new Dictionary<PeachBrackets.Dom.Element, int>();
 
         for (var i = 0; i < runs.Count; i++)
         {
@@ -759,18 +759,18 @@ public sealed partial class HtmlDocument : IDisposable
             while (owner is not null && owner.HtmlTag is null)
                 owner = owner.ParentBox;
 
-            if (owner?.HtmlTag is not { } tag) continue;
+            if (owner?.HtmlTag is not { Node: { } node }) continue;
 
-            counts.TryGetValue(tag.SourceOrdinal, out var seen);
-            counts[tag.SourceOrdinal] = seen + 1;
-            keys[i] = (tag.SourceOrdinal, seen);
+            counts.TryGetValue(node, out var seen);
+            counts[node] = seen + 1;
+            keys[i] = (node, seen);
         }
 
         return keys;
     }
 
     private sealed record CarriedTextState(
-        (int Ordinal, int Occurrence)?[] Keys, TextRange[] Selected, List<(string Name, int Priority, int Order, TextRange[] Ranges)> Highlights,
+        (PeachBrackets.Dom.Element Element, int Occurrence)?[] Keys, TextRange[] Selected, List<(string Name, int Priority, int Order, TextRange[] Ranges)> Highlights,
         TextPosition? Anchor, TextPosition? Focus);
 
     // What the selection, the highlights and the document's own selection are over, if there is any; null when there is none to carry.
@@ -787,7 +787,7 @@ public sealed partial class HtmlDocument : IDisposable
         if (carried is null) return;
 
         var newRuns = TextRuns;
-        var index = new Dictionary<(int, int), int>();
+        var index = new Dictionary<(PeachBrackets.Dom.Element, int), int>();
         var newKeys = RunKeys(newRuns);
         for (var i = 0; i < newKeys.Length; i++)
         {
