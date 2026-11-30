@@ -610,6 +610,9 @@ public class JintScriptHostTests
     [InlineData("flex-wrap",
         "<div id=flex style=\"display: flex; flex-wrap: wrap\"><div id=first><div id=inner style=\"height: 100%; background: green; width: 100px\"></div></div><div style=\"height: ITEMpx\" id=item></div></div>",
         "document.getElementById('item').style.height = '100px';", "500", "100")]
+    [InlineData("multicol-fit-content",
+        "<div id=flex style=\"columns: 2; column-fill: auto; column-gap: 0; width: fit-content; height: 100px\"><div id=first style=\"width: ITEMpx; height: 100px\"></div><div id=item style=\"width: 50px; height: 100px\"><div id=inner></div></div></div>",
+        "document.getElementById('first').style.width = '50px';", "200", "50")]
     public async Task ARelaidOutPage_IsWhatAFreshLoadOfTheSameMarkupGives(string name, string markup, string change, string before, string after)
     {
         _ = name;

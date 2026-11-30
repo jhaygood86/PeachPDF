@@ -336,6 +336,14 @@ public sealed partial class HtmlDocument
               || tag.Name is "td" or "th" && display == PeachBrackets.Css.Keywords.TableCell))
             return Refuse($"<{tag.Name}> with display {display} is not a block whose content is made again");
 
+        // A spanner (column-span: all) is hoisted by the builder out of the blocks it is in to sit between the columns of the container, and a block's boxes made again
+        // would leave it where it was made: what is in a multi-column container is made again with the whole container.
+        for (var columns = owner; columns is not null; columns = columns.ParentBox)
+        {
+            if (columns.EstablishesMultiColumnContext)
+                return Refuse($"<{tag.Name}> is in a multi-column container, whose column spanners are hoisted out of the blocks they are in");
+        }
+
         for (var ancestor = owner.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
         {
             if (ancestor.IsInline || ancestor.IsDisplayContentsShell || ancestor.TreeScope is not null || ancestor.ShadowRoot is not null || ancestor.AssignedSlot is not null)

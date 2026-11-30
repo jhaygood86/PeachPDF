@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Globalization;
 using System.Threading.Tasks;
@@ -29,6 +30,70 @@ namespace PeachBrackets.Html.Dom
 
         private bool _heightWasContentKeyword;
 
+        // What each size was written as before a layout rewrote it, so the next layout generation starts from what the author wrote (a script that changes what the size is
+        // measured against would otherwise find the earlier answer standing as the declared size): the property, the calc-size() text and what replaced it.
+        private List<(int Slot, string Source, string Written)>? _calcSizeResolutions;
+        private int _calcSizeResolutionGeneration;
+
+        private string GetCalcSizeSlot(int slot) => slot switch { 0 => Width, 1 => MinWidth, 2 => MaxWidth, 3 => Height, 4 => MinHeight, _ => MaxHeight };
+
+        private void SetCalcSizeSlot(int slot, string value)
+        {
+            switch (slot)
+            {
+                case 0: Width = value; break;
+                case 1: MinWidth = value; break;
+                case 2: MaxWidth = value; break;
+                case 3: Height = value; break;
+                case 4: MinHeight = value; break;
+                default: MaxHeight = value; break;
+            }
+        }
+
+        private void RecordCalcSizeResolution(int slot, string source)
+        {
+            var generation = HtmlContainer?.LayoutGeneration ?? 0;
+            if (_calcSizeResolutions is null || _calcSizeResolutionGeneration != generation)
+            {
+                // The rewrites of an earlier generation that were not put back (the style changed since) are no longer this box's to restore.
+                _calcSizeResolutions = [];
+                _calcSizeResolutionGeneration = generation;
+            }
+
+            _calcSizeResolutions.RemoveAll(each => each.Slot == slot);
+            _calcSizeResolutions.Add((slot, source, GetCalcSizeSlot(slot)));
+        }
+
+        private void NoteCalcSizeWritten(int slot)
+        {
+            if (_calcSizeResolutions is null)
+                return;
+
+            for (var i = 0; i < _calcSizeResolutions.Count; i++)
+            {
+                if (_calcSizeResolutions[i].Slot == slot)
+                    _calcSizeResolutions[i] = _calcSizeResolutions[i] with { Written = GetCalcSizeSlot(slot) };
+            }
+        }
+
+        /// <summary>Puts back the calc-size() sizes an earlier layout generation rewrote, where the box still holds what that wrote.</summary>
+        private void RestoreCalcSizes()
+        {
+            if (_calcSizeResolutions is not { } written)
+                return;
+
+            var generation = HtmlContainer?.LayoutGeneration ?? 0;
+            if (_calcSizeResolutionGeneration == generation)
+                return;
+
+            _calcSizeResolutions = null;
+            foreach (var (slot, source, value) in written)
+            {
+                if (string.Equals(GetCalcSizeSlot(slot), value, StringComparison.Ordinal))
+                    SetCalcSizeSlot(slot, source);
+            }
+        }
+
         /// <summary>Whether the box's <c>height</c> is a content keyword or <c>calc-size()</c> - whether it is still waiting to be resolved against the
         /// content or has been, and whatever a layout pass has since left in <c>Height</c>: it reads <c>auto</c> before that, but is not. An item with
         /// it is sized by its content and is not stretched.</summary>
@@ -48,6 +113,7 @@ namespace PeachBrackets.Html.Dom
         /// <summary>Rewrites every <c>calc-size()</c> size of this box that needs no measuring; parks the inline-axis keyword ones.</summary>
         internal void ResolveCalcSizes()
         {
+            RestoreCalcSizes();
             if (!CalcSizeValue.IsCalcSize(Width) && !CalcSizeValue.IsCalcSize(MinWidth) && !CalcSizeValue.IsCalcSize(MaxWidth)
                 && !CalcSizeValue.IsCalcSize(Height) && !CalcSizeValue.IsCalcSize(MinHeight) && !CalcSizeValue.IsCalcSize(MaxHeight))
             {
@@ -56,19 +122,25 @@ namespace PeachBrackets.Html.Dom
 
             if (CalcSizeValue.IsCalcSize(Width))
             {
+                var sourceWidth = Width;
                 Width = RewriteCalcSize(Width, Keywords.Auto, true, out var parked);
+                RecordCalcSizeResolution(0, sourceWidth);
                 _calcSizeWidth = parked ?? _calcSizeWidth;
             }
 
             if (CalcSizeValue.IsCalcSize(MinWidth))
             {
+                var sourceMinWidth = MinWidth;
                 MinWidth = RewriteCalcSize(MinWidth, "0", true, out var parked);
+                RecordCalcSizeResolution(1, sourceMinWidth);
                 _calcSizeMinWidth = parked ?? _calcSizeMinWidth;
             }
 
             if (CalcSizeValue.IsCalcSize(MaxWidth))
             {
+                var sourceMaxWidth = MaxWidth;
                 MaxWidth = RewriteCalcSize(MaxWidth, Keywords.None, true, out var parked);
+                RecordCalcSizeResolution(2, sourceMaxWidth);
                 _calcSizeMaxWidth = parked ?? _calcSizeMaxWidth;
             }
 
@@ -76,20 +148,26 @@ namespace PeachBrackets.Html.Dom
             // parked here, resolved by ResolveCalcSizeHeights from ApplyHeight in the epilogue.
             if (CalcSizeValue.IsCalcSize(Height))
             {
+                var sourceHeight = Height;
                 Height = RewriteCalcSize(Height, Keywords.Auto, true, out var parked);
+                RecordCalcSizeResolution(3, sourceHeight);
                 _calcSizeHeight = parked ?? _calcSizeHeight;
                 _heightWasContentKeyword |= parked is not null;
             }
 
             if (CalcSizeValue.IsCalcSize(MinHeight))
             {
+                var sourceMinHeight = MinHeight;
                 MinHeight = RewriteCalcSize(MinHeight, "0", true, out var parked);
+                RecordCalcSizeResolution(4, sourceMinHeight);
                 _calcSizeMinHeight = parked ?? _calcSizeMinHeight;
             }
 
             if (CalcSizeValue.IsCalcSize(MaxHeight))
             {
+                var sourceMaxHeight = MaxHeight;
                 MaxHeight = RewriteCalcSize(MaxHeight, Keywords.None, true, out var parked);
+                RecordCalcSizeResolution(5, sourceMaxHeight);
                 _calcSizeMaxHeight = parked ?? _calcSizeMaxHeight;
             }
         }
@@ -116,9 +194,9 @@ namespace PeachBrackets.Html.Dom
                 return CalcSizeValue.Substitute(expression, sizeText);
             }
 
-            if (height is not null) Height = Resolve(height);
-            if (minHeight is not null) MinHeight = Resolve(minHeight);
-            if (maxHeight is not null) MaxHeight = Resolve(maxHeight);
+            if (height is not null) { Height = Resolve(height); NoteCalcSizeWritten(3); }
+            if (minHeight is not null) { MinHeight = Resolve(minHeight); NoteCalcSizeWritten(4); }
+            if (maxHeight is not null) { MaxHeight = Resolve(maxHeight); NoteCalcSizeWritten(5); }
         }
 
         /// <summary>Resolves the parked inline-axis <c>calc-size()</c> sizes by measuring their keyword basis.</summary>
@@ -175,9 +253,9 @@ namespace PeachBrackets.Html.Dom
                 return CalcSizeValue.Substitute(expression, points.ToString("F4", CultureInfo.InvariantCulture) + "pt");
             }
 
-            if (width is not null) Width = await Resolve(width);
-            if (minWidth is not null) MinWidth = await Resolve(minWidth);
-            if (maxWidth is not null) MaxWidth = await Resolve(maxWidth);
+            if (width is not null) { Width = await Resolve(width); NoteCalcSizeWritten(0); }
+            if (minWidth is not null) { MinWidth = await Resolve(minWidth); NoteCalcSizeWritten(1); }
+            if (maxWidth is not null) { MaxWidth = await Resolve(maxWidth); NoteCalcSizeWritten(2); }
         }
     }
 }
