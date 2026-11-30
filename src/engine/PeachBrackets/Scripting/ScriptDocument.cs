@@ -774,6 +774,9 @@ public sealed class ScriptDocument
     /// <summary>Makes a range that is collapsed at the start of the document (the standard's <c>createRange</c>).</summary>
     public PeachBrackets.Dom.Range CreateRange() => Dom.CreateRange();
 
+    /// <summary>The selection of the document (the standard's <c>getSelection</c>).</summary>
+    public PeachBrackets.Dom.Selection GetSelection() => Dom.GetSelection();
+
     /// <summary>Makes a walker over the nodes below a root (the standard's <c>createTreeWalker</c>).</summary>
     /// <param name="root">where the walk is</param>
     /// <param name="whatToShow">which kinds of node are shown</param>

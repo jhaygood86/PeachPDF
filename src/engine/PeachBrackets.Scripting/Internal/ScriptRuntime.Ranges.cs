@@ -199,7 +199,12 @@ internal sealed partial class ScriptRuntime
 
     private Node DomNodeArg(JsValue[] args, int index) => RangeNodeArg(args, index).AsDomNode;
 
-    private RangeObject MakeRangeObject(PeachBrackets.Dom.Range core, ScriptDocument owner) => new(Engine, RangePrototype, core, owner);
+    private RangeObject MakeRangeObject(PeachBrackets.Dom.Range core, ScriptDocument owner)
+    {
+        var face = new RangeObject(Engine, RangePrototype, core, owner);
+        _rangeFaces.AddOrUpdate(core, face);
+        return face;
+    }
 
     private void InstallRanges()
     {
@@ -381,17 +386,23 @@ internal sealed partial class ScriptRuntime
     private ObjectInstance SelectionPrototype = null!;
     private ObjectInstance? _selection;
 
+    // A selection as a script sees it: the face of the document's own Selection.
     private sealed class SelectionObject : ObjectInstance
     {
-        public SelectionObject(Engine engine, ObjectInstance prototype) : base(engine)
+        public SelectionObject(Engine engine, ObjectInstance prototype, PeachBrackets.Dom.Selection core) : base(engine)
         {
             Prototype = prototype;
+            Core = core;
         }
 
-        public RangeObject? Range { get; set; }
-
-        public bool Backward { get; set; }
+        public PeachBrackets.Dom.Selection Core { get; }
     }
+
+    // The face a range has: one object for as long as the range lives, so a page that added a range gets that object back.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<PeachBrackets.Dom.Range, RangeObject> _rangeFaces = new();
+
+    private RangeObject FaceOf(PeachBrackets.Dom.Range core) =>
+        _rangeFaces.TryGetValue(core, out var face) ? face : MakeRangeObject(core, Document);
 
     private void InstallSelection()
     {
@@ -399,74 +410,36 @@ internal sealed partial class ScriptRuntime
         Tag(SelectionPrototype, "Selection");
         var p = SelectionPrototype;
         SelectionObject Sel(JsValue self) => self as SelectionObject ?? throw TypeError("Illegal invocation");
+        PeachBrackets.Dom.Selection Core(JsValue self) => Sel(self).Core;
 
-        bool InDocument(ScriptNode node) => ReferenceEquals(RootOf(node), Document.Root);
+        JsValue NodeOrNull(PeachBrackets.Dom.Node? node) => node is not null && Document.ScriptNodeOf(node) is { } wrapped ? Wrap(wrapped) : JsValue.Null;
 
-        void Point(JsValue[] args, int nodeIndex, out ScriptNode node, out int offset)
-        {
-            node = RangeNodeArg(args, nodeIndex);
-            offset = OffsetArg(Js.Arg(args, nodeIndex + 1));
-            if (node.Kind == ScriptNodeKind.DocumentType)
-                throw DomError("InvalidNodeTypeError", "A document type cannot be a boundary.");
-            if (offset > LengthOf(node))
-                throw DomError("IndexSizeError", "The offset is larger than the node's length.");
-        }
-
-        void SetRange(SelectionObject selection, ScriptNode anchor, int anchorOffset, ScriptNode focus, int focusOffset)
-        {
-            var backward = ComparePoints(anchor, anchorOffset, focus, focusOffset) > 0;
-            var range = MakeRange(Document.Root);
-            if (backward)
-            {
-                range.Core.SetStart(focus.AsDomNode, focusOffset);
-                range.Core.SetEnd(anchor.AsDomNode, anchorOffset);
-            }
-            else
-            {
-                range.Core.SetStart(anchor.AsDomNode, anchorOffset);
-                range.Core.SetEnd(focus.AsDomNode, focusOffset);
-            }
-
-            selection.Range = range;
-            selection.Backward = backward;
-        }
-
-        Js.Accessor(Engine, p, "rangeCount", self => Js.Num(Sel(self).Range is null ? 0 : 1));
-        Js.Accessor(Engine, p, "isCollapsed", self => Js.Bool(Sel(self).Range?.Collapsed ?? true));
-        Js.Accessor(Engine, p, "type", self => Js.Str(Sel(self).Range is not { } r ? "None" : r.Collapsed ? "Caret" : "Range"));
-        Js.Accessor(Engine, p, "direction", self => Js.Str(Sel(self).Range is not { } r || r.Collapsed ? "none" : Sel(self).Backward ? "backward" : "forward"));
-        Js.Accessor(Engine, p, "anchorNode", self => Sel(self).Range is { } r ? Wrap(Sel(self).Backward ? r.EndNode : r.StartNode) : JsValue.Null);
-        Js.Accessor(Engine, p, "anchorOffset", self => Js.Num(Sel(self).Range is { } r ? (Sel(self).Backward ? r.EndOffset : r.StartOffset) : 0));
-        Js.Accessor(Engine, p, "focusNode", self => Sel(self).Range is { } r ? Wrap(Sel(self).Backward ? r.StartNode : r.EndNode) : JsValue.Null);
-        Js.Accessor(Engine, p, "focusOffset", self => Js.Num(Sel(self).Range is { } r ? (Sel(self).Backward ? r.StartOffset : r.EndOffset) : 0));
-        Js.Method(Engine, p, "getRangeAt", 1, (self, args) =>
-            TypeConverter.ToUint32(Js.Arg(args, 0)) == 0 && Sel(self).Range is { } r ? r : throw DomError("IndexSizeError", "The index is out of range."));
+        Js.Accessor(Engine, p, "rangeCount", self => Js.Num(Core(self).RangeCount));
+        Js.Accessor(Engine, p, "isCollapsed", self => Js.Bool(Core(self).IsCollapsed));
+        Js.Accessor(Engine, p, "type", self => Js.Str(Core(self).Type));
+        Js.Accessor(Engine, p, "direction", self => Js.Str(Core(self).Direction));
+        Js.Accessor(Engine, p, "anchorNode", self => NodeOrNull(Core(self).AnchorNode));
+        Js.Accessor(Engine, p, "anchorOffset", self => Js.Num(Core(self).AnchorOffset));
+        Js.Accessor(Engine, p, "focusNode", self => NodeOrNull(Core(self).FocusNode));
+        Js.Accessor(Engine, p, "focusOffset", self => Js.Num(Core(self).FocusOffset));
+        Js.Method(Engine, p, "getRangeAt", 1, (self, args) => FaceOf(Dom(() => Core(self).GetRangeAt((int)Math.Min(TypeConverter.ToUint32(Js.Arg(args, 0)), int.MaxValue)))));
         Js.Method(Engine, p, "addRange", 1, (self, args) =>
         {
-            var selection = Sel(self);
             var range = Js.Arg(args, 0) as RangeObject ?? throw TypeError("The argument is not a Range.");
-            if (selection.Range is null && InDocument(range.StartNode))
-            {
-                selection.Range = range;
-                selection.Backward = false;
-            }
-
+            Core(self).AddRange(range.Core);
             return JsValue.Undefined;
         });
         Js.Method(Engine, p, "removeRange", 1, (self, args) =>
         {
-            var selection = Sel(self);
-            if (!ReferenceEquals(selection.Range, Js.Arg(args, 0)))
-                throw DomError("NotFoundError", "The range is not in the selection.");
-
-            selection.Range = null;
+            var range = Js.Arg(args, 0) as RangeObject ?? throw TypeError("The argument is not a Range.");
+            Dom(() => { Core(self).RemoveRange(range.Core); return 0; });
             return JsValue.Undefined;
         });
         foreach (var name in new[] { "removeAllRanges", "empty" })
         {
             Js.Method(Engine, p, name, 0, (self, _) =>
             {
-                Sel(self).Range = null;
+                Core(self).RemoveAllRanges();
                 return JsValue.Undefined;
             });
         }
@@ -475,89 +448,46 @@ internal sealed partial class ScriptRuntime
         {
             Js.Method(Engine, p, name, 2, (self, args) =>
             {
-                var selection = Sel(self);
-                if (Js.IsNullish(Js.Arg(args, 0)))
-                {
-                    selection.Range = null;
-                    return JsValue.Undefined;
-                }
-
-                Point(args, 0, out var node, out var offset);
-                if (InDocument(node))
-                    SetRange(selection, node, offset, node, offset);
-
+                var node = Js.IsNullish(Js.Arg(args, 0)) ? null : DomNodeArg(args, 0);
+                Dom(() => { Core(self).Collapse(node, OffsetArg(Js.Arg(args, 1))); return 0; });
                 return JsValue.Undefined;
             });
         }
 
-        Js.Method(Engine, p, "collapseToStart", 0, (self, _) =>
-        {
-            var selection = Sel(self);
-            var r = selection.Range ?? throw DomError("InvalidStateError", "There is no range.");
-            SetRange(selection, r.StartNode, r.StartOffset, r.StartNode, r.StartOffset);
-            return JsValue.Undefined;
-        });
-        Js.Method(Engine, p, "collapseToEnd", 0, (self, _) =>
-        {
-            var selection = Sel(self);
-            var r = selection.Range ?? throw DomError("InvalidStateError", "There is no range.");
-            SetRange(selection, r.EndNode, r.EndOffset, r.EndNode, r.EndOffset);
-            return JsValue.Undefined;
-        });
+        Js.Method(Engine, p, "collapseToStart", 0, (self, _) => { Dom(() => { Core(self).CollapseToStart(); return 0; }); return JsValue.Undefined; });
+        Js.Method(Engine, p, "collapseToEnd", 0, (self, _) => { Dom(() => { Core(self).CollapseToEnd(); return 0; }); return JsValue.Undefined; });
         Js.Method(Engine, p, "extend", 2, (self, args) =>
         {
-            var selection = Sel(self);
-            Point(args, 0, out var node, out var offset);
-            var r = selection.Range ?? throw DomError("InvalidStateError", "There is no range.");
-            if (!InDocument(node))
-                return JsValue.Undefined;
-
-            var (anchorNode, anchorOffset) = selection.Backward ? (r.EndNode, r.EndOffset) : (r.StartNode, r.StartOffset);
-            SetRange(selection, anchorNode, anchorOffset, node, offset);
+            var node = DomNodeArg(args, 0);
+            Dom(() => { Core(self).Extend(node, OffsetArg(Js.Arg(args, 1))); return 0; });
             return JsValue.Undefined;
         });
         Js.Method(Engine, p, "selectAllChildren", 1, (self, args) =>
         {
-            var node = RangeNodeArg(args, 0);
-            if (node.Kind == ScriptNodeKind.DocumentType)
-                throw DomError("InvalidNodeTypeError", "A document type cannot be a boundary.");
-
-            if (InDocument(node))
-                SetRange(Sel(self), node, 0, node, LengthOf(node));
-
+            var node = DomNodeArg(args, 0);
+            Dom(() => { Core(self).SelectAllChildren(node); return 0; });
             return JsValue.Undefined;
         });
         Js.Method(Engine, p, "setBaseAndExtent", 4, (self, args) =>
         {
-            Point(args, 0, out var anchor, out var anchorOffset);
-            Point(args, 2, out var focus, out var focusOffset);
-            if (InDocument(anchor) && InDocument(focus))
-                SetRange(Sel(self), anchor, anchorOffset, focus, focusOffset);
-
+            var anchor = DomNodeArg(args, 0);
+            var focus = DomNodeArg(args, 2);
+            Dom(() => { Core(self).SetBaseAndExtent(anchor, OffsetArg(Js.Arg(args, 1)), focus, OffsetArg(Js.Arg(args, 3))); return 0; });
             return JsValue.Undefined;
         });
         Js.Method(Engine, p, "containsNode", 2, (self, args) =>
-        {
-            var node = RangeNodeArg(args, 0);
-            if (Sel(self).Range is not { } r || !ReferenceEquals(RootOf(node), RootOf(r.StartNode)))
-                return JsBoolean.False;
-
-            if (TypeConverter.ToBoolean(Js.Arg(args, 1)))
-                return Js.Bool(ComparePoints(node, 0, r.EndNode, r.EndOffset) < 0 && ComparePoints(node, LengthOf(node), r.StartNode, r.StartOffset) > 0);
-
-            return Js.Bool(IsContained(r, node));
-        });
+            Js.Bool(Core(self).ContainsNode(DomNodeArg(args, 0), TypeConverter.ToBoolean(Js.Arg(args, 1)))));
         Js.Method(Engine, p, "deleteFromDocument", 0, (self, _) =>
         {
-            if (Sel(self).Range is { } r)
-                Dom(() => { r.Core.DeleteContents(); return 0; });
-
+            Dom(() => { Core(self).DeleteFromDocument(); return 0; });
             return JsValue.Undefined;
         });
-        Js.Method(Engine, p, "toString", 0, (self, _) => Js.Str(Sel(self).Range is { } r ? RangeText(r, rendered: true) : string.Empty));
+
+        // What is drawn is what a selection says, which the data of the text nodes is not always (a letter of an mi is its italic form).
+        Js.Method(Engine, p, "toString", 0, (self, _) => Js.Str(Core(self).Range is { } r ? RangeText(FaceOf(r), rendered: true) : string.Empty));
 
         Define(Engine.Global, "Selection", Js.Constructor(Engine, "Selection", SelectionPrototype, 0, (_, _, _) => throw TypeError("Illegal constructor")));
-        Func<JsValue, JsValue[], JsValue> get = (_, _) => _selection ??= new SelectionObject(Engine, SelectionPrototype);
+        Func<JsValue, JsValue[], JsValue> get = (_, _) => _selection ??= new SelectionObject(Engine, SelectionPrototype, Document.GetSelection());
         Js.Method(Engine, Engine.Global, "getSelection", 0, get);
         Js.Method(Engine, DocumentPrototype, "getSelection", 0, (self, _) =>
             ReferenceEquals(D(self), Document) ? get(self, []) : JsValue.Null);

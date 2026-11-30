@@ -561,6 +561,7 @@ PeachBrackets.Dom.Document : sealed class
   method NodeIterator CreateNodeIterator(Node root, NodeFilterShow whatToShow = All, NodeFilter filter = null)
   method ProcessingInstruction CreateProcessingInstruction(String target, String data)
   method Range CreateRange()
+  method Selection GetSelection()
   method Text CreateTextNode(String data)
   method TreeWalker CreateTreeWalker(Node root, NodeFilterShow whatToShow = All, NodeFilter filter = null)
   method Void Append(Node[] nodes)
@@ -873,6 +874,31 @@ PeachBrackets.Dom.RangeBoundaryComparison : enum Int32
   EndToStart = 3
   StartToEnd = 1
   StartToStart = 0
+PeachBrackets.Dom.Selection : sealed class
+  method Boolean ContainsNode(Node node, Boolean allowPartialContainment = False)
+  method Range GetRangeAt(Int32 index)
+  method Void AddRange(Range range)
+  method Void Collapse(Node node, Int32 offset = 0)
+  method Void CollapseToEnd()
+  method Void CollapseToStart()
+  method Void DeleteFromDocument()
+  method Void Empty()
+  method Void Extend(Node node, Int32 offset = 0)
+  method Void RemoveAllRanges()
+  method Void RemoveRange(Range range)
+  method Void SelectAllChildren(Node node)
+  method Void SetBaseAndExtent(Node anchorNode, Int32 anchorOffset, Node focusNode, Int32 focusOffset)
+  method Void SetPosition(Node node, Int32 offset = 0)
+  method virtual String ToString()
+  property Boolean IsCollapsed { get; }
+  property Int32 AnchorOffset { get; }
+  property Int32 FocusOffset { get; }
+  property Int32 RangeCount { get; }
+  property Node AnchorNode { get; }
+  property Node FocusNode { get; }
+  property Range Range { get; }
+  property String Direction { get; }
+  property String Type { get; }
 PeachBrackets.Dom.ShadowRoot : sealed class
   method String GetHtml(GetHtmlOptions options = null)
   method Void SetHtmlUnsafe(String markup)
@@ -1424,6 +1450,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   method ScriptNode QuerySelector(String selector)
   method ScriptNode ScriptNodeOf(EventTarget target)
   method ScriptSvgFilter GetSvgFilter(String id)
+  method Selection GetSelection()
   method Single[] ConvertMediaPixelsToDisplayP3(Byte[] straightRgba, Int32 widthPixels, Int32 heightPixels, MediaColorSpace from)
   method String CanPlayMediaType(String mimeType)
   method String GetComputedValue(ScriptNode element, String property)
