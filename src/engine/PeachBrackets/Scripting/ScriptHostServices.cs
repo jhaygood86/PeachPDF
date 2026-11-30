@@ -79,7 +79,7 @@ public sealed class ScriptHostServices : IDocumentStyleHost
     public void RequestScroll(double x, double y) => _container.ScriptScroll = (x, y);
 
 
-    internal Func<Document, int, Func<Element, (double Width, double Height)?>?, ValueTask<HtmlDocument>>? Probe { get; set; }
+    internal Func<Document, Element?, Func<Element, (double Width, double Height)?>?, ValueTask<HtmlDocument>>? Probe { get; set; }
 
     /// <summary>The element that has the focus (see <see cref="Document.FocusedElement"/>), which matches <c>:focus</c> in the style the script reads; null when none has it. Setting it moves the focus without any event.</summary>
     public Element? FocusedElement
@@ -106,7 +106,7 @@ public sealed class ScriptHostServices : IDocumentStyleHost
     private int _probeVersion = -1;
 
     /// <summary>Makes the page's own document the one the layout reads are answered from while the scripts first run (see <c>HtmlDocument.ProbeHostAsync</c>), or null.</summary>
-    internal Func<Document, int, Func<Element, (double Width, double Height)?>?, ValueTask<HtmlDocument>>? HostProbe { get; set; }
+    internal Func<Document, Element?, Func<Element, (double Width, double Height)?>?, ValueTask<HtmlDocument>>? HostProbe { get; set; }
 
     // Whether the scripts are in a phase in which the page's own document answers the layout reads (the first run, an input, a hook after a layout). Outside one the document
     // may be in the middle of a layout or being shown, and a read has no geometry to give.
@@ -281,7 +281,7 @@ public sealed class ScriptHostServices : IDocumentStyleHost
                 var started = System.Diagnostics.Stopwatch.GetTimestamp();
                 ProbeBuilds++;
                 var make = HostProbe ?? Probe!;
-                _probe = make(Dom, Dom.FocusedElement is { } focused ? OrdinalOf(focused) : -1, PlaceholderSizeOf).AsTask().GetAwaiter().GetResult();
+                _probe = make(Dom, Dom.FocusedElement, PlaceholderSizeOf).AsTask().GetAwaiter().GetResult();
                 EngineWorkBytes += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
                 ProbeTime += System.Diagnostics.Stopwatch.GetElapsedTime(started);
             }
@@ -484,8 +484,7 @@ public sealed class ScriptHostServices : IDocumentStyleHost
     public ScriptBox? GetLayoutBox(Element element)
     {
         ArgumentNullException.ThrowIfNull(element);
-        var ordinal = OrdinalOf(element);
-        if (ordinal < 0 || CurrentProbe() is not { } probe || probe.ProbeBounds(ordinal) is not { } bounds)
+        if (!element.IsConnected || CurrentProbe() is not { } probe || probe.ProbeBounds(element) is not { } bounds)
             return null;
 
         return new ScriptBox(bounds.X, bounds.Y, bounds.Width, bounds.Height);
@@ -497,14 +496,13 @@ public sealed class ScriptHostServices : IDocumentStyleHost
     public (ScriptBox Box, ScriptBox Transformed)? GetBoundingBoxes(Element element)
     {
         ArgumentNullException.ThrowIfNull(element);
-        var ordinal = OrdinalOf(element);
-        if (ordinal < 0 || CurrentProbe() is not { } probe || probe.ProbeBoxes(ordinal) is not { } boxes)
+        if (!element.IsConnected || CurrentProbe() is not { } probe || probe.ProbeBoxes(element) is not { } boxes)
             return null;
 
         return (new ScriptBox(boxes.Box.X, boxes.Box.Y, boxes.Box.Width, boxes.Box.Height), new ScriptBox(boxes.Transformed.X, boxes.Transformed.Y, boxes.Transformed.Width, boxes.Transformed.Height));
     }
 
-    private readonly Dictionary<int, ScriptElementPicture?> _pictures = [];
+    private readonly Dictionary<Element, ScriptElementPicture?> _pictures = [];
     private int _picturesVersion = -1;
 
     /// <summary>
@@ -516,8 +514,7 @@ public sealed class ScriptHostServices : IDocumentStyleHost
     public ScriptElementPicture? RenderElement(Element element)
     {
         ArgumentNullException.ThrowIfNull(element);
-        var ordinal = OrdinalOf(element);
-        if (ordinal < 0 || CurrentProbe() is not { } probe || !_container.CanvasSurfaces && _container.MeasuringCanvasFactory is null)
+        if (!element.IsConnected || CurrentProbe() is not { } probe || !_container.CanvasSurfaces && _container.MeasuringCanvasFactory is null)
             return null;
 
         if (_picturesVersion != Version)
@@ -527,28 +524,26 @@ public sealed class ScriptHostServices : IDocumentStyleHost
             _picturesVersion = Version;
         }
 
-        if (_pictures.TryGetValue(ordinal, out var cached))
+        if (_pictures.TryGetValue(element, out var cached))
             return cached;
 
         using var measuring = CreateMeasuringCanvas();
         ScriptElementPicture? made = null;
         if (measuring is not null)
         {
-            var elements = ElementsInOrder();
-            var rendered = probe.ProbeRenderAsync(ordinal, (w, h) => measuring.CreateOffscreenSurface(w, h), CanvasPaintingsByOrdinal(),
-                MediaPositionOf is { } positionOf ? at => at >= 0 && at < elements.Count ? positionOf(elements[at]) : null : null).AsTask().GetAwaiter().GetResult();
+            var rendered = probe.ProbeRenderAsync(element, (w, h) => measuring.CreateOffscreenSurface(w, h), CanvasPaintingsByElement(), MediaPositionOf).AsTask().GetAwaiter().GetResult();
             if (rendered is { } picture)
                 made = new ScriptElementPicture(picture.Image, picture.Width, picture.Height);
         }
 
-        _pictures[ordinal] = made;
+        _pictures[element] = made;
         return made;
     }
 
-    // What the canvases of the document show now, by the position the layout knows each by: a picture of something that holds a canvas draws it.
-    private Dictionary<int, ScriptCanvasPainting> CanvasPaintingsByOrdinal()
+    // What the canvases of the document show now, by element: a picture of something that holds a canvas draws it.
+    private Dictionary<Element, ScriptCanvasPainting> CanvasPaintingsByElement()
     {
-        var result = new Dictionary<int, ScriptCanvasPainting>();
+        var result = new Dictionary<Element, ScriptCanvasPainting>();
         PublishInto(result);
         return result;
     }
@@ -561,11 +556,10 @@ public sealed class ScriptHostServices : IDocumentStyleHost
     public IReadOnlyList<ScriptBox> GetTextRects(Element element, int from, int to)
     {
         ArgumentNullException.ThrowIfNull(element);
-        var ordinal = OrdinalOf(element);
-        if (ordinal < 0 || CurrentProbe() is not { } probe)
+        if (!element.IsConnected || CurrentProbe() is not { } probe)
             return [];
 
-        return [.. probe.ProbeTextRects(ordinal, from, to).Select(r => new ScriptBox(r.X, r.Y, r.Width, r.Height))];
+        return [.. probe.ProbeTextRects(element, from, to).Select(r => new ScriptBox(r.X, r.Y, r.Width, r.Height))];
     }
 
     /// <summary>The place between two characters nearest a point of the page (in CSS pixels): the element whose text it is in and how many characters of the text come before it.</summary>
@@ -577,8 +571,7 @@ public sealed class ScriptHostServices : IDocumentStyleHost
         if (CurrentProbe() is not { } probe || probe.ProbeCaretAt(x, y) is not { } caret)
             return null;
 
-        var elements = ElementsInOrder();
-        return caret.Ordinal >= 0 && caret.Ordinal < elements.Count ? (elements[caret.Ordinal], caret.Offset) : null;
+        return (caret.Element, caret.Offset);
     }
 
     /// <summary>The computed value of a CSS property of an element in the document as it is now, or null when there is no layout to read.</summary>
@@ -589,8 +582,7 @@ public sealed class ScriptHostServices : IDocumentStyleHost
     {
         ArgumentNullException.ThrowIfNull(element);
         ArgumentNullException.ThrowIfNull(property);
-        var ordinal = OrdinalOf(element);
-        return ordinal < 0 || CurrentProbe(geometry: false) is not { } probe ? null : probe.ProbeComputedValue(ordinal, property);
+        return !element.IsConnected || CurrentProbe(geometry: false) is not { } probe ? null : probe.ProbeComputedValue(element, property);
     }
 
     /// <summary>
@@ -868,7 +860,7 @@ public sealed class ScriptHostServices : IDocumentStyleHost
     }
 
     // The drawings of the canvas elements still in the tree, by the position the layout knows each element by.
-    internal void PublishCanvasPaintings(Dictionary<int, ScriptCanvasPainting> target)
+    internal void PublishCanvasPaintings(Dictionary<Element, ScriptCanvasPainting> target)
     {
         // What an earlier run of the scripts drew is replaced; release what it held unless it is still in use.
         var earlier = target.Values.ToList();
@@ -887,18 +879,15 @@ public sealed class ScriptHostServices : IDocumentStyleHost
         }
     }
 
-    private void PublishInto(Dictionary<int, ScriptCanvasPainting> target)
+    private void PublishInto(Dictionary<Element, ScriptCanvasPainting> target)
     {
         if (_canvases.Count == 0)
             return;
 
-        var index = 0;
         foreach (var element in DescendantsInShadowIncludingOrder(Dom))
         {
             if (_canvases.TryGetValue(element, out var painting))
-                target[index] = painting;
-
-            index++;
+                target[element] = painting;
         }
     }
 
@@ -1337,37 +1326,7 @@ public sealed class ScriptHostServices : IDocumentStyleHost
         }
     }
 
-    /// <summary>The position of an element among the document's elements in document order, which is the number the layout knows it by; -1 when it is not in the tree.</summary>
-    /// <param name="element">the element</param>
-    /// <returns>the position</returns>
-    public int OrdinalOf(Element element)
-    {
-        ArgumentNullException.ThrowIfNull(element);
-
-        // Numbered once for each state of the tree: a script that measures many elements (or asks what is at many points) asks for each one's place, and finding it by
-        // walking the tree each time costs the size of the page.
-        if (_ordinals is null || _ordinalsVersion != Version)
-        {
-            var numbered = new Dictionary<Element, int>(ReferenceEqualityComparer.Instance as IEqualityComparer<Element>);
-            var index = 0;
-            foreach (var candidate in DescendantsInShadowIncludingOrder(Dom))
-                numbered[candidate] = index++;
-
-            _ordinals = numbered;
-            _ordinalsVersion = Version;
-        }
-
-        return _ordinals.TryGetValue(element, out var ordinal) ? ordinal : -1;
-    }
-
-    private Dictionary<Element, int>? _ordinals;
-    private int _ordinalsVersion = -1;
-
-    /// <summary>The elements of the document in source order, the position of each being its <see cref="OrdinalOf"/>.</summary>
-    /// <summary>The elements of the document in the order the layout numbers them (an element, the elements of its shadow tree, then its light children): the position of each is its <see cref="OrdinalOf"/>.</summary>
-    public IReadOnlyList<Element> ElementsInOrder() => [.. DescendantsInShadowIncludingOrder(Dom)];
-
-    // The order the engine numbers elements in (DomParser.NumberElements): an element, then the elements of its shadow tree, then its light children.
+    // An element, then the elements of its shadow tree, then its light children.
     private static IEnumerable<Element> DescendantsInShadowIncludingOrder(Node node)
     {
         var children = node is Element { AttachedShadowRoot: { } shadow } ? shadow.ChildNodes.Concat(node.ChildNodes).ToArray() : node.ChildNodes.ToArray();

@@ -152,16 +152,16 @@ public sealed partial class HtmlDocument : IDisposable
                 // What a script's layout reads are answered from: the document as it is then, loaded and laid out once more without the scripts.
                 var probeOptions = options.CloneWithoutScripts();
                 container.HostDocument = document;
-                container.ScriptHostProbe = (tree, focusedOrdinal, placeholderSizeOf) => document.ProbeHostAsync(tree, focusedOrdinal, placeholderSizeOf, canvasFactory);
-                container.ScriptProbe = async (tree, focusedOrdinal, placeholderSizeOf) =>
+                container.ScriptHostProbe = (tree, focused, placeholderSizeOf) => document.ProbeHostAsync(tree, focused, placeholderSizeOf, canvasFactory);
+                container.ScriptProbe = async (tree, focused, placeholderSizeOf) =>
                 {
                     var probe = await LoadWithOverridesAsync(string.Empty, renderContext, probeOptions, attributeOverrides: null, tree, placeholderSizeOf);
                     using var canvas = canvasFactory();
                     await probe.LayoutAsync(canvas);
 
                     // The element a script gave the focus matches :focus in the style a script reads.
-                    if (focusedOrdinal >= 0)
-                        await probe.ApplyProbeFocusAsync(focusedOrdinal, canvas);
+                    if (focused is not null)
+                        await probe.ApplyProbeFocusAsync(focused, canvas);
                     return probe;
                 };
             }
@@ -1762,8 +1762,8 @@ public sealed partial class HtmlDocument : IDisposable
     }
 
     // Gives the probe the focus a script gave an element, so the style a script reads has :focus applied.
-    internal ValueTask<UpdateResult> ApplyProbeFocusAsync(int ordinal, Canvas measuringCanvas) =>
-        ApplyStateAsync(_pointerChain, _pressed, ordinal >= 0 ? BoxOfOrdinal(ordinal)?.HtmlTag?.Node : null, false, measuringCanvas, reloadInFull: true);
+    internal ValueTask<UpdateResult> ApplyProbeFocusAsync(PeachBrackets.Dom.Element element, Canvas measuringCanvas) =>
+        ApplyStateAsync(_pointerChain, _pressed, element, false, measuringCanvas, reloadInFull: true);
 
     /// <summary>
     /// Moves focus to an element (<c>null</c> takes it away), so the rules that use <c>:focus</c>, <c>:focus-visible</c> and <c>:focus-within</c>
@@ -2118,7 +2118,7 @@ public sealed partial class HtmlDocument : IDisposable
     /// then loaded once, from the tree they leave, and not again when they are done (see <c>ScriptHostServices.EndHostProbe</c>). It records the text runs a reader of text needs and
     /// starts no transitions between the boxes made one after the other.
     /// </summary>
-    internal async ValueTask<HtmlDocument> ProbeHostAsync(PeachBrackets.Dom.Document tree, int focusedOrdinal, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>? placeholderSizeOf, Func<Canvas> canvasFactory)
+    internal async ValueTask<HtmlDocument> ProbeHostAsync(PeachBrackets.Dom.Document tree, PeachBrackets.Dom.Element? focused, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>? placeholderSizeOf, Func<Canvas> canvasFactory)
     {
         _hostPhase = !_livePhase;
         _recordTextRuns = true;
@@ -2135,8 +2135,8 @@ public sealed partial class HtmlDocument : IDisposable
         await ReloadAsync(canvas, startTransitions: false);
 
         // The element a script gave the focus matches :focus in the style a script reads.
-        if (focusedOrdinal >= 0)
-            await ApplyProbeFocusAsync(focusedOrdinal, canvas);
+        if (focused is not null)
+            await ApplyProbeFocusAsync(focused, canvas);
 
         return this;
     }

@@ -28,7 +28,6 @@ internal static class ServiceAccess
 
         public void SetPlaceholderSize(DomNode canvas, double width, double height) => services.SetPlaceholderSize(ElementOf(canvas), width, height);
 
-        public int OrdinalOf(DomNode element) => services.OrdinalOf(ElementOf(element));
 
         public bool TryParseColor(string css, DomNode? element, out PeachDrawing.Core.PaintColor color) =>
             services.TryParseColor(css, element is null ? null : ElementOf(element), out color);

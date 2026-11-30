@@ -92,11 +92,11 @@ public sealed partial class HtmlDocument
         return ScrollExactly(element, (offset.X / ppp) + dx, (offset.Y / ppp) + dy);
     }
 
-    /// <summary>The place and size of the element that is the <paramref name="ordinal"/>-th element of the source, in CSS pixels, or null.</summary>
-    internal (double X, double Y, double Width, double Height)? ProbeBounds(int ordinal)
+    /// <summary>The place and size of an element, in CSS pixels, or null.</summary>
+    internal (double X, double Y, double Width, double Height)? ProbeBounds(PeachBrackets.Dom.Element element)
     {
         _ = Pages;
-        if (BoxOfOrdinal(ordinal) is not { } box)
+        if (BoxOfElement(element) is not { } box)
             return null;
 
         box = PeachBrackets.Html.Utils.DomUtils.ResolveGeometryBox(box);
@@ -126,13 +126,13 @@ public sealed partial class HtmlDocument
     }
 
     /// <summary>
-    /// The box of the <paramref name="ordinal"/>-th element as a whole (the union of what it takes on each line, when it breaks) in CSS pixels from the top left of the page, and the same with the element's
+    /// The box of an element as a whole (the union of what it takes on each line, when it breaks) in CSS pixels from the top left of the page, and the same with the element's
     /// own CSS transform applied (its bounding box).
     /// </summary>
-    internal ((double X, double Y, double Width, double Height) Box, (double X, double Y, double Width, double Height) Transformed)? ProbeBoxes(int ordinal)
+    internal ((double X, double Y, double Width, double Height) Box, (double X, double Y, double Width, double Height) Transformed)? ProbeBoxes(PeachBrackets.Dom.Element element)
     {
         _ = Pages;
-        if (BoxOfOrdinal(ordinal) is not { } found)
+        if (BoxOfElement(element) is not { } found)
             return null;
 
         var box = PeachBrackets.Html.Utils.DomUtils.ResolveGeometryBox(found);
@@ -176,26 +176,26 @@ public sealed partial class HtmlDocument
     }
 
     /// <summary>
-    /// Draws the element that is the <paramref name="ordinal"/>-th element of the source, as it is laid out here, onto a new surface of its own size (one device pixel to a CSS pixel) and gives
+    /// Draws an element, as it is laid out here, onto a new surface of its own size (one device pixel to a CSS pixel) and gives
     /// the picture. What overlaps the element on the page is drawn with it. Null when there is no such element or it has no area to draw.
     /// </summary>
-    internal async System.Threading.Tasks.ValueTask<(PeachDrawing.Core.Image Image, double Width, double Height)?> ProbeRenderAsync(int ordinal, Func<int, int, PeachDrawing.Core.OffscreenSurface?> makeSurface, IReadOnlyDictionary<int, PeachBrackets.ScriptHosting.ScriptCanvasPainting>? canvasPaintings = null, Func<int, TimeSpan?>? mediaPositionOf = null)
+    internal async System.Threading.Tasks.ValueTask<(PeachDrawing.Core.Image Image, double Width, double Height)?> ProbeRenderAsync(PeachBrackets.Dom.Element element, Func<int, int, PeachDrawing.Core.OffscreenSurface?> makeSurface, IReadOnlyDictionary<PeachBrackets.Dom.Element, PeachBrackets.ScriptHosting.ScriptCanvasPainting>? canvasPaintings = null, Func<PeachBrackets.Dom.Element, TimeSpan?>? mediaPositionOf = null)
     {
         // What the picture shows that is not the document's own (a video's frame) is held until the picture is made, which a canvas that draws late needs.
         var shown = new List<IDisposable>();
         try
         {
-            return await ProbeRenderCoreAsync(ordinal, makeSurface, canvasPaintings, mediaPositionOf, shown);
+            return await ProbeRenderCoreAsync(element, makeSurface, canvasPaintings, mediaPositionOf, shown);
         }
         finally
         {
         }
     }
 
-    private async System.Threading.Tasks.ValueTask<(PeachDrawing.Core.Image Image, double Width, double Height)?> ProbeRenderCoreAsync(int ordinal, Func<int, int, PeachDrawing.Core.OffscreenSurface?> makeSurface, IReadOnlyDictionary<int, PeachBrackets.ScriptHosting.ScriptCanvasPainting>? canvasPaintings, Func<int, TimeSpan?>? mediaPositionOf, List<IDisposable> shown)
+    private async System.Threading.Tasks.ValueTask<(PeachDrawing.Core.Image Image, double Width, double Height)?> ProbeRenderCoreAsync(PeachBrackets.Dom.Element element, Func<int, int, PeachDrawing.Core.OffscreenSurface?> makeSurface, IReadOnlyDictionary<PeachBrackets.Dom.Element, PeachBrackets.ScriptHosting.ScriptCanvasPainting>? canvasPaintings, Func<PeachBrackets.Dom.Element, TimeSpan?>? mediaPositionOf, List<IDisposable> shown)
     {
         _ = Pages;
-        if (BoxOfOrdinal(ordinal) is not { } found)
+        if (BoxOfElement(element) is not { } found)
             return null;
 
         var box = PeachBrackets.Html.Utils.DomUtils.ResolveGeometryBox(found);
@@ -239,7 +239,7 @@ public sealed partial class HtmlDocument
             above.SuppressOwnBackgroundPaint = true;
             above.SuppressOwnBorderPaint = true;
         }
-        var keptPaintings = new Dictionary<int, PeachBrackets.ScriptHosting.ScriptCanvasPainting>(_container.CanvasPaintings);
+        var keptPaintings = new Dictionary<PeachBrackets.Dom.Element, PeachBrackets.ScriptHosting.ScriptCanvasPainting>(_container.CanvasPaintings);
         _container.CanvasPaintings.Clear();
         if (canvasPaintings is not null)
         {
@@ -355,9 +355,9 @@ public sealed partial class HtmlDocument
             await RenderSameOriginFramesAsync(child, within, makeSurface, replaced);
     }
 
-    private static async System.Threading.Tasks.ValueTask ShowVideoPicturesAsync(CssBox box, Func<int, TimeSpan?> mediaPositionOf, List<IDisposable> shown)
+    private static async System.Threading.Tasks.ValueTask ShowVideoPicturesAsync(CssBox box, Func<PeachBrackets.Dom.Element, TimeSpan?> mediaPositionOf, List<IDisposable> shown)
     {
-        if (box is CssBoxVideo { HtmlTag.SourceOrdinal: >= 0 and var ordinal } video && mediaPositionOf(ordinal) is { } position && await video.ShowPictureAsync(position) is { } hold)
+        if (box is CssBoxVideo { HtmlTag.Node: { } videoElement } video && mediaPositionOf(videoElement) is { } position && await video.ShowPictureAsync(position) is { } hold)
             shown.Add(hold);
 
         foreach (var child in box.Boxes)
@@ -375,11 +375,11 @@ public sealed partial class HtmlDocument
         return false;
     }
 
-    // The text runs that lie in the element that is the ordinal-th of the source, in the order they are in the document.
-    private List<TextRun> RunsIn(int ordinal)
+    // The text runs that lie in an element, in the order they are in the document.
+    private List<TextRun> RunsIn(PeachBrackets.Dom.Element source)
     {
         var result = new List<TextRun>();
-        if (BoxOfOrdinal(ordinal) is not { } element)
+        if (BoxOfElement(source) is not { } element)
             return result;
 
         foreach (var run in TextRuns)
@@ -411,12 +411,12 @@ public sealed partial class HtmlDocument
         return run.CharacterOffsets[^1];
     }
 
-    /// <summary>The rectangles the characters from <paramref name="from"/> to <paramref name="to"/> of the text of the <paramref name="ordinal"/>-th element take, one for each stretch of a line, in CSS pixels.</summary>
-    internal IReadOnlyList<(double X, double Y, double Width, double Height)> ProbeTextRects(int ordinal, int from, int to)
+    /// <summary>The rectangles the characters from <paramref name="from"/> to <paramref name="to"/> of the text of an element take, one for each stretch of a line, in CSS pixels.</summary>
+    internal IReadOnlyList<(double X, double Y, double Width, double Height)> ProbeTextRects(PeachBrackets.Dom.Element element, int from, int to)
     {
         _ = Pages;
         var rects = new List<(double X, double Y, double Right, double Bottom)>();
-        foreach (var run in RunsIn(ordinal))
+        foreach (var run in RunsIn(element))
         {
             if (run.CharacterOffsets.Count == 0)
                 continue;
@@ -450,7 +450,7 @@ public sealed partial class HtmlDocument
         // An empty range is a box with no width where the place is.
         if (rects.Count == 0 && from >= to)
         {
-            foreach (var run in RunsIn(ordinal))
+            foreach (var run in RunsIn(element))
             {
                 foreach (var slice in run.Slices)
                 {
@@ -485,8 +485,8 @@ public sealed partial class HtmlDocument
         return [.. rects.Select(r => (r.X / pointsPerPixel, r.Y / pointsPerPixel, (r.Right - r.X) / pointsPerPixel, (r.Bottom - r.Y) / pointsPerPixel))];
     }
 
-    /// <summary>The place between two characters nearest a point (in CSS pixels): the ordinal of the element that holds the text, and how many characters of that text come before the place.</summary>
-    internal (int Ordinal, int Offset)? ProbeCaretAt(double x, double y)
+    /// <summary>The place between two characters nearest a point (in CSS pixels): the element that holds the text, and how many characters of that text come before the place.</summary>
+    internal (PeachBrackets.Dom.Element Element, int Offset)? ProbeCaretAt(double x, double y)
     {
         _ = Pages;
         if (Pages.Count == 0 || GetCaretPosition(0, x * 0.75, y * 0.75) is not { } position || position.RunIndex < 0 || position.RunIndex >= TextRuns.Count)
@@ -495,22 +495,22 @@ public sealed partial class HtmlDocument
         var run = TextRuns[position.RunIndex];
         for (var owner = run.Owner; owner is not null; owner = owner.ParentBox)
         {
-            if (owner.HtmlTag is not { } tag)
+            if (owner.HtmlTag is not { Node: { } node })
                 continue;
 
             // The word the place is in names where it is in the source text.
             var slice = run.Slices.FirstOrDefault(s => s.Word.SourceStart >= 0 && position.CharIndex >= s.TextStart && position.CharIndex <= s.TextStart + s.Length);
-            return slice is null ? null : (tag.SourceOrdinal, slice.Word.SourceStart + position.CharIndex - slice.TextStart);
+            return slice is null ? null : (node, slice.Word.SourceStart + position.CharIndex - slice.TextStart);
         }
 
         return null;
     }
 
-    /// <summary>The computed value of a property of the element that is the <paramref name="ordinal"/>-th element of the source, or null.</summary>
-    internal string? ProbeComputedValue(int ordinal, string property)
+    /// <summary>The computed value of a property of an element, or null.</summary>
+    internal string? ProbeComputedValue(PeachBrackets.Dom.Element element, string property)
     {
         _ = Pages;
-        if (BoxOfOrdinal(ordinal) is not { } box)
+        if (BoxOfElement(element) is not { } box)
             return null;
 
         var value = property.ToLowerInvariant() switch

@@ -2,6 +2,7 @@ using PeachBrackets.Dom;
 using PeachBrackets.Html.Dom;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace PeachBrackets.Html.Parse;
 
@@ -17,6 +18,32 @@ internal sealed class ElementBinder
     private const string MathNamespace = "http://www.w3.org/1998/Math/MathML";
 
     private readonly List<(Element Element, string Name)> _elements = [];
+
+    /// <summary>Makes a binder that binds to the elements of a DOM that exists already (the one a page's scripts ran over) if the boxes are of the same shape, and makes its own otherwise.</summary>
+    /// <param name="seed">the DOM the boxes are bound to when they match it, or null</param>
+    public ElementBinder(Document? seed = null)
+    {
+        if (seed is not null)
+        {
+            foreach (var element in InOrder(seed))
+                _elements.Add((element, element.LocalName));
+        }
+    }
+
+    // An element, then the elements of its shadow tree, then its light children: the order the boxes of a parse are in.
+    private static IEnumerable<Element> InOrder(Node node)
+    {
+        var children = node is Element { AttachedShadowRoot: { } shadow } ? [.. shadow.ChildNodes, .. node.ChildNodes] : node.ChildNodes.ToArray();
+        foreach (var child in children)
+        {
+            if (child is not Element element)
+                continue;
+
+            yield return element;
+            foreach (var inner in InOrder(element))
+                yield return inner;
+        }
+    }
 
     /// <summary>The document the elements are in.</summary>
     public Document Document { get; } = new();

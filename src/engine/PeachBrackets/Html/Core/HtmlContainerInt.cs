@@ -1811,12 +1811,15 @@ namespace PeachBrackets.Html
         private PeachBrackets.Html.Parse.ElementBinder? _binder;
         private string? _binderSource;
 
+        // The DOM the scripts of the page ran over and left as the markup had it: the boxes made from the markup are bound to its elements, so the elements the scripts hold are the ones the layout has.
+        private PeachBrackets.Dom.Document? _scriptedDocument;
+
         /// <summary>Gives the boxes a parser has just made of <paramref name="markup"/> the elements of a DOM: the same ones as the last load of the same markup.</summary>
         internal void BindParsedElements(string markup, CssBox root)
         {
             if (_binder is null || !string.Equals(_binderSource, markup, StringComparison.Ordinal))
             {
-                _binder = new PeachBrackets.Html.Parse.ElementBinder();
+                _binder = new PeachBrackets.Html.Parse.ElementBinder(_scriptedDocument);
                 _binderSource = markup;
             }
 
@@ -1840,10 +1843,10 @@ namespace PeachBrackets.Html
         }
 
         /// <summary>Loads and lays out a copy of the document as it is, for the layout a script reads; null when the host gave no way to measure.</summary>
-        internal Func<PeachBrackets.Dom.Document, int, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>?, ValueTask<HtmlDocument>>? ScriptProbe { get; set; }
+        internal Func<PeachBrackets.Dom.Document, PeachBrackets.Dom.Element?, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>?, ValueTask<HtmlDocument>>? ScriptProbe { get; set; }
 
         /// <summary>Lays out this document itself from the DOM the scripts run over, for the layout a script reads while they first run; null when the host gave no way to measure.</summary>
-        internal Func<PeachBrackets.Dom.Document, int, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>?, ValueTask<HtmlDocument>>? ScriptHostProbe { get; set; }
+        internal Func<PeachBrackets.Dom.Document, PeachBrackets.Dom.Element?, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>?, ValueTask<HtmlDocument>>? ScriptHostProbe { get; set; }
 
         /// <summary>Whether images of another origin than the document's are not loaded: a picture of an element drawn for a script must not show what the script could not read.</summary>
         internal bool HideCrossOriginImages { get; set; }
@@ -1902,7 +1905,7 @@ namespace PeachBrackets.Html
         internal CssBox? ProbeRenderRoot { get; set; }
 
         /// <summary>What scripts drew on <c>canvas</c> elements, by the element's source ordinal.</summary>
-        internal System.Collections.Generic.Dictionary<int, ScriptHosting.ScriptCanvasPainting> CanvasPaintings { get; } = [];
+        internal System.Collections.Generic.Dictionary<PeachBrackets.Dom.Element, ScriptHosting.ScriptCanvasPainting> CanvasPaintings { get; } = [];
 
         private bool _apisStarted;
 
@@ -1989,19 +1992,25 @@ namespace PeachBrackets.Html
                 // The boxes the layout reads were answered from are brought up to date with what the scripts left, if there are any.
                 var hostTree = document.EndHostProbe();
 
-                // A page the scripts left as it was keeps its own source: a page that changed nothing gains nothing from being made from its DOM. One whose scripts stay
-                // live is made from it all the same: the boxes then are of the very elements the scripts hold, so an element a script names is the one the layout has.
-                keep = document.KeepAlive || ScriptApis.Any(api => api.ObservesLayout);
-                if (document.Version != 0 || keep)
+                // A page the scripts left as it was keeps its own source: a page that changed nothing gains nothing from being made from its DOM. Its boxes are bound to the
+                // elements of that DOM all the same (see BindParsedElements), so an element a script names is the one the layout has.
+                _scriptedDocument = null;
+                if (document.Version != 0)
                 {
                     AdoptTree(dom, document.PlaceholderSizeOf);
                     HostTreeReady = hostTree;
                 }
-                else if (hostTree || Root is not null)
+                else
                 {
-                    // Boxes the reads made of a page the scripts left as it was: it is made from its own markup, as one that was never read is.
-                    DiscardHostTree();
+                    _scriptedDocument = dom;
+                    if (hostTree || Root is not null)
+                    {
+                        // Boxes the reads made of a page the scripts left as it was: it is made from its own markup, as one that was never read is.
+                        DiscardHostTree();
+                    }
                 }
+
+                keep = document.KeepAlive || ScriptApis.Any(api => api.ObservesLayout);
             }
             finally
             {

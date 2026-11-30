@@ -29,9 +29,9 @@ public class ScriptHostServicesTests
             var a = services.Document.GetElementById("a")!;
             var c = services.Document.GetElementById("c")!;
 
-            Assert.True(services.OrdinalOf(a) >= 0);
-            Assert.True(services.OrdinalOf(c) > services.OrdinalOf(a));
-            Assert.Equal(a, services.ElementsInOrder()[services.OrdinalOf(a)]);
+            Assert.True(a.IsConnected);
+            Assert.True(c.IsConnected);
+            Assert.Equal("color: red", a.GetAttribute("style"));
             Assert.Equal("text/html", services.ContentType);
             Assert.Equal(services.Document.Version - services.Document.Version + services.Version, services.Version);
         });
@@ -81,7 +81,7 @@ public class ScriptHostServicesTests
 
             Assert.Same(other, otherServices.Document);
             Assert.NotSame(services, otherServices);
-            Assert.True(otherServices.OrdinalOf(other.GetElementById("x")!) >= 0);
+            Assert.True(other.GetElementById("x")!.IsConnected);
         });
     }
 }
