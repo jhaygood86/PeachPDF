@@ -797,7 +797,15 @@ namespace PeachBrackets.Html.Parse
 
                         if (!isLoaded && fontFaceDefinition.Url is not null)
                         {
-                            isLoaded = await AsyncGuard.Require(renderContext.AddFontFamilyFromUrl(fontFamilyName, fontFaceDefinition.Url, fontFaceDefinition.Format, stylesheet.BaseUri ?? fallbackBaseUri, descriptors, unicodeRanges), synchronousOnly, "load the web font", fontFaceDefinition.Url);
+                            try
+                            {
+                                isLoaded = await AsyncGuard.Require(renderContext.AddFontFamilyFromUrl(fontFamilyName, fontFaceDefinition.Url, fontFaceDefinition.Format, stylesheet.BaseUri ?? fallbackBaseUri, descriptors, unicodeRanges), synchronousOnly, "load the web font", fontFaceDefinition.Url);
+                            }
+                            catch (PeachDrawing.Text.TypefaceFormatException)
+                            {
+                                // Data that is not a font is a source that failed to load: the next one is tried (CSS Fonts 4, "font-face-src").
+                                isLoaded = false;
+                            }
                         }
 
                         if (isLoaded) break;
