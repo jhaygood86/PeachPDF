@@ -115,7 +115,7 @@ internal sealed partial class ScriptRuntime
         var net = Js.NewObject(Engine);
 
         Js.Method(Engine, net, "serializeXml", 1, (_, args) =>
-            Js.Str(Dom(() => PeachBrackets.Dom.XmlSerializer.Serialize(((NodeObject)Js.Arg(args, 0)).Node, requireWellFormed: false))));
+            Js.Str(Dom(() => PeachBrackets.Dom.XmlSerializer.Serialize(Js.Arg(args, 0) is AttrObject attribute ? attribute.Core : ((NodeObject)Js.Arg(args, 0)).Node, requireWellFormed: false))));
         Js.Method(Engine, net, "registerHtmlStream", 1, (_, args) =>
         {
             _htmlStream = Js.Arg(args, 0) as ObjectInstance;

@@ -22,6 +22,18 @@ public class ParsingAndSerializationTests
     }
 
     [Fact]
+    public async Task XMLSerializer_SerializesAnAttributeNode()
+    {
+        var log = await LogAsync("""
+            var attr = document.createAttribute('a'); attr.value = 'x';
+            Log.info(typeof new XMLSerializer().serializeToString(attr));
+            """);
+
+        Assert.Single(log);
+        Assert.Equal("string", log[0]);
+    }
+
+    [Fact]
     public async Task XMLSerializer_WritesNamespacesPrefixesAndEscapes()
     {
         var log = await LogAsync("""
