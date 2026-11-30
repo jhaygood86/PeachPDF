@@ -2228,6 +2228,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   property Int64 EngineWorkBytes { get; }
   property MicrotaskQueue Microtasks { get; }
   property Object HostState { get; set; }
+  property ScriptHostServices Services { get; }
   property ScriptNode Body { get; }
   property ScriptNode DocumentElement { get; }
   property ScriptNode DocumentType { get; }
@@ -2255,6 +2256,72 @@ PeachBrackets.ScriptHosting.ScriptElementPicture : sealed class
   property Double Height { get; init; }
   property Double Width { get; init; }
   property Image Image { get; init; }
+PeachBrackets.ScriptHosting.ScriptHostServices : sealed class
+  method Boolean AllowsStyleAttribute(String value)
+  method Boolean DeclaresColorSpace(Image image)
+  method Boolean DrawSvgImage(Canvas canvas, String address, Rect viewport)
+  method Boolean IsFontSource(String source)
+  method Boolean IsSvgImage(String address)
+  method Boolean KnowsProperty(String property)
+  method Boolean TryParseColor(String css, Element element, out PaintColor color)
+  method Boolean TryParseColor(String css, Element element, out PaintColor color, out String serialized)
+  method Boolean TryParseColor(String css, out PaintColor color)
+  method Byte[] EncodeImage(Int32 width, Int32 height, Byte[] straightBytes, Single[] straightFloats, String colorSpace, String mimeType, Double? quality, out String writtenType)
+  method Canvas CreateMeasuringCanvas()
+  method Font GetFallbackFont(Rune rune, Double sizePixels, PaintFontStyle style, Double weight)
+  method Font GetFont(String family, Double sizePixels, PaintFontStyle style, Double weight)
+  method IReadOnlyList<ScriptBox> GetTextRects(Element element, Int32 from, Int32 to)
+  method Image CreateWideImage(Int32 widthPixels, Int32 heightPixels, ReadOnlySpan<Single> straightRgba)
+  method Image DecodeImage(Byte[] bytes)
+  method Image GetLoadedImage(String address)
+  method Image UnorientedImage(Image image)
+  method Image UprightImage(Image image)
+  method Int32 OrdinalOf(Element element)
+  method List<ValueTuple<Double, PaintColor>> InterpolateGradientStops(IReadOnlyList<ValueTuple<Double, PaintColor>> stops)
+  method OffscreenSurface CreateCanvasSurface(Int32 widthPixels, Int32 heightPixels)
+  method OffscreenSurface CreateCanvasSurface(Int32 widthPixels, Int32 heightPixels, Boolean wide)
+  method ScriptBox? GetLayoutBox(Element element)
+  method ScriptElementPicture RenderElement(Element element)
+  method ScriptSvgFilter GetSvgFilter(String id)
+  method Single[] ConvertMediaPixelsToDisplayP3(Byte[] straightRgba, Int32 widthPixels, Int32 heightPixels, MediaColorSpace from)
+  method String CanPlayMediaType(String mimeType)
+  method String GetComputedValue(Element element, String property)
+  method String GetMediaFinalAddress(IMediaSession session)
+  method ValueTask LoadFontFacesAsync()
+  method ValueTask<Boolean> LoadFontFaceAsync(String family, String source, Byte[] data, String weight, String style, String stretch, String unicodeRange)
+  method ValueTask<IMediaSession> OpenMediaAsync(String address, MediaKind kind, String contentType, String crossOrigin, Boolean muted, Boolean loop, MediaPreload preload)
+  method ValueTask<ScriptImageInfo> LoadImageAsync(String address)
+  method ValueTask<ScriptNetworkResponse> SendAsync(ScriptNetworkRequest request, CancellationToken cancellationToken = null)
+  method ValueTask<String> LoadTextAsync(String address)
+  method ValueTuple<Element, Int32>? GetCaretAt(Double x, Double y)
+  method ValueTuple<Int32, Int32, Byte[], Single[]>? ConvertImageToColorSpace(Image image, String colorSpace, Boolean wide)
+  method ValueTuple<ScriptBox, ScriptBox>? GetBoundingBoxes(Element element)
+  method Void RequestNavigation(ScriptNavigation navigation)
+  method Void RequestScroll(Double x, Double y)
+  method Void SetCanvasPainting(Element canvas, ScriptCanvasPainting painting)
+  method Void SetPlaceholderSize(Element canvas, Double width, Double height)
+  method static Boolean TryParseNonNegativeInteger(String text, out UInt32 value)
+  method static Boolean TryTransformMathAuto(String text, out String mapped)
+  method virtual Boolean SupportsDeclaration(String property, String value)
+  property Boolean CanMeasure { get; }
+  property Boolean FontFacesLoaded { get; }
+  property Boolean HasMediaProvider { get; }
+  property Boolean KeepAlive { get; set; }
+  property Element FocusedElement { get; set; }
+  property Func<Element, TimeSpan?> LiveMediaPosition { get; set; }
+  property IReadOnlyList<ScriptApi> Apis { get; }
+  property Int32 ProbeBuilds { get; }
+  property Int32 ProbeUpdates { get; }
+  property Int32 Version { get; }
+  property Int64 EngineWorkBytes { get; }
+  property Object HostState { get; set; }
+  property String ContentType { get; }
+  property String ProbeRefusals { get; }
+  property TimeSpan ProbeTime { get; }
+  property TimeSpan ProbeUpdateTime { get; }
+  property Uri BaseAddress { get; }
+  property Uri BaseUri { get; }
+  property ValueTuple<Double, Double> ViewportSize { get; }
 PeachBrackets.ScriptHosting.ScriptImageInfo : sealed class
   ctor(Double Width, Double Height, String Address, String ResponseAddress = null)
   method ScriptImageInfo <Clone>$()
