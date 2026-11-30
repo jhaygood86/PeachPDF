@@ -10,16 +10,18 @@ namespace PeachBrackets.Html.Paint.Content
     /// </summary>
     internal sealed class ObjectFragmentPainter : ReplacedFragmentPainter
     {
-        protected override bool IsReplaced(CssBox box) => ((CssBoxObject)box).IsReplaced;
+        protected override bool IsReplaced(CssBox box) => ((CssBoxObject)box).IsReplaced || ((CssBoxObject)box).PictureImage is not null;
 
         protected override CssRect? ContentWord(CssBox box) => ((CssBoxObject)box).ReplacedWord;
 
         protected override void DrawContent(Canvas g, CssBox box, Rect rect)
         {
             var obj = (CssBoxObject)box;
+            if (CrossOriginPaint.Hiding && obj.IsCrossOrigin)
+                return;
 
             // object-fit / object-position honored via the shared replaced-content renderer.
-            ReplacedContentRenderer.Paint(g, rect, obj.ReplacedWord?.Image, obj.SvgDocument?.Current, box);
+            ReplacedContentRenderer.Paint(g, rect, obj.PictureImage ?? obj.ReplacedWord?.Image, obj.SvgDocument?.Current, box);
         }
     }
 }

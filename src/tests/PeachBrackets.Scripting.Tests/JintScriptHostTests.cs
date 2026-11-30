@@ -553,6 +553,57 @@ public class JintScriptHostTests
             Assert.True(Volatile.Read(ref inPlace) > 0, "the inserted children were not made in place");
     }
 
+    // However many times a script changes the page and reads where things are, one document is made for the page: its own boxes are made from the live DOM and kept up to date,
+    // and not a second document made from it for each answer.
+    [Fact]
+    public async Task APageWhoseScriptsChangeTheDomAndReadLayout_IsOneDocument()
+    {
+        const string marker = "<!--one-document-marker-7421-->";
+        var loaded = new System.Collections.Concurrent.ConcurrentBag<(int Context, string Source)>();
+        using var listener = new System.Diagnostics.ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "PeachBrackets",
+            Sample = (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _) => System.Diagnostics.ActivitySamplingResult.AllData,
+            ActivityStopped = activity =>
+            {
+                if (activity.OperationName == "document.load" && activity.GetTagItem("context") is int context)
+                    loaded.Add((context, activity.GetTagItem("source") as string ?? string.Empty));
+            },
+        };
+        System.Diagnostics.ActivitySource.AddActivityListener(listener);
+
+        const string read = @"var r = function (id) { var b = document.getElementById(id).getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };";
+        var (reporter, context, document) = await RunAsync(marker + RebuildSheet + RebuildFirst + "<div id=out></div><script>" + read + @"
+            var seen = [r('list')];
+            document.getElementById('list').innerHTML = '<p id=a>one</p><p id=b>two</p>';
+            seen.push(r('b'));
+            document.getElementById('list').appendChild(document.createElement('div')).id = 'c';
+            document.getElementById('c').textContent = 'three';
+            document.getElementById('c').className = 'big';
+            seen.push(r('c'));
+            document.getElementById('mid').style.height = '40px';
+            seen.push(r('last'));
+            document.getElementById('out').setAttribute('data-r', seen.join(' | '));
+        </script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+        using (document)
+        {
+            var (fresh, _, freshDocument) = await RunAsync(RebuildSheet
+                + "<div id=pre>before</div><div id=list><p id=a>one</p><p id=b>two</p><div id=c class=big>three</div></div><div id=mid style=\"height: 40px\">middle</div><ul id=ul><li id=l1>one</li></ul><div id=last>last</div><div id=out></div><script>" + read
+                + "document.getElementById('out').setAttribute('data-r', ['list', 'b', 'c', 'last'].map(r).join(' | '));</script>");
+            Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+            var written = document.GetAttribute(document.GetElement("out")!, "data-r")!.Split(" | ");
+            var expected = freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r")!.Split(" | ");
+            Assert.Equal(expected[1..], written[1..]);
+        }
+
+        // Every document made for the page's render context: the page, and nothing else (a copy of it would be one more).
+        var mine = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(context);
+        Assert.Equal(1, loaded.Count(each => each.Context == mine));
+        Assert.Contains(loaded, each => each.Context == mine && each.Source.Contains("one-document-marker-7421", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task ChildListWrites_ThatChangeWhatAHasRuleMatches_ReadBackAsAFreshLoadWould()
     {

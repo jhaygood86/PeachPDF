@@ -21,6 +21,9 @@ namespace PeachBrackets.Html.Dom
     {
         private CssRectImage? _imageWord;
         private ImageLoadHandler? _imageLoadHandler;
+
+        /// <summary>Whether the resource was read from another origin than the document's, so a picture drawn for a script leaves it out.</summary>
+        internal bool IsCrossOrigin => _imageLoadHandler?.CrossOrigin == true;
         private SvgDocument? _svgDocument;
         private bool _resolved;
         private bool _isReplaced;
@@ -61,6 +64,9 @@ namespace PeachBrackets.Html.Dom
                 CssLayoutEngine.MeasureImageSize(_imageWord!);
             }
         }
+
+        /// <summary>A picture the box shows only while a picture of an element is drawn for a script (a video's frame at the live element's position), or null.</summary>
+        internal Image? PictureImage { get; set; }
 
         /// <summary>
         /// Whether the <c>data</c> resource resolved to a supported image, making this box a replaced

@@ -25,6 +25,10 @@ namespace PeachBrackets.Html.Paint.Content
                 return;
             }
 
+            // A picture drawn for a script shows nothing of an image of another origin, which it keeps the room of.
+            if (CrossOriginPaint.Hiding && image.IsCrossOrigin)
+                return;
+
             // object-fit / object-position honored via the shared replaced-content renderer.
             ReplacedContentRenderer.Paint(g, rect, image.Image, image.SvgDocument?.Current, box);
         }

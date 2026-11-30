@@ -410,6 +410,9 @@ namespace PeachBrackets.Svg
             if (!image.Visible || image.Width <= 0 || image.Height <= 0)
                 return;
 
+            if (image.CrossOrigin && PeachBrackets.Html.Paint.CrossOriginPaint.Hiding)
+                return;
+
             var viewportRect = new Rect(image.X, image.Y, image.Width, image.Height);
 
             if (image.NestedDocument is { } nestedDocument)
@@ -3315,6 +3318,7 @@ namespace PeachBrackets.Svg
                             PreserveAspectRatio = stand.PreserveAspectRatio,
                             Image = stand.Image,
                             NestedDocument = stand.NestedDocument,
+                            CrossOrigin = stand.CrossOrigin,
                         }, 1.0);
                     }
                     else if (image.Target is { } target)

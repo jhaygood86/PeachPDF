@@ -152,7 +152,6 @@ public sealed class ScriptDocument
         }
     }
 
-    internal Func<string, ValueTask<HtmlDocument>>? RenderProbeFactory { get; set; }
 
     /// <summary>Where a media element's live player is, which the copy of the document a picture of an element is made from starts its own player at (set by the script host).</summary>
     internal Func<Element, TimeSpan?>? MediaPositionOf { get; set; }
@@ -171,10 +170,6 @@ public sealed class ScriptDocument
         }
     }
 
-    private HtmlDocument? _renderProbe;
-    private int _renderProbeVersion = -1;
-    private readonly List<(string Markup, HtmlDocument Document)> _renderProbes = [];
-
     private HtmlDocument? _probe;
     private int _probeVersion = -1;
 
@@ -184,6 +179,9 @@ public sealed class ScriptDocument
     // Whether the scripts are in a phase in which the page's own document answers the layout reads (the first run, an input, a hook after a layout). Outside one the document
     // may be in the middle of a layout or being shown, and a read has no geometry to give.
     private bool _hostDisabled;
+
+    // Whether the boxes of the page's own document were made from the tree as it is, and have not been changed in place since.
+    private bool _hostFresh;
 
     private bool IsHost(HtmlDocument? document) => document is not null && ReferenceEquals(document, _container.HostDocument);
 
@@ -196,8 +194,8 @@ public sealed class ScriptDocument
         _probe = null;
     }
 
-    // The boxes of the page's own document are not the tree's when what they hold was made for the scripts and not for the document: a media provider hidden from them, or a
-    // canvas' children laid out that the document does not lay out. They are made again from the tree when the scripts are done.
+    // The boxes of the page's own document are not the tree's when what they hold was made for the scripts and not for the document: a canvas' children laid out that the
+    // document does not lay out. They are made again from the tree when the scripts are done.
     private int _reusableVersion = -1;
     private bool _reusable;
 
@@ -213,9 +211,6 @@ public sealed class ScriptDocument
 
     private bool ScanHostTreeReusable()
     {
-        if (_container.ConfiguredMediaProvider is not null && (Dom.GetElementsByTagName("video").Count > 0 || Dom.GetElementsByTagName("audio").Count > 0))
-            return false;
-
         if (!_container.ConfiguredCanvasSubtrees)
         {
             foreach (var canvas in Dom.GetElementsByTagName("canvas"))
@@ -253,10 +248,16 @@ public sealed class ScriptDocument
         if (_hostDisabled || HostProbe is null)
             return false;
 
+        // Boxes no read has made are made by the load that follows, as they always were: nothing is made here for nobody.
+        if (!IsHost(_probe))
+            return false;
+
         try
         {
             CurrentProbe(geometry: false);
-            return IsHost(_probe) && _probeVersion == LayoutVersion && HostTreeReusable();
+            // Made from the tree as it is now, and not changed in place since: an update in place gives the geometry a fresh load gives, which is what a read needs, but not in
+            // every detail of what is painted, which the document that is shown must be.
+            return IsHost(_probe) && _probeVersion == LayoutVersion && _hostFresh && HostTreeReusable();
         }
         catch (HtmlRenderException)
         {
@@ -335,6 +336,7 @@ public sealed class ScriptDocument
 
         if (_probe is not null && _probeVersion >= 0 && _probeVersion != LayoutVersion && TryUpdateProbe(geometry))
         {
+            _hostFresh = false;
             _probeVersion = LayoutVersion;
             ResetPendingStyleChanges();
             SnapshotHasMatches();
@@ -352,6 +354,7 @@ public sealed class ScriptDocument
                 ProbeBuilds++;
                 var make = HostProbe ?? Probe!;
                 _probe = make(Dom, _focused is { IsConnected: true } focused ? OrdinalOf(focused) : -1, PlaceholderSizeOf).AsTask().GetAwaiter().GetResult();
+                _hostFresh = true;
                 EngineWorkBytes += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
                 ProbeTime += System.Diagnostics.Stopwatch.GetElapsedTime(started);
             }
@@ -528,52 +531,6 @@ public sealed class ScriptDocument
     /// <summary>See <see cref="ProbeBuilds"/>.</summary>
     public TimeSpan ProbeTime { get; private set; }
 
-    private const int MaxProbes = 8;
-
-    // The document as it is now, laid out for drawing from: what a picture of an element may show is less than what a script may measure (it leaves out images from other origins).
-    private HtmlDocument? RenderProbe()
-    {
-        if (RenderProbeFactory is null)
-            return null;
-
-        if (_renderProbe is null || _renderProbeVersion != Version)
-        {
-            var markup = MediaPositionOf is { } positionOf
-                ? ScriptSerializer.SerializeChildren(Dom, positionOf, element => _placeholderSizes.TryGetValue(Wrap(element), out var size) ? size : null)
-                : Serialize();
-            var cached = _renderProbes.FindIndex(p => string.Equals(p.Markup, markup, StringComparison.Ordinal));
-            if (cached >= 0)
-            {
-                _renderProbe = _renderProbes[cached].Document;
-                var entry = _renderProbes[cached];
-                _renderProbes.RemoveAt(cached);
-                _renderProbes.Add(entry);
-            }
-            else
-            {
-                _renderProbe = null;
-                try
-                {
-                    // The scripts run inside a load that is already asynchronous; the probe's own load is of an in-memory string.
-                    _renderProbe = RenderProbeFactory(markup).AsTask().GetAwaiter().GetResult();
-                    _renderProbes.Add((markup, _renderProbe));
-                    while (_renderProbes.Count > MaxProbes)
-                    {
-                        _renderProbes[0].Document.Dispose();
-                        _renderProbes.RemoveAt(0);
-                    }
-                }
-                catch (HtmlRenderException)
-                {
-                    _renderProbe = null;
-                }
-            }
-
-            _renderProbeVersion = Version;
-        }
-
-        return _renderProbe;
-    }
 
     /// <summary>Whether the host gave a way to lay the document out, so <see cref="GetLayoutBox"/> and <see cref="GetComputedValue"/> can answer.</summary>
     public bool CanMeasure => Probe is not null;
@@ -617,7 +574,7 @@ public sealed class ScriptDocument
     {
         ArgumentNullException.ThrowIfNull(element);
         var ordinal = OrdinalOf(element);
-        if (ordinal < 0 || RenderProbe() is not { } probe || !_container.CanvasSurfaces && _container.MeasuringCanvasFactory is null)
+        if (ordinal < 0 || CurrentProbe() is not { } probe || !_container.CanvasSurfaces && _container.MeasuringCanvasFactory is null)
             return null;
 
         if (_picturesVersion != Version)
@@ -634,7 +591,9 @@ public sealed class ScriptDocument
         ScriptElementPicture? made = null;
         if (measuring is not null)
         {
-            var rendered = probe.ProbeRenderAsync(ordinal, (w, h) => measuring.CreateOffscreenSurface(w, h), CanvasPaintingsByOrdinal()).AsTask().GetAwaiter().GetResult();
+            var elements = ElementsInOrder();
+            var rendered = probe.ProbeRenderAsync(ordinal, (w, h) => measuring.CreateOffscreenSurface(w, h), CanvasPaintingsByOrdinal(),
+                MediaPositionOf is { } positionOf ? at => at >= 0 && at < elements.Count ? positionOf(elements[at].DomNode as Element ?? throw new InvalidOperationException()) : null : null).AsTask().GetAwaiter().GetResult();
             if (rendered is { } picture)
                 made = new ScriptElementPicture(picture.Image, picture.Width, picture.Height);
         }
@@ -745,11 +704,6 @@ public sealed class ScriptDocument
 
     internal void ReleaseProbe()
     {
-        foreach (var (_, document) in _renderProbes)
-            document.Dispose();
-
-        _renderProbes.Clear();
-        _renderProbe = null;
         DropProbe();
     }
 
@@ -1446,7 +1400,7 @@ public sealed class ScriptDocument
     }
 
     /// <summary>Whether the document has a media provider, so that its <c>audio</c> and <c>video</c> elements can play.</summary>
-    public bool HasMediaProvider => _container.ConfiguredMediaProvider is not null;
+    public bool HasMediaProvider => _container.MediaProvider is not null;
 
     /// <summary>What the document's media provider says of a media type, in the words of <c>HTMLMediaElement.canPlayType</c>; an empty string with no provider.</summary>
     /// <param name="mimeType">a media type, with <c>codecs</c> if the caller names them</param>
@@ -1455,7 +1409,7 @@ public sealed class ScriptDocument
         ArgumentNullException.ThrowIfNull(mimeType);
         try
         {
-            return _container.ConfiguredMediaProvider?.CanPlayType(mimeType) ?? string.Empty;
+            return _container.MediaProvider?.CanPlayType(mimeType) ?? string.Empty;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -1487,7 +1441,7 @@ public sealed class ScriptDocument
     public async ValueTask<PeachBrackets.Media.IMediaSession?> OpenMediaAsync(string address, PeachBrackets.Media.MediaKind kind, string? contentType, string? crossOrigin, bool muted, bool loop, PeachBrackets.Media.MediaPreload preload)
     {
         ArgumentNullException.ThrowIfNull(address);
-        if (_container.ConfiguredMediaProvider is not { } provider)
+        if (_container.MediaProvider is not { } provider)
             return null;
 
         var uri = CommonUtils.ResolveAgainstDocumentBase(_container, address.Trim());

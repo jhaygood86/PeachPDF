@@ -179,15 +179,31 @@ public sealed partial class HtmlDocument
     /// Draws the element that is the <paramref name="ordinal"/>-th element of the source, as it is laid out here, onto a new surface of its own size (one device pixel to a CSS pixel) and gives
     /// the picture. What overlaps the element on the page is drawn with it. Null when there is no such element or it has no area to draw.
     /// </summary>
-    internal async System.Threading.Tasks.ValueTask<(PeachDrawing.Core.Image Image, double Width, double Height)?> ProbeRenderAsync(int ordinal, Func<int, int, PeachDrawing.Core.OffscreenSurface?> makeSurface, IReadOnlyDictionary<int, PeachBrackets.ScriptHosting.ScriptCanvasPainting>? canvasPaintings = null)
+    internal async System.Threading.Tasks.ValueTask<(PeachDrawing.Core.Image Image, double Width, double Height)?> ProbeRenderAsync(int ordinal, Func<int, int, PeachDrawing.Core.OffscreenSurface?> makeSurface, IReadOnlyDictionary<int, PeachBrackets.ScriptHosting.ScriptCanvasPainting>? canvasPaintings = null, Func<int, TimeSpan?>? mediaPositionOf = null)
+    {
+        // What the picture shows that is not the document's own (a video's frame) is held until the picture is made, which a canvas that draws late needs.
+        var shown = new List<IDisposable>();
+        try
+        {
+            return await ProbeRenderCoreAsync(ordinal, makeSurface, canvasPaintings, mediaPositionOf, shown);
+        }
+        finally
+        {
+        }
+    }
+
+    private async System.Threading.Tasks.ValueTask<(PeachDrawing.Core.Image Image, double Width, double Height)?> ProbeRenderCoreAsync(int ordinal, Func<int, int, PeachDrawing.Core.OffscreenSurface?> makeSurface, IReadOnlyDictionary<int, PeachBrackets.ScriptHosting.ScriptCanvasPainting>? canvasPaintings, Func<int, TimeSpan?>? mediaPositionOf, List<IDisposable> shown)
     {
         _ = Pages;
         if (BoxOfOrdinal(ordinal) is not { } found)
             return null;
 
         var box = PeachBrackets.Html.Utils.DomUtils.ResolveGeometryBox(found);
-        if (_container.HideCrossOriginImages && _container.Root is { } documentRoot)
-            await RenderSameOriginFramesAsync(documentRoot, found, makeSurface);
+
+        // A frame of the document's own origin is shown as its page; what that sets on the frame is the picture's, and the frame has its own again afterwards.
+        var framePictures = new List<(CssBoxFrame Frame, PeachDrawing.Core.Image? Image)>();
+        if (_container.Root is { } documentRoot)
+            await RenderSameOriginFramesAsync(documentRoot, found, makeSurface, framePictures);
 
         var rect = PeachBrackets.Html.Utils.CommonUtils.GetFirstValueOrDefault(box.Rectangles, box.Bounds);
         var layoutPerPixel = _unitsPerPoint * 0.75;
@@ -207,6 +223,10 @@ public sealed partial class HtmlDocument
         if (surface is null)
             return null;
 
+        // The videos in it show where the live elements are, from sessions that last as long as the picture.
+        if (mediaPositionOf is not null && _container.MediaProvider is not null)
+            await ShowVideoPicturesAsync(found, mediaPositionOf, shown);
+
         _container.ProbeRenderRoot = found;
         var previousCulling = PeachBrackets.Html.Paint.FragmentPainter.UnboundedCulling.Value;
         PeachBrackets.Html.Paint.FragmentPainter.UnboundedCulling.Value = true;
@@ -219,12 +239,17 @@ public sealed partial class HtmlDocument
             above.SuppressOwnBackgroundPaint = true;
             above.SuppressOwnBorderPaint = true;
         }
+        var keptPaintings = new Dictionary<int, PeachBrackets.ScriptHosting.ScriptCanvasPainting>(_container.CanvasPaintings);
         _container.CanvasPaintings.Clear();
         if (canvasPaintings is not null)
         {
             foreach (var (key, painting) in canvasPaintings)
                 _container.CanvasPaintings[key] = painting;
         }
+
+        // What the script could not read is not in a picture drawn for it: an image of another origin is left out while it is painted.
+        var previousHide = PeachBrackets.Html.Paint.CrossOriginPaint.Hide.Value;
+        PeachBrackets.Html.Paint.CrossOriginPaint.Hide.Value = true;
 
         // The page's layout units become pixels, and (when it is not cut out afterwards) the element's corner the picture's.
         var canvas = surface.Canvas;
@@ -239,8 +264,18 @@ public sealed partial class HtmlDocument
         {
             canvas.PopTransform();
             PeachBrackets.Html.Paint.FragmentPainter.UnboundedCulling.Value = previousCulling;
+            PeachBrackets.Html.Paint.CrossOriginPaint.Hide.Value = previousHide;
             _container.ProbeRenderRoot = null;
             _container.CanvasPaintings.Clear();
+            foreach (var (key, painting) in keptPaintings)
+                _container.CanvasPaintings[key] = painting;
+
+            foreach (var (frame, image) in framePictures)
+                frame.ImageWord.Image = image;
+
+            foreach (var hold in shown)
+                hold.Dispose();
+
             foreach (var (above, background, border) in suppressed)
             {
                 above.SuppressOwnBackgroundPaint = background;
@@ -262,7 +297,7 @@ public sealed partial class HtmlDocument
 
     // A browsing context is not embedded in a page, but a picture of an element shows an iframe that is of the document's own origin (and is not sandboxed away from it) as the frame's
     // page drawn at the frame's size: what is inside is then as readable to the script as the element it is in.
-    private async System.Threading.Tasks.ValueTask RenderSameOriginFramesAsync(CssBox box, CssBox within, Func<int, int, PeachDrawing.Core.OffscreenSurface?> makeSurface)
+    private async System.Threading.Tasks.ValueTask RenderSameOriginFramesAsync(CssBox box, CssBox within, Func<int, int, PeachDrawing.Core.OffscreenSurface?> makeSurface, List<(CssBoxFrame Frame, PeachDrawing.Core.Image? Image)> replaced)
     {
         if (box is CssBoxFrame { HtmlTag: { } tag } frame && IsInside(frame, within)
             && tag.TryGetAttribute("src") is { Length: > 0 } src && !tag.HasAttribute("sandbox")
@@ -303,6 +338,7 @@ public sealed partial class HtmlDocument
                                 await inner.PaintPageAsync(0, surface.Canvas);
                                 surface.Canvas.PopClip();
                                 surface.Canvas.PopTransform();
+                                replaced.Add((frame, frame.ImageWord.Image));
                                 frame.ImageWord.Image = surface.CreateSnapshot();
                             }
                         }
@@ -316,7 +352,16 @@ public sealed partial class HtmlDocument
         }
 
         foreach (var child in box.Boxes)
-            await RenderSameOriginFramesAsync(child, within, makeSurface);
+            await RenderSameOriginFramesAsync(child, within, makeSurface, replaced);
+    }
+
+    private static async System.Threading.Tasks.ValueTask ShowVideoPicturesAsync(CssBox box, Func<int, TimeSpan?> mediaPositionOf, List<IDisposable> shown)
+    {
+        if (box is CssBoxVideo { HtmlTag.SourceOrdinal: >= 0 and var ordinal } video && mediaPositionOf(ordinal) is { } position && await video.ShowPictureAsync(position) is { } hold)
+            shown.Add(hold);
+
+        foreach (var child in box.Boxes)
+            await ShowVideoPicturesAsync(child, mediaPositionOf, shown);
     }
 
     private static bool IsInside(CssBox box, CssBox ancestor)

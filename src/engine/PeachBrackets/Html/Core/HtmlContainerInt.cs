@@ -1744,9 +1744,6 @@ namespace PeachBrackets.Html
         /// <summary>Lays out this document itself from the DOM the scripts run over, for the layout a script reads while they first run; null when the host gave no way to measure.</summary>
         internal Func<PeachBrackets.Dom.Document, int, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>?, ValueTask<HtmlDocument>>? ScriptHostProbe { get; set; }
 
-        /// <summary>The probe a picture of an element is drawn from (see <see cref="HideCrossOriginImages"/>).</summary>
-        internal Func<string, ValueTask<HtmlDocument>>? ScriptRenderProbe { get; set; }
-
         /// <summary>Whether images of another origin than the document's are not loaded: a picture of an element drawn for a script must not show what the script could not read.</summary>
         internal bool HideCrossOriginImages { get; set; }
 
@@ -1764,24 +1761,12 @@ namespace PeachBrackets.Html
         /// <summary>The host that runs the document's scripts, or null when scripting is off.</summary>
         internal IScriptHost? ScriptHost { get; set; }
 
-        /// <summary>
-        /// What plays the document's media elements, or null (<see cref="HtmlDocumentOptions.MediaProvider"/>); null while the scripts run, as they read layout from boxes that
-        /// must not open a player each time they are made.
-        /// </summary>
-        internal PeachBrackets.Media.IMediaProvider? MediaProvider
-        {
-            get => ScriptPhase ? null : _mediaProvider;
-            set => _mediaProvider = value;
-        }
-
-        private PeachBrackets.Media.IMediaProvider? _mediaProvider;
-
-        /// <summary>What plays the document's media, for the scripts' own use of it (<see cref="HtmlDocumentOptions.MediaProvider"/>).</summary>
-        internal PeachBrackets.Media.IMediaProvider? ConfiguredMediaProvider => _mediaProvider;
+        /// <summary>What plays the document's media elements, or null (<see cref="HtmlDocumentOptions.MediaProvider"/>).</summary>
+        internal PeachBrackets.Media.IMediaProvider? MediaProvider { get; set; }
 
         /// <summary>
         /// Whether the scripts are running over the document's own boxes (the page's tree is then made for them: the children of a canvas are laid out so a script can measure
-        /// them, and no media is opened). The boxes are made again when this ends if what they hold is not what the document needs.
+        /// them). The boxes are made again when this ends if what they hold is not what the document needs.
         /// </summary>
         internal bool ScriptPhase { get; set; }
 
@@ -1882,7 +1867,6 @@ namespace PeachBrackets.Html
             document.Probe = ScriptProbe;
             document.HostProbe = ScriptHostProbe;
             document.BeginLivePhase();
-            document.RenderProbeFactory = ScriptRenderProbe;
             document.Apis = ScriptApis;
 
             EndScriptSession();

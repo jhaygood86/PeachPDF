@@ -502,6 +502,9 @@ namespace PeachBrackets.Svg
         public SvgPreserveAspectRatio PreserveAspectRatio { get; set; } = SvgPreserveAspectRatio.Default;
         public Image? Image { get; set; }
         public SvgDocument? NestedDocument { get; set; }
+
+        /// <summary>Whether the image was read from another origin than the document's, so a picture drawn for a script leaves it out.</summary>
+        public bool CrossOrigin { get; set; }
     }
 
     /// <summary>

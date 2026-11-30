@@ -123,6 +123,10 @@ internal static class Smoke
             var peak = System.Diagnostics.Process.GetCurrentProcess().PeakWorkingSet64;
             GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
             report.AppendLine($"memory: managed heap {GC.GetTotalMemory(true) / (1024 * 1024)} MB after a full collection, peak working set {peak / (1024 * 1024)} MB");
+
+            // PEACH_HOLD_SECONDS keeps the page loaded for that long, for a dump of the heap to be taken of it.
+            if (int.TryParse(Environment.GetEnvironmentVariable("PEACH_HOLD_SECONDS"), out var holdSeconds) && holdSeconds > 0)
+                await Task.Delay(holdSeconds * 1000);
             if (error is not null)
                 throw new InvalidOperationException(error);
 

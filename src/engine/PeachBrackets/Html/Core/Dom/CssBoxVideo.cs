@@ -44,14 +44,7 @@ namespace PeachBrackets.Html.Dom
             if (address is null)
                 return null;
 
-            var request = new MediaRequest(address, MediaKind.Video, container.RenderContext, _ => container.RenderContext.GetResourceStream(address))
-            {
-                ContentType = type,
-                CrossOrigin = HtmlTag?.HasAttribute("crossorigin") != true ? null : GetAttribute("crossorigin", string.Empty).Equals("use-credentials", StringComparison.OrdinalIgnoreCase) ? "use-credentials" : "anonymous",
-                Muted = HtmlTag?.HasAttribute("muted") == true,
-                Loop = HtmlTag?.HasAttribute("loop") == true,
-                Preload = GetAttribute("preload", null)?.ToLowerInvariant() switch { "none" => MediaPreload.None, "auto" => MediaPreload.Auto, _ => MediaPreload.Metadata },
-            };
+            var request = RequestFor(container, address, type);
 
             IMediaSession? session = null;
             try
@@ -81,6 +74,63 @@ namespace PeachBrackets.Html.Dom
                 // A provider is the host's code: one that fails to open or decode leaves the poster, as a resource that cannot be played does.
                 session?.Dispose();
                 return null;
+            }
+        }
+
+        private MediaRequest RequestFor(HtmlContainerInt container, Uri address, string? type) =>
+            new(address, MediaKind.Video, container.RenderContext, _ => container.RenderContext.GetResourceStream(address))
+            {
+                ContentType = type,
+                CrossOrigin = HtmlTag?.HasAttribute("crossorigin") != true ? null : GetAttribute("crossorigin", string.Empty).Equals("use-credentials", StringComparison.OrdinalIgnoreCase) ? "use-credentials" : "anonymous",
+                Muted = HtmlTag?.HasAttribute("muted") == true,
+                Loop = HtmlTag?.HasAttribute("loop") == true,
+                Preload = GetAttribute("preload", null)?.ToLowerInvariant() switch { "none" => MediaPreload.None, "auto" => MediaPreload.Auto, _ => MediaPreload.Metadata },
+            };
+
+        /// <summary>
+        /// Shows the media's picture at <paramref name="position"/> in this box while a picture of an element is drawn for a script, from a session of its own: the boxes the scripts
+        /// read layout from open no player (that is left to the document when they are done), and the picture is of where the live element is. Dispose what it gives back to take
+        /// the picture away and let the session go.
+        /// </summary>
+        /// <param name="position">where the live element is</param>
+        /// <returns>what holds the picture, or null when the document has no player or the media cannot be shown</returns>
+        internal async ValueTask<IDisposable?> ShowPictureAsync(TimeSpan position)
+        {
+            if (HtmlContainer is not { MediaProvider: { } provider } container)
+                return null;
+
+            var (address, type) = ChooseSource(container, provider);
+            if (address is null)
+                return null;
+
+            IMediaSession? session = null;
+            try
+            {
+                session = await provider.OpenAsync(RequestFor(container, address, type));
+                var frame = session is null ? null : await session.AcquireFrameAtAsync(position);
+                if (session is null || frame is null)
+                {
+                    session?.Dispose();
+                    return null;
+                }
+
+                PictureImage = Painted(frame);
+                return new PictureHold(this, session, frame);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
+            {
+                session?.Dispose();
+                return null;
+            }
+        }
+
+        private sealed class PictureHold(CssBoxVideo box, IMediaSession session, MediaFrame frame) : IDisposable
+        {
+            public void Dispose()
+            {
+                box.PictureImage = null;
+                frame.Dispose();
+                session.Dispose();
             }
         }
 

@@ -97,6 +97,11 @@ public sealed partial class HtmlDocument : IDisposable
         options ??= new HtmlDocumentOptions();
         var unitsPerPoint = renderContext.LayoutUnitsPerPoint;
 
+        // One for each document made: a scripted page is one, whatever its scripts read of the layout or change.
+        using var loading = EngineTelemetry.Source.StartActivity("document.load");
+        loading?.SetTag("source", tree is not null ? "(tree)" : html.Length > 400 ? html[..400] : html);
+        loading?.SetTag("context", System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(renderContext));
+
         var container = new HtmlContainerInt(renderContext);
         var document = new HtmlDocument(container, renderContext);
         container.AnimationWakeRequested = () => document.AnimationsWoke?.Invoke(document, EventArgs.Empty);
@@ -157,19 +162,6 @@ public sealed partial class HtmlDocument : IDisposable
                     // The element a script gave the focus matches :focus in the style a script reads.
                     if (focusedOrdinal >= 0)
                         await probe.ApplyProbeFocusAsync(focusedOrdinal, canvas);
-                    return probe;
-                };
-                var renderOptions = probeOptions.CloneWithoutScripts();
-                renderOptions.HideCrossOriginImages = true;
-
-                // A picture of an element shows its videos too: the copy plays them from where the live element is (the markup says where), paused.
-                renderOptions.MediaProvider = options.MediaProvider;
-                renderOptions.AnimationsEnabled = false;
-                container.ScriptRenderProbe = async markup =>
-                {
-                    var probe = await LoadAsync(markup, renderContext, renderOptions);
-                    using var canvas = canvasFactory();
-                    await probe.LayoutAsync(canvas);
                     return probe;
                 };
             }

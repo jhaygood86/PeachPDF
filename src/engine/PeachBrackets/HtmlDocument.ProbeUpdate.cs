@@ -93,7 +93,7 @@ public sealed partial class HtmlDocument
         foreach (var (element, name) in changes)
         {
             var value = element.GetAttribute(name);
-            if (BoxOfElement(element) is not { HtmlTag: { } tag } box || box.TreeScope is not null || tag.Node is null)
+            if (BoxOfElement(element) is not { HtmlTag: { } tag } box || box.TreeScope is not null || tag.Node is null || box.IsWithinForeignContent)
                 return false;
 
             var scope = box;
@@ -271,7 +271,8 @@ public sealed partial class HtmlDocument
     // own) makes the in-place restyle give up: it holds a copy of the element's style that the cascade here would not reach.
     private static bool CollectStyles(CssBox box, Dictionary<CssBox, PeachBrackets.Html.Dom.ComputedStyle> into, int cap = 2000)
     {
-        if (into.Count >= cap || box.IsInlineBoxSplitByBlock || box.IsDisplayContentsShell || box.IsPseudoElement && box.HtmlTag is not null)
+        // A formula holds its elements as source, which the cascade over its boxes does not reach: what is inside it, or under it, is made again from the tree.
+        if (into.Count >= cap || box.IsInlineBoxSplitByBlock || box.IsDisplayContentsShell || box is CssBoxMath || box.IsPseudoElement && box.HtmlTag is not null)
             return false;
 
         into[box] = box.ComputedStyle;
