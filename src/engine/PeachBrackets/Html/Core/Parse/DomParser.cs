@@ -2753,6 +2753,19 @@ namespace PeachBrackets.Html.Parse
             EnsureListItemMarkers(valueParser, owner, cssData, media, sizes);
             CssBidiParagraphResolver.AssignBidiLevels(owner);
             FlattenDisplayContents(container.DisplayContentsShells.Skip(shellsBefore).ToList(), valueParser);
+            RunCorrectionPasses(owner);
+
+            // The page floats are found again over the tree, as nothing about one is kept but where it is.
+            container.PageFloats.Clear();
+            if (container.Root is { } documentRoot)
+                CollectPageFloats(documentRoot, container);
+
+            return next[0] - firstOrdinal;
+        }
+
+        // The passes that make the boxes of the load right, in the order the load runs them, over the children of one box.
+        private static void RunCorrectionPasses(CssBox owner)
+        {
             SkipHiddenContents(owner);
             CorrectTextBoxes(owner);
             WrapDetailsContents(owner);
@@ -2767,8 +2780,95 @@ namespace PeachBrackets.Html.Parse
             HoistNestedColumnSpanners(owner);
             CorrectForeignObjectContent(owner);
             CorrectMathTokenContent(owner);
+        }
 
-            // The page floats are found again over the tree, as nothing about one is kept but where it is.
+        /// <summary>
+        /// Makes the boxes of children an element was given among the ones its box holds, and styles them, leaving what is there as it is. The caller has checked that the ones that
+        /// are there are block-level boxes of elements that no rule that depends on position (<c>CssData.SiblingRulesMayReach</c>) can match, so the new boxes cannot change how they are
+        /// styled or arranged, and that the new ones hold no shadow tree.
+        /// </summary>
+        /// <param name="container">the document</param>
+        /// <param name="owner">the box of the element, which holds the boxes that are there and, at the end, those just built</param>
+        /// <param name="oldCount">how many boxes it held before the new ones</param>
+        /// <param name="insertAt">where among those the new ones go</param>
+        /// <param name="firstOrdinal">the source ordinal of the first element in the new boxes</param>
+        /// <param name="expected">how many elements the DOM has in the new boxes, which the numbering must come to</param>
+        /// <returns>how many elements are in the new boxes, or -1 when they are not of a kind that can be put among the others (the owner is then as it was before them)</returns>
+        internal int InsertContents(HtmlContainerInt container, CssBox owner, int oldCount, int insertAt, int firstOrdinal, int expected)
+        {
+            var cssData = container.CssData!;
+            var media = MediaQueryContext.FromContainer(container, container.Media);
+            var valueParser = new CssValueParser(container.RenderContext);
+            var sizes = container.PreviousPassContainerSizes;
+
+            var all = owner.Boxes.ToList();
+            var oldBoxes = all.GetRange(0, oldCount);
+
+            // White space between the new elements makes boxes the passes drop between blocks; where it is kept it is not dropped, and that is another case.
+            var collapses = owner.WhiteSpaceCollapse.Value == PeachBrackets.Css.WhiteSpaceCollapse.Collapse;
+            var added = all.GetRange(oldCount, all.Count - oldCount);
+            if (collapses)
+                added.RemoveAll(box => box.HtmlTag is null && string.IsNullOrWhiteSpace(box.Text) && box.Boxes.Count == 0);
+
+            // In the place they go, so that a rule that looks at what is before an element reads it from its parent.
+            void Place(IReadOnlyList<CssBox> middle)
+            {
+                owner.Boxes.Clear();
+                owner.Boxes.AddRange(oldBoxes.GetRange(0, insertAt));
+                owner.Boxes.AddRange(middle);
+                owner.Boxes.AddRange(oldBoxes.GetRange(insertAt, oldBoxes.Count - insertAt));
+            }
+
+            int Refuse()
+            {
+                foreach (var box in added)
+                {
+                    if (box.HtmlTag?.Node is { } node && ReferenceEquals(node.PrimaryBox, box))
+                        node.PrimaryBox = null;
+                }
+
+                owner.Boxes.Clear();
+                owner.Boxes.AddRange(oldBoxes);
+                return -1;
+            }
+
+            if (added.Count == 0 || added.Any(box => box.HtmlTag is null || ShadowTrees.Roots(box).Count > 0))
+                return Refuse();
+
+            var next = new[] { firstOrdinal };
+            foreach (var box in added)
+            {
+                NumberElements(box, next);
+                SeedTextAreaValues(box);
+            }
+
+            if (next[0] - firstOrdinal != expected)
+                return Refuse();
+
+            foreach (var box in added.ToArray())
+                ResolveAutoDirectionality(box);
+
+            Place(added);
+            var shellsBefore = container.DisplayContentsShells.Count;
+            foreach (var box in added)
+                CascadeApplyStyles(valueParser, box, cssData, media, sizes, container.DisplayContentsShells, null, cssData);
+
+            // Among the others as a block-level box, the way they stand: an inline-level one would run into the text around it or need a block made around it, and a shell is lifted
+            // into the owner's own children.
+            if (container.DisplayContentsShells.Count != shellsBefore || added.Any(box => box.IsInline || box.IsDisplayContentsShell || box.IsPseudoElement || box.DerivedStyle.ActualDisplay == Keywords.ListItem))
+            {
+                container.DisplayContentsShells.RemoveRange(shellsBefore, container.DisplayContentsShells.Count - shellsBefore);
+                return Refuse();
+            }
+
+            // The passes run over the new boxes alone, as they do over everything in the load: the owner holds only them while they do.
+            owner.Boxes.Clear();
+            owner.Boxes.AddRange(added);
+            EnsureListItemMarkers(valueParser, owner, cssData, media, sizes);
+            CssBidiParagraphResolver.AssignBidiLevels(owner);
+            RunCorrectionPasses(owner);
+            Place(owner.Boxes.ToList());
+
             container.PageFloats.Clear();
             if (container.Root is { } documentRoot)
                 CollectPageFloats(documentRoot, container);

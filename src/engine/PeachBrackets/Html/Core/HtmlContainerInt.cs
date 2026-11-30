@@ -1693,6 +1693,10 @@ namespace PeachBrackets.Html
         /// <summary>The style sheets a shadow tree's own are added to: the user agent's and the host's, as the load had them before it collected the document's.</summary>
         internal async ValueTask<CssData> ScopeBaseDataAsync() => _lastBaseCssData ?? await DefaultCssDataCache.GetAsync(RenderContext);
 
+        /// <summary>Makes the boxes of an element's children from the <paramref name="fromChild"/>-th to before the <paramref name="toChild"/>-th from the DOM this document is made from, as the load makes them.</summary>
+        internal void BuildContentsFromSource(PeachBrackets.Dom.Element element, CssBox box, int fromChild, int toChild) =>
+            Parse.LayoutTreeBuilder.BuildContentsFrom(element, box, fromChild, toChild, new Parse.LayoutTreeOptions { KeepTokenText = true, CanvasSubtrees = LayoutCanvasSubtrees, PlaceholderSizeOf = _placeholderSizeOf, Scripted = true });
+
         /// <summary>Makes the boxes of an element's children from the DOM this document is made from, as the load makes them.</summary>
         internal void BuildContentsFromSource(PeachBrackets.Dom.Element element, CssBox box) =>
             Parse.LayoutTreeBuilder.BuildContents(element, box, new Parse.LayoutTreeOptions { KeepTokenText = true, CanvasSubtrees = LayoutCanvasSubtrees, PlaceholderSizeOf = _placeholderSizeOf, Scripted = true });

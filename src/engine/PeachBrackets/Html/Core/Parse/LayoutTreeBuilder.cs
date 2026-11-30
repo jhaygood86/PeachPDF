@@ -4,6 +4,7 @@ using PeachBrackets.Html.Utils;
 using PeachBrackets.MathML;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using DomShadowRootMode = PeachBrackets.Dom.ShadowRootMode;
 using DomText = PeachBrackets.Dom.Text;
 using HtmlShadowRootMode = PeachBrackets.Html.Dom.ShadowRootMode;
@@ -111,17 +112,38 @@ namespace PeachBrackets.Html.Parse
             }
         }
 
+        /// <summary>
+        /// <see cref="BuildContents"/> for the children of the element from the <paramref name="fromChild"/>-th to before the <paramref name="toChild"/>-th: the boxes of what was added.
+        /// </summary>
+        /// <param name="element">the element in the DOM</param>
+        /// <param name="box">its box, which holds the boxes of the children before <paramref name="fromChild"/></param>
+        /// <param name="fromChild">the index in its child nodes of the first to make a box of</param>
+        /// <param name="toChild">the index one past the last</param>
+        /// <param name="options">what the tree is for</param>
+        public static void BuildContentsFrom(Element element, CssBox box, int fromChild, int toChild, LayoutTreeOptions options)
+        {
+            CssBox.CanvasSubtreesWanted = options.CanvasSubtrees;
+            try
+            {
+                new Builder(options).AppendChildren(element.Content ?? (Node)element, box, fromChild, toChild);
+            }
+            finally
+            {
+                CssBox.CanvasSubtreesWanted = false;
+            }
+        }
+
         private sealed class Builder(LayoutTreeOptions options)
         {
             // The boxes made for the nodes a manual slot assignment names.
             private readonly Dictionary<Node, CssBox> _boxOf = new(ReferenceEqualityComparer.Instance);
 
-            public void AppendChildren(Node source, CssBox parent)
+            public void AppendChildren(Node source, CssBox parent, int from = 0, int to = -1)
             {
                 PeachBrackets.Utilities.StackGuard.Ensure();
 
                 CssBox? previousText = null;
-                foreach (var child in source.ChildNodes)
+                foreach (var child in from == 0 && to < 0 ? source.ChildNodes : to < 0 ? source.ChildNodes.Skip(from) : source.ChildNodes.Skip(from).Take(to - from))
                 {
                     switch (child)
                     {

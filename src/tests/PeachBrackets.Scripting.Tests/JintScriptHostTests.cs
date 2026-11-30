@@ -467,6 +467,92 @@ public class JintScriptHostTests
         Assert.Equal(expected[2], written[2]);
     }
 
+    // What a script adds among the blocks a block holds is made in place, without making those again, unless a rule that depends on position can match one of them; every other
+    // shape of change makes the block again. Either way the document reads back as a fresh load of the same markup would.
+    [Theory]
+    [InlineData("", "<div id=t>new</div>", "end", true)]
+    [InlineData("", "<div id=t>x</div> <p id=p2>y</p> ", "end", true)]
+    [InlineData("", "<div id=t style=\"float: left; width: 30px\">f</div><div id=p2 style=\"position: absolute; top: 5px\">p</div>", "end", true)]
+    [InlineData("", "<section id=t><h2>h</h2><p>para <b>b</b></p><ul><li>i</li></ul></section>", "end", true)]
+    [InlineData("<style>.a + .b { margin-left: 9px } p ~ div { padding-left: 7px }</style>", "<div class=b id=t>after a</div><div id=p2>after p</div>", "end", true)]
+    [InlineData("", "<div id=t style=\"display: none\">hidden</div><div id=p2>shown</div>", "end", true)]
+    [InlineData("", "<img id=t width=10 height=10 style=\"display: block\" src=\"IMG\"><div id=p2>after</div>", "end", true)]
+    [InlineData("<style>#list { counter-reset: c } #list > div::before { counter-increment: c; content: counter(c) '. ' }</style>", "<div id=t>one</div><div id=p2>two</div>", "end", true)]
+    [InlineData("<style>#list > :last-child { color: red; margin-bottom: 11px }</style>", "<div id=t>x</div>", "end", false)]
+    [InlineData("<style>li:last-child { color: red } .box blockquote :nth-last-child(1) { margin: 2px }</style>", "<div id=t>x</div>", "end", true)]
+    [InlineData("", "<span id=t>inline</span>", "end", false)]
+    [InlineData("", "tail text<div id=t>x</div>", "end", false)]
+    [InlineData("", "<div id=t>first</div>", "start", true)]
+    [InlineData("", "<div id=t>between</div><section id=p2>and</section>", "middle", true)]
+    [InlineData("<style>#list > :first-child { color: red }</style>", "<div id=t>first</div>", "start", false)]
+    [InlineData("<style>div:nth-child(2n) { margin-left: 5px }</style>", "<div id=t>between</div>", "middle", false)]
+    [InlineData("<style>.a + .a { margin-left: 9px }</style>", "<div id=t>between</div>", "middle", false)]
+    [InlineData("<style>p ~ .nope { margin-left: 5px }</style>", "<div id=t class=nope>between</div>", "middle", true)]
+    [InlineData("<style>li:first-child { color: red } section:nth-child(3) { margin: 1px }</style>", "<div id=t>first</div>", "start", true)]
+    public Task InsertedChildren_AreMadeInPlace_AndReadBackAsAFreshLoadWould(string extra, string inserted, string where, bool expectInPlace) =>
+        InsertedChildrenAsync(extra, inserted, where, expectInPlace, "<div class=a id=a1>one</div>", "<p id=a2>two</p><div class=a id=a3>three</div>");
+
+    // Beside what the load makes more of than the elements: a block image in a block of its own, a graphic whose elements are numbered and dropped, a shadow host.
+    [Theory]
+    [InlineData("<div id=t>after</div>", "end", true)]
+    [InlineData("<div id=t>first</div>", "start", true)]
+    [InlineData("<div id=t>between</div>", "middle", true)]
+    public Task InsertedChildren_BesideImagesGraphicsAndShadowHosts_AreMadeInPlace_AndReadBackAsAFreshLoadWould(string inserted, string where, bool expectInPlace) =>
+        InsertedChildrenAsync("<style>.g { display: block } #host { display: block; border: 1px solid }</style>", inserted, where, expectInPlace,
+            "<img class=g id=a1 width=12 height=8 src=\"IMG\"><svg class=g id=sv width=20 height=10><g><rect width=5 height=5 /><path d=\"M0 0L5 5\" /></g></svg>",
+            "<div id=a2 class=a>two</div><div id=host><template shadowrootmode=open><p id=in>in the shadow</p><slot></slot></template><span id=a3>light</span></div>");
+
+    private async Task InsertedChildrenAsync(string extra, string inserted, string where, bool expectInPlace, string first, string second)
+    {
+        inserted = inserted.Replace("IMG", TinyPng);
+        first = first.Replace("IMG", TinyPng);
+        var inPlace = 0;
+        using var listener = new System.Diagnostics.ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "PeachBrackets",
+            Sample = (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _) => System.Diagnostics.ActivitySamplingResult.AllData,
+            ActivityStopped = activity =>
+            {
+                if (activity.OperationName == "probe.insert" && activity.GetTagItem("refused") is null)
+                    Interlocked.Increment(ref inPlace);
+            },
+        };
+        System.Diagnostics.ActivitySource.AddActivityListener(listener);
+
+        const string read = @"var r = function (id) { var e = document.getElementById(id); if (!e) return '-'; var b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };
+            var ids = ['pre', 'list', 'a1', 'a2', 'a3', 'sv', 'host', 't', 'p2', 'mid', 'ul', 'last'];";
+        var markup = inserted.Replace("\\", "\\\\").Replace("'", "\\'");
+        var (position, target) = where switch
+        {
+            "start" => ("afterbegin", "list"),
+            "middle" => ("beforebegin", "a2"),
+            _ => ("beforeend", "list"),
+        };
+
+        var (reporter, _, document) = await RunAsync(extra + RebuildSheet + "<div id=pre>before</div><div id=list>" + first + second + "</div><div id=mid>middle</div><ul id=ul><li id=l1>one</li></ul><div id=last>last</div><div id=out></div><script>" + read + @"
+            ids.map(r);
+            document.getElementById('" + target + @"').insertAdjacentHTML('" + position + @"', '" + markup + @"');
+            document.getElementById('out').setAttribute('data-r', ids.map(r).join(' | '));
+        </script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+
+        var content = where switch
+        {
+            "start" => inserted + first + second,
+            "middle" => first + inserted + second,
+            _ => first + second + inserted,
+        };
+        var (fresh, _, freshDocument) = await RunAsync(extra + RebuildSheet + "<div id=pre>before</div><div id=list>" + content + "</div><div id=mid>middle</div><ul id=ul><li id=l1>one</li></ul><div id=last>last</div><div id=out></div><script>" + read + @"
+            document.getElementById('out').setAttribute('data-r', ids.map(r).join(' | '));
+        </script>");
+        Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+        Assert.Equal(freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r"), document.GetAttribute(document.GetElement("out")!, "data-r"));
+        Assert.Contains("loaded the document again 1 times", string.Join(" ", reporter.Logger.Entries.Where(e => e.Id == ScriptLogEvents.PendingWork).Select(e => e.Text)));
+        if (expectInPlace)
+            Assert.True(Volatile.Read(ref inPlace) > 0, "the inserted children were not made in place");
+    }
+
     [Fact]
     public async Task ChildListWrites_ThatChangeWhatAHasRuleMatches_ReadBackAsAFreshLoadWould()
     {

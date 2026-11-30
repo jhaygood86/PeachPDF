@@ -362,6 +362,19 @@ public sealed partial class HtmlDocument
         if (elements > 5000)
             return Refuse("more than 5000 elements are made again");
 
+        // What a script adds among the children there are (after the last, most often) is the commonest change of all, and the whole block is not made again for it.
+        if (TryInsert(owner, element, ordinal, firstAfter, existing, cssData, documentRoot) is not null)
+        {
+            if (cssData.UsesCounters)
+                PeachBrackets.Html.Parse.DomParser.RefreshGeneratedContent(documentRoot);
+
+            _ordinalBoxes = null;
+            _ordinalRoot = null;
+            _elementBoxes = null;
+            _elementBoxesRoot = null;
+            return true;
+        }
+
         var oldCount = firstAfter == int.MaxValue ? 0 : firstAfter - (ordinal + 1);
         _container.DisplayContentsShells.RemoveAll(shells.Contains);
         var newCount = await new PeachBrackets.Html.Parse.DomParser(_container.CssParser).RebuildContentsAsync(_container, owner, ordinal + 1);
@@ -382,6 +395,204 @@ public sealed partial class HtmlDocument
 
     /// <summary>Why the copy of the document that scripts' layout reads are answered from was last made again instead of brought up to date, or null.</summary>
     internal string? ProbeRefusal { get; private set; }
+
+    // The elements an element and what is under it come to in the numbering of the load, which counts every element in the DOM order (those of an inline graphic too, though the
+    // boxes of those are dropped): the element, its shadow tree, then its children. A template's content is not made into boxes, so it is not counted.
+    private static int CountElements(PeachBrackets.Dom.Element element)
+    {
+        var count = 1;
+        if (element.AttachedShadowRoot is { } shadow)
+        {
+            foreach (var child in shadow.ChildNodes)
+            {
+                if (child is PeachBrackets.Dom.Element shadowChild)
+                    count += CountElements(shadowChild);
+            }
+        }
+
+        foreach (var child in element.ChildNodes)
+        {
+            if (child is PeachBrackets.Dom.Element childElement)
+                count += CountElements(childElement);
+        }
+
+        return count;
+    }
+
+    /// <summary>
+    /// When the children of the element are the ones its boxes hold with a run of others among them (after the last, before the first, between two): makes the boxes of the
+    /// others and leaves the rest alone. Null when it is not that (the caller makes the boxes of the whole element again, which is the answer for anything else), else how many
+    /// elements it numbered.
+    /// </summary>
+    private int? TryInsert(CssBox owner, PeachBrackets.Dom.Element element, int ordinal, int firstAfter, HashSet<PeachBrackets.Dom.Element> existing, PeachBrackets.Html.CssData cssData, CssBox documentRoot)
+    {
+        // The boxes there are: each a block-level one of an element, none a text or an anonymous box, a generated one or a shell. They are the children of the element in order.
+        var old = owner.Boxes.ToList();
+        var oldElementBoxes = new List<CssBox>(old.Count);
+        var topBoxes = new List<CssBox>(old.Count);
+        var elements = new List<PeachBrackets.Dom.Element>(old.Count);
+        foreach (var top in old)
+        {
+            // White space left between the children of a box that is not laid out (a head's) is nothing the new boxes depend on.
+            if (top.HtmlTag is null && top.Text is not null && string.IsNullOrWhiteSpace(top.Text) && top.Boxes.Count == 0 && !top.IsPseudoElement)
+                continue;
+
+            // The block the load puts around a block-level image or graphic stands for the element inside it.
+            var box = top;
+            var wrapped = false;
+            if (top.HtmlTag is null && top.IsReplacedBlockWrapper && top.Boxes.Count == 1 && top.Boxes[0].HtmlTag?.Node is not null)
+            {
+                box = top.Boxes[0];
+                wrapped = true;
+            }
+
+            if (box.GetType() == typeof(CssBox) || box is CssBoxImage or CssBoxSvg or CssBoxFormField or CssBoxFrame or CssBoxCanvas or CssBoxObject or CssBoxVideo or CssBoxMath)
+            {
+                if (box.HtmlTag?.Node is { } child && (wrapped || !box.IsInline) && !box.IsPseudoElement && !box.IsDisplayContentsShell && box.AssignedSlot is null)
+                {
+                    elements.Add(child);
+                    oldElementBoxes.Add(box);
+                    topBoxes.Add(top);
+                    continue;
+                }
+            }
+
+            return null;
+        }
+
+        if (elements.Count == 0)
+            return null;
+
+        // The DOM has them in that order, with only white space and comments among them, and one run of others: where it starts and ends, and no text in it.
+        var nodes = element.ChildNodes;
+        var seen = 0;
+        var runStart = -1;
+        var runEnd = -1;
+        var beforeRun = 0;
+        for (var i = 0; i < nodes.Count; i++)
+        {
+            if (nodes[i] is PeachBrackets.Dom.Element child)
+            {
+                if (seen < elements.Count && ReferenceEquals(child, elements[seen]))
+                {
+                    seen++;
+                    continue;
+                }
+
+                // Not the next of the ones there are: part of the run, which must not have one of those in it.
+                if (runStart < 0)
+                {
+                    runStart = i;
+                    beforeRun = seen;
+                }
+                else if (seen != beforeRun)
+                {
+                    return null;
+                }
+
+                runEnd = i + 1;
+            }
+            else if (nodes[i] is PeachBrackets.Dom.Text text && !string.IsNullOrWhiteSpace(text.Data))
+            {
+                // Text makes an inline box of its own, which is not made here.
+                return null;
+            }
+        }
+
+        if (seen != elements.Count || runStart < 0)
+            return null;
+
+        // What stands where the new children go is read by rules that depend on position, which they would change for the children there are now: only an element such a rule can be
+        // asked of is in danger.
+        var atEnd = beforeRun == elements.Count;
+        if (cssData.SiblingRulesMayReach(element, elements, atEnd))
+            return null;
+
+        // The numbers of the elements there are must be the ones the DOM order gives them, so that what is added takes the ones after those before it.
+        var running = ordinal + 1;
+        var startNew = -1;
+        for (var i = 0; i < oldElementBoxes.Count; i++)
+        {
+            if (i == beforeRun)
+                startNew = running;
+
+            var count = CountElements(elements[i]);
+            if (oldElementBoxes[i].HtmlTag!.SourceOrdinal != running)
+                return null;
+
+            running += count;
+        }
+
+        if (startNew < 0)
+            startNew = running;
+
+        if (firstAfter != int.MaxValue && firstAfter != running)
+            return null;
+
+        // What is added is of the kinds the boxes can be made of in place, and has as many elements as the numbering will count.
+        var added = 0;
+        if (ArePlainContents(element, existing, ref added, from: runStart, to: runEnd) is not null || added == 0 || added > 5000)
+            return null;
+
+        var expected = 0;
+        for (var i = runStart; i < runEnd; i++)
+        {
+            if (nodes[i] is not PeachBrackets.Dom.Element runElement)
+                continue;
+
+            expected += CountElements(runElement);
+        }
+
+        // Where in the boxes: after the box of the element before the run, or before that of the first after it.
+        var insertAt = beforeRun > 0 ? old.IndexOf(topBoxes[beforeRun - 1]) + 1 : old.IndexOf(topBoxes[0]);
+        var oldCount = old.Count;
+        using var activity = EngineTelemetry.Source.StartActivity("probe.insert");
+        _container.BuildContentsFromSource(element, owner, runStart, runEnd);
+        var number = new PeachBrackets.Html.Parse.DomParser(_container.CssParser).InsertContents(_container, owner, oldCount, insertAt, startNew, expected);
+        activity?.SetTag("kept", oldCount);
+        activity?.SetTag("added", number);
+        if (number < 0)
+        {
+            activity?.SetTag("refused", true);
+            return null;
+        }
+
+        // What was numbered after the new elements, in the boxes there were and in the rest of the document, is numbered after them now.
+        if (number > 0)
+        {
+            var placed = owner.Boxes.Count - oldCount;
+            ShiftOrdinalsExcept(documentRoot, [.. owner.Boxes.Skip(insertAt).Take(placed)], startNew, number);
+        }
+
+        return number;
+    }
+
+    private static void ShiftOrdinalsExcept(CssBox box, List<CssBox> except, int from, int by)
+    {
+        foreach (var skipped in except)
+        {
+            if (ReferenceEquals(box, skipped))
+                return;
+        }
+
+        if (box.HtmlTag is { } tag && tag.SourceOrdinal >= from)
+            tag.SourceOrdinal += by;
+
+        if (box.ShadowRoot is { } shadow)
+        {
+            foreach (var child in shadow.Root.Boxes)
+                ShiftOrdinalsExcept(child, except, from, by);
+        }
+
+        foreach (var child in box.Boxes)
+            ShiftOrdinalsExcept(child, except, from, by);
+
+        if (box is CssBoxMath math)
+        {
+            foreach (var child in math.ElementBoxes)
+                ShiftOrdinalsExcept(child, except, from, by);
+        }
+    }
 
     private bool Refuse(string why)
     {
@@ -440,9 +651,15 @@ public sealed partial class HtmlDocument
     }
 
     // Null when every element is one the builder makes the boxes of the same way as the load does.
-    private string? ArePlainContents(PeachBrackets.Dom.Node parent, HashSet<PeachBrackets.Dom.Element> existing, ref int elements, bool inGraphic = false, bool inShadow = false, bool inMath = false)
+    private string? ArePlainContents(PeachBrackets.Dom.Node parent, HashSet<PeachBrackets.Dom.Element> existing, ref int elements, bool inGraphic = false, bool inShadow = false, bool inMath = false, int from = 0, int to = -1)
     {
-        foreach (var child in parent.ChildNodes)
+        IEnumerable<PeachBrackets.Dom.Node> children = parent.ChildNodes;
+        if (from > 0)
+            children = children.Skip(from);
+        if (to >= 0)
+            children = children.Take(to - from);
+
+        foreach (var child in children)
         {
             if (child is not PeachBrackets.Dom.Element element)
                 continue;

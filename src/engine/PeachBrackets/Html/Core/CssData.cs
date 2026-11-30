@@ -244,6 +244,61 @@ namespace PeachBrackets.Html
         /// </summary>
         internal IReadOnlyCollection<(string Subject, string? Argument)>? HasSubjectTags => _hasSubjectTags;
 
+        /// <summary>
+        /// Reads what names an element at the start of a compound selector: a tag, or <c>.class</c> or <c>#id</c> with its CSS escapes undone (<c>.last\:mb-0</c> is the class
+        /// <c>last:mb-0</c>). False when the compound names none (it starts with <c>*</c>, an attribute, a pseudo-class), or uses an escape this does not read.
+        /// </summary>
+        internal static bool TryReadNamingKey(string selector, int start, int limit, out string key, out int end)
+        {
+            key = string.Empty;
+            end = start;
+            if (start >= limit)
+                return false;
+
+            var i = start;
+            var prefix = string.Empty;
+            if (selector[i] is '.' or '#')
+            {
+                prefix = selector[i].ToString();
+                i++;
+            }
+            else if (!char.IsLetter(selector[i]))
+            {
+                return false;
+            }
+
+            var name = new System.Text.StringBuilder();
+            while (i < limit)
+            {
+                var c = selector[i];
+                if (c == '\\')
+                {
+                    // An escaped character stands for itself; a hex escape is not read.
+                    if (i + 1 >= limit || Uri.IsHexDigit(selector[i + 1]) || char.IsWhiteSpace(selector[i + 1]))
+                        return false;
+
+                    name.Append(selector[i + 1]);
+                    i += 2;
+                }
+                else if (char.IsLetterOrDigit(c) || c is '-' or '_' || c > 127)
+                {
+                    name.Append(c);
+                    i++;
+                }
+                else
+                {
+                    break;
+                }
+            }
+
+            if (name.Length == 0)
+                return false;
+
+            key = prefix + name;
+            end = i;
+            return true;
+        }
+
         private void NoteHasSubjects(string selector)
         {
             for (var at = selector.IndexOf(":has", StringComparison.OrdinalIgnoreCase); at >= 0; at = selector.IndexOf(":has", at + 4, StringComparison.OrdinalIgnoreCase))
@@ -264,11 +319,7 @@ namespace PeachBrackets.Html
                 }
 
                 // What names the element: a tag, or the first class or id.
-                var first = start;
-                if (first < at && selector[first] is '.' or '#') first++;
-                var end = first;
-                while (end < at && (char.IsLetterOrDigit(selector[end]) || selector[end] is '-' or '_')) end++;
-                if (end == first || !(char.IsLetter(selector[start]) || selector[start] is '.' or '#'))
+                if (!TryReadNamingKey(selector, start, at, out var subjectKey, out var end))
                 {
                     _indexReadsStyleAttributeOrHas = true;
                     _indexReadsStyleSelector ??= selector;
@@ -284,14 +335,11 @@ namespace PeachBrackets.Html
                     while (from < selector.Length && (char.IsWhiteSpace(selector[from]) || selector[from] is '>' or '+' or '~')) from++;
                     var close = selector.IndexOf(')', from);
                     var nestedOrList = close < 0 || selector.IndexOf(',', from, close - from) >= 0 || selector.IndexOf('(', from, close - from) >= 0;
-                    var nameStart = from < selector.Length && selector[from] is '.' or '#' ? from + 1 : from;
-                    var nameEnd = nameStart;
-                    while (nameEnd < selector.Length && (char.IsLetterOrDigit(selector[nameEnd]) || selector[nameEnd] is '-' or '_')) nameEnd++;
-                    if (!nestedOrList && nameEnd > nameStart && from < selector.Length && (char.IsLetter(selector[from]) || selector[from] is '.' or '#'))
-                        argument = selector[from..nameEnd];
+                    if (!nestedOrList && TryReadNamingKey(selector, from, close, out var argumentKey, out _))
+                        argument = argumentKey;
                 }
 
-                (_indexHasSubjectTags ??= []).Add((selector[start..end], argument));
+                (_indexHasSubjectTags ??= []).Add((subjectKey, argument));
 
                 // The compound as a selector of its own: through the :has() and what follows it up to a combinator.
                 var stop = at + 4;
@@ -304,7 +352,7 @@ namespace PeachBrackets.Html
                     else if (depth == 0 && (char.IsWhiteSpace(c) || c is '>' or '+' or '~' or ',')) break;
                 }
 
-                (_indexHasCompounds ??= []).Add((selector[start..stop], selector[start..end]));
+                (_indexHasCompounds ??= []).Add((selector[start..stop], subjectKey));
             }
         }
         private string? _readsStyleSelector;
@@ -329,6 +377,26 @@ namespace PeachBrackets.Html
         private bool _hasSiblingCombinator;
         private bool _indexReadsText;
         private bool _readsText;
+        private SiblingPositionRules _indexEndRules = new();
+        private SiblingPositionRules _endRules = new();
+        private SiblingPositionRules _indexFrontRules = new();
+        private SiblingPositionRules _frontRules = new();
+
+        // The pseudo-classes that count from the end of the siblings, and from the front.
+        [System.Text.RegularExpressions.GeneratedRegex(@":last-child|:last-of-type|:only-child|:only-of-type|:nth-last-", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+        private static partial System.Text.RegularExpressions.Regex ReadsEndSelector();
+
+        [System.Text.RegularExpressions.GeneratedRegex(@":first-child|:first-of-type|:nth-child|:nth-of-type", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+        private static partial System.Text.RegularExpressions.Regex ReadsFrontSelector();
+
+        /// <summary>
+        /// Whether a rule that depends on where an element stands among its siblings could match one of these children of <paramref name="owner"/>, by what it asks it of (a tag, a
+        /// class, an id, or what has to be above it): when a child is added after the last of them (<paramref name="atEnd"/>) only the rules that count from the end can, and
+        /// when it is added before another the ones that count from the front and the sibling combinators can too. When none can, the children there keep their style.
+        /// </summary>
+        internal bool SiblingRulesMayReach(PeachBrackets.Dom.Element owner, IReadOnlyCollection<PeachBrackets.Dom.Element> siblings, bool atEnd) =>
+            _endRules.MayReach(owner, siblings) || !atEnd && _frontRules.MayReach(owner, siblings);
+
         private bool _indexSharesDocumentState;
         private bool _sharesDocumentState;
 
@@ -484,6 +552,8 @@ namespace PeachBrackets.Html
             _indexClassChangeReachesBoxes = false;
             _indexHasSiblingCombinator = false;
             _indexReadsText = false;
+            _indexEndRules = new();
+            _indexFrontRules = new();
             _indexSharesDocumentState = false;
             _indexUsesCounters = false;
             _indexSawStatefulSpecialPseudo = false;
@@ -517,6 +587,8 @@ namespace PeachBrackets.Html
             _classChangeReachesBoxes = _indexClassChangeReachesBoxes;
             _hasSiblingCombinator = _indexHasSiblingCombinator;
             _readsText = _indexReadsText;
+            _endRules = _indexEndRules;
+            _frontRules = _indexFrontRules;
             _sharesDocumentState = _indexSharesDocumentState;
             _usesCounters = _indexUsesCounters;
             _hasStatefulSpecialPseudo = _indexSawStatefulSpecialPseudo;
@@ -676,6 +748,18 @@ namespace PeachBrackets.Html
 
                         if (!_indexReadsText && styleRule.Selector.Text is { } textSelector && ReadsTextSelector().IsMatch(textSelector))
                             _indexReadsText = true;
+
+                        if (styleRule.Selector.Text is { } positionSelector)
+                        {
+                            if (ReadsEndSelector().IsMatch(positionSelector))
+                                _indexEndRules.NotePseudoClasses(positionSelector, ReadsEndSelector());
+
+                            if (ReadsFrontSelector().IsMatch(positionSelector))
+                                _indexFrontRules.NotePseudoClasses(positionSelector, ReadsFrontSelector());
+
+                            if (positionSelector.AsSpan().IndexOfAny('+', '~') >= 0)
+                                _indexFrontRules.NoteSiblingCombinators(positionSelector);
+                        }
 
                         if (!_indexHasSiblingCombinator && styleRule.Selector.Text is { } combinatorText && ContainsSiblingCombinator(combinatorText))
                             _indexHasSiblingCombinator = true;
