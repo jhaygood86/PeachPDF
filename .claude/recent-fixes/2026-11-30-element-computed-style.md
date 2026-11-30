@@ -1,7 +1,6 @@
 # Element-owned computed style, first half: a style net, the element's own style, one BoxAdjust, pure pseudo-element matching
 
-**Landed on `feat/element-style` (from `feat/dom-tree` at 3d57b3a3b, nothing pushed).** Plan stage 3 steps 1, 2, 3 and 5. Step 4 (replace the baseline runs and the style
-delta) and steps 6-8 (selector services off `CssBox`, flipping the walk) are not done; why is below.
+**Landed on `feat/element-style` (from `feat/dom-tree` at 3d57b3a3b, nothing pushed).** Plan stage 3 steps 1, 2, 3, 5 and (the baseline half of) 4. Steps 6-8 (selector services off `CssBox`, flipping the walk) are not done; why is below.
 
 ## What is where now
 
@@ -33,20 +32,33 @@ delta) and steps 6-8 (selector services off `CssBox`, flipping the walk) are not
 - `RecascadeForState` must tell **every box of the subtree**, not only its root: `CascadeApplyStyles` cascades the children too, and a child with no sink makes its `::before` box.
   `ComparingTheMatchesUnderTwoStates_AddsNoBoxToTheTree` and `EveryElementOfTheCorpus_RestylesTheSameAsLoadingAgain` (the one with a generated `::after`) caught it.
 
+## Step 4: the baseline is a stored cascade result, not a second cascade
+
+- **`FinishStyle`** (`DomParser.BoxAdjust.cs`) is everything the cascade does after var(): `BoxAdjust`, current color, relative font weight, declared line-height. Replaying it over every
+  element's `CascadedStyle` across the 256 showcases (`ReplayTheCorpus`, `PEACH_STYLE_REPLAY=<file>`) gives back the style the load left, except for what is not a function of the style:
+  `width`/`height` (layout writes the used values onto the box), `display` of content-visibility-skipped boxes (box generation), and a few table/multicol/math fixups (border and padding
+  written by layout, `visibility: collapse`, math `vertical-align`, 4 `line-height` in acid2). So element style -> final style is a pure function for the cascade's own output, and
+  the rest is box generation and layout, which a restyle keeps by taking a delta and not the new style whole.
+- **`CssBox.CascadeResult`** is the style the cascade last made of the box (taken after `ResolveLogicalProperties`, so for every box the cascade reaches, text and anonymous boxes included,
+  whether it made the style or took a shared one). `InteractionRestyler.BaselineOf` reads it before the cascade runs again, which is what the old state's cascade gave: the three places that ran the
+  cascade under the old state to get a baseline (`InteractionRestyler.Restyle`, `ProbeUpdate`'s class/attribute edits and its style-sheet reload) no longer do. A box with no stored result (a
+  wrapper box generation added after the cascade: about 1-7 per showcase) sends its restyle down the old path, run under the old state, and that path is kept for it.
+- **Freshness rule.** The stored result is written by every cascade of the box and nothing else; an update that changes a box's style without cascading it (a host's `SetStyle`, an animation's
+  sampled values, the delta itself) leaves it, which is the same as the old baseline run ignoring those. The one place the load changes what a cascade would now give is `FlattenDisplayContents`
+  (a lifted item is blockified by its new parent): it refreshes the item's stored result. Enforced three ways: `VerifyStoredBaselines` (set by `VerifyIncrementalRestyle`, and for the whole
+  process by `PEACH_VERIFY_BASELINES=1`) runs the old baseline too and throws if the two differ; `StyleDump` (the `VerifyIncrementalRestyle` check against a load) now includes each element's
+  `CascadedStyle`; `TheStoredCascadeResultsAreWhatCascadingAgainGivesOverTheCorpus` (`PEACH_STYLE_STORED=<file>`) cascades every showcase again and lists boxes that differ or have none. With
+  `PEACH_VERIFY_BASELINES=1` all four suites pass. The corpus listing differs only for `display: contents` documents (re-cascading the root passes no shell list, so a shell computes to
+  `inline`; a restyle refuses shells) and for a few `contain`/`content-visibility` and acid2 boxes; none of those reach the stored path.
+
 ## Not done, and why
 
-- **Step 4: the baseline and `StateDelta` stay.** The delta needs "what the cascade says under the old state" for every box of the restyled subtree, text and anonymous boxes
-  included; today it gets it by running the cascade under the old state. Reading it from a stored result instead (the element's `CascadedStyle`, or a per-box copy taken after the
-  cascade) is right only if every in-place path that changes a box's style keeps that copy fresh (style attribute writes, class changes in `ProbeUpdate`, form restyles, animation
-  application, transitions): any that does not makes the delta apply a stale difference. And `CascadedStyle` is taken *before* the adjustments that run after step 9, so a delta of
-  element styles is wrong for exactly the properties those resolve (a state that changes `color` changes what `currentcolor` borders compute to). The corrections the load makes after
-  the cascade (inline holding blocks, the wrapper of an absolutely positioned image, items lifted out of `display: contents`) are not in `BoxAdjust` either; they are why the delta
-  keeps what the box has for every area the two runs agree on. A faithful replacement needs the post-step-9 resolutions re-runnable and a freshness rule for the stored copy; that is
-  a change of its own, not a swap.
-- **Steps 6-8** (selector services off `CssBox`, flipping the walk so the cascade iterates elements) depend on step 4's re-runnable pipeline and on the one-element-many-boxes cases
-  (split inlines, table wrappers, display-contents shells, first-letter); not started.
-- `Element.CascadedStyle` is not kept fresh by the in-place paths that restyle without a full cascade (an interaction restyle re-cascades, so it is; a style attribute write through
-  `StyleUpdater` is not). It is write-only for now for that reason.
+- **`StateDelta`, `AdoptStyleDelta` and `Classify` stay.** The delta is still how a restyle keeps what box generation and layout put on the box; only where its baseline comes from changed. The
+  two delta loops (`InteractionRestyler.Restyle`, `AdoptStyleDelta`) differ in what they do around it (paint extents and transitions against the pinned flex/grid item sizes), so they were not merged.
+- **The old-state run is kept for a restyle that reaches a box with no stored result.**
+- **Steps 6-8** (selector services off `CssBox`, flipping the walk so the cascade iterates elements) are not started: they need the one-element-many-boxes cases (split inlines, table wrappers,
+  display-contents shells, first-letter) decided first.
+- `Element.CascadedStyle` stays write-only; the stored result that restyles read is the box's.
 
 ## Risks for the gates
 
@@ -56,7 +68,13 @@ delta) and steps 6-8 (selector services off `CssBox`, flipping the walk) are not
 - `RecascadeForState` tells the subtree's boxes with a sink and clears it: a box that is cascaded again while the restyle holds a sink does not make its pseudo-element boxes,
   as before; a box outside the subtree is untouched.
 
+- **A restyle's baseline is the style a box was last cascaded with, not what a cascade would make now.** They differ when something a cascade reads changed without the box being cascaded: the
+  one such case found is a lifted `display: contents` item (handled); one that is not: a child that inherits from a parent whose style an animation adopted since the child was cascaded. The
+  old baseline run inherited the parent's current (sampled) value, the stored one the parent's value at the child's last cascade, so a state change on such a child during an animation of its
+  parent could apply the drift of the inherited property with the state's own change. No test has an animated parent with a restyled child; `PEACH_VERIFY_BASELINES=1` across the suites does not
+  reach it. If a gate shows a restyle changing an inherited property it should not, this is the place.
+
 ## Verified (net10.0, Debug)
 
-`PeachBrackets.Tests` 2139, `PeachBrackets.Engine.Tests` 20929, `PeachBrackets.Scripting.Tests` 754, `PeachPDF.Tests` 2275, all passing; corpus hashes identical to the build before
+`PeachBrackets.Tests` 2139, `PeachBrackets.Engine.Tests` 20931, `PeachBrackets.Scripting.Tests` 754, `PeachPDF.Tests` 2275, all passing; corpus hashes identical to the build before
 step 1 (also with `PEACH_STYLE_VERIFY`). Showcase PDF hashes not compared (Debug `Debug.Assert` in font subsetting), to be hashed in Release.
