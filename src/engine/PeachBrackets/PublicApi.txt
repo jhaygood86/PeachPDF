@@ -1360,10 +1360,14 @@ PeachBrackets.Dom.Element : class
   method Void ReplaceChildren(Node[] nodes)
   method Void ReplaceWith(Node[] nodes)
   method Void RequestClose(String returnValue = null)
+  method Void SelectText()
   method Void SetAttribute(String name, String value)
   method Void SetAttributeNS(String namespaceUri, String qualifiedName, String value)
   method Void SetCustomValidity(String message)
   method Void SetHtmlUnsafe(String markup)
+  method Void SetRangeText(String replacement)
+  method Void SetRangeText(String replacement, Int32 start, Int32 end, SelectionMode mode = Preserve)
+  method Void SetSelectionRange(Int32 start, Int32 end, String direction = none)
   method Void Show()
   method Void ShowModal()
   method Void StepDown(Int32 count = 1)
@@ -1371,6 +1375,7 @@ PeachBrackets.Dom.Element : class
   property Boolean Checked { get; set; }
   property Boolean DefaultChecked { get; set; }
   property Boolean HasAttributes { get; }
+  property Boolean HasTextSelection { get; }
   property Boolean IsFormListed { get; }
   property Boolean IsHtmlElement { get; }
   property Boolean IsModalDialog { get; }
@@ -1395,6 +1400,8 @@ PeachBrackets.Dom.Element : class
   property Int32 ChildElementCount { get; }
   property Int32 OptionIndex { get; }
   property Int32 SelectedIndex { get; set; }
+  property Int32? SelectionEnd { get; set; }
+  property Int32? SelectionStart { get; set; }
   property NamedNodeMap Attributes { get; }
   property NodeType NodeType { get; }
   property ShadowRoot AttachedShadowRoot { get; }
@@ -1412,6 +1419,7 @@ PeachBrackets.Dom.Element : class
   property String Prefix { get; }
   property String QualifiedName { get; }
   property String ReturnValue { get; set; }
+  property String SelectionDirection { get; set; }
   property String Slot { get; set; }
   property String TagName { get; }
   property String ValidationMessage { get; }
@@ -1711,6 +1719,11 @@ PeachBrackets.Dom.Selection : sealed class
   property Range Range { get; }
   property String Direction { get; }
   property String Type { get; }
+PeachBrackets.Dom.SelectionMode : enum Int32
+  End = 3
+  Preserve = 0
+  Select = 1
+  Start = 2
 PeachBrackets.Dom.ShadowRoot : sealed class
   method String GetHtml(GetHtmlOptions options = null)
   method Void SetHtmlUnsafe(String markup)

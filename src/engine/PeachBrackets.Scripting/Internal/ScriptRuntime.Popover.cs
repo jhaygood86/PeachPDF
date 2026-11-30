@@ -27,6 +27,7 @@ internal sealed partial class ScriptRuntime
         InstallCssom();
         InstallFormState(native);
         InstallFormValidity(native);
+        InstallTextSelection(native);
         Engine.Invoke(Engine.Evaluate(FormScripts.Source), JsValue.Undefined, [native, Engine.Global]);
         Js.Method(Engine, native, "fire", 4, (_, args) =>
         {

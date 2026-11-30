@@ -88,3 +88,75 @@ internal sealed partial class ScriptRuntime
         });
     }
 }
+
+internal sealed partial class ScriptRuntime
+{
+    // The text selection of a text control is the DOM's own.
+    private void InstallTextSelection(Jint.Native.Object.ObjectInstance native)
+    {
+        PeachBrackets.Dom.Element E(JsValue value) => Sn(value).DomNode as PeachBrackets.Dom.Element ?? throw TypeError("Illegal invocation");
+
+        Js.Method(Engine, native, "selection", 2, (_, args) =>
+        {
+            var element = E(Js.Arg(args, 0));
+            return (int)Jint.Runtime.TypeConverter.ToNumber(Js.Arg(args, 1)) switch
+            {
+                0 => element.SelectionStart is { } start ? Js.Num(start) : JsValue.Null,
+                1 => element.SelectionEnd is { } end ? Js.Num(end) : JsValue.Null,
+                _ => Js.Str(element.SelectionDirection),
+            };
+        });
+        Js.Method(Engine, native, "setSelection", 3, (_, args) =>
+        {
+            var element = E(Js.Arg(args, 0));
+            var which = (int)Jint.Runtime.TypeConverter.ToNumber(Js.Arg(args, 1));
+            var value = Js.Arg(args, 2);
+            Dom(() =>
+            {
+                switch (which)
+                {
+                    case 0: element.SelectionStart = (int)Jint.Runtime.TypeConverter.ToNumber(value); break;
+                    case 1: element.SelectionEnd = (int)Jint.Runtime.TypeConverter.ToNumber(value); break;
+                    default: element.SelectionDirection = Js.AsText(value); break;
+                }
+
+                return 0;
+            });
+            return JsValue.Undefined;
+        });
+        Js.Method(Engine, native, "selectText", 1, (_, args) => { E(Js.Arg(args, 0)).SelectText(); return JsValue.Undefined; });
+        Js.Method(Engine, native, "setSelectionRange", 4, (_, args) =>
+        {
+            var element = E(Js.Arg(args, 0));
+            var start = (int)Jint.Runtime.TypeConverter.ToNumber(Js.Arg(args, 1));
+            var end = (int)Jint.Runtime.TypeConverter.ToNumber(Js.Arg(args, 2));
+            var direction = Js.AsText(Js.Arg(args, 3));
+            Dom(() => { element.SetSelectionRange(start, end, direction); return 0; });
+            return JsValue.Undefined;
+        });
+        Js.Method(Engine, native, "setRangeText", 6, (_, args) =>
+        {
+            var element = E(Js.Arg(args, 0));
+            var replacement = Js.AsText(Js.Arg(args, 1));
+            var ranged = Jint.Runtime.TypeConverter.ToBoolean(Js.Arg(args, 2));
+            var start = (int)Jint.Runtime.TypeConverter.ToNumber(Js.Arg(args, 3));
+            var end = (int)Jint.Runtime.TypeConverter.ToNumber(Js.Arg(args, 4));
+            var mode = Js.AsText(Js.Arg(args, 5)) switch
+            {
+                "select" => PeachBrackets.Dom.SelectionMode.Select,
+                "start" => PeachBrackets.Dom.SelectionMode.Start,
+                "end" => PeachBrackets.Dom.SelectionMode.End,
+                _ => PeachBrackets.Dom.SelectionMode.Preserve,
+            };
+            Dom(() =>
+            {
+                if (ranged)
+                    element.SetRangeText(replacement, start, end, mode);
+                else
+                    element.SetRangeText(replacement);
+                return 0;
+            });
+            return JsValue.Undefined;
+        });
+    }
+}

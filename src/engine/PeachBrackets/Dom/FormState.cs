@@ -13,6 +13,9 @@ internal sealed class FormControlState
     public bool Selected;
     public bool SelectedDirty;
     public string Custom = string.Empty;
+    public int SelectionStart;
+    public int SelectionEnd;
+    public string SelectionDirection = "none";
 
     public FormControlState Copy() => (FormControlState)MemberwiseClone();
 }
@@ -159,9 +162,11 @@ public partial class Element
                 var type = InputType;
                 if (FormValues.IsValueMode(type))
                 {
+                    var before = Value;
                     var state = FormState;
                     state.Value = FormValues.Sanitize(type, value);
                     state.Dirty = true;
+                    MoveSelectionToEndIfChanged(before);
                 }
                 else if (type == "file")
                 {
@@ -177,9 +182,11 @@ public partial class Element
             }
             else if (Is("textarea"))
             {
+                var before = Value;
                 var state = FormState;
                 state.Value = NormalizeNewlines(value);
                 state.Dirty = true;
+                MoveSelectionToEndIfChanged(before);
             }
             else if (Is("select"))
             {
@@ -486,6 +493,10 @@ public partial class Element
         {
             state.Value = FormValues.Sanitize(newType, state.Value);
         }
+
+        var length = Value.Length;
+        state.SelectionStart = Math.Min(state.SelectionStart, length);
+        state.SelectionEnd = Math.Min(state.SelectionEnd, length);
     }
 
     private void CopyFormStateTo(Element copy)

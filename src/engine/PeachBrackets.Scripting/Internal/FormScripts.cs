@@ -138,11 +138,7 @@ internal static class FormScripts
             var HTMLInput = global.HTMLInputElement, HTMLTextArea = global.HTMLTextAreaElement, HTMLSelect = global.HTMLSelectElement, HTMLForm = global.HTMLFormElement;
             var HTMLButton = global.HTMLButtonElement, HTMLFieldSet = global.HTMLFieldSetElement, HTMLOutput = global.HTMLOutputElement, HTMLOption = global.HTMLOptionElement;
             function inputValue(el) { return native.value(el); }
-            function setValueKeepingSelection(el, v) {
-                var before = native.value(el);
-                native.setValue(el, v);
-                if (native.value(el) !== before) rec(el).sel = { start: native.value(el).length, end: native.value(el).length, dir: "none" };
-            }
+            function setValueKeepingSelection(el, v) { native.setValue(el, v); }
             define(HTMLInput.prototype, "value", function () { return native.value(this); }, function (v) { setValueKeepingSelection(this, v); });
             define(HTMLInput.prototype, "checked", function () { return native.checked(this); }, function (v) { native.setChecked(this, v); });
             function groupOf(el) { return native.radioGroup(el); }
@@ -286,66 +282,23 @@ internal static class FormScripts
             method(HTMLInput.prototype, "stepUp", function stepUp(n) { native.step(this, n === undefined ? 1 : Math.trunc(Number(n)), 1); });
             method(HTMLInput.prototype, "stepDown", function stepDown(n) { native.step(this, n === undefined ? 1 : Math.trunc(Number(n)), -1); });
 
-            // ---------------------------------------------------------------- text selection
-            function selectable(el) { return el.localName === "textarea" || (el.localName === "input" && ["text", "search", "tel", "url", "password"].indexOf(inputType(el)) >= 0); }
-            function selection(el) { var r = rec(el); if (!r.sel) r.sel = { start: 0, end: 0, dir: "none" }; return r.sel; }
-            function requireSelectable(el) { if (!selectable(el)) throw new DOMException("The input element's type does not support selection.", "InvalidStateError"); }
-            function setSel(el, start, end, dir) {
-                var len = el.value.length;
-                start = Math.min(start, len); end = Math.min(end, len);
-                if (end < start) end = start;
-                var sel = selection(el), changed = sel.start !== start || sel.end !== end || sel.dir !== dir;
-                sel.start = start; sel.end = end; sel.dir = dir;
-                if (changed) global.setTimeout(function () { native.fire(el, "select", true, false); }, 0);
-            }
-            function toIndex(v) { v = Number(v); return v !== v ? 0 : v < 0 ? 0 : Math.min(Math.trunc(v), 4294967295); }
-            function dirOf(d) { return d === "forward" || d === "backward" ? d : "none"; }
+            // ---------------------------------------------------------------- text selection (the DOM's own)
+            function toIndex(v) { v = Number(v); return v !== v ? 0 : v < 0 ? 0 : Math.min(Math.trunc(v), 2147483647); }
             [HTMLInput, HTMLTextArea].forEach(function (c) {
                 var p = c.prototype;
-                define(p, "selectionStart", function () { if (!selectable(this)) return null; return Math.min(selection(this).start, this.value.length); }, function (v) {
-                    requireSelectable(this); var sel = selection(this); setSel(this, toIndex(v), Math.max(sel.end, toIndex(v)), sel.dir);
-                });
-                define(p, "selectionEnd", function () { if (!selectable(this)) return null; return Math.min(selection(this).end, this.value.length); }, function (v) {
-                    requireSelectable(this); var sel = selection(this); setSel(this, sel.start, toIndex(v), sel.dir);
-                });
-                define(p, "selectionDirection", function () { return selectable(this) ? selection(this).dir : null; }, function (v) {
-                    requireSelectable(this); var sel = selection(this); setSel(this, sel.start, sel.end, dirOf(String(v)));
-                });
-                method(p, "select", function select() {
-                    if (!selectable(this)) return;
-                    var el = this, sel = selection(el), end = el.value.length, changed = sel.start !== 0 || sel.end !== end || sel.dir !== "none";
-                    sel.start = 0; sel.end = end; sel.dir = "none";
-                    if (changed) global.setTimeout(function () { native.fire(el, "select", true, false); }, 0);
-                });
+                define(p, "selectionStart", function () { return native.selection(this, 0); }, function (v) { native.setSelection(this, 0, toIndex(v)); });
+                define(p, "selectionEnd", function () { return native.selection(this, 1); }, function (v) { native.setSelection(this, 1, toIndex(v)); });
+                define(p, "selectionDirection", function () { return native.selection(this, 2); }, function (v) { native.setSelection(this, 2, String(v)); });
+                method(p, "select", function select() { native.selectText(this); });
                 method(p, "setSelectionRange", function setSelectionRange(start, end, direction) {
                     if (arguments.length < 2) throw new TypeError("Failed to execute 'setSelectionRange': 2 arguments required, but only " + arguments.length + " present.");
-                    requireSelectable(this);
-                    setSel(this, toIndex(start), toIndex(end), dirOf(direction === undefined ? "none" : String(direction)));
+                    native.setSelectionRange(this, toIndex(start), toIndex(end), direction === undefined ? "none" : String(direction));
                 });
                 method(p, "setRangeText", function setRangeText(replacement, start, end, mode) {
-                    requireSelectable(this);
                     replacement = String(replacement);
-                    var sel = selection(this), value = this.value;
-                    if (arguments.length < 3) { start = sel.start; end = sel.end; }
-                    else { start = toIndex(start); end = toIndex(end); }
                     mode = mode === undefined ? "preserve" : String(mode);
                     if (["select", "start", "end", "preserve"].indexOf(mode) < 0) throw new TypeError("The provided value '" + mode + "' is not a valid enum value of type SelectionMode.");
-                    if (start > end) throw new DOMException("The start index is greater than the end index.", "IndexSizeError");
-                    start = Math.min(start, value.length); end = Math.min(end, value.length);
-                    var oldStart = sel.start, oldEnd = sel.end, oldLength = end - start;
-                    var next = value.slice(0, start) + replacement + value.slice(end);
-                    native.setValue(this, next);
-                    var newEnd = start + replacement.length, delta = replacement.length - oldLength;
-                    if (mode === "select") { sel.start = start; sel.end = newEnd; }
-                    else if (mode === "start") { sel.start = sel.end = start; }
-                    else if (mode === "end") { sel.start = sel.end = newEnd; }
-                    else {
-                        var ns = oldStart, ne = oldEnd;
-                        if (ns > end) ns += delta; else if (ns > start) ns = start;
-                        if (ne > end) ne += delta; else if (ne > start) ne = newEnd;
-                        sel.start = ns; sel.end = ne;
-                    }
-                    sel.dir = "none";
+                    native.setRangeText(this, replacement, arguments.length >= 3, arguments.length >= 3 ? toIndex(start) : 0, arguments.length >= 3 ? toIndex(end) : 0, mode);
                 });
             });
 
