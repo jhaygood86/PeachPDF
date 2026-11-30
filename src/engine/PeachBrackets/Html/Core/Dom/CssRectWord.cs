@@ -26,7 +26,7 @@ namespace PeachBrackets.Html.Dom
         private string _text;
 
         /// <summary>
-        /// This word's text as constructed - after <see cref="CssBox.TextTransform"/> but before any bidi
+        /// This word's text as constructed - after <see cref="StyleCarrier.TextTransform"/> but before any bidi
         /// L4 mirroring - kept stable so <see cref="ReplaceText"/> always has an unmirrored value to
         /// mirror from. A box tree can be laid out more than once against the same word objects (e.g.
         /// <c>HtmlContainerInt</c>'s variable-page-width reflow re-runs <c>LayoutDocument</c>, and each

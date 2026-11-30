@@ -595,7 +595,7 @@ namespace PeachBrackets.Html.Dom
         /// Recomputing this as a pure function of the box tree - mirroring
         /// <see cref="CssCounterEngine.GetCounter"/>'s own ancestor + preceding-sibling walk shape,
         /// memoized the same amortized way via <see cref="CssBox.QuoteDepthAtStart"/> - is safe against
-        /// both, since it depends only on <see cref="CssBox.Content"/>'s raw text and the tree shape,
+        /// both, since it depends only on <see cref="StyleCarrier.Content"/>'s raw text and the tree shape,
         /// neither of which changes across re-runs. Only the single previous sibling (or the parent, if
         /// there is none) is walked, not every earlier sibling, since <see cref="GetRawQuoteAggregate"/>
         /// already folds a sibling's own preceding-siblings' contributions into it when IT was resolved.

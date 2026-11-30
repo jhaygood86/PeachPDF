@@ -9525,7 +9525,7 @@ namespace PeachBrackets.Html.Dom
         /// many lines as its declared limit, this appends a generated ellipsis word to the line currently
         /// being built (the last one that will ever be visible) and reports that the whole block's
         /// content is done - permanently, not merely paused for a later fragmentainer pass. The ellipsis
-        /// text itself is <see cref="CssBox.BlockEllipsis"/> (default <c>"…"</c> when unset/<c>auto</c>);
+        /// text itself is <see cref="StyleCarrier.BlockEllipsis"/> (default <c>"…"</c> when unset/<c>auto</c>);
         /// when it is <c>none</c> (stored as <c>""</c>), the block still stops here but no ellipsis word is
         /// generated at all - see the short-circuit below. Returns false (leaving
         /// <paramref name="coordinates"/> untouched) when <c>line-clamp</c> is <c>none</c>, the limit

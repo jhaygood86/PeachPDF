@@ -244,6 +244,44 @@ public class BoxStyleCorpusTests
         }
     }
 
+    /// <summary>
+    /// With <c>PEACH_CASCADE_BENCH=&lt;file&gt;</c>: times parsing and cascading (not layout) of a generated page of several thousand styled elements, and writes the median and the best of seven runs in milliseconds. A relative figure for
+    /// changes to how styles are made: run it before and after on the same machine in the same configuration.
+    /// </summary>
+    [Fact]
+    public async Task TimeTheCascade()
+    {
+        var output = Environment.GetEnvironmentVariable("PEACH_CASCADE_BENCH");
+        if (string.IsNullOrEmpty(output))
+            return;
+
+        var html = new StringBuilder("<html><head><style>");
+        for (var rule = 0; rule < 40; rule++)
+            html.Append(".c").Append(rule).Append(" { color: rgb(").Append(rule * 5).Append(",10,20); margin: ").Append(rule % 7).Append("px; padding: 2px; font-size: ").Append(10 + (rule % 5)).Append("px } .c").Append(rule).Append(":hover > span { background: rgb(1,2,3) } ");
+        html.Append("ul > li:nth-child(odd) { background: rgb(240,240,240) } table td { border: 1px solid rgb(0,0,0) } p::before { content: '*' }</style></head><body>");
+        for (var block = 0; block < 300; block++)
+        {
+            html.Append("<div class='c").Append(block % 40).Append("'><p>text <span>a</span> <b>b</b></p><ul><li>1</li><li>2</li><li>3</li></ul><table><tr><td>x</td><td>y</td></tr></table></div>");
+        }
+
+        html.Append("</body></html>");
+        var text = html.ToString();
+        var times = new List<double>();
+        for (var run = 0; run < 8; run++)
+        {
+            var context = new PeachPDF.Rendering.HtmlRenderContext();
+            var container = new PeachBrackets.Html.HtmlContainerInt(context);
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            await container.SetHtml(text, null);
+            var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            if (run > 0)
+                times.Add(elapsed);
+        }
+
+        times.Sort();
+        await File.WriteAllTextAsync(output, "median " + times[times.Count / 2].ToString("0.0", CultureInfo.InvariantCulture) + " ms, best " + times[0].ToString("0.0", CultureInfo.InvariantCulture) + " ms");
+    }
+
     private static void Collect(CssBox box, List<CssBox> into)
     {
         into.Add(box);

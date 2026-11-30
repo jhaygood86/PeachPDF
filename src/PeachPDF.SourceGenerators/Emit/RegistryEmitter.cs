@@ -58,10 +58,10 @@ namespace PeachPDF.SourceGenerators.Emit
             sb.AppendLine();
             sb.AppendLine("        internal static string? GetInitialValue(string name) => InitialValues.TryGetValue(name, out var v) ? v : null;");
             sb.AppendLine();
-            sb.AppendLine("        internal static bool TrySet(CssValueParser parser, CssBox box, string name, string value) =>");
+            sb.AppendLine("        internal static bool TrySet(CssValueParser parser, StyleCarrier box, string name, string value) =>");
             sb.AppendLine("            _setters.TryGetValue(name, out var setter) && setter(parser, box, value);");
             sb.AppendLine();
-            sb.AppendLine("        internal static string? Get(CssBox box, string name) =>");
+            sb.AppendLine("        internal static string? Get(StyleCarrier box, string name) =>");
             sb.AppendLine("            _getters.TryGetValue(name, out var getter) ? getter(box) : null;");
             sb.AppendLine();
             sb.AppendLine("        /// <summary>Validation only — no box, no mutation, no side effects. The @supports render-layer oracle.</summary>");
@@ -91,7 +91,7 @@ namespace PeachPDF.SourceGenerators.Emit
             {
                 sb.AppendLine($"        private static bool Validate_{id}(CssValueParser parser, string value) => false;");
                 sb.AppendLine($"        private static bool Supports_{id}(CssValueParser parser, string value) => false;");
-                sb.AppendLine($"        private static bool Set_{id}(CssValueParser parser, CssBox box, string value) => false;");
+                sb.AppendLine($"        private static bool Set_{id}(CssValueParser parser, StyleCarrier box, string value) => false;");
                 return;
             }
 
@@ -121,7 +121,7 @@ namespace PeachPDF.SourceGenerators.Emit
                 sb.AppendLine($"        private static bool Supports_{id}(CssValueParser parser, string value) => Validate_{id}(parser, value);");
             }
 
-            sb.AppendLine($"        private static bool Set_{id}(CssValueParser parser, CssBox box, string value)");
+            sb.AppendLine($"        private static bool Set_{id}(CssValueParser parser, StyleCarrier box, string value)");
             sb.AppendLine("        {");
             sb.AppendLine($"            if (!Validate_{id}(parser, value)) return false;");
             sb.AppendLine($"            {BuildHtmlAssignment(entry)}");
@@ -133,7 +133,7 @@ namespace PeachPDF.SourceGenerators.Emit
                 var getterExpr = html.GetterExpression is not null
                     ? Substitute(html.GetterExpression, box: "box")
                     : $"box.{html.PropertyPath}";
-                sb.AppendLine($"        private static string? Get_{id}(CssBox box) => {getterExpr};");
+                sb.AppendLine($"        private static string? Get_{id}(StyleCarrier box) => {getterExpr};");
             }
         }
 
@@ -166,7 +166,7 @@ namespace PeachPDF.SourceGenerators.Emit
                 sb.AppendLine($"        private static bool Supports_{id}(CssValueParser parser, string value) => Validate_{id}(parser, value);");
             }
 
-            sb.AppendLine($"        private static bool Set_{id}(CssValueParser parser, CssBox box, string value)");
+            sb.AppendLine($"        private static bool Set_{id}(CssValueParser parser, StyleCarrier box, string value)");
             sb.AppendLine("        {");
             sb.AppendLine($"            var parsed = {dt.Converter}(value);");
             sb.AppendLine("            if (parsed is null) return false;");
@@ -179,7 +179,7 @@ namespace PeachPDF.SourceGenerators.Emit
                 var getterExpr = html.GetterExpression is not null
                     ? Substitute(html.GetterExpression, box: "box")
                     : $"box.{html.PropertyPath}";
-                sb.AppendLine($"        private static string? Get_{id}(CssBox box) => {getterExpr};");
+                sb.AppendLine($"        private static string? Get_{id}(StyleCarrier box) => {getterExpr};");
             }
         }
 
@@ -263,8 +263,8 @@ namespace PeachPDF.SourceGenerators.Emit
         private static void EmitHtmlSetterDictionary(StringBuilder sb, List<PropertyEntry> entries)
         {
             sb.AppendLine();
-            sb.AppendLine("        private static readonly FrozenDictionary<string, Func<CssValueParser, CssBox, string, bool>> _setters =");
-            sb.AppendLine("            new Dictionary<string, Func<CssValueParser, CssBox, string, bool>>(StringComparer.Ordinal)");
+            sb.AppendLine("        private static readonly FrozenDictionary<string, Func<CssValueParser, StyleCarrier, string, bool>> _setters =");
+            sb.AppendLine("            new Dictionary<string, Func<CssValueParser, StyleCarrier, string, bool>>(StringComparer.Ordinal)");
             sb.AppendLine("            {");
             foreach (var entry in entries)
                 sb.AppendLine($"                [{StringLiteral(entry.Name)}] = Set_{PascalCase(entry.Name)},");
@@ -274,8 +274,8 @@ namespace PeachPDF.SourceGenerators.Emit
         private static void EmitHtmlGetterDictionary(StringBuilder sb, List<PropertyEntry> entries)
         {
             sb.AppendLine();
-            sb.AppendLine("        private static readonly FrozenDictionary<string, Func<CssBox, string?>> _getters =");
-            sb.AppendLine("            new Dictionary<string, Func<CssBox, string?>>(StringComparer.Ordinal)");
+            sb.AppendLine("        private static readonly FrozenDictionary<string, Func<StyleCarrier, string?>> _getters =");
+            sb.AppendLine("            new Dictionary<string, Func<StyleCarrier, string?>>(StringComparer.Ordinal)");
             sb.AppendLine("            {");
             foreach (var entry in entries.Where(e => e.Html!.HasGetter))
                 sb.AppendLine($"                [{StringLiteral(entry.Name)}] = Get_{PascalCase(entry.Name)},");

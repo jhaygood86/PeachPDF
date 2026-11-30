@@ -15,13 +15,13 @@ namespace PeachBrackets.Html.Dom
     /// scratch space, not part of <c>ComputedStyleAreas</c>'s copy-on-write model: unlike
     /// margin-top/padding-left/etc. (read repeatedly throughout layout), a logical value is read exactly
     /// once, by <see cref="ResolveLogicalProperties"/> (called from <c>DomParser.CascadeApplyStyles</c>
-    /// once this box's own <see cref="CssBox.Direction"/>/<see cref="CssBox.WritingMode"/> are resolved),
+    /// once this box's own <see cref="StyleCarrier.Direction"/>/<see cref="StyleCarrier.WritingMode"/> are resolved),
     /// which writes it into the corresponding physical field via <see cref="LogicalPropertyResolver"/>'s
     /// abstract-to-physical mapping and is never consulted again - matching the plain-field treatment
     /// <see cref="CssBox.BidiLevels"/> and <c>CollapsedBlockStartMargin</c> already use for other per-box,
     /// write-once/read-once cascade facts.
     /// </summary>
-    internal partial class CssBox
+    internal abstract partial class StyleCarrier
     {
         internal string? InlineSize { get => _rare is null ? default(string?) : _rare.InlineSize; set { if (_rare is null) { if (EqualityComparer<string?>.Default.Equals(value, default(string?))) return; _rare = new BoxRareState(); } _rare.InlineSize = value; } }
         internal string? BlockSize { get => _rare is null ? default(string?) : _rare.BlockSize; set { if (_rare is null) { if (EqualityComparer<string?>.Default.Equals(value, default(string?))) return; _rare = new BoxRareState(); } _rare.BlockSize = value; } }

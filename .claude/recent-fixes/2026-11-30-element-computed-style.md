@@ -109,6 +109,21 @@ box overloads forwarding to it. C: the cascade writes a `StyleBuilder` for each 
 nothing reads the builder's result. D: boxes read the element's style and apply `FinishStyle`; the old box path stays behind a switch and runs side by side until the assertion has held over the corpus and the suites. E: selector services off
 `CssBox` (interaction state through the `Document`, `@container` through size containers keyed by element, shadow scope, pseudo subjects, quirk siblings on elements, slot/`::slotted`, `:empty`), asserted against the box matchers in the
 same way. F: delete the box paths, then `ICssDomNode` from `CssBox` if nothing else needs it. Each is its own commit; box-style corpus hashes must not move.
+## Stage A of the design is done: `StyleCarrier`
+
+- `CssBox` now derives from `StyleCarrier` (`Html/Core/Dom/StyleCarrier*.cs`), which owns `_computedStyle` (and `_rare`, where the logical longhands live), `ComputedStyle`/`AdoptComputedStyle`/
+  `ResetComputedStyleToInitial`, the 329 generated accessors (`StylePropertiesEmitter` now emits `partial class StyleCarrier`, with `Transitions` and `Derived?.InvalidateX()` where it had
+  `HtmlContainer?.StyleTransitions` and `DerivedStyle.InvalidateX()`), the hand-written `RunningElementName`/`TextUnderlineSide`/`FontFamilyList` and all of the logical-properties code.
+  `CssPropertyRegistry` takes a `StyleCarrier` (`TrySet`, `Get`, every `Set_X`/`Get_X`, the two dictionaries). The generator's symbol validation is unchanged: it reads `CssBox`'s members
+  including its bases, so `propertyPath` and `csharpDataType` are still checked against what the box (now: the carrier) really has.
+- The carrier's abstract surface is the seam the resolution context (stage B) fills: `HtmlContainer`, `UsesDarkColorSchemeNow`, `NoEms`, `NoEmsTextIndent`, `ResolveFontSizeValueComputation`,
+  `ResolveLineHeightValueComputation`, `MathDepthDeclared`, and the two virtuals `Transitions` and `Derived` (null on a carrier with no derived values). A builder is a `StyleCarrier` that implements these
+  against a resolution context instead of a box; none exists yet.
+- No behavior change: the corpus hashes of the 256 showcases are the same, all suites pass (`PeachPDF.SourceGenerators.Tests` 135, goldens updated for the class name, the `Derived?.` form and the carrier
+  parameter). The cascade benchmark (`PEACH_CASCADE_BENCH`, 300 blocks / about 3,000 elements, parse + cascade, Debug, a busy machine) is 211-256 ms median before and 196-224 ms after (best 176-194 and
+  158-177): no regression; the one virtual call per accessor write (`Transitions`, and `Derived` for the 38 that invalidate) did not show.
+- **Stages B-F are not started.** B (a `StyleResolution` that `CssValueParser` and the carrier's `NoEms*`/`Resolve*ValueComputation` take instead of a box) is next; the other stages follow the order above.
+
 ## Risks for the gates
 
 - Output is unchanged for the 256 showcases (box hashes, geometry included). The change a page can see is **when a pseudo-element box is made on the indexed path**: after all the

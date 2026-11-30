@@ -405,7 +405,7 @@ namespace PeachBrackets.Html.Dom
 
         /// <summary>
         /// Unaware of the legacy <c>invert</c> keyword by design - <c>OutlineDrawHandler</c> checks the
-        /// raw <see cref="CssBox.OutlineColor"/> string for <c>"invert"</c> itself and bypasses this
+        /// raw <see cref="StyleCarrier.OutlineColor"/> string for <c>"invert"</c> itself and bypasses this
         /// property entirely in that case, painting via a PDF blend mode instead of a resolved color.
         /// </summary>
         public PaintColor ActualOutlineColor
@@ -1173,7 +1173,7 @@ namespace PeachBrackets.Html.Dom
         /// multiplier, for <see cref="CssBox.MeasureWordsSize"/> (and its first-line-style siblings) to
         /// scale by the word's own measured space width; <c>IsNumber</c> false means <c>Value</c> is
         /// already a resolved absolute tab-stop width in points. <see cref="Owner"/>'s
-        /// <see cref="CssBox.TabSize"/> is only ever set through the cascade's own customValidator
+        /// <see cref="StyleCarrier.TabSize"/> is only ever set through the cascade's own customValidator
         /// (css-properties.json's "tab-size" entry), which already re-checks this exact grammar, so
         /// <see cref="CssValueParser.TryParseLengthOrUnitless"/> parsing it here is not re-validated.
         /// </summary>
@@ -1847,7 +1847,7 @@ namespace PeachBrackets.Html.Dom
         /// <summary>
         /// This box's resolved <c>font-size</c>, in the same units as <see cref="ActualFont"/>'s own
         /// <c>Size</c> - a thin accessor kept alongside it for symmetry with the rest of this class's
-        /// naming, not an independent computation. <see cref="CssBox.FontSize"/> is safe to read as a plain
+        /// naming, not an independent computation. <see cref="StyleCarrier.FontSize"/> is safe to read as a plain
         /// cascaded value everywhere else (the CSS-OM, tests asserting the authored value) because every
         /// parent-relative form is eagerly resolved to an absolute point value in its setter - see that
         /// setter's own doc comment.

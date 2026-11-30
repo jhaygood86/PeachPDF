@@ -52,7 +52,7 @@ namespace PeachBrackets.Html.Dom
     /// To know more about boxes visit CSS spec:
     /// http://www.w3.org/TR/CSS21/box.html
     /// </remarks>
-    internal partial class CssBox : IDisposable, ICssDomNode
+    internal partial class CssBox : StyleCarrier, IDisposable, ICssDomNode
     {
         #region Fields and Consts
 
@@ -103,7 +103,7 @@ namespace PeachBrackets.Html.Dom
         /// The state only an unusual box has (see <see cref="BoxRareState"/>), null for the rest. The members it holds are the
         /// properties below that read and write through it; the private ones keep their old field names so call sites did not move.
         /// </summary>
-        private BoxRareState? _rare;
+
 
         /// <summary>Whether this box has allocated its <see cref="BoxRareState"/>.</summary>
         internal bool HasRareState => _rare is not null;
@@ -208,7 +208,7 @@ namespace PeachBrackets.Html.Dom
         /// Gets the HtmlContainer of the Box.
         /// WARNING: May be null.
         /// </summary>
-        public HtmlContainerInt? HtmlContainer
+        public override HtmlContainerInt? HtmlContainer
         {
             get { return _htmlContainer ??= _parentBox?.HtmlContainer; }
             set => _htmlContainer = value;
@@ -462,7 +462,7 @@ namespace PeachBrackets.Html.Dom
         /// <see cref="CssCounterEngine"/>'s own amortized walk) so a document with many sequential/
         /// nested quote-bearing elements resolves in roughly one pass over the tree rather than
         /// re-walking every earlier sibling's whole subtree per box. Safe to cache permanently: it
-        /// depends only on <see cref="Content"/>'s raw declared text and the tree shape, neither of
+        /// depends only on <see cref="StyleCarrier.Content"/>'s raw declared text and the tree shape, neither of
         /// which changes across <see cref="CssContentEngine.ApplyContent"/> being invoked more than
         /// once for the same box (the pagination convergence loop's target-counter(page) re-resolution).
         /// </summary>
@@ -711,7 +711,7 @@ namespace PeachBrackets.Html.Dom
         /// <summary>
         /// Set on a box whose computed <c>position</c> is <c>fixed</c> but whose containing block is an ancestor that layout or paint containment applies to
         /// (css-contain-2 §3.2, §3.4) rather than the page: it is placed like an absolute box (<c>DomParser.NormalizeFixedInContainment</c> gives it that
-        /// <see cref="Position"/>), but it keeps what is specific to a fixed box that an absolute one does not have - its own stacking context.
+        /// <see cref="StyleCarrier.Position"/>), but it keeps what is specific to a fixed box that an absolute one does not have - its own stacking context.
         /// </summary>
         internal bool FixedInContainment { get => _rare is not null && _rare.FixedInContainment; set { if (_rare is null) { if (!value) return; _rare = new BoxRareState(); } _rare.FixedInContainment = value; } }
 
@@ -847,7 +847,7 @@ namespace PeachBrackets.Html.Dom
         /// every consumer below needs the CURRENT resolution against this box's own (already-settled, for
         /// an already-placed float) <see cref="Location"/> - caching would have to be invalidated exactly
         /// when a re-layout pass moves the box to a different-parity page, which a plain field can't do
-        /// safely without also tracking the layout generation it was cached against. Reading <see cref="Float"/>
+        /// safely without also tracking the layout generation it was cached against. Reading <see cref="StyleCarrier.Float"/>
         /// itself never gets rewritten to the resolved side for the same reason: a permanent rewrite would
         /// survive into a LATER layout attempt (this document is laid out more than once - convergence
         /// loops, per-page reflow) and could no longer be re-resolved if the box's landing page's parity
@@ -865,7 +865,7 @@ namespace PeachBrackets.Html.Dom
             };
 
         /// <summary>
-        /// This box's <see cref="Clear"/> value resolved to the physical <see cref="ClearMode.Left"/>/
+        /// This box's <see cref="StyleCarrier.Clear"/> value resolved to the physical <see cref="ClearMode.Left"/>/
         /// <see cref="ClearMode.Right"/> the clearance algorithms compare against
         /// <see cref="EffectiveFloatSide"/>: <c>inline-start</c>/<c>inline-end</c> resolve as
         /// <see cref="Floating.InlineStart"/>/<see cref="Floating.InlineEnd"/> do, and every other value
@@ -1229,7 +1229,7 @@ namespace PeachBrackets.Html.Dom
         /// <summary>
         /// Walks ancestors (starting at <see cref="ParentBox"/>, never this box itself) for the nearest
         /// one eligible as an <c>@container</c> query container, per CSS Containment 3 SS7.2. With
-        /// <paramref name="name"/> given, the ancestor's own <see cref="CssBox.ContainerName"/> list
+        /// <paramref name="name"/> given, the ancestor's own <see cref="StyleCarrier.ContainerName"/> list
         /// (whitespace-separated <c>&lt;custom-ident&gt;</c>s, case-sensitive) must contain it; with no
         /// name, the nearest eligible ancestor wins regardless of its own name. Returns <c>null</c> when no
         /// eligible ancestor exists - CSS Containment 3's "unknown" query-container state, which callers
@@ -1322,7 +1322,7 @@ namespace PeachBrackets.Html.Dom
 
         /// <summary>
         /// This box's own definite (non-auto) <c>height</c>, resolved directly from its own
-        /// <see cref="Height"/> string rather than read live off <see cref="ClientBottom"/> - which, for a
+        /// <see cref="StyleCarrier.Height"/> string rather than read live off <see cref="ClientBottom"/> - which, for a
         /// box with a definite height, is not actually settled until that box's own layout epilogue
         /// (<c>CssLayoutEngine.ApplyHeight</c>) runs, well after a descendant may already need it mid-layout
         /// (e.g. <see cref="GetContainerRelativeUnitBasis"/>, issue #805). A definite height never depends
@@ -1421,7 +1421,7 @@ namespace PeachBrackets.Html.Dom
         /// <see href="https://www.w3.org/TR/css-flexbox-1/#resolve-flexible-lengths">§9.7</see>, CSS Grid
         /// Layout Module Level 1 §11.4) — <see langword="null"/> when neither applies. Exists because
         /// <c>CssLayoutEngineFlex</c>/<c>CssLayoutEngineGrid</c> only ever reflect a resolved height in
-        /// <see cref="Height"/>'s own CSS string transiently (set it, re-lay the item out, revert it), so
+        /// <see cref="StyleCarrier.Height"/>'s own CSS string transiently (set it, re-lay the item out, revert it), so
         /// nothing durable would otherwise survive for <c>CssLayoutEngine.IsHeightDefinite</c>/
         /// <c>ResolveDefiniteHeightValue</c> to read afterward — without this, a percentage-height
         /// descendant of a stretched flex/grid item could not resolve
@@ -1612,7 +1612,7 @@ namespace PeachBrackets.Html.Dom
         /// any paragraph <see cref="CssBidiParagraphResolver.AssignBidiLevels"/> reached (only ever the
         /// case for text set after that pass already ran, e.g. <c>DomParser.CorrectLineBreaksBlocks</c>'s
         /// synthetic <c>"\n"</c> for a standalone <c>&lt;br&gt;</c>), in which case <see cref="ParseToWords"/>
-        /// falls back to one level for the whole box, from its own resolved <see cref="Direction"/>. Set once,
+        /// falls back to one level for the whole box, from its own resolved <see cref="StyleCarrier.Direction"/>. Set once,
         /// before <see cref="ParseToWords"/> runs on this box, so it can additionally split words at a level
         /// boundary the way it already splits at whitespace/hyphen/CJK boundaries.
         /// </summary>
@@ -1725,7 +1725,7 @@ namespace PeachBrackets.Html.Dom
         /// Non-null when this box is a declarative API <c>PageNumberWithinSection</c>/
         /// <c>TotalPagesWithinSection</c> span (<c>Layout.TextSpanContainerBuilder</c>), naming the
         /// section id it resolves against - paired with <see cref="SectionPageCounterIsTotal"/> to say
-        /// which of the two it is. No <see cref="Content"/> is set here (unlike a plain
+        /// which of the two it is. No <see cref="StyleCarrier.Content"/> is set here (unlike a plain
         /// <c>counter(page)</c>-backed page-number span): the answer needs arithmetic between two
         /// independently-resolved page numbers
         /// (this page minus the section's begin marker's page, or its end marker's page minus its begin
@@ -1745,7 +1745,7 @@ namespace PeachBrackets.Html.Dom
         /// Non-null when the declarative API's <c>IContainer.BeginPageNumberOfSection(sectionId)</c> was
         /// called on this box - tags this box itself (via <c>Layout.ContainerBuilder</c>, a plain
         /// decorator that sets this field and returns the same container, exactly like
-        /// <see cref="BookmarkLevel"/>/<see cref="BookmarkLabel"/>) as the section's own first physical
+        /// <see cref="StyleCarrier.BookmarkLevel"/>/<see cref="StyleCarrier.BookmarkLabel"/>) as the section's own first physical
         /// position, rather than inserting a separate zero-size marker box. A dedicated marker box was
         /// tried first and found to add an unwanted extra gap wherever it landed inside a
         /// <c>Row</c>/<c>Column</c> with <c>Spacing()</c> set (CSS row-gap applies between every pair of
@@ -1838,15 +1838,15 @@ namespace PeachBrackets.Html.Dom
         /// </summary>
         /// <summary>
         /// The <c>display</c> the cascade computed for the element (blockification, <c>display: contents</c> and the other computed-value rules included), which is
-        /// what <c>getComputedStyle</c> reports. <see cref="CssBox.Display"/> is what box generation made of it for this box: an inline element that holds a block is
+        /// what <c>getComputedStyle</c> reports. <see cref="StyleCarrier.Display"/> is what box generation made of it for this box: an inline element that holds a block is
         /// split and its pieces are blocks, an image that is a block stands inside a wrapper as an inline, a table column's children are not displayed.
         /// </summary>
         internal CssProperty<DisplayMode> ComputedDisplay => _rare?.CascadedDisplay ?? Display;
 
-        /// <summary>The <c>position</c> the cascade computed; <see cref="CssBox.Position"/> is what box generation made of it (see <see cref="ComputedDisplay"/>).</summary>
+        /// <summary>The <c>position</c> the cascade computed; <see cref="StyleCarrier.Position"/> is what box generation made of it (see <see cref="ComputedDisplay"/>).</summary>
         internal CssProperty<PositionMode> ComputedPosition => _rare?.CascadedPosition ?? Position;
 
-        /// <summary>The <c>float</c> the cascade computed; <see cref="CssBox.Float"/> is what box generation made of it (see <see cref="ComputedDisplay"/>).</summary>
+        /// <summary>The <c>float</c> the cascade computed; <see cref="StyleCarrier.Float"/> is what box generation made of it (see <see cref="ComputedDisplay"/>).</summary>
         internal CssProperty<Floating> ComputedFloat => _rare?.CascadedFloat ?? Float;
 
         /// <summary>Changes the position of this box for box generation, and keeps the cascaded one (see <see cref="ComputedPosition"/>) as it was.</summary>
@@ -3177,7 +3177,7 @@ namespace PeachBrackets.Html.Dom
         /// into <see cref="PerformLayoutPrologue"/>'s own forced-break computation exactly like an author
         /// <c>break-before</c> value, so the rest of the forced-break machinery (propagation, margin
         /// truncation, blank-page reservation) treats it identically without any code of its own. Persists
-        /// across layout generations the same way <see cref="BreakBefore"/> itself does (it is decided
+        /// across layout generations the same way <see cref="StyleCarrier.BreakBefore"/> itself does (it is decided
         /// once per footnote-convergence pass, not once per layout generation) - <c>ResolveFootnotesForThisAttempt</c>
         /// owns clearing it before re-deciding each pass, the same way it owns every other piece of
         /// footnote-policy state.
@@ -4874,7 +4874,7 @@ namespace PeachBrackets.Html.Dom
 
         /// <summary>
         /// Whether a <b>fresh</b> <c>ItemContentCommit.CommitLayout</c> has ever pinned this flex/grid
-        /// item's <see cref="Width"/>/<see cref="Height"/> to its already-resolved outer size before laying
+        /// item's <see cref="StyleCarrier.Width"/>/<see cref="StyleCarrier.Height"/> to its already-resolved outer size before laying
         /// its content out. Set once, on that first commit, and never cleared - a resumed commit reuses the
         /// same pinned size rather than re-pinning it, so this stays true for the item's remaining
         /// fragmentainers too.
@@ -4901,7 +4901,7 @@ namespace PeachBrackets.Html.Dom
         internal bool ShrunkByFlexBelowContent { get => _rare is not null && _rare.ShrunkByFlexBelowContent; set { if (_rare is null) { if (!value) return; _rare = new BoxRareState(); } _rare.ShrunkByFlexBelowContent = value; } }
 
         /// <summary>
-        /// What <see cref="Width"/>/<see cref="Height"/> held before
+        /// What <see cref="StyleCarrier.Width"/>/<see cref="StyleCarrier.Height"/> held before
         /// <see cref="Fragmentation.ItemContentCommit.CommitLayout"/> first pinned them, saved so a later
         /// layout generation can measure this item against what the author wrote rather than against the
         /// previous generation's result - see <see cref="Fragmentation.ItemContentCommit.UnpinIfPinned"/>.
@@ -8061,7 +8061,7 @@ namespace PeachBrackets.Html.Dom
         /// <summary>
         /// <paramref name="box"/> itself, unless it is a tag-less wrapper holding nothing but a single
         /// floated child - in which case that child, since it is what actually carries
-        /// <see cref="IsFloated"/>/<see cref="Clear"/> for <see cref="FloatLineTop"/>'s purposes. Such a
+        /// <see cref="IsFloated"/>/<see cref="StyleCarrier.Clear"/> for <see cref="FloatLineTop"/>'s purposes. Such a
         /// wrapper contributes no height of its own (a float is excluded from its parent's in-flow
         /// content), so it is otherwise indistinguishable from the float it holds.
         /// </summary>

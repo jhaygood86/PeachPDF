@@ -90,7 +90,7 @@ namespace PeachBrackets.Html.Dom
     /// The one field with no <c>css-properties.json</c> propertyPath of its own - not a real CSS
     /// property, a PeachPDF-internal companion to <c>TextUnderlinePosition</c> carrying the
     /// <c>left</c>/<c>right</c> half of css-text-decor-4 §2.5's compound <c>text-underline-position</c>
-    /// grammar (issue #1146; see <see cref="CssBox.TextUnderlineSide"/>). Set together with
+    /// grammar (issue #1146; see <see cref="StyleCarrier.TextUnderlineSide"/>). Set together with
     /// <c>TextUnderlinePosition</c> by that same property's <c>customSetter</c>, so the two halves of one
     /// declaration always change together - there is no independent <c>text-underline-side</c> property
     /// for the cascade's own defaulting loop to ever reassert on its own. Every other <see cref="TextArea"/>
