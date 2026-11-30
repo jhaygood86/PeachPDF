@@ -1768,6 +1768,19 @@ namespace PeachBrackets.Html
         internal void BuildContentsFromSource(PeachBrackets.Dom.Element element, CssBox box) =>
             Parse.LayoutTreeBuilder.BuildContents(element, box, new Parse.LayoutTreeOptions { KeepTokenText = true, CanvasSubtrees = LayoutCanvasSubtrees, PlaceholderSizeOf = _placeholderSizeOf, Scripted = true });
 
+        // The DOM the markup of the last load was parsed into (a page without scripts or XML syntax): a load of the same markup again makes its boxes from it, so an element is the same
+        // one across them.
+        private PeachBrackets.Dom.Document? _markupDocument;
+        private string? _markupDocumentSource;
+
+        internal PeachBrackets.Dom.Document? MarkupDocumentFor(string markup) => _markupDocument is not null && string.Equals(_markupDocumentSource, markup, StringComparison.Ordinal) ? _markupDocument : null;
+
+        internal void RetainMarkupDocument(string markup, PeachBrackets.Dom.Document document)
+        {
+            _markupDocument = document;
+            _markupDocumentSource = markup;
+        }
+
         // The DOM the document is made from when it is not what its markup says: the one the scripts changed.
         private PeachBrackets.Dom.Document? _documentSource;
         private Func<PeachBrackets.Dom.Element, (double Width, double Height)?>? _placeholderSizeOf;

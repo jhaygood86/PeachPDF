@@ -193,7 +193,7 @@ namespace PeachBrackets.Html.Parse
 
                 var isSingle = !parent.IsWithinForeignContent && HtmlUtils.IsSingleTag(element.LocalName.ToLowerInvariant());
                 var box = CssBox.CreateBox(new HtmlTag(element.LocalName, isSingle, attributes) { Node = element }, parent);
-                element.PrimaryBox ??= box;
+                element.PrimaryBox = box;
                 _boxOf[element] = box;
 
                 if (options.MathAsSource && box is CssBoxMath math && !IsInsideMath(element) && CanBeSource(element))

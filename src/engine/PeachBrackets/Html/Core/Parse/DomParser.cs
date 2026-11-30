@@ -163,8 +163,10 @@ namespace PeachBrackets.Html.Parse
                     }
                     else
                     {
-                        // The markup becomes a DOM, and the layout tree is made from that.
-                        var document = HtmlDomParser.ParseDocument(html);
+                        // The markup becomes a DOM, and the layout tree is made from that. The DOM stays with the container, so the next load of the same markup
+                        // (a restyle, the next container query pass) makes its boxes from the same elements.
+                        var document = htmlContainer.MarkupDocumentFor(html) ?? HtmlDomParser.ParseDocument(html);
+                        htmlContainer.RetainMarkupDocument(html, document);
                         mode = document.Mode;
                         root = LayoutTreeBuilder.Build(document, HtmlParser.KeepMathTokenText.Value, mathAsSource: !HtmlParser.ParseMathAsBoxes.Value);
                     }
