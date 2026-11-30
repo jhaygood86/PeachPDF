@@ -256,126 +256,13 @@ internal static class FormScripts
             define(HTMLForm.prototype, "elements", function () { return formElements(this); });
             define(HTMLForm.prototype, "length", function () { return formElements(this).length; });
 
-            // ---------------------------------------------------------------- constraint validation
-            function isBarred(el) {
-                var tag = el.localName;
-                if (["input", "button", "select", "textarea"].indexOf(tag) < 0) return true;
-                if (el.hasAttribute("disabled")) return true;
-                for (var p = el.parentNode; p; p = p.parentNode) {
-                    if (p.localName === "datalist") return true;
-                    if (p.localName === "fieldset" && p.hasAttribute("disabled")) {
-                        var legend = null;
-                        for (var c = p.firstElementChild; c; c = c.nextElementSibling) if (c.localName === "legend") { legend = c; break; }
-                        if (!legend || !legend.contains(el)) return true;
-                    }
-                }
-                if (tag === "button") return inputButtonType(el) !== "submit";
-                if (tag === "input") {
-                    var t = inputType(el);
-                    if (t === "hidden" || t === "reset" || t === "button") return true;
-                    if (el.hasAttribute("readonly") && ["checkbox", "radio", "range", "color", "file", "submit", "image"].indexOf(t) < 0) return true;
-                }
-                if (tag === "textarea" && el.hasAttribute("readonly")) return true;
-                return false;
-            }
-            function inputButtonType(el) { var t = (el.getAttribute("type") || "").toLowerCase(); return t === "reset" || t === "button" ? t : "submit"; }
-            function mutable(el) { return !el.hasAttribute("disabled") && !el.hasAttribute("readonly"); }
-
-            var EMAIL = /^[a-zA-Z0-9.!#$%&'*+\/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
-            function stepInfo(el, type) {
-                var scale = { number: 1, range: 1, date: 86400000, month: 1, week: 604800000, time: 1000, "datetime-local": 1000 }[type];
-                var def = { number: 1, range: 1, date: 1, month: 1, week: 1, time: 60, "datetime-local": 60 }[type];
-                var attr = el.getAttribute("step");
-                if (attr !== null && attr.toLowerCase() === "any") return null;
-                var s = attr === null ? null : parseFloatStrict(attr);
-                if (s === null || s <= 0) s = def;
-                var min = toNumber(type, el.getAttribute("min") || ""), base = min;
-                if (base === null) base = toNumber(type, el.getAttribute("value") || "");
-                if (base === null) base = type === "week" ? -259200000 : 0;
-                return { base: base, scaled: s * scale };
-            }
-            function flags(el) {
-                var f = { valueMissing: false, typeMismatch: false, patternMismatch: false, tooLong: false, tooShort: false, rangeUnderflow: false, rangeOverflow: false, stepMismatch: false, badInput: false, customError: false };
-                var r = rec(el);
-                f.customError = r.custom !== "";
-                var tag = el.localName;
-                if (tag === "input") {
-                    var t = inputType(el), value = inputValue(el), required = el.hasAttribute("required");
-                    if (required) {
-                        if (t === "checkbox") f.valueMissing = !el.checked;
-                        else if (t === "radio") f.valueMissing = !el.checked && !groupOf(el).some(function (o) { return o.checked; });
-                        else if (t === "file") f.valueMissing = true;
-                        else if (isValueMode(t) && mutable(el)) f.valueMissing = value === "";
-                    }
-                    if (t === "email") {
-                        var parts = el.hasAttribute("multiple") ? value.split(",").map(function (s) { return s.replace(/^[ \t\n\f\r]+|[ \t\n\f\r]+$/g, ""); }) : [value];
-                        f.typeMismatch = value !== "" && parts.some(function (p) { return !EMAIL.test(p); });
-                    } else if (t === "url") {
-                        if (value !== "") { try { new global.URL(value); } catch (e) { f.typeMismatch = true; } }
-                    }
-                    if (isTextLike(t) && value !== "") {
-                        var pattern = el.getAttribute("pattern");
-                        if (pattern !== null) {
-                            var re = null;
-                            try { new RegExp(pattern, "v"); re = new RegExp("^(?:" + pattern + ")$", "v"); } catch (e) { re = null; }
-                            if (re) {
-                                var each = t === "email" && el.hasAttribute("multiple") ? value.split(",").map(function (s) { return s.trim(); }) : [value];
-                                f.patternMismatch = each.some(function (v) { return !re.test(v); });
-                            }
-                        }
-                        var max = parseInt(el.getAttribute("maxlength"), 10), min = parseInt(el.getAttribute("minlength"), 10);
-                        if (r.userEdited && r.dirty) {
-                            if (max >= 0 && codeLength(value) > max) f.tooLong = true;
-                            if (min >= 0 && codeLength(value) < min) f.tooShort = true;
-                        }
-                    }
-                    if (["date", "month", "week", "time", "datetime-local", "number", "range"].indexOf(t) >= 0 && value !== "") {
-                        var n = toNumber(t, value), lo = toNumber(t, el.getAttribute("min") || ""), hi = toNumber(t, el.getAttribute("max") || "");
-                        if (n !== null) {
-                            var reversed = (t === "time") && lo !== null && hi !== null && hi < lo;
-                            if (reversed) {
-                                if (n < lo && n > hi) { f.rangeUnderflow = true; f.rangeOverflow = true; }
-                            } else {
-                                if (lo !== null && n < lo) f.rangeUnderflow = true;
-                                if (hi !== null && n > hi) f.rangeOverflow = true;
-                            }
-                            var info = stepInfo(el, t);
-                            if (info && lo !== null || info) {
-                                var q = (n - info.base) / info.scaled;
-                                if (Math.abs(q - Math.round(q)) > 1e-9 * Math.max(1, Math.abs(q))) f.stepMismatch = true;
-                            }
-                        }
-                    }
-                } else if (tag === "textarea") {
-                    var tv = el.value;
-                    if (el.hasAttribute("required") && mutable(el) && tv === "") f.valueMissing = true;
-                    var tmax = parseInt(el.getAttribute("maxlength"), 10), tmin = parseInt(el.getAttribute("minlength"), 10);
-                    if (r.userEdited && r.dirty && tv !== "") {
-                        if (tmax >= 0 && codeLength(tv) > tmax) f.tooLong = true;
-                        if (tmin >= 0 && codeLength(tv) < tmin) f.tooShort = true;
-                    }
-                } else if (tag === "select") {
-                    if (el.hasAttribute("required")) {
-                        var chosen = selectedOptions(el), options = optionsOf(el);
-                        var placeholder = !el.multiple && selectSize(el) === 1 && options.length > 0 && options[0].value === "" && (options[0].parentNode === el);
-                        f.valueMissing = chosen.length === 0 || chosen.every(function (o) { return o.value === "" && placeholder && options.indexOf(o) === 0; });
-                    }
-                }
-                return f;
-            }
-            function codeLength(s) { var n = 0; for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i); if (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length) i++; n++; } return n; }
-
+            // ---------------------------------------------------------------- constraint validation (the DOM's own)
             var ValidityToken = {};
             function ValidityState(token) { if (token !== ValidityToken) throw new TypeError("Illegal constructor"); }
             var validityOwner = new WeakMap();
-            ["valueMissing", "typeMismatch", "patternMismatch", "tooLong", "tooShort", "rangeUnderflow", "rangeOverflow", "stepMismatch", "badInput", "customError"].forEach(function (name) {
-                Object.defineProperty(ValidityState.prototype, name, { get: function () { var el = validityOwner.get(this); if (!el) throw new TypeError("Illegal invocation"); return flags(el)[name]; }, enumerable: true, configurable: true });
+            ["valueMissing", "typeMismatch", "patternMismatch", "tooLong", "tooShort", "rangeUnderflow", "rangeOverflow", "stepMismatch", "badInput", "customError", "valid"].forEach(function (name) {
+                Object.defineProperty(ValidityState.prototype, name, { get: function () { var el = validityOwner.get(this); if (!el) throw new TypeError("Illegal invocation"); return native.validity(el, name); }, enumerable: true, configurable: true });
             });
-            Object.defineProperty(ValidityState.prototype, "valid", { get: function () {
-                var el = validityOwner.get(this); if (!el) throw new TypeError("Illegal invocation");
-                var f = flags(el);
-                return !Object.keys(f).some(function (k) { return f[k]; });
-            }, enumerable: true, configurable: true });
             Object.defineProperty(ValidityState.prototype, Symbol.toStringTag, { value: "ValidityState", configurable: true });
             var validities = new WeakMap();
             function validityOf(el) {
@@ -383,63 +270,21 @@ internal static class FormScripts
                 if (!v) { v = new ValidityState(ValidityToken); validityOwner.set(v, el); validities.set(el, v); }
                 return v;
             }
-            function isInvalid(el) { return !validityOf(el).valid; }
-            function messageOf(el) {
-                if (isBarred(el)) return "";
-                var r = rec(el);
-                if (r.custom !== "") return r.custom;
-                var f = flags(el);
-                var order = ["valueMissing", "typeMismatch", "patternMismatch", "tooLong", "tooShort", "rangeUnderflow", "rangeOverflow", "stepMismatch", "badInput"];
-                var text = { valueMissing: "Please fill out this field.", typeMismatch: "Please enter a valid value.", patternMismatch: "Please match the requested format.", tooLong: "Please shorten this text.", tooShort: "Please lengthen this text.", rangeUnderflow: "Value must be greater than or equal to the minimum.", rangeOverflow: "Value must be less than or equal to the maximum.", stepMismatch: "Please enter a valid value.", badInput: "Please enter a valid value." };
-                for (var i = 0; i < order.length; i++) if (f[order[i]]) return text[order[i]];
-                return "";
-            }
-            function interactiveValidate(el) {
-                if (isBarred(el) || !isInvalid(el)) return true;
-                native.fire(el, "invalid", false, true);
-                return false;
-            }
             [HTMLInput, HTMLButton, HTMLSelect, HTMLTextArea, HTMLFieldSet, HTMLOutput, global.HTMLObjectElement].forEach(function (c) {
                 if (!c) return;
                 var p = c.prototype;
-                define(p, "willValidate", function () { return !isBarred(this); });
+                define(p, "willValidate", function () { return native.willValidate(this); });
                 define(p, "validity", function () { return validityOf(this); });
-                define(p, "validationMessage", function () { return messageOf(this); });
-                method(p, "checkValidity", function checkValidity() { return interactiveValidate(this); });
-                method(p, "reportValidity", function reportValidity() { return interactiveValidate(this); });
-                method(p, "setCustomValidity", function setCustomValidity(message) { rec(this).custom = String(message); });
+                define(p, "validationMessage", function () { return native.validationMessage(this); });
+                method(p, "checkValidity", function checkValidity() { return native.checkValidity(this); });
+                method(p, "reportValidity", function reportValidity() { return native.checkValidity(this); });
+                method(p, "setCustomValidity", function setCustomValidity(message) { native.setCustomValidity(this, String(message)); });
             });
-            function validateForm(form) {
-                var invalid = formElements(form).filter(function (e) { return !isBarred(e) && isInvalid(e); });
-                invalid.forEach(function (e) { native.fire(e, "invalid", false, true); });
-                return invalid.length === 0;
-            }
-            method(HTMLForm.prototype, "checkValidity", function checkValidity() { return validateForm(this); });
-            method(HTMLForm.prototype, "reportValidity", function reportValidity() { return validateForm(this); });
+            method(HTMLForm.prototype, "checkValidity", function checkValidity() { return native.checkValidity(this); });
+            method(HTMLForm.prototype, "reportValidity", function reportValidity() { return native.checkValidity(this); });
             define(HTMLForm.prototype, "noValidate", function () { return this.hasAttribute("novalidate"); }, function (v) { if (v) this.setAttribute("novalidate", ""); else this.removeAttribute("novalidate"); });
-
-            // ---------------------------------------------------------------- stepUp and stepDown
-            function stepBy(el, count, direction) {
-                var t = inputType(el);
-                if (["date", "month", "week", "time", "datetime-local", "number", "range"].indexOf(t) < 0) throw new DOMException("This form element is not steppable.", "InvalidStateError");
-                var info = stepInfo(el, t);
-                if (!info) throw new DOMException("This form element does not have a step.", "InvalidStateError");
-                var value = toNumber(t, inputValue(el)); if (value === null) value = 0;
-                var min = toNumber(t, el.getAttribute("min") || ""), max = toNumber(t, el.getAttribute("max") || "");
-                if (min !== null && max !== null && min > max) return;
-                var delta = info.scaled * count * direction, scaleIsMonth = t === "month";
-                var next = value + delta;
-                var offset = (value - info.base) % info.scaled;
-                if (offset !== 0) { next = direction > 0 ? value - offset + info.scaled * (count - (offset < 0 ? 1 : 0) + (offset < 0 ? 1 : 0)) : value - offset - (offset < 0 ? info.scaled : 0) - info.scaled * (count - 1); next = direction > 0 ? Math.ceil((value - info.base) / info.scaled) * info.scaled + info.base + info.scaled * (count - 1) : Math.floor((value - info.base) / info.scaled) * info.scaled + info.base - info.scaled * (count - 1); }
-                if (min !== null && next < min) next = min + ((info.base - min) % info.scaled + info.scaled) % info.scaled;
-                if (max !== null && next > max) next = max - (((max - info.base) % info.scaled) + info.scaled) % info.scaled;
-                if (min !== null && next < min) return;
-                if (max !== null && next > max) return;
-                if (direction > 0 && value > next && count > 0 && max !== null) return;
-                el.value = fromNumber(t, Number(next.toPrecision(15)));
-            }
-            method(HTMLInput.prototype, "stepUp", function stepUp(n) { stepBy(this, n === undefined ? 1 : Math.trunc(Number(n)), 1); });
-            method(HTMLInput.prototype, "stepDown", function stepDown(n) { stepBy(this, n === undefined ? 1 : Math.trunc(Number(n)), -1); });
+            method(HTMLInput.prototype, "stepUp", function stepUp(n) { native.step(this, n === undefined ? 1 : Math.trunc(Number(n)), 1); });
+            method(HTMLInput.prototype, "stepDown", function stepDown(n) { native.step(this, n === undefined ? 1 : Math.trunc(Number(n)), -1); });
 
             // ---------------------------------------------------------------- text selection
             function selectable(el) { return el.localName === "textarea" || (el.localName === "input" && ["text", "search", "tel", "url", "password"].indexOf(inputType(el)) >= 0); }

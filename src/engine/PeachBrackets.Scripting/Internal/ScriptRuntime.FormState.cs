@@ -47,3 +47,44 @@ internal sealed partial class ScriptRuntime
         Js.Method(Engine, native, "inputType", 1, (_, args) => Js.Str(E(Js.Arg(args, 0)).InputType));
     }
 }
+
+internal sealed partial class ScriptRuntime
+{
+    // Constraint validation is the DOM's own; ValidityState and the control methods are faces of it.
+    private void InstallFormValidity(Jint.Native.Object.ObjectInstance native)
+    {
+        PeachBrackets.Dom.Element E(JsValue value) => Sn(value).DomNode as PeachBrackets.Dom.Element ?? throw TypeError("Illegal invocation");
+
+        Js.Method(Engine, native, "validity", 2, (_, args) =>
+        {
+            var validity = E(Js.Arg(args, 0)).Validity;
+            return Js.Bool(Js.AsText(Js.Arg(args, 1)) switch
+            {
+                "valueMissing" => validity.ValueMissing,
+                "typeMismatch" => validity.TypeMismatch,
+                "patternMismatch" => validity.PatternMismatch,
+                "tooLong" => validity.TooLong,
+                "tooShort" => validity.TooShort,
+                "rangeUnderflow" => validity.RangeUnderflow,
+                "rangeOverflow" => validity.RangeOverflow,
+                "stepMismatch" => validity.StepMismatch,
+                "badInput" => validity.BadInput,
+                "customError" => validity.CustomError,
+                _ => validity.Valid,
+            });
+        });
+        Js.Method(Engine, native, "willValidate", 1, (_, args) => Js.Bool(E(Js.Arg(args, 0)).WillValidate));
+        Js.Method(Engine, native, "validationMessage", 1, (_, args) => Js.Str(E(Js.Arg(args, 0)).ValidationMessage));
+        Js.Method(Engine, native, "checkValidity", 1, (_, args) => { var element = E(Js.Arg(args, 0)); return Js.Bool(Dom(() => element.CheckValidity())); });
+        Js.Method(Engine, native, "setCustomValidity", 2, (_, args) => { E(Js.Arg(args, 0)).SetCustomValidity(Js.AsText(Js.Arg(args, 1))); return JsValue.Undefined; });
+        Js.Method(Engine, native, "step", 3, (_, args) =>
+        {
+            var element = E(Js.Arg(args, 0));
+            var requested = Jint.Runtime.TypeConverter.ToNumber(Js.Arg(args, 1));
+            var count = double.IsNaN(requested) ? 0 : (int)System.Math.Clamp(requested, int.MinValue, int.MaxValue);
+            var up = Jint.Runtime.TypeConverter.ToNumber(Js.Arg(args, 2)) > 0;
+            Dom(() => { if (up) element.StepUp(count); else element.StepDown(count); return 0; });
+            return JsValue.Undefined;
+        });
+    }
+}

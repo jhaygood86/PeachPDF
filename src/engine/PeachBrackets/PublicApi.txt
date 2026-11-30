@@ -1326,9 +1326,11 @@ PeachBrackets.Dom.Element : class
   method Attr RemoveAttributeNode(Attr attribute)
   method Attr SetAttributeNode(Attr attribute)
   method Attr SetAttributeNodeNS(Attr attribute)
+  method Boolean CheckValidity()
   method Boolean HasAttribute(String name)
   method Boolean IsFocusable()
   method Boolean Matches(String selectors)
+  method Boolean ReportValidity()
   method Boolean ToggleAttribute(String name, Boolean? force = null)
   method DomTokenList GetTokenList(String attribute)
   method Element Closest(String selectors)
@@ -1360,9 +1362,12 @@ PeachBrackets.Dom.Element : class
   method Void RequestClose(String returnValue = null)
   method Void SetAttribute(String name, String value)
   method Void SetAttributeNS(String namespaceUri, String qualifiedName, String value)
+  method Void SetCustomValidity(String message)
   method Void SetHtmlUnsafe(String markup)
   method Void Show()
   method Void ShowModal()
+  method Void StepDown(Int32 count = 1)
+  method Void StepUp(Int32 count = 1)
   property Boolean Checked { get; set; }
   property Boolean DefaultChecked { get; set; }
   property Boolean HasAttributes { get; }
@@ -1371,6 +1376,7 @@ PeachBrackets.Dom.Element : class
   property Boolean IsModalDialog { get; }
   property Boolean PopoverOpen { get; set; }
   property Boolean Selected { get; set; }
+  property Boolean WillValidate { get; }
   property CssStyleDeclaration Style { get; }
   property CssStyleSheet Sheet { get; }
   property DocumentFragment Content { get; }
@@ -1408,7 +1414,9 @@ PeachBrackets.Dom.Element : class
   property String ReturnValue { get; set; }
   property String Slot { get; set; }
   property String TagName { get; }
+  property String ValidationMessage { get; }
   property String Value { get; set; }
+  property ValidityState Validity { get; }
 PeachBrackets.Dom.Event : class
   ctor(String type, EventInit init = null)
   method IReadOnlyList<EventTarget> ComposedPath()
@@ -1764,6 +1772,18 @@ PeachBrackets.Dom.TreeWalker : sealed class
 PeachBrackets.Dom.UIEvent : class
   ctor(String type, EventInit init = null, Int32 detail = 0)
   property Int32 Detail { get; }
+PeachBrackets.Dom.ValidityState : sealed class
+  property Boolean BadInput { get; }
+  property Boolean CustomError { get; }
+  property Boolean PatternMismatch { get; }
+  property Boolean RangeOverflow { get; }
+  property Boolean RangeUnderflow { get; }
+  property Boolean StepMismatch { get; }
+  property Boolean TooLong { get; }
+  property Boolean TooShort { get; }
+  property Boolean TypeMismatch { get; }
+  property Boolean Valid { get; }
+  property Boolean ValueMissing { get; }
 PeachBrackets.Dom.Window : sealed class
   property Document Document { get; }
 PeachBrackets.Dom.XmlSerializer : sealed class

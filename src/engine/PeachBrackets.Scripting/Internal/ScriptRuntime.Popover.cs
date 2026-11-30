@@ -26,6 +26,7 @@ internal sealed partial class ScriptRuntime
         Engine.Invoke(Engine.Evaluate(PopoverScripts.Dataset), JsValue.Undefined, [Engine.Global]);
         InstallCssom();
         InstallFormState(native);
+        InstallFormValidity(native);
         Engine.Invoke(Engine.Evaluate(FormScripts.Source), JsValue.Undefined, [native, Engine.Global]);
         Js.Method(Engine, native, "fire", 4, (_, args) =>
         {

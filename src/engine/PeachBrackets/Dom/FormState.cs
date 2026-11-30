@@ -12,6 +12,7 @@ internal sealed class FormControlState
     public bool CheckedDirty;
     public bool Selected;
     public bool SelectedDirty;
+    public string Custom = string.Empty;
 
     public FormControlState Copy() => (FormControlState)MemberwiseClone();
 }
