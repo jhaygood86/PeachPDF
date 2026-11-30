@@ -49,4 +49,21 @@ public class ElementIdentityTests
 
         Assert.NotSame(old, BoxById(container.Root!, "a")!.HtmlTag!.Node);
     }
+
+    [Fact]
+    public async Task AnXhtmlPageHasElementsAndKeepsThemAcrossAReload()
+    {
+        var xhtml = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p id=\"a\" class=\"x\">one</p><div id=\"b\"><br/><span id=\"c\">two</span></div></body></html>";
+        var (root, container) = await LayoutHarness.LayoutAsync(xhtml, configureContainer: c => c.DocumentSyntax = PeachBrackets.DocumentSyntax.Xml);
+        var before = new[] { "a", "b", "c" }.Select(id => BoxById(root, id)!.HtmlTag!.Node).ToArray();
+        Assert.All(before, node => Assert.NotNull(node));
+        Assert.Equal("x", ((PeachBrackets.Dom.Element)before[0]!).GetAttribute("class"));
+        Assert.Equal("div", ((PeachBrackets.Dom.Element)before[1]!).LocalName);
+        Assert.Same(before[1], ((PeachBrackets.Dom.Element)before[2]!).ParentNode);
+
+        await container.ReparseAsync();
+
+        for (var i = 0; i < before.Length; i++)
+            Assert.Same(before[i], BoxById(container.Root!, new[] { "a", "b", "c" }[i])!.HtmlTag!.Node);
+    }
 }

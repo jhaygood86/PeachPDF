@@ -156,10 +156,12 @@ namespace PeachBrackets.Html.Parse
                     if (htmlContainer.DocumentSyntax == DocumentSyntax.Xml)
                     {
                         root = XhtmlParser.ParseDocument(html, out mode);
+                        htmlContainer.BindParsedElements(html, root);
                     }
                     else if (htmlContainer.ScriptHost is not null)
                     {
                         root = HtmlParser.ParseDocument(html, out mode, document: true, scripting: true);
+                        htmlContainer.BindParsedElements(html, root);
                     }
                     else
                     {

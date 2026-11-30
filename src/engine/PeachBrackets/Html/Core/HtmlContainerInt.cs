@@ -1775,6 +1775,22 @@ namespace PeachBrackets.Html
 
         internal PeachBrackets.Dom.Document? MarkupDocumentFor(string markup) => _markupDocument is not null && string.Equals(_markupDocumentSource, markup, StringComparison.Ordinal) ? _markupDocument : null;
 
+        // The elements of a page whose boxes a parser of its own makes (XHTML, the scripted page's fallback), kept for the markup they were made of.
+        private PeachBrackets.Html.Parse.ElementBinder? _binder;
+        private string? _binderSource;
+
+        /// <summary>Gives the boxes a parser has just made of <paramref name="markup"/> the elements of a DOM: the same ones as the last load of the same markup.</summary>
+        internal void BindParsedElements(string markup, CssBox root)
+        {
+            if (_binder is null || !string.Equals(_binderSource, markup, StringComparison.Ordinal))
+            {
+                _binder = new PeachBrackets.Html.Parse.ElementBinder();
+                _binderSource = markup;
+            }
+
+            _binder.Bind(root);
+        }
+
         internal void RetainMarkupDocument(string markup, PeachBrackets.Dom.Document document)
         {
             _markupDocument = document;
