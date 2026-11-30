@@ -1991,6 +1991,10 @@ namespace PeachBrackets.Html.Parse
             }
 
         styleSettled:
+            // What the children inherit is the one set every box with these values shares, not a copy of it.
+            if (!ReferenceEquals(box.CustomProperties, box.ParentBox?.CustomProperties))
+                box.ShareCustomProperties();
+
             if (!box.PlaceholderStyleProcessed)
             {
                 box.PlaceholderStyleProcessed = true;

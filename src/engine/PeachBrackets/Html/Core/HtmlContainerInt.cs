@@ -1316,6 +1316,46 @@ namespace PeachBrackets.Html
         /// <summary>The document the scripts are running over, or null: what <see cref="DocumentBaseUri"/> reads while they do.</summary>
         internal PeachBrackets.Dom.Document? ParsingDocument { get; set; }
 
+        private readonly Dictionary<int, List<Dictionary<string, string>>> _customPropertySets = [];
+
+        /// <summary>
+        /// The set of custom properties an element ended up with, or the one an earlier element had when it is the same. A page that declares dozens of variables on every
+        /// element (a utility framework's reset does) would otherwise hold a dictionary of its own on each: they are made once and read-only after this, and a box that
+        /// changes its set copies it first (<see cref="CssBox.CustomPropertiesForWrite"/>).
+        /// </summary>
+        internal Dictionary<string, string> InternCustomProperties(Dictionary<string, string> set)
+        {
+            var hash = set.Count;
+            foreach (var (name, value) in set)
+                hash += HashCode.Combine(name, value);
+
+            if (!_customPropertySets.TryGetValue(hash, out var candidates))
+                _customPropertySets[hash] = candidates = [];
+
+            foreach (var candidate in candidates)
+            {
+                if (ReferenceEquals(candidate, set) || SameCustomProperties(candidate, set))
+                    return candidate;
+            }
+
+            candidates.Add(set);
+            return set;
+        }
+
+        private static bool SameCustomProperties(Dictionary<string, string> a, Dictionary<string, string> b)
+        {
+            if (a.Count != b.Count)
+                return false;
+
+            foreach (var (name, value) in a)
+            {
+                if (!b.TryGetValue(name, out var other) || !string.Equals(value, other, StringComparison.Ordinal))
+                    return false;
+            }
+
+            return true;
+        }
+
         /// <summary>The document this container belongs to: what a script's layout reads are answered from while the scripts first run (see <c>HtmlDocument.ProbeHostAsync</c>).</summary>
         internal HtmlDocument? HostDocument { get; set; }
 
@@ -1961,6 +2001,7 @@ namespace PeachBrackets.Html
             // id-tagged box of the disposed tree - plausibly the largest of these leaks, since any
             // document with ids anywhere builds one - until the next GetBoxById call for the new
             // document happens to rebuild it.
+            _customPropertySets.Clear();
             _idIndex = null;
             _idIndexRoot = null;
             // Read only by PdfGenerator during this same render's own paint phase, always after
