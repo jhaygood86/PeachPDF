@@ -148,6 +148,9 @@ internal sealed partial class ScriptRuntime
     public JsValue? Call(JsValue function, JsValue self, params JsValue[] args)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
+        var layoutBefore = Document.ProbeTime;
+        var buildsBefore = Document.ProbeBuilds;
+        var updatesBefore = Document.ProbeUpdates;
         try
         {
             var result = Engine.Call(function, self, args);
@@ -164,7 +167,7 @@ internal sealed partial class ScriptRuntime
             if (watch.ElapsedMilliseconds >= 300)
             {
                 var text = function.IsObject() ? (function.ToString() ?? string.Empty) : string.Empty;
-                WriteLog(LogLevel.Information, ScriptLogEvents.PendingWork, $"A callback took {watch.ElapsedMilliseconds} ms: {text[..Math.Min(text.Length, 160)].ReplaceLineEndings(" ")}");
+                WriteLog(LogLevel.Information, ScriptLogEvents.PendingWork, $"A callback took {watch.ElapsedMilliseconds} ms ({(Document.ProbeTime - layoutBefore).TotalMilliseconds:F0} ms answering layout reads: {Document.ProbeBuilds - buildsBefore} loaded again, {Document.ProbeUpdates - updatesBefore} brought up to date): {text[..Math.Min(text.Length, 160)].ReplaceLineEndings(" ")}");
             }
         }
     }
