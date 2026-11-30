@@ -28,6 +28,12 @@ public sealed class DomException : InvalidOperationException
     /// <summary>A qualified name, prefix and namespace do not agree with each other.</summary>
     public const string NamespaceError = nameof(NamespaceError);
 
+    /// <summary>A string (a selector, a name, markup) does not follow the grammar it must.</summary>
+    public const string SyntaxError = nameof(SyntaxError);
+
+    /// <summary>The object cannot be modified (the outer markup of the child of a document).</summary>
+    public const string NoModificationAllowedError = nameof(NoModificationAllowedError);
+
     /// <summary>Makes an exception.</summary>
     /// <param name="name">the standard's name of the error, one of the constants of this type</param>
     /// <param name="message">what went wrong</param>

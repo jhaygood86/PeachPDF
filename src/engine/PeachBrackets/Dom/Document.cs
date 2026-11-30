@@ -40,7 +40,7 @@ public sealed class DocumentType : Node
 }
 
 /// <summary>A minimal tree of nodes that is not part of a document, the standard's <see href="https://developer.mozilla.org/docs/Web/API/DocumentFragment">DocumentFragment</see>.</summary>
-public class DocumentFragment : Node
+public partial class DocumentFragment : Node
 {
     /// <summary>Makes an empty fragment that belongs to no document yet.</summary>
     public DocumentFragment() : base(null) { }
@@ -93,7 +93,7 @@ public class DocumentFragment : Node
 /// The root of a shadow tree, the standard's <see href="https://developer.mozilla.org/docs/Web/API/ShadowRoot">ShadowRoot</see>: a fragment
 /// attached to an element (its <see cref="Host"/>) whose content that element shows in place of its own children.
 /// </summary>
-public sealed class ShadowRoot : DocumentFragment
+public sealed partial class ShadowRoot : DocumentFragment
 {
     internal ShadowRoot(Document? ownerDocument, Element host, ShadowRootInit init) : base(ownerDocument)
     {
@@ -138,7 +138,7 @@ public sealed class ShadowRoot : DocumentFragment
 /// A document, the standard's <see href="https://developer.mozilla.org/docs/Web/API/Document">Document</see>: the root of a tree, and the factory
 /// of the nodes in it. Every change made to a tree under it is reported by <see cref="Mutated"/>.
 /// </summary>
-public sealed class Document : Node
+public sealed partial class Document : Node
 {
     /// <summary>Makes an empty document.</summary>
     /// <param name="isHtml">true for an HTML document (element names are lower case and matched without regard to case), false for an XML one</param>

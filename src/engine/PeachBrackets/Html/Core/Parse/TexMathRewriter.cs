@@ -213,7 +213,7 @@ namespace PeachBrackets.Html.Parse
             if (text.Trim().Length == 0)
                 return false;
 
-            element.ReplaceChildren([MathElementFor(element.OwnerDocument!, text, display)]);
+            element.ReplaceAllChildren([MathElementFor(element.OwnerDocument!, text, display)]);
             return true;
         }
 

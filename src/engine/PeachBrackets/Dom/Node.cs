@@ -355,7 +355,7 @@ public abstract partial class Node
     }
 
     /// <summary>Takes out every child and puts <paramref name="nodes"/> in their place as one change (the standard's "replace all").</summary>
-    internal void ReplaceChildren(IReadOnlyList<Node> nodes)
+    internal void ReplaceAllChildren(IReadOnlyList<Node> nodes)
     {
         var removed = ChildNodes.ToArray();
         foreach (var child in removed)

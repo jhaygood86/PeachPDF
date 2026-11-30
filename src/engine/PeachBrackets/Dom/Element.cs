@@ -117,7 +117,7 @@ public enum SlotAssignmentMode
 /// An element, the standard's <see href="https://developer.mozilla.org/docs/Web/API/Element">Element</see>: a name in a namespace, a list of
 /// attributes, and children.
 /// </summary>
-public class Element : Node
+public partial class Element : Node
 {
     // The elements a shadow root can be attached to (DOM Standard, "valid shadow host name"); a valid custom element name is the other kind.
     private static readonly FrozenSet<string> ShadowHostNames = new[]

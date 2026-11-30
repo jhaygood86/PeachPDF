@@ -524,11 +524,14 @@ PeachBrackets.Dom.Document : sealed class
   method Element CreateElement(String localName)
   method Element CreateElementNS(String namespaceUri, String qualifiedName)
   method Element GetElementById(String elementId)
+  method Element QuerySelector(String selectors)
   method IReadOnlyList<Element> GetElementsByTagName(String qualifiedName)
+  method IReadOnlyList<Element> QuerySelectorAll(String selectors)
   method Node AdoptNode(Node node)
   method Node ImportNode(Node node, Boolean deep = False)
   method ProcessingInstruction CreateProcessingInstruction(String target, String data)
   method Text CreateTextNode(String data)
+  method static Document ParseHtmlUnsafe(String markup)
   property Boolean IsHtml { get; }
   property DocumentMode Mode { get; set; }
   property DocumentType Doctype { get; }
@@ -544,6 +547,8 @@ PeachBrackets.Dom.Document : sealed class
 PeachBrackets.Dom.DocumentFragment : class
   ctor()
   method Element GetElementById(String elementId)
+  method Element QuerySelector(String selectors)
+  method IReadOnlyList<Element> QuerySelectorAll(String selectors)
   property NodeType NodeType { get; }
   property String NodeName { get; }
 PeachBrackets.Dom.DocumentType : sealed class
@@ -559,23 +564,32 @@ PeachBrackets.Dom.DomException : sealed class
   field const String InvalidCharacterError
   field const String InvalidStateError
   field const String NamespaceError
+  field const String NoModificationAllowedError
   field const String NotFoundError
   field const String NotSupportedError
+  field const String SyntaxError
   property String Name { get; }
 PeachBrackets.Dom.Element : class
   method Attr GetAttributeNode(String name)
   method Boolean HasAttribute(String name)
+  method Boolean Matches(String selectors)
   method Boolean ToggleAttribute(String name, Boolean? force = null)
+  method Element Closest(String selectors)
+  method Element QuerySelector(String selectors)
   method IReadOnlyList<Element> GetElementsByClassName(String classNames)
   method IReadOnlyList<Element> GetElementsByTagName(String qualifiedName)
+  method IReadOnlyList<Element> QuerySelectorAll(String selectors)
   method IReadOnlyList<String> GetAttributeNames()
   method ShadowRoot AttachShadow(ShadowRootInit init)
   method String GetAttribute(String name)
   method String GetAttributeNS(String namespaceUri, String localName)
+  method String GetHtml(GetHtmlOptions options = null)
+  method Void InsertAdjacentHtml(String position, String markup)
   method Void RemoveAttribute(String name)
   method Void RemoveAttributeNS(String namespaceUri, String localName)
   method Void SetAttribute(String name, String value)
   method Void SetAttributeNS(String namespaceUri, String qualifiedName, String value)
+  method Void SetHtmlUnsafe(String markup)
   property Boolean HasAttributes { get; }
   property Boolean IsHtmlElement { get; }
   property DocumentFragment Content { get; }
@@ -590,12 +604,21 @@ PeachBrackets.Dom.Element : class
   property ShadowRoot ShadowRoot { get; }
   property String ClassName { get; set; }
   property String Id { get; set; }
+  property String InnerHtml { get; set; }
   property String LocalName { get; }
   property String NamespaceURI { get; }
   property String NodeName { get; }
+  property String OuterHtml { get; set; }
   property String Prefix { get; }
   property String QualifiedName { get; }
   property String TagName { get; }
+PeachBrackets.Dom.GetHtmlOptions : struct
+  method virtual Boolean Equals(GetHtmlOptions other)
+  method virtual Boolean Equals(Object obj)
+  method virtual Int32 GetHashCode()
+  method virtual String ToString()
+  property Boolean SerializableShadowRoots { get; init; }
+  property IReadOnlyList<ShadowRoot> ShadowRoots { get; init; }
 PeachBrackets.Dom.MutationKind : enum Int32
   Attributes = 0
   CharacterData = 1
@@ -662,12 +685,15 @@ PeachBrackets.Dom.ProcessingInstruction : sealed class
   property String NodeName { get; }
   property String Target { get; }
 PeachBrackets.Dom.ShadowRoot : sealed class
+  method String GetHtml(GetHtmlOptions options = null)
+  method Void SetHtmlUnsafe(String markup)
   property Boolean Clonable { get; }
   property Boolean DelegatesFocus { get; }
   property Boolean Serializable { get; }
   property Element Host { get; }
   property ShadowRootMode Mode { get; }
   property SlotAssignmentMode SlotAssignment { get; }
+  property String InnerHtml { get; set; }
 PeachBrackets.Dom.ShadowRootInit : struct
   ctor(ShadowRootMode Mode)
   method Void Deconstruct(out ShadowRootMode Mode)

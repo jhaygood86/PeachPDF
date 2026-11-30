@@ -520,33 +520,43 @@ namespace PeachBrackets.Html.Parse
         {
             foreach (var child in node.ChildNodes.ToArray())
             {
-                if (child is Element { LocalName: "template" } template && !template.IsForeign() && DeclaredShadowRootMode(template) is { } mode
-                    && node is Element { CanBeShadowHost: true, AttachedShadowRoot: null } host)
-                {
-                    var shadow = host.AttachShadow(new ShadowRootInit(mode)
-                    {
-                        DelegatesFocus = template.GetAttribute("shadowrootdelegatesfocus") is not null,
-                        Clonable = template.GetAttribute("shadowrootclonable") is not null,
-                        Serializable = template.GetAttribute("shadowrootserializable") is not null,
-                        SlotAssignment = string.Equals(template.GetAttribute("shadowrootslotassignment"), "manual", StringComparison.OrdinalIgnoreCase) ? SlotAssignmentMode.Manual : SlotAssignmentMode.Named,
-                    });
-
-                    shadow.Declarative = true;
-
-                    // What the parser put in the template is its content, which the shadow tree takes.
-                    foreach (var inner in (template.Content ?? (Node)template).ChildNodes.ToArray())
-                    {
-                        inner.ParentNode!.DetachQuietly(inner);
-                        shadow.AppendChildQuietly(inner);
-                    }
-
-                    node.DetachQuietly(template);
-                    AttachDeclarativeShadowRoots(shadow);
+                if (child is Element { LocalName: "template" } template && node is Element host && TryAttachDeclarativeShadowRoot(host, template, node))
                     continue;
-                }
 
                 AttachDeclarativeShadowRoots(child);
             }
+        }
+
+        /// <summary>
+        /// Makes the template a shadow root of <paramref name="host"/> when it declares one, the host can have one and has none: the template's content is the tree, and the
+        /// template is taken out of <paramref name="container"/> (the node that holds it). This is also what the fragment parsing algorithm does for a top-level template, whose
+        /// host is the context element (HTML Standard 13.2.6.4.4, "a start tag whose tag name is template").
+        /// </summary>
+        internal static bool TryAttachDeclarativeShadowRoot(Element host, Element template, Node container)
+        {
+            if (template.IsForeign() || DeclaredShadowRootMode(template) is not { } mode || host is not { CanBeShadowHost: true, AttachedShadowRoot: null })
+                return false;
+
+            var shadow = host.AttachShadow(new ShadowRootInit(mode)
+            {
+                DelegatesFocus = template.GetAttribute("shadowrootdelegatesfocus") is not null,
+                Clonable = template.GetAttribute("shadowrootclonable") is not null,
+                Serializable = template.GetAttribute("shadowrootserializable") is not null,
+                SlotAssignment = string.Equals(template.GetAttribute("shadowrootslotassignment"), "manual", StringComparison.OrdinalIgnoreCase) ? SlotAssignmentMode.Manual : SlotAssignmentMode.Named,
+            });
+
+            shadow.Declarative = true;
+
+            // What the parser put in the template is its content, which the shadow tree takes.
+            foreach (var inner in (template.Content ?? (Node)template).ChildNodes.ToArray())
+            {
+                inner.ParentNode!.DetachQuietly(inner);
+                shadow.AppendChildQuietly(inner);
+            }
+
+            container.DetachQuietly(template);
+            AttachDeclarativeShadowRoots(shadow);
+            return true;
         }
 
         private static ShadowRootMode? DeclaredShadowRootMode(Element template) => template.GetAttribute("shadowrootmode")?.ToLowerInvariant() switch

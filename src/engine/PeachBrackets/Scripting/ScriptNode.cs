@@ -178,7 +178,7 @@ public sealed class ScriptNode
             if (!existing.Declarative || existing.Mode != mode)
                 throw new InvalidOperationException("The element already has a shadow root.");
 
-            existing.ReplaceChildren([]);
+            existing.ReplaceAllChildren([]);
             existing.Declarative = false;
             existing.DelegatesFocus = options.DelegatesFocus;
             existing.Clonable = options.Clonable;
@@ -457,14 +457,14 @@ public sealed class ScriptNode
                 return;
             }
 
-            DomNode.ReplaceChildren(value.Length > 0 ? [new DomText(value)] : []);
+            DomNode.ReplaceAllChildren(value.Length > 0 ? [new DomText(value)] : []);
         }
     }
 
     /// <summary>The HTML of the node's children. Setting it parses the markup and replaces the children with what it makes.</summary>
     public string InnerHtml
     {
-        get => ScriptSerializer.SerializeChildren(DomNode);
+        get => Markup.Inner(DomNode);
         set => SetInnerHtml(value, declarativeShadowRoots: false);
     }
 
@@ -481,8 +481,7 @@ public sealed class ScriptNode
         if (IsLeaf)
             throw new InvalidOperationException("A node of this kind has no markup.");
 
-        var holder = ParseInContext(value, declarativeShadowRoots);
-        (Self?.Content ?? DomNode).ReplaceChildren([.. holder.ChildNodes]);
+        Markup.SetInner(DomNode, value, declarativeShadowRoots);
     }
 
     /// <summary>Whether this node is a <c>math</c> element or inside one: markup parsed for it is MathML, where an element may close itself (<c>&lt;mspace/&gt;</c>).</summary>
@@ -504,45 +503,7 @@ public sealed class ScriptNode
     /// <param name="markup">the markup</param>
     /// <param name="declarativeShadowRoots">whether a <c>template</c> with a <c>shadowrootmode</c> attribute makes a shadow root of its parent</param>
     /// <returns>the holder</returns>
-    internal Node ParseFragmentInContext(string markup, bool declarativeShadowRoots = false) => ParseInContext(markup, declarativeShadowRoots);
-
-    // The fragment parsing algorithm needs the element the markup goes into: a <td> is dropped outside a table, so a table part's own markup is parsed
-    // inside the ancestors it needs and the parsed element's children are what is taken.
-    private Node ParseInContext(string markup, bool declarativeShadowRoots = false)
-    {
-        var name = TagName?.ToLowerInvariant();
-        var chain = InMathMl
-            ? (name is "mi" or "mo" or "mn" or "ms" or "mtext" ? new[] { "math", name } : ["math"])
-            : name switch
-            {
-                "tr" => new[] { "table", "tbody", "tr" },
-                "tbody" or "thead" or "tfoot" => new[] { "table", name },
-                "table" => new[] { "table" },
-                "colgroup" => new[] { "table", "colgroup" },
-                "select" => new[] { "select" },
-                "optgroup" => new[] { "select", "optgroup" },
-                _ => [],
-            };
-
-        return MarkScriptsStarted(HtmlDomParser.ParseFragment(markup, OwnerDocument.Dom, chain, declarativeShadowRoots));
-    }
-
-    // The fragment parsing algorithm sets "already started" on the scripts it makes, so markup given to innerHTML never runs a script.
-    private static Node MarkScriptsStarted(Node root)
-    {
-        foreach (var child in root.ChildNodes)
-        {
-            if (child is Element element)
-            {
-                if (element.LocalName.Equals("script", StringComparison.OrdinalIgnoreCase))
-                    element.ScriptAlreadyStarted = true;
-
-                MarkScriptsStarted(element);
-            }
-        }
-
-        return root;
-    }
+    internal Node ParseFragmentInContext(string markup, bool declarativeShadowRoots = false) => Markup.ParseInContext(DomNode, markup, declarativeShadowRoots);
 
     /// <summary>Whether a <c>script</c> element has run or was made by the fragment parser, so that it does not run (again).</summary>
     public bool ScriptAlreadyStarted
@@ -565,74 +526,50 @@ public sealed class ScriptNode
     /// <param name="serializableShadowRoots">whether the shadow trees that say they are serializable are written</param>
     /// <param name="shadowRoots">shadow roots to write whether or not they are serializable</param>
     /// <returns>the markup</returns>
-    public string GetHtml(bool serializableShadowRoots, IReadOnlyList<ScriptNode>? shadowRoots = null)
-    {
-        var explicitRoots = shadowRoots is { Count: > 0 } ? new HashSet<DomShadowRoot>(shadowRoots.Select(root => root.DomNode).OfType<DomShadowRoot>()) : null;
-        return ScriptSerializer.SerializeChildren(DomNode, new ShadowSerialization(serializableShadowRoots, explicitRoots));
-    }
+    public string GetHtml(bool serializableShadowRoots, IReadOnlyList<ScriptNode>? shadowRoots = null) =>
+        Markup.Inner(DomNode, new GetHtmlOptions
+        {
+            SerializableShadowRoots = serializableShadowRoots,
+            ShadowRoots = shadowRoots is { Count: > 0 } ? [.. shadowRoots.Select(root => root.DomNode).OfType<DomShadowRoot>()] : null,
+        });
 
     /// <summary>The first element at or below this node that the CSS selector matches, or null.</summary>
     /// <param name="selector">a selector list</param>
     /// <returns>the element, or null</returns>
     /// <exception cref="ArgumentException">the selector is not valid</exception>
-    public ScriptNode? QuerySelector(string selector) => QuerySelectorAll(selector, firstOnly: true).FirstOrDefault();
+    public ScriptNode? QuerySelector(string selector) => Query(selector, scope => DomQuery.First(scope, selector) is { } found ? OwnerDocument.Wrap(found) : null);
 
     /// <summary>The elements below this node that the CSS selector matches, in document order.</summary>
     /// <param name="selector">a selector list</param>
     /// <returns>the elements</returns>
     /// <exception cref="ArgumentException">the selector is not valid</exception>
-    public IReadOnlyList<ScriptNode> QuerySelectorAll(string selector) => QuerySelectorAll(selector, firstOnly: false);
-
-    private List<ScriptNode> QuerySelectorAll(string selector, bool firstOnly)
-    {
-        var parsed = Parse(selector);
-        var found = new List<ScriptNode>();
-
-        // :scope is the element the query was made on (Selectors 4 §6.1).
-        using var scope = CssData.BindScope(DomNode);
-
-        bool Walk(Node node)
-        {
-            foreach (var child in node.ChildNodes.ToArray())
-            {
-                if (child is not Element element)
-                    continue;
-
-                if (CssData.SelectorMatches(parsed, element))
-                {
-                    found.Add(OwnerDocument.Wrap(element));
-                    if (firstOnly)
-                        return true;
-                }
-
-                if (Walk(element))
-                    return true;
-            }
-
-            return false;
-        }
-
-        Walk(DomNode);
-        return found;
-    }
+    public IReadOnlyList<ScriptNode> QuerySelectorAll(string selector) => Query(selector, scope => (IReadOnlyList<ScriptNode>)[.. DomQuery.All(scope, selector).Select(OwnerDocument.Wrap)])!;
 
     /// <summary>Whether the element matches the CSS selector.</summary>
     /// <param name="selector">a selector list</param>
     /// <returns>whether it matches</returns>
     /// <exception cref="ArgumentException">the selector is not valid</exception>
-    public bool Matches(string selector) => Self is { } element && ElementQuery.Matches(element, selector);
+    public bool Matches(string selector) => Self is { } element && Query(selector, _ => DomQuery.Matches(element, selector));
 
     /// <summary>The closest element at or above this one that the CSS selector matches, or null.</summary>
     /// <param name="selector">a selector list</param>
     /// <returns>the element, or null</returns>
     /// <exception cref="ArgumentException">the selector is not valid</exception>
     public ScriptNode? Closest(string selector) =>
-        Self is { } element && ElementQuery.Closest(element, selector) is Element closest ? OwnerDocument.Wrap(closest) : null;
+        Self is { } element && Query(selector, _ => DomQuery.Closest(element, selector)) is { } closest ? OwnerDocument.Wrap(closest) : null;
 
-    private static ISelector Parse(string selector)
+    // The DOM reports a selector that does not parse as the standard's SyntaxError; the facade reports it as an ArgumentException, as it always has.
+    private T Query<T>(string selector, Func<Node, T> query)
     {
         ArgumentNullException.ThrowIfNull(selector);
-        return SelectorParser.ParseSelector(selector) ?? throw new ArgumentException($"'{selector}' is not a valid selector.", nameof(selector));
+        try
+        {
+            return query(DomNode);
+        }
+        catch (DomException error) when (error.Name == DomException.SyntaxError)
+        {
+            throw new ArgumentException($"'{selector}' is not a valid selector.", nameof(selector), error);
+        }
     }
 
     /// <inheritdoc />
