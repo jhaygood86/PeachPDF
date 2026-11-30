@@ -1,4 +1,4 @@
-# Element identity, first half: a page keeps its DOM, one index finds boxes, a handle is the element
+# Element identity: a page keeps its DOM, one index finds boxes, a handle is the element, the state is keyed by element
 
 **Landed on `feat/element-identity` (branched from `feat/dom-tree`, nothing pushed).** A markup page without scripts was parsed into
 a DOM, its boxes were made, and the DOM was thrown away; every reload (a restyle, a container query pass, a content-visibility pass)
@@ -18,20 +18,39 @@ parsed the markup again, so no `Element` outlived a reload and everything a page
   accessibility ids, split inline bounds, handle equality); `PeachBrackets.Engine.Tests/Html/Core/ElementIdentityTests.cs` pins that a
   reload uses the same elements and that other markup does not.
 
-## Not done, and why (steps 5-9 of the plan)
+## Later steps on the same branch
 
-- **XML documents and the script-host fallback (`HtmlParser.ParseDocument(..., scripting: true)`) still have no DOM**: their boxes
-  come from `XhtmlParser`/the box parser, so `HtmlTag.Node` is null and every state that is keyed by ordinal (`InteractionState`,
-  attribute and form overrides, `TextAreaScroll`, `RememberedAutoSizes`, `RelevantAutoOrdinals`, scroll carry, `AnimationClock`,
-  transition snapshots, `ContainerQuerySizes`, accessibility ids `e<ordinal>`) cannot move to `Element` keys until those paths build
-  a DOM too (`DomFromBoxes`, or parsing XML into the DOM and building the boxes from it). Moving the state first would leave two
-  keys per state for the same element, which is worse than the one that works. That is the next step; it is the same retain-and-reuse
-  shape as the markup path, but XML fidelity (entities, namespaces, single-tag rules) has to be proven against the corpus.
-- `SourceOrdinal`, `NumberElements` and the ordinal shifting of in-place content updates stay.
-- Nothing measured for memory: retaining the DOM next to the boxes is a deliberate cost for a markup page.
+- **XHTML pages and the scripted page's fallback parse now have elements too** (`Html/Core/Parse/ElementBinder.cs`). Their boxes still come from
+  `XhtmlParser`/the box parser, unchanged (byte-identical by construction: an XML page's `<p></p>` and `<p/>` differ in `HtmlTag.IsSingle`, which a
+  DOM cannot say, so building their boxes from a DOM would have changed output). Instead the binder makes a DOM mirror of the parsed boxes once and, on a
+  reload of the same markup, walks the new boxes and the kept elements in the same order and binds them (a count or name mismatch starts the mirror
+  again). `HtmlTag.Node` is now set for every box of a loaded document that stands for an element; boxes of fragments and declarative pages still lack it.
+- **Keyed by `Element` now:** `InteractionState` (hover, active, focus-within, focused), the sets a restyle repaints (`StyleUpdater.DirtyRegionsFor`,
+  `InteractionRestyler`), `_restyleElements`, the host's attribute and form overrides (`_attributeChanges`, `_formChanges`, `_chosenFiles`,
+  `HtmlContainerInt.AttributeOverrides`), `TextAreaScroll`, the edited field (`FormEditSession.Element`), `RememberedAutoSizes`,
+  `RelevantAutoElements`, the scroll carried over a reload, `AnimationClock`'s carried tracks and transitions, and the style snapshots transitions start from.
+  A change that inserts or removes elements no longer shifts the keys of these (the ordinal shift only ever had to be applied to boxes).
+
+## Traps found by running it
+
+- **The live script document and the shown document are two DOMs of the same page** in a keep-alive scripted page (`ScriptHostServices.Dom` is not the
+  tree the displayed boxes were made from), so the element a script focused is not any box's `Node`. `SyncScriptFocusAsync` finds the shown element by the
+  live element's ordinal (`ScriptHostServices.OrdinalOf`, `BoxOfOrdinal`) and `TheElementAScriptFocused_HasTheDocumentsFocus` pins it. Do not compare the two directly.
+- **A disclosure's twin is another load of the page**, with a DOM of its own, so its `open` overrides cannot be keyed by the first document's elements:
+  `HtmlContainerInt.OrdinalAttributeOverrides` carries them by place in the source (`LoadWithOverridesAsync`). The ordinals remain for exactly that and for the script host's seam.
+- `IsFocused(null)` must be false: comparing two null keys with `==` would focus every box without an element.
+
+## Not done, and why
+
+- `ContainerQuerySizes` still keys by `CssBox.Id`: its containers include pseudo-element and anonymous boxes that have no element, and the id counter (reset
+  per parse) is deterministic, so it works; a key of `(Element?, pseudo kind)` with a box fallback is a separate change.
+- `CanvasPaintings`, the scroll anchors (`ScrollAnchorAt`), `AccessibilityNode.Id` (`e<ordinal>`), the `Probe*` entry points and the script host's seams
+  (`OrdinalOf`, `ElementsInOrder`, `ProbeHostAsync(.., int focusedOrdinal, ..)`) still use ordinals, as do `SourceOrdinal`, `NumberElements` and the ordinal
+  shifting of in-place content updates (which the retained state no longer depends on).
+- Nothing measured for memory: the DOM is kept next to the boxes on every path, a deliberate cost.
 
 ## Verified (net10.0, Debug)
 
-`PeachBrackets.Tests` 2139, `PeachBrackets.Engine.Tests` 20920, `PeachBrackets.Scripting.Tests` 753, `PeachPDF.Tests` 2275, all passing.
+`PeachBrackets.Tests` 2139, `PeachBrackets.Engine.Tests` 20921, `PeachBrackets.Scripting.Tests` 754, `PeachPDF.Tests` 2275, all passing.
 The showcase hashes were **not** compared: the harness aborts in Debug on a font subsetting `Debug.Assert` (`Length != 0` in
 `TableDirectoryEntry.Write`) in a showcase unrelated to this change, and a Release build was not allowed for this work.
