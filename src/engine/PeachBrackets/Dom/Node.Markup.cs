@@ -228,4 +228,30 @@ public sealed partial class Document
         ArgumentNullException.ThrowIfNull(markup);
         return HtmlDomParser.ParseDocument(markup, scripting: false, allowDeclarativeShadowRoots: true);
     }
+
+    /// <summary>
+    /// Parses markup into a holder that is in no tree, as the parser parses what goes into <paramref name="context"/> (the markup of <c>innerHTML</c> and <c>insertAdjacentHTML</c>): a <c>td</c> is kept
+    /// in a <c>tr</c>, and in MathML an element that closes itself is closed. With no context the markup is parsed as the body of a page.
+    /// </summary>
+    /// <param name="markup">the markup</param>
+    /// <param name="context">the node the nodes are to go into or next to, or null</param>
+    /// <param name="declarativeShadowRoots">whether a <c>template</c> with a <c>shadowrootmode</c> attribute makes a shadow root of its parent</param>
+    /// <returns>the holder</returns>
+    public DocumentFragment ParseFragment(string markup, Node? context = null, bool declarativeShadowRoots = false)
+    {
+        ArgumentNullException.ThrowIfNull(markup);
+        var holder = context is null ? HtmlDomParser.ParseFragment(markup, this, [], declarativeShadowRoots) : Markup.ParseInContext(context, markup, declarativeShadowRoots);
+        if (holder is DocumentFragment fragment)
+        {
+            return fragment;
+        }
+
+        var wrapped = CreateDocumentFragment();
+        foreach (var child in holder.ChildNodes.ToArray())
+        {
+            wrapped.AppendChild(child);
+        }
+
+        return wrapped;
+    }
 }

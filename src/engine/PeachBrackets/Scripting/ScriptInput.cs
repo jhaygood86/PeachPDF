@@ -17,7 +17,7 @@ public sealed record ScriptInput(string Type, string? Key = null, string? Code =
 /// <param name="Target">the link's <c>target</c> (empty for the current context)</param>
 /// <param name="Rel">the link's <c>rel</c> tokens</param>
 /// <param name="Source">the link</param>
-public sealed record ScriptNavigation(string Url, string Target, string Rel, ScriptNode Source);
+public sealed record ScriptNavigation(string Url, string Target, string Rel, PeachBrackets.Dom.Element Source);
 
 /// <summary>What <see cref="HtmlDocument.DispatchScriptInputAsync"/> came to.</summary>
 /// <param name="DefaultAllowed">false when a script cancelled the event: the host does not do what it would do for the input</param>

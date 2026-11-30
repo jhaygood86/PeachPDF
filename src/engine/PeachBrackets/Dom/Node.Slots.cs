@@ -124,3 +124,12 @@ public partial class Text
     /// <summary>The slot of an <b>open</b> shadow tree that this text node, a child of its host, is assigned to, or null (the standard's <c>assignedSlot</c>).</summary>
     public Element? AssignedSlot => SlotAlgorithms.AssignedSlotAnyMode(this) is { } slot && slot.GetRootNode() is ShadowRoot { Mode: ShadowRootMode.Open } ? slot : null;
 }
+
+public abstract partial class Node
+{
+    /// <summary>The slot an element or text node that a shadow host has as a child is assigned to (the standard's "find a slot"); with <paramref name="openOnly"/> only a slot in an open shadow tree, which is what <c>assignedSlot</c> gives. Null for any other node.</summary>
+    /// <param name="openOnly">whether a slot in a closed tree is left out</param>
+    /// <returns>the slot, or null</returns>
+    public Element? FindSlot(bool openOnly = false) =>
+        SlotAlgorithms.AssignedSlotAnyMode(this) is { } slot && (!openOnly || slot.GetRootNode() is ShadowRoot { Mode: ShadowRootMode.Open }) ? slot : null;
+}

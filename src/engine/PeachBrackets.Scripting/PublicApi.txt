@@ -1,11 +1,11 @@
 PeachBrackets.Scripting.JintScriptHost : sealed class
   ctor(JintScriptOptions options = null)
-  method virtual String EvaluateFunction(ScriptDocument document, String name, IReadOnlyList<String> arguments)
-  method virtual ValueTask LayoutFinishedAsync(ScriptDocument document, ScriptLayout layout, CancellationToken cancellationToken = null)
-  method virtual ValueTask RunAsync(ScriptDocument document, CancellationToken cancellationToken = null)
-  method virtual ValueTask<Boolean> DispatchInputAsync(ScriptDocument document, ScriptNode target, ScriptInput input, CancellationToken cancellationToken = null)
-  method virtual ValueTask<Boolean> LayoutCompletedAsync(ScriptDocument document, ScriptLayout layout, CancellationToken cancellationToken = null)
-  method virtual Void DocumentClosed(ScriptDocument document)
+  method virtual String EvaluateFunction(ScriptHostServices document, String name, IReadOnlyList<String> arguments)
+  method virtual ValueTask LayoutFinishedAsync(ScriptHostServices document, ScriptLayout layout, CancellationToken cancellationToken = null)
+  method virtual ValueTask RunAsync(ScriptHostServices services, CancellationToken cancellationToken = null)
+  method virtual ValueTask<Boolean> DispatchInputAsync(ScriptHostServices document, Node target, ScriptInput input, CancellationToken cancellationToken = null)
+  method virtual ValueTask<Boolean> LayoutCompletedAsync(ScriptHostServices document, ScriptLayout layout, CancellationToken cancellationToken = null)
+  method virtual Void DocumentClosed(ScriptHostServices document)
   property JintScriptOptions Options { get; }
 PeachBrackets.Scripting.JintScriptOptions : sealed class
   ctor()

@@ -14,6 +14,13 @@ using System.Threading.Tasks;
 
 namespace PeachBrackets.ScriptHosting;
 
+/// <summary>A rectangle of the laid-out page, in CSS pixels.</summary>
+/// <param name="X">the distance from the left</param>
+/// <param name="Y">the distance from the top</param>
+/// <param name="Width">the width</param>
+/// <param name="Height">the height</param>
+public readonly record struct ScriptBox(double X, double Y, double Width, double Height);
+
 /// <summary>
 /// What a script host needs of the document besides its tree: the layout reads (boxes, text rectangles, computed values, the caret), the engine's checks of a style declaration,
 /// fonts, images, canvases, media, colors, the network a script's requests go through, and the requests a script makes of the page (to scroll, to navigate). The tree itself is the
@@ -37,6 +44,18 @@ public sealed class ScriptHostServices : IDocumentStyleHost
 
     /// <summary>The DOM the scripts change: the document as it is now.</summary>
     internal Document Dom { get; }
+
+    /// <summary>The document the scripts run in: the tree they change, which is what the page is styled, laid out and painted from when they are done.</summary>
+    public Document Document => Dom;
+
+    /// <summary>Makes the services of another document of the same page (one a script made, or an iframe's), which share the page's resource loader and the way its layout is read.</summary>
+    /// <param name="other">the document</param>
+    /// <returns>its services</returns>
+    public ScriptHostServices ForDocument(Document other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return new ScriptHostServices(_container, other) { Probe = Probe };
+    }
 
     /// <summary>The document's media type (<c>text/html</c>, <c>application/xml</c>...).</summary>
     public string ContentType => Dom.ContentType;
@@ -661,7 +680,8 @@ public sealed class ScriptHostServices : IDocumentStyleHost
     // The changes that can change the layout (see Document.LayoutVersion): what the probe is current for.
     private int LayoutVersion => Dom.LayoutVersion - _baseLayoutVersion;
 
-    internal void NoteChanged() => Dom.NoteChanged();
+    /// <summary>Says that the host changed something the layout depends on that the DOM cannot see (a canvas drew, a media element moved on): the layout reads are answered afresh.</summary>
+    public void NoteChanged() => Dom.NoteChanged();
 
     /// <summary>
     /// The SVG <c>filter</c> element with the given <c>id</c>, built to be applied to pixels, or null when there is none (or the element of that id is not a filter in an inline
@@ -1348,7 +1368,8 @@ public sealed class ScriptHostServices : IDocumentStyleHost
     private int _ordinalsVersion = -1;
 
     /// <summary>The elements of the document in source order, the position of each being its <see cref="OrdinalOf"/>.</summary>
-    internal List<Element> ElementsInOrder() => [.. DescendantsInShadowIncludingOrder(Dom)];
+    /// <summary>The elements of the document in the order the layout numbers them (an element, the elements of its shadow tree, then its light children): the position of each is its <see cref="OrdinalOf"/>.</summary>
+    public IReadOnlyList<Element> ElementsInOrder() => [.. DescendantsInShadowIncludingOrder(Dom)];
 
     // The order the engine numbers elements in (DomParser.NumberElements): an element, then the elements of its shadow tree, then its light children.
     private static IEnumerable<Element> DescendantsInShadowIncludingOrder(Node node)

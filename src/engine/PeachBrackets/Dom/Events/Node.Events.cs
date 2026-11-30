@@ -37,7 +37,8 @@ public sealed partial class Document
     public Window? DefaultView { get; private set; }
 
     /// <summary>Gives the document a window (it is shown in a browsing context), and returns it.</summary>
-    internal Window AttachWindow() => DefaultView ??= new Window(this);
+    /// <summary>Gives the document a window if it has none, and gives it: the global object of the scripts that run in the document.</summary>
+    public Window AttachWindow() => DefaultView ??= new Window(this);
 
     /// <summary>
     /// Where the handlers of the nodes and the window of this document come from that are not added as listeners (the <c>on&lt;type&gt;</c> properties and attributes): given the

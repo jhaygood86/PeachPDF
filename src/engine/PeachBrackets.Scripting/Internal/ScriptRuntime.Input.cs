@@ -84,6 +84,6 @@ internal sealed partial class ScriptRuntime
 
         var document = link.OwnerDocument;
         var url = Uri.TryCreate(document.BaseAddress, href, out var resolved) ? resolved.AbsoluteUri : href;
-        document.RequestNavigation(new ScriptNavigation(url, link.GetAttribute("target") ?? string.Empty, link.GetAttribute("rel") ?? string.Empty, link));
+        document.RequestNavigation(new ScriptNavigation(url, link.GetAttribute("target") ?? string.Empty, link.GetAttribute("rel") ?? string.Empty, (PeachBrackets.Dom.Element)link.DomNode));
     }
 }

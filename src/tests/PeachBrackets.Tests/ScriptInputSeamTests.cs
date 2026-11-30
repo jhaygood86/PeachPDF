@@ -1,3 +1,4 @@
+using PeachBrackets.Dom;
 using PeachBrackets.ScriptHosting;
 
 namespace PeachBrackets.Tests;
@@ -8,9 +9,9 @@ public class ScriptInputSeamTests
     /// <summary>A host that only runs, and keeps the document alive: every other member is the interface's default.</summary>
     private sealed class RunOnlyHost : IScriptHost
     {
-        public ValueTask RunAsync(ScriptDocument document, CancellationToken cancellationToken = default)
+        public ValueTask RunAsync(ScriptHostServices services, CancellationToken cancellationToken = default)
         {
-            document.KeepAlive = true;
+            services.KeepAlive = true;
             return ValueTask.CompletedTask;
         }
     }

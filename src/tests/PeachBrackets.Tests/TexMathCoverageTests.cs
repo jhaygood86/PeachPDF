@@ -1,4 +1,5 @@
 using PeachBrackets.Accessibility;
+using PeachBrackets.Dom;
 using PeachBrackets.ScriptHosting;
 
 namespace PeachBrackets.Tests;
@@ -12,9 +13,9 @@ public class TexMathCoverageTests
     {
         public string Html { get; private set; } = string.Empty;
 
-        public ValueTask RunAsync(ScriptDocument document, CancellationToken cancellationToken = default)
+        public ValueTask RunAsync(ScriptHostServices services, CancellationToken cancellationToken = default)
         {
-            Html = document.Body!.OuterHtml;
+            Html = services.Document.Body!.OuterHtml;
             return ValueTask.CompletedTask;
         }
     }

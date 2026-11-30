@@ -105,7 +105,7 @@ public readonly struct ScriptValue : IEquatable<ScriptValue>
     /// <summary>Makes a node value.</summary>
     /// <param name="node">the node</param>
     /// <returns>the value</returns>
-    public static ScriptValue From(ScriptNode node)
+    public static ScriptValue From(PeachBrackets.Dom.Node node)
     {
         ArgumentNullException.ThrowIfNull(node);
         return new(ScriptValueKind.Node, node, 0);
@@ -169,7 +169,7 @@ public readonly struct ScriptValue : IEquatable<ScriptValue>
     public ScriptCallback? AsCallback() => _reference as ScriptCallback;
 
     /// <summary>The node a node value holds, or null.</summary>
-    public ScriptNode? AsNode() => _reference as ScriptNode;
+    public PeachBrackets.Dom.Node? AsNode() => _reference as PeachBrackets.Dom.Node;
 
     /// <inheritdoc />
     public bool Equals(ScriptValue other) =>

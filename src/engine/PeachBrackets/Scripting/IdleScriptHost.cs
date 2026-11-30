@@ -8,5 +8,5 @@ internal sealed class IdleScriptHost : IScriptHost
 {
     public static IdleScriptHost Instance { get; } = new();
 
-    public ValueTask RunAsync(ScriptDocument document, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+    public ValueTask RunAsync(ScriptHostServices document, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
 }

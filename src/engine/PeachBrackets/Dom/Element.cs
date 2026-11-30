@@ -187,8 +187,8 @@ public partial class Element : Node
     /// <summary>The shadow root attached to this element when it is open, else null (a closed root is not reachable this way).</summary>
     public ShadowRoot? ShadowRoot => AttachedShadowRoot is { Mode: ShadowRootMode.Open } open ? open : null;
 
-    /// <summary>The shadow root attached to this element, whatever its mode: for the engine and for the script host, not for page script.</summary>
-    internal ShadowRoot? AttachedShadowRoot { get; private set; }
+    /// <summary>The shadow root attached to this element, whatever its mode: for a host that has to follow a closed tree too (the engine and the script host), not for page script, which has <see cref="ShadowRoot"/>.</summary>
+    public ShadowRoot? AttachedShadowRoot { get; private set; }
 
     /// <summary>The content of a <c>template</c> element in the HTML namespace (the fragment its children were parsed into); null for any other element.</summary>
     public DocumentFragment? Content { get; internal set; }
@@ -430,11 +430,11 @@ public partial class Element : Node
     /// <summary>The first box made for this element in the layout tree (an element can have more: a block inside an inline splits it), or null before one was made.</summary>
     internal PeachBrackets.Html.Dom.CssBox? PrimaryBox { get; set; }
 
-    /// <summary>Whether the element is a popover that is showing (<c>:popover-open</c>); a script host keeps it up to date.</summary>
-    internal bool PopoverOpen { get; set; }
+    /// <summary>Whether the element is a popover that is showing (<c>:popover-open</c> matches it). A host that plays the popover methods keeps it up to date.</summary>
+    public bool PopoverOpen { get; set; }
 
-    /// <summary>Whether a <c>script</c> element has run or was made by the fragment parser, so that it does not run (again).</summary>
-    internal bool ScriptAlreadyStarted { get; set; }
+    /// <summary>Whether a <c>script</c> element has run or was made by the fragment parser, so that it does not run (again): the HTML standard's "already started" slot, which a cloned element copies. A host that runs scripts keeps it.</summary>
+    public bool ScriptAlreadyStarted { get; set; }
 
     // The script host reads and writes attributes by name without regard to case, whatever the element's namespace (a name keeps the case it was first given).
     internal Attr? FindAttributeIgnoreCase(string name)

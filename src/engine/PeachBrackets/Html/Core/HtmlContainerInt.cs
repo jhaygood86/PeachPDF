@@ -1845,11 +1845,11 @@ namespace PeachBrackets.Html
 
         private bool _apisStarted;
 
-        /// <summary>The script document the host kept live after its scripts ran (see <see cref="ScriptDocument.KeepAlive"/>), or null.</summary>
-        internal ScriptDocument? LiveScriptDocument { get; private set; }
+        /// <summary>The script document the host kept live after its scripts ran (see <see cref="ScriptHostServices.KeepAlive"/>), or null.</summary>
+        internal ScriptHostServices? LiveScriptDocument { get; private set; }
 
         /// <summary>Makes the DOM of the live script document the source of this document, so the next load makes its boxes from what the scripts left.</summary>
-        internal void AdoptScriptedTree(ScriptDocument live) => AdoptTree(live.Dom, live.PlaceholderSizeOf);
+        internal void AdoptScriptedTree(ScriptHostServices live) => AdoptTree(live.Dom, live.PlaceholderSizeOf);
 
         private void AdoptTree(PeachBrackets.Dom.Document live, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>? placeholderSizeOf)
         {
@@ -1903,7 +1903,8 @@ namespace PeachBrackets.Html
             var dom = Parse.HtmlDomParser.ParseDocument(htmlSource, scripting: true);
             if (EnableTexMath)
                 Parse.TexMathRewriter.Rewrite(dom);
-            var document = new ScriptDocument(this, dom, DocumentModeOverride ?? dom.Mode);
+            dom.Mode = DocumentModeOverride ?? dom.Mode;
+            var document = new ScriptHostServices(this, dom);
             document.Probe = ScriptProbe;
             document.HostProbe = ScriptHostProbe;
             document.BeginLivePhase();

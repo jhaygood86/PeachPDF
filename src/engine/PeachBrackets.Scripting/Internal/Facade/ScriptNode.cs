@@ -12,7 +12,7 @@ using System.Linq;
 namespace PeachBrackets.ScriptHosting;
 
 /// <summary>What a <see cref="ScriptNode"/> stands for.</summary>
-public enum ScriptNodeKind
+internal enum ScriptNodeKind
 {
     /// <summary>The document itself: the parent of the <c>html</c> element.</summary>
     Document,
@@ -45,7 +45,7 @@ public enum ScriptNodeKind
 /// <param name="Clonable">whether cloning the host clones the tree</param>
 /// <param name="Serializable">whether the tree is written out by <c>getHTML</c></param>
 /// <param name="ManualSlotAssignment">whether slottables are assigned by script instead of by their <c>slot</c> attribute</param>
-public readonly record struct ScriptShadowRootOptions(bool Closed = false, bool DelegatesFocus = false, bool Clonable = false, bool Serializable = false, bool ManualSlotAssignment = false);
+internal readonly record struct ScriptShadowRootOptions(bool Closed = false, bool DelegatesFocus = false, bool Clonable = false, bool Serializable = false, bool ManualSlotAssignment = false);
 
 /// <summary>
 /// One node of a document a <see cref="IScriptHost"/> is running scripts for: the document, an element or a run of text. It is the view of the tree a
@@ -55,10 +55,8 @@ public readonly record struct ScriptShadowRootOptions(bool Closed = false, bool 
 /// A node belongs to the <see cref="ScriptDocument"/> that made it, and there is one object for each node: two references to the same node are the same object.
 /// The node is a <see cref="PeachBrackets.Dom.Node"/> of the document's DOM; this is the host's handle on it.
 /// </remarks>
-public sealed class ScriptNode
+internal sealed class ScriptNode
 {
-    private static readonly StylesheetParser SelectorParser = new();
-
     internal ScriptNode(ScriptDocument document, Node node)
     {
         OwnerDocument = document;
@@ -174,32 +172,39 @@ public sealed class ScriptNode
     /// <exception cref="InvalidOperationException">the element has one</exception>
     public ScriptNode AttachShadow(ScriptShadowRootOptions options)
     {
-        if (Self is not { CanBeShadowHost: true } host)
+        if (Self is not { } host)
             throw new NotSupportedException("This element cannot have a shadow root.");
 
-        return OwnerDocument.Wrap(host.AttachShadow(new ShadowRootInit(options.Closed ? Dom.ShadowRootMode.Closed : Dom.ShadowRootMode.Open)
+        try
         {
-            DelegatesFocus = options.DelegatesFocus,
-            Clonable = options.Clonable,
-            Serializable = options.Serializable,
-            SlotAssignment = options.ManualSlotAssignment ? SlotAssignmentMode.Manual : SlotAssignmentMode.Named,
-        }));
+            return OwnerDocument.Wrap(host.AttachShadow(new ShadowRootInit(options.Closed ? Dom.ShadowRootMode.Closed : Dom.ShadowRootMode.Open)
+            {
+                DelegatesFocus = options.DelegatesFocus,
+                Clonable = options.Clonable,
+                Serializable = options.Serializable,
+                SlotAssignment = options.ManualSlotAssignment ? SlotAssignmentMode.Manual : SlotAssignmentMode.Named,
+            }));
+        }
+        catch (DomException error) when (error.Name == DomException.NotSupportedError)
+        {
+            throw new NotSupportedException(error.Message, error);
+        }
     }
 
     /// <summary>The slot an element or text node a host has as a child is assigned to, or null (DOM Standard "assigned slot").</summary>
-    public ScriptNode? AssignedSlot => SlotAlgorithms.AssignedSlotAnyMode(DomNode) is { } slot ? OwnerDocument.Wrap(slot) : null;
+    public ScriptNode? AssignedSlot => DomNode.FindSlot() is { } slot ? OwnerDocument.Wrap(slot) : null;
 
     /// <summary>Assigns nodes to this slot (<c>slot.assign()</c>) when its shadow root has manual slot assignment; a node that is not a child of the host is ignored, and one given before goes to this slot.</summary>
     /// <param name="nodes">the nodes</param>
     public void AssignSlottables(IReadOnlyList<ScriptNode> nodes)
     {
         if (Self is { } slot)
-            SlotAlgorithms.Assign(slot, [.. nodes.Select(node => node.DomNode)]);
+            slot.Assign([.. nodes.Select(node => node.DomNode)]);
     }
 
 
     /// <summary>The nodes assigned to a slot (the nodes of its host that name it), in tree order; empty for a node that is not a slot of a shadow tree.</summary>
-    public IReadOnlyList<ScriptNode> AssignedNodes => Self is { } slot ? [.. SlotAlgorithms.AssignedNodesOf(slot).Select(OwnerDocument.Wrap)] : [];
+    public IReadOnlyList<ScriptNode> AssignedNodes => Self is { } slot ? [.. slot.AssignedNodes().Select(OwnerDocument.Wrap)] : [];
 
     private void RequireElement()
     {
@@ -339,7 +344,7 @@ public sealed class ScriptNode
     public string? GetAttribute(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        return Self?.FindAttributeIgnoreCase(name)?.Value;
+        return FindAttributeIgnoreCase(name)?.Value;
     }
 
     /// <summary>Whether the element has an attribute by that name.</summary>
@@ -348,7 +353,7 @@ public sealed class ScriptNode
     public bool HasAttribute(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        return Self?.FindAttributeIgnoreCase(name) is not null;
+        return FindAttributeIgnoreCase(name) is not null;
     }
 
     /// <summary>Sets an attribute of the element.</summary>
@@ -360,7 +365,10 @@ public sealed class ScriptNode
         ArgumentException.ThrowIfNullOrEmpty(name);
         ArgumentNullException.ThrowIfNull(value);
         RequireElement();
-        Self!.SetAttributeIgnoreCase(name, value);
+        if (FindAttributeIgnoreCase(name) is { } existing)
+            existing.Value = value;
+        else
+            Self!.SetAttributeNS(null, name, value);
     }
 
     /// <summary>Removes an attribute of the element, if it has it.</summary>
@@ -369,8 +377,16 @@ public sealed class ScriptNode
     public bool RemoveAttribute(string name)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
-        return Self?.RemoveAttributeIgnoreCase(name) ?? false;
+        if (FindAttributeIgnoreCase(name) is not { } attribute)
+            return false;
+
+        Self!.RemoveAttributeNode(attribute);
+        return true;
     }
+
+    // The script host reads and writes attributes by name without regard to case, whatever the element's namespace (a name keeps the case it was first given).
+    private PeachBrackets.Dom.Attr? FindAttributeIgnoreCase(string name) =>
+        Self?.Attributes.FirstOrDefault(attribute => string.Equals(attribute.Name, name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The element's <c>id</c> attribute, or the empty string.</summary>
     public string Id => GetAttribute("id") ?? string.Empty;
@@ -485,7 +501,7 @@ public sealed class ScriptNode
             if (deep)
             {
                 foreach (var child in document.ChildNodes)
-                    holder.AppendChildQuietly(child.CloneNode(deep: true));
+                    holder.AppendChild(child.CloneNode(deep: true));
             }
 
             return OwnerDocument.Wrap(holder);
@@ -518,14 +534,14 @@ public sealed class ScriptNode
                 return;
             }
 
-            DomNode.ReplaceAllChildren(value.Length > 0 ? [new DomText(value)] : []);
+            DomNode.TextContent = value;
         }
     }
 
     /// <summary>The HTML of the node's children. Setting it parses the markup and replaces the children with what it makes.</summary>
     public string InnerHtml
     {
-        get => Markup.Inner(DomNode);
+        get => InnerMarkup(default);
         set => SetInnerHtml(value, declarativeShadowRoots: false);
     }
 
@@ -542,7 +558,23 @@ public sealed class ScriptNode
         if (IsLeaf)
             throw new InvalidOperationException("A node of this kind has no markup.");
 
-        Markup.SetInner(DomNode, value, declarativeShadowRoots);
+        switch (DomNode)
+        {
+            case Element element when declarativeShadowRoots:
+                element.SetHtmlUnsafe(value);
+                break;
+            case Element element:
+                element.InnerHtml = value;
+                break;
+            case DomShadowRoot shadow when declarativeShadowRoots:
+                shadow.SetHtmlUnsafe(value);
+                break;
+            case DomShadowRoot shadow:
+                shadow.InnerHtml = value;
+                break;
+            default:
+                throw new InvalidOperationException("A node of this kind has no markup.");
+        }
     }
 
     /// <summary>Whether this node is a <c>math</c> element or inside one: markup parsed for it is MathML, where an element may close itself (<c>&lt;mspace/&gt;</c>).</summary>
@@ -564,7 +596,14 @@ public sealed class ScriptNode
     /// <param name="markup">the markup</param>
     /// <param name="declarativeShadowRoots">whether a <c>template</c> with a <c>shadowrootmode</c> attribute makes a shadow root of its parent</param>
     /// <returns>the holder</returns>
-    internal Node ParseFragmentInContext(string markup, bool declarativeShadowRoots = false) => Markup.ParseInContext(DomNode, markup, declarativeShadowRoots);
+    internal Node ParseFragmentInContext(string markup, bool declarativeShadowRoots = false) => OwnerDocument.Dom.ParseFragment(markup, DomNode, declarativeShadowRoots);
+
+    private string InnerMarkup(GetHtmlOptions options) => DomNode switch
+    {
+        Element element => element.GetHtml(options),
+        DomShadowRoot shadow => shadow.GetHtml(options),
+        _ => string.Empty,
+    };
 
     /// <summary>Whether a <c>script</c> element has run or was made by the fragment parser, so that it does not run (again).</summary>
     public bool ScriptAlreadyStarted
@@ -578,7 +617,7 @@ public sealed class ScriptNode
     }
 
     /// <summary>The HTML of the node itself and its children.</summary>
-    public string OuterHtml => ScriptSerializer.SerializeNode(DomNode);
+    public string OuterHtml => DomNode is Element element ? element.OuterHtml : DomNode.TextContent ?? string.Empty;
 
     /// <summary>
     /// The HTML of the node's children, with the shadow trees of its descendants written as declarative shadow roots (<c>&lt;template shadowrootmode&gt;</c>):
@@ -588,7 +627,7 @@ public sealed class ScriptNode
     /// <param name="shadowRoots">shadow roots to write whether or not they are serializable</param>
     /// <returns>the markup</returns>
     public string GetHtml(bool serializableShadowRoots, IReadOnlyList<ScriptNode>? shadowRoots = null) =>
-        Markup.Inner(DomNode, new GetHtmlOptions
+        InnerMarkup(new GetHtmlOptions
         {
             SerializableShadowRoots = serializableShadowRoots,
             ShadowRoots = shadowRoots is { Count: > 0 } ? [.. shadowRoots.Select(root => root.DomNode).OfType<DomShadowRoot>()] : null,
@@ -598,26 +637,42 @@ public sealed class ScriptNode
     /// <param name="selector">a selector list</param>
     /// <returns>the element, or null</returns>
     /// <exception cref="ArgumentException">the selector is not valid</exception>
-    public ScriptNode? QuerySelector(string selector) => Query(selector, scope => DomQuery.First(scope, selector) is { } found ? OwnerDocument.Wrap(found) : null);
+    public ScriptNode? QuerySelector(string selector) => Query(selector, scope => First(scope, selector) is { } found ? OwnerDocument.Wrap(found) : null);
 
     /// <summary>The elements below this node that the CSS selector matches, in document order.</summary>
     /// <param name="selector">a selector list</param>
     /// <returns>the elements</returns>
     /// <exception cref="ArgumentException">the selector is not valid</exception>
-    public IReadOnlyList<ScriptNode> QuerySelectorAll(string selector) => Query(selector, scope => (IReadOnlyList<ScriptNode>)[.. DomQuery.All(scope, selector).Select(OwnerDocument.Wrap)])!;
+    public IReadOnlyList<ScriptNode> QuerySelectorAll(string selector) => Query(selector, scope => (IReadOnlyList<ScriptNode>)[.. All(scope, selector).Select(OwnerDocument.Wrap)])!;
 
     /// <summary>Whether the element matches the CSS selector.</summary>
     /// <param name="selector">a selector list</param>
     /// <returns>whether it matches</returns>
     /// <exception cref="ArgumentException">the selector is not valid</exception>
-    public bool Matches(string selector) => Self is { } element && Query(selector, _ => DomQuery.Matches(element, selector));
+    public bool Matches(string selector) => Self is { } element && Query(selector, _ => element.Matches(selector));
 
     /// <summary>The closest element at or above this one that the CSS selector matches, or null.</summary>
     /// <param name="selector">a selector list</param>
     /// <returns>the element, or null</returns>
     /// <exception cref="ArgumentException">the selector is not valid</exception>
     public ScriptNode? Closest(string selector) =>
-        Self is { } element && Query(selector, _ => DomQuery.Closest(element, selector)) is { } closest ? OwnerDocument.Wrap(closest) : null;
+        Self is { } element && Query(selector, _ => element.Closest(selector)) is { } closest ? OwnerDocument.Wrap(closest) : null;
+
+    private static Element? First(Node scope, string selector) => scope switch
+    {
+        Element element => element.QuerySelector(selector),
+        Document document => document.QuerySelector(selector),
+        DocumentFragment fragment => fragment.QuerySelector(selector),
+        _ => null,
+    };
+
+    private static IReadOnlyList<Element> All(Node scope, string selector) => scope switch
+    {
+        Element element => element.QuerySelectorAll(selector),
+        Document document => document.QuerySelectorAll(selector),
+        DocumentFragment fragment => fragment.QuerySelectorAll(selector),
+        _ => [],
+    };
 
     // The DOM reports a selector that does not parse as the standard's SyntaxError; the facade reports it as an ArgumentException, as it always has.
     private T Query<T>(string selector, Func<Node, T> query)

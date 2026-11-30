@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace PeachBrackets.ScriptHosting;
 
 /// <summary>What a change to a document's tree was.</summary>
-public enum ScriptMutationKind
+internal enum ScriptMutationKind
 {
     /// <summary>Children were added to or taken out of a node.</summary>
     ChildList,
@@ -24,7 +24,7 @@ public enum ScriptMutationKind
 /// <param name="Next">the sibling after them, or null</param>
 /// <param name="AttributeName">the name of the attribute (an attribute change)</param>
 /// <param name="OldValue">the attribute's or text's value before the change, or null when there was none</param>
-public sealed record ScriptMutation(
+internal sealed record ScriptMutation(
     ScriptMutationKind Kind,
     ScriptNode Target,
     IReadOnlyList<ScriptNode>? Added = null,

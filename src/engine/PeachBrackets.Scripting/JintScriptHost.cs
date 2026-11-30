@@ -26,39 +26,39 @@ public sealed class JintScriptHost(JintScriptOptions? options = null) : IScriptH
     public JintScriptOptions Options => _options;
 
     /// <inheritdoc />
-    public async ValueTask RunAsync(ScriptDocument document, CancellationToken cancellationToken = default)
+    public async ValueTask RunAsync(ScriptHostServices services, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(services);
 
-        var runtime = new ScriptRuntime(document, _options, cancellationToken);
-        document.HostState = runtime;
+        var runtime = new ScriptRuntime(new ScriptDocument(services), _options, cancellationToken);
+        services.HostState = runtime;
         await runtime.RunAsync();
 
         // A script that asked to be called after layout (a post-layout function or a complete listener) keeps the document, and the engine, live.
-        document.KeepAlive = runtime.WantsLayoutCallbacks || _options.KeepAliveForInput;
+        services.KeepAlive = runtime.WantsLayoutCallbacks || _options.KeepAliveForInput;
     }
 
     /// <inheritdoc />
-    public async ValueTask<bool> LayoutCompletedAsync(ScriptDocument document, ScriptLayout layout, CancellationToken cancellationToken = default) =>
+    public async ValueTask<bool> LayoutCompletedAsync(ScriptHostServices document, ScriptLayout layout, CancellationToken cancellationToken = default) =>
         document.HostState is ScriptRuntime runtime && await runtime.RunPostLayoutAsync(layout);
 
     /// <inheritdoc />
-    public async ValueTask LayoutFinishedAsync(ScriptDocument document, ScriptLayout layout, CancellationToken cancellationToken = default)
+    public async ValueTask LayoutFinishedAsync(ScriptHostServices document, ScriptLayout layout, CancellationToken cancellationToken = default)
     {
         if (document.HostState is ScriptRuntime runtime)
             await runtime.RunCompleteAsync(layout);
     }
 
     /// <inheritdoc />
-    public ValueTask<bool> DispatchInputAsync(ScriptDocument document, ScriptNode? target, ScriptInput input, CancellationToken cancellationToken = default) =>
-        ValueTask.FromResult(document.HostState is not ScriptRuntime runtime || runtime.DispatchInput(target, input));
+    public ValueTask<bool> DispatchInputAsync(ScriptHostServices document, PeachBrackets.Dom.Node? target, ScriptInput input, CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult(document.HostState is not ScriptRuntime runtime || runtime.DispatchInput(target is null ? null : runtime.Document.Wrap(target), input));
 
     /// <inheritdoc />
-    public string? EvaluateFunction(ScriptDocument document, string name, IReadOnlyList<string> arguments) =>
+    public string? EvaluateFunction(ScriptHostServices document, string name, IReadOnlyList<string> arguments) =>
         (document.HostState as ScriptRuntime)?.CallScriptFunction(name, arguments);
 
     /// <inheritdoc />
-    public void DocumentClosed(ScriptDocument document)
+    public void DocumentClosed(ScriptHostServices document)
     {
         (document.HostState as ScriptRuntime)?.DetachApis();
         (document.HostState as ScriptRuntime)?.DisposeMedia();

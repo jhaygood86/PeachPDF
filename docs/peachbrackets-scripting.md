@@ -30,7 +30,7 @@ The command-line tool has the same switch: `peachpdf --enable-scripting page.htm
 Scripts run **while the document loads**: after the HTML is parsed and before any style sheet is applied. They run in document order (`defer` and
 `async` external scripts after the rest), then `DOMContentLoaded` and `load` are fired. What the scripts leave in the document is what is styled,
 laid out and painted; a page whose scripts change nothing is loaded from its own source. A page they changed is styled from the DOM they left:
-the scripts work on the [DOM](peachbrackets-dom.md) the HTML parser builds (`ScriptNode` is the host's handle on one of its nodes), and the layout tree is made
+the scripts work on the [DOM](peachbrackets-dom.md) the HTML parser builds (a host is handed the `Document` and a `ScriptHostServices` for it: the layout reads, fonts, images, canvases, media, colors and the network), and the layout tree is made
 from that DOM, not from the DOM written out as markup and parsed again, so a script-built tree keeps what HTML markup could not say, such as a shadow root.
 Parsing builds the DOM without telling the script about it: the first change a script hears of is its own.
 

@@ -14,41 +14,29 @@ using System.Threading.Tasks;
 
 namespace PeachBrackets.ScriptHosting;
 
-/// <summary>A rectangle of the laid-out page, in CSS pixels.</summary>
-/// <param name="X">the distance from the left</param>
-/// <param name="Y">the distance from the top</param>
-/// <param name="Width">the width</param>
-/// <param name="Height">the height</param>
-public readonly record struct ScriptBox(double X, double Y, double Width, double Height);
-
 /// <summary>
 /// A document whose scripts are about to run: the tree the HTML parser made, which a script changes. Handed to <see cref="IScriptHost.RunAsync"/>.
 /// What it holds when the host returns is what the document is styled and laid out from.
 /// </summary>
-public sealed class ScriptDocument
+internal sealed class ScriptDocument
 {
-    private readonly HtmlContainerInt _container;
 
-    internal ScriptDocument(HtmlContainerInt container, Document dom, DocumentMode? mode = null, string? contentType = null)
+    internal ScriptDocument(ScriptHostServices services, string? contentType = null)
     {
-        _container = container;
-        Dom = dom;
-        Services = new ScriptHostServices(container, dom);
-        if (mode is { } given)
-            dom.Mode = given;
-
-        IsHtml = dom.IsHtml;
-        ContentType = contentType ?? dom.ContentType;
-        Root = Wrap(dom);
-        dom.Mutated += OnDomMutated;
-        dom.LinkActivated += link => LinkActivated?.Invoke(Wrap(link));
+        Services = services;
+        Dom = services.Document;
+        IsHtml = Dom.IsHtml;
+        ContentType = contentType ?? Dom.ContentType;
+        Root = Wrap(Dom);
+        Dom.Mutated += OnDomMutated;
+        Dom.LinkActivated += link => LinkActivated?.Invoke(Wrap(link));
     }
 
     /// <summary>What the host needs of the document besides its tree: the layout reads, fonts, images, canvases, media, colors, the network (see <see cref="ScriptHostServices"/>).</summary>
     public ScriptHostServices Services { get; }
 
     /// <summary>The DOM the scripts change: the document as it is now.</summary>
-    internal Document Dom { get; }
+    public Document Dom { get; }
 
     /// <summary>Whether the document is an HTML document: element names are matched without regard to case and made in lower case.</summary>
     public bool IsHtml { get; }
@@ -69,7 +57,7 @@ public sealed class ScriptDocument
         if (withDocumentType)
             dom.AppendChild(dom.CreateDocumentType("html"));
 
-        return new ScriptDocument(_container, dom, null, contentType) { Probe = Probe };
+        return new ScriptDocument(Services.ForDocument(dom), contentType);
     }
 
     /// <summary>Parses HTML into another document, as a browser parses a page.</summary>
@@ -78,7 +66,7 @@ public sealed class ScriptDocument
     public ScriptDocument ParseDocument(string html)
     {
         ArgumentNullException.ThrowIfNull(html);
-        return new ScriptDocument(_container, HtmlDomParser.ParseDocument(html, scripting: false)) { Probe = Probe };
+        return new ScriptDocument(Services.ForDocument(new DomParser().ParseFromString(html, DomParserType.TextHtml)));
     }
 
     // A node that came from another document, and its descendants, now belong to this one.
@@ -93,7 +81,7 @@ public sealed class ScriptDocument
 
         void Move(Node dom)
         {
-            if (dom.Handle is ScriptNode handle)
+            if (Handles.TryGetValue(dom, out var handle))
                 handle.OwnerDocument = this;
 
             foreach (var child in dom.ChildNodes)
@@ -189,16 +177,19 @@ public sealed class ScriptDocument
     /// <summary>The node an event target is, when it is one of this document's (or already known to a script), or null.</summary>
     /// <param name="target">the event target</param>
     public ScriptNode? ScriptNodeOf(EventTarget? target) =>
-        target is Node node ? node.Handle as ScriptNode ?? (ReferenceEquals(node, Dom) || ReferenceEquals(node.OwnerDocument, Dom) ? Wrap(node) : null) : null;
+        target is Node node ? (Handles.TryGetValue(node, out var handle) ? handle : ReferenceEquals(node, Dom) || ReferenceEquals(node.OwnerDocument, Dom) ? Wrap(node) : null) : null;
 
     /// <summary>Makes an event of the legacy <c>createEvent</c> that has no type yet; an interface the DOM does not have gives a plain event.</summary>
     /// <param name="interfaceName"><c>Event</c>, <c>CustomEvent</c>, <c>UIEvent</c>, <c>MouseEvent</c>, <c>KeyboardEvent</c> or <c>FocusEvent</c></param>
     public Event CreateEvent(string interfaceName) => Dom.CreateEvent(interfaceName);
 
+    // One handle for each DOM node, for as long as the node lives.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node, ScriptNode> Handles = new();
+
     internal ScriptNode Wrap(Node node)
     {
-        if (node.Handle is not ScriptNode handle)
-            node.Handle = handle = new ScriptNode(this, node);
+        if (!Handles.TryGetValue(node, out var handle))
+            Handles.Add(node, handle = new ScriptNode(this, node));
 
         return handle;
     }
@@ -218,7 +209,7 @@ public sealed class ScriptDocument
     public string CompatMode => Mode == DocumentMode.Quirks ? "BackCompat" : "CSS1Compat";
 
     /// <summary>The address the document's relative references resolve against, or null when it has none.</summary>
-    public Uri? BaseUri => _container.DocumentBaseUri;
+    public Uri? BaseUri => Services.BaseUri;
 
     /// <summary>The text of the document's <c>title</c> element, with white space collapsed.</summary>
     public string Title
@@ -279,7 +270,7 @@ public sealed class ScriptDocument
         ArgumentException.ThrowIfNullOrEmpty(tagName);
 
         var name = IsHtml ? tagName.ToLowerInvariant() : tagName;
-        return Wrap(Dom.CreateParsedElement(IsHtml || ContentType == "application/xhtml+xml" ? Namespaces.Html : null, name));
+        return Wrap(Dom.CreateElement(name));
     }
 
     /// <summary>Makes an attribute that is on no element (the standard's <c>createAttribute</c>).</summary>
@@ -302,7 +293,7 @@ public sealed class ScriptDocument
     /// <summary>Makes a document of this one's kind from a DOM document the DOM parsed (what <c>DOMParser</c> hands a script).</summary>
     /// <param name="parsed">the parsed document</param>
     /// <returns>the document</returns>
-    public ScriptDocument FromParsed(Document parsed) => new(_container, parsed) { Probe = Probe };
+    public ScriptDocument FromParsed(Document parsed) => new(Services.ForDocument(parsed));
 
     /// <summary>The document type node among the document's children, or null.</summary>
     public ScriptNode? DocumentType => Root.Children.FirstOrDefault(c => c.Kind == ScriptNodeKind.DocumentType);
@@ -344,7 +335,7 @@ public sealed class ScriptDocument
     public ScriptNode CreateCDataSection(string data)
     {
         ArgumentNullException.ThrowIfNull(data);
-        return Wrap(new CDataSection(Dom, data));
+        return Wrap(Dom.CreateCDataSection(data));
     }
 
     /// <summary>Makes a text node that is not in the tree.</summary>
@@ -372,7 +363,7 @@ public sealed class ScriptDocument
     {
         ArgumentNullException.ThrowIfNull(html);
 
-        return Wrap(HtmlDomParser.ParseFragment(html, Dom, [], declarativeShadowRoots));
+        return Wrap(Dom.ParseFragment(html, null, declarativeShadowRoots));
     }
 
     /// <summary>As <see cref="CreateFragment(string)"/>, parsing the markup as it is parsed for an element of the tree that it is going to be put in or next to.</summary>
@@ -425,31 +416,7 @@ public sealed class ScriptDocument
     /// <summary>Tells the document where a script asked the page to be scrolled to (see <see cref="ScriptHostServices.RequestScroll"/>).</summary>
     public void RequestScroll(double x, double y) => Services.RequestScroll(x, y);
 
-    internal Func<Document, int, Func<Element, (double Width, double Height)?>?, ValueTask<HtmlDocument>>? Probe { get => Services.Probe; set => Services.Probe = value; }
-
-    internal Func<Document, int, Func<Element, (double Width, double Height)?>?, ValueTask<HtmlDocument>>? HostProbe { get => Services.HostProbe; set => Services.HostProbe = value; }
-
-    internal Func<Element, TimeSpan?>? MediaPositionOf { get => Services.MediaPositionOf; set => Services.MediaPositionOf = value; }
-
-    internal bool EndHostProbe() => Services.EndHostProbe();
-
-    internal bool SyncHostTree() => Services.SyncHostTree();
-
-    internal void BeginLivePhase() => Services.BeginLivePhase();
-
-    internal void EndLivePhase() => Services.EndLivePhase();
-
-    internal void BeginFrozenPhase() => Services.BeginFrozenPhase();
-
-    internal void ReleaseProbe() => Services.ReleaseProbe();
-
-    internal void PublishCanvasPaintings(Dictionary<int, ScriptCanvasPainting> target) => Services.PublishCanvasPaintings(target);
-
     internal List<ScriptNode> ElementsInOrder() => [.. Services.ElementsInOrder().Select(Wrap)];
-
-    internal string Serialize() => Services.Serialize();
-
-    internal Func<Element, (double Width, double Height)?>? PlaceholderSizeOf => Services.PlaceholderSizeOf;
 
     internal void NoteChanged() => Services.NoteChanged();
 
@@ -519,7 +486,7 @@ public sealed class ScriptDocument
     public bool AllowsStyleAttribute(string value) => Services.AllowsStyleAttribute(value);
 
     /// <summary>The global objects the host of the document asked for (see <see cref="ScriptHostServices.Apis"/>).</summary>
-    public IReadOnlyList<ScriptApi> Apis { get => Services.Apis; internal set => Services.Apis = value; }
+    public IReadOnlyList<ScriptApi> Apis => Services.Apis;
 
     /// <summary>See <see cref="ScriptHostServices.KeepAlive"/>.</summary>
     public bool KeepAlive { get => Services.KeepAlive; set => Services.KeepAlive = value; }

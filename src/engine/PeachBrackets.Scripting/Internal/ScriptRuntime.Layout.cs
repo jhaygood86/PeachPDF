@@ -59,7 +59,7 @@ internal sealed partial class ScriptRuntime
             if (!TrackBoxes || _layout is not { } layout)
                 return Js.Array(Engine, []);
 
-            return Js.Array(Engine, [.. layout.GetBoxes(Sn(self)).Select(b => (JsValue)BoxObject(b))]);
+            return Js.Array(Engine, [.. layout.GetBoxes((PeachBrackets.Dom.Element)Sn(self).DomNode).Select(b => (JsValue)BoxObject(b))]);
         });
         if (Engine.Global.Get("Log") is ObjectInstance log)
             Js.Value(prince, "Log", log);
@@ -114,7 +114,7 @@ internal sealed partial class ScriptRuntime
         Set("pseudo", Js.Str(box.PseudoElement));
         Set("text", Js.Str(box.Text ?? string.Empty));
         Set("src", Js.Str(box.ImageSource));
-        Js.Accessor(Engine, obj, "element", _ => box.Element is { } element ? Wrap(element) : JsValue.Null);
+        Js.Accessor(Engine, obj, "element", _ => box.Element is { } element ? Wrap(Document.Wrap(element)) : JsValue.Null);
         Js.Accessor(Engine, obj, "parent", _ => box.Parent is { } parent ? BoxObject(parent) : JsValue.Null);
         Js.Accessor(Engine, obj, "children", _ => Js.Array(Engine, [.. box.Children.Select(c => (JsValue)BoxObject(c))]));
         return obj;

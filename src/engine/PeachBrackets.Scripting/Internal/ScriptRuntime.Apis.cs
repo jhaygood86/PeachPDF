@@ -141,7 +141,7 @@ internal sealed partial class ScriptRuntime
         if (value.IsString())
             return value.AsString();
         if (value is NodeObject node)
-            return ScriptValue.From(node.Node);
+            return ScriptValue.From(node.Node.DomNode);
         if (Js.IsCallable(value))
         {
             return ScriptValue.From(new ScriptCallback(args =>
@@ -203,7 +203,7 @@ internal sealed partial class ScriptRuntime
                 }
 
             case ScriptValueKind.Node:
-                return Wrap(value.AsNode()!);
+                return Wrap(Document.Wrap(value.AsNode()!));
             default:
                 return JsValue.Undefined;
         }

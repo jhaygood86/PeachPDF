@@ -130,10 +130,10 @@ public sealed class ScriptApi
     public event Action<string, ScriptValue>? EventRaised;
 
     /// <summary>Raised just before the document's scripts run, with the document they will run in: the first moment the object can reach it.</summary>
-    public event Action<ScriptDocument>? ScriptsStarting;
+    public event Action<ScriptHostServices>? ScriptsStarting;
 
     /// <summary>Raised once the document's scripts have all run, before the document is styled. The object may read and change the document here.</summary>
-    public event Action<ScriptDocument>? ScriptsCompleted;
+    public event Action<ScriptHostServices>? ScriptsCompleted;
 
     private Action<ScriptLayout>? _layoutCompleted;
     private Action<ScriptLayout>? _layoutFinished;
@@ -160,9 +160,9 @@ public sealed class ScriptApi
 
     internal bool ObservesLayout => _layoutCompleted is not null || _layoutFinished is not null;
 
-    internal void NoteScriptsStarting(ScriptDocument document) => ScriptsStarting?.Invoke(document);
+    internal void NoteScriptsStarting(ScriptHostServices document) => ScriptsStarting?.Invoke(document);
 
-    internal void NoteScriptsCompleted(ScriptDocument document) => ScriptsCompleted?.Invoke(document);
+    internal void NoteScriptsCompleted(ScriptHostServices document) => ScriptsCompleted?.Invoke(document);
 
     internal void NoteLayoutCompleted(ScriptLayout layout) => _layoutCompleted?.Invoke(layout);
 

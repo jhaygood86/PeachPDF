@@ -109,14 +109,14 @@ public class BoxTrackingTests
     public async Task AHostReadsTheBoxesWithoutAnyScript()
     {
         var api = new ScriptApi("Host");
-        ScriptDocument? script = null;
+        ScriptHostServices? script = null;
         IReadOnlyList<BoxReport>? pages = null;
         IReadOnlyList<BoxReport>? mine = null;
         api.ScriptsStarting += d => script = d;
         api.LayoutFinished += layout =>
         {
             pages = layout.Pages;
-            mine = layout.GetBoxes(script!.GetElementById("a")!);
+            mine = layout.GetBoxes(script!.Document.GetElementById("a")!);
         };
 
         var (document, _) = await RunAsync(Boxy, api);
@@ -131,7 +131,7 @@ public class BoxTrackingTests
             Assert.Equal(10, box.Y, 3);
             Assert.Equal(114, box.Width, 3);
             Assert.Equal(54, box.Height, 3);
-            Assert.Same(script!.GetElementById("a"), box.Element);
+            Assert.Same(script!.Document.GetElementById("a"), box.Element);
             Assert.Equal(new BoxEdges(10, 10, 10, 10), box.Margin);
             Assert.Equal(new BoxEdges(2, 2, 2, 2), box.Border);
             Assert.NotNull(box.Parent);

@@ -86,10 +86,10 @@ public class CanvasHostTests
     [Fact]
     public async Task TheParserIsAvailableToHosts()
     {
-        Assert.True(PeachBrackets.ScriptHosting.ScriptDocument.TryParseNonNegativeInteger("  42px", out var value));
+        Assert.True(PeachBrackets.ScriptHosting.ScriptHostServices.TryParseNonNegativeInteger("  42px", out var value));
         Assert.Equal(42u, value);
-        Assert.False(PeachBrackets.ScriptHosting.ScriptDocument.TryParseNonNegativeInteger(null, out _));
-        Assert.False(PeachBrackets.ScriptHosting.ScriptDocument.TryParseNonNegativeInteger("-5", out _));
+        Assert.False(PeachBrackets.ScriptHosting.ScriptHostServices.TryParseNonNegativeInteger(null, out _));
+        Assert.False(PeachBrackets.ScriptHosting.ScriptHostServices.TryParseNonNegativeInteger("-5", out _));
         await Task.CompletedTask;
     }
 

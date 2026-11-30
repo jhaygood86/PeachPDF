@@ -20,7 +20,7 @@ namespace PeachBrackets.Html.Boxes
         /// <param name="container">the laid-out document</param>
         /// <param name="pages">the pages' fragments, in order</param>
         /// <param name="elementAt">the script node with a given source ordinal, or null</param>
-        public static IReadOnlyList<BoxReport> Collect(HtmlContainerInt container, IReadOnlyList<FragmentainerFragment> pages, Func<int, ScriptNode?> elementAt)
+        public static IReadOnlyList<BoxReport> Collect(HtmlContainerInt container, IReadOnlyList<FragmentainerFragment> pages, Func<int, PeachBrackets.Dom.Element?> elementAt)
         {
             var ppp = container.RenderContext.LayoutUnitsPerPoint;
             var roots = new List<BoxReport>(pages.Count);
@@ -48,7 +48,7 @@ namespace PeachBrackets.Html.Boxes
             return roots;
         }
 
-        private sealed record Context(HtmlContainerInt Container, TextRunCollector.Frame Frame, double Ppp, int Page, double SheetWidth, double SheetHeight, Func<int, ScriptNode?> ElementAt);
+        private sealed record Context(HtmlContainerInt Container, TextRunCollector.Frame Frame, double Ppp, int Page, double SheetWidth, double SheetHeight, Func<int, PeachBrackets.Dom.Element?> ElementAt);
 
         private static void AddFootnotes(Context context, BoxReport root, FootnoteAreaFragment area)
         {

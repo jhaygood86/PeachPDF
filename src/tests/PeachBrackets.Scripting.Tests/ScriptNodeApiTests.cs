@@ -1,15 +1,15 @@
 using PeachBrackets.ScriptHosting;
 
-namespace PeachBrackets.Tests;
+namespace PeachBrackets.Scripting.Tests;
 
-/// <summary>The tree a script host works on (<see cref="ScriptDocument"/> and <see cref="ScriptNode"/>), at the edges: what it refuses, what it leaves alone, and what the document is afterwards.</summary>
+/// <summary>The tree a script host works on (the script runtime's handles, <see cref="ScriptDocument"/> and <see cref="ScriptNode"/>), at the edges: what it refuses, what it leaves alone, and what the document is afterwards.</summary>
 public class ScriptNodeApiTests
 {
     private sealed class DelegateHost(Action<ScriptDocument> run) : IScriptHost
     {
-        public ValueTask RunAsync(ScriptDocument document, CancellationToken cancellationToken = default)
+        public ValueTask RunAsync(ScriptHostServices services, CancellationToken cancellationToken = default)
         {
-            run(document);
+            run(new ScriptDocument(services));
             return ValueTask.CompletedTask;
         }
     }

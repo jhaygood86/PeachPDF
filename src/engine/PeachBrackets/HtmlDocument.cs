@@ -404,7 +404,7 @@ public sealed partial class HtmlDocument : IDisposable
     }
 
     // What a script host is told about a layout; the boxes are described only if it asks.
-    private PeachBrackets.ScriptHosting.ScriptLayout MakeScriptLayout(PeachBrackets.ScriptHosting.ScriptDocument live, int pass)
+    private PeachBrackets.ScriptHosting.ScriptLayout MakeScriptLayout(PeachBrackets.ScriptHosting.ScriptHostServices live, int pass)
     {
         var fragmentainers = _container.FragmentTree?.Fragmentainers ?? [];
         return new PeachBrackets.ScriptHosting.ScriptLayout(_pages!.Count, pass, () =>
@@ -472,7 +472,7 @@ public sealed partial class HtmlDocument : IDisposable
     public bool AcceptsScriptInput => _container.ScriptHost is not null && _container.LiveScriptDocument is not null;
 
     // The element a script focused has the focus of the document, so the rules of the :focus family paint on it.
-    private async ValueTask SyncScriptFocusAsync(PeachBrackets.ScriptHosting.ScriptDocument live, Canvas measuringCanvas)
+    private async ValueTask SyncScriptFocusAsync(PeachBrackets.ScriptHosting.ScriptHostServices live, Canvas measuringCanvas)
     {
         var ordinal = live.FocusedElement is { IsConnected: true } focused ? live.OrdinalOf(focused) : -1;
         if (ordinal != _focused)
@@ -2054,7 +2054,7 @@ public sealed partial class HtmlDocument : IDisposable
     private bool _livePhase;
     private Dictionary<int, StyleSnapshot>? _liveBefore;
 
-    private void BeginLiveScriptPhase(PeachBrackets.ScriptHosting.ScriptDocument live)
+    private void BeginLiveScriptPhase(PeachBrackets.ScriptHosting.ScriptHostServices live)
     {
         if (_container.MeasuringCanvasFactory is null)
             return;
@@ -2066,7 +2066,7 @@ public sealed partial class HtmlDocument : IDisposable
 
     // What the scripts of a live document changed is in the document's own boxes when they answered the layout reads (and now is); otherwise the boxes are made again from the tree
     // the scripts left. Either way the document is laid out once, and a change is reported as the caller has always seen one.
-    private async ValueTask EndLiveScriptPhaseAsync(PeachBrackets.ScriptHosting.ScriptDocument live, bool changed, Canvas measuringCanvas)
+    private async ValueTask EndLiveScriptPhaseAsync(PeachBrackets.ScriptHosting.ScriptHostServices live, bool changed, Canvas measuringCanvas)
     {
         var started = _livePhase;
         _livePhase = false;
@@ -2123,7 +2123,7 @@ public sealed partial class HtmlDocument : IDisposable
 
     /// <summary>
     /// Makes the boxes of this document itself from the DOM the scripts are running over, and lays them out, for the layout a script reads while they first run: the document is
-    /// then loaded once, from the tree they leave, and not again when they are done (see <c>ScriptDocument.EndHostProbe</c>). It records the text runs a reader of text needs and
+    /// then loaded once, from the tree they leave, and not again when they are done (see <c>ScriptHostServices.EndHostProbe</c>). It records the text runs a reader of text needs and
     /// starts no transitions between the boxes made one after the other.
     /// </summary>
     internal async ValueTask<HtmlDocument> ProbeHostAsync(PeachBrackets.Dom.Document tree, int focusedOrdinal, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>? placeholderSizeOf, Func<Canvas> canvasFactory)

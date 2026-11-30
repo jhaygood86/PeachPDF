@@ -336,7 +336,7 @@ public abstract partial class Node
         OwnerDocument = owner;
         foreach (var child in ChildNodes)
             child.SetOwner(owner);
-        if (this is Element { ShadowRoot: { } shadow })
+        if (this is Element { AttachedShadowRoot: { } shadow })
             shadow.SetOwner(owner);
         if (this is Element element)
         {
