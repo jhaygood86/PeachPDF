@@ -1724,7 +1724,7 @@ public sealed partial class HtmlDocument : IDisposable
         while (box.HtmlTag is null && box.ParentBox is { } parent)
             box = parent;
 
-        return box.HtmlTag is null ? null : new DocumentElement(box);
+        return box.HtmlTag is null ? null : Wrap(box);
     }
 
     /// <summary>
@@ -1814,7 +1814,7 @@ public sealed partial class HtmlDocument : IDisposable
             return ValueTask.FromResult(UpdateResult.NotApplied("The node is not an element that can take the focus."));
         }
 
-        return SetFocusAsync(new DocumentElement(box), focusVisible, measuringCanvas);
+        return SetFocusAsync(Wrap(box), focusVisible, measuringCanvas);
     }
 
     /// <summary>
@@ -2220,6 +2220,13 @@ public sealed partial class HtmlDocument : IDisposable
 
     private readonly ElementIndex _index = new();
 
+    // A handle to an element of this document: it stays the element's when the document is made again.
+    private DocumentElement Wrap(CssBox box) => new(box, this);
+
+    internal CssBox? BoxTreeRoot => _container.Root;
+
+    internal CssBox? BoxOf(PeachBrackets.Dom.Element element) => BoxOfElement(element);
+
     // The box of the element that is the ordinal-th of the source.
     private CssBox? BoxOfOrdinal(int ordinal) => _index.BoxOfOrdinal(_container.Root, ordinal);
 
@@ -2267,7 +2274,7 @@ public sealed partial class HtmlDocument : IDisposable
     public DocumentElement? GetElement(string elementId)
     {
         ArgumentNullException.ThrowIfNull(elementId);
-        return DomUtils.GetBoxById(_container.Root, elementId) is { } box ? new DocumentElement(box) : null;
+        return DomUtils.GetBoxById(_container.Root, elementId) is { } box ? Wrap(box) : null;
     }
 
     /// <summary>
@@ -2284,7 +2291,7 @@ public sealed partial class HtmlDocument : IDisposable
     {
         ThrowIfNotAPage(pageIndex);
         var fragmentainers = _container.FragmentTree?.Fragmentainers ?? [];
-        return (uint)pageIndex < (uint)fragmentainers.Count && StyleUpdater.ElementAt(_container, fragmentainers[pageIndex], x, y) is { } box ? new DocumentElement(box) : null;
+        return (uint)pageIndex < (uint)fragmentainers.Count && StyleUpdater.ElementAt(_container, fragmentainers[pageIndex], x, y) is { } box ? Wrap(box) : null;
     }
 
     /// <summary>
@@ -2569,7 +2576,7 @@ public sealed partial class HtmlDocument : IDisposable
         if (caret is { } position) selection.Collapse(position);
         else selection.RemoveAllRanges();
 
-        var block = createdBlock?.Invoke() is { } box ? new DocumentElement(box) : null;
+        var block = createdBlock?.Invoke() is { } box ? Wrap(box) : null;
         int? resumedPage = null;
         if (resumedSlot is { } slot)
         {

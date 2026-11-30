@@ -114,9 +114,12 @@ public sealed partial class HtmlDocument
             or "datetime-local" or "number" or "";
 
     // The live box of an element handle: the handle may be from before a restyle (a change of focus loads the source again), so it is found again by its
-    // place in the source.
+    // element, or by its place in the source when the document has no element for it.
     private CssBox? LiveBoxOf(DocumentElement element)
     {
+        if (element.Box.HtmlTag?.Node is { } node)
+            return BoxOfElement(node);
+
         var ordinal = element.Box.HtmlTag?.SourceOrdinal ?? -1;
         return ordinal < 0 ? null : BoxOfOrdinal(ordinal);
     }

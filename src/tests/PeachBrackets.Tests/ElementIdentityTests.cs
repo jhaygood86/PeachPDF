@@ -93,4 +93,23 @@ public class ElementIdentityTests
         Assert.Equal(before!.Value.X, after!.Value.X, 3);
         Assert.Equal(before.Value.Width, after.Value.Width, 3);
     }
+
+    [Fact]
+    public async Task AHandleIsTheSameElementAfterTheDocumentIsMadeAgain_AndStillWorks()
+    {
+        var (_, document, measuring) = await LoadAsync();
+        var scroller = document.GetElement("scroller")!;
+        var name = document.GetElement("name")!;
+
+        document.SetChecked(document.GetElement("box")!, true);
+        await document.RestyleFormAsync(measuring);
+
+        Assert.Equal(scroller, document.GetElement("scroller"));
+        Assert.Equal(scroller.GetHashCode(), document.GetElement("scroller")!.GetHashCode());
+        Assert.NotEqual(scroller, name);
+        document.ScrollBy(scroller, 0, 20, ScrollBehavior.Instant);
+        Assert.NotEqual(0, document.GetScrollMetrics(document.GetElement("scroller")!)!.Value.Y);
+        Assert.True((await document.SetFocusAsync(name, true, measuring)).Applied);
+        Assert.NotNull(document.FocusedNode);
+    }
 }

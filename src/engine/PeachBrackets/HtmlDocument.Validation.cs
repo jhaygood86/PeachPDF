@@ -36,7 +36,7 @@ public sealed partial class HtmlDocument
         foreach (var control in OwnedControls(form))
         {
             if (ProblemOf(control, radiosSeen) is { } problem)
-                problems.Add(new ValidationProblem(new DocumentElement(control), problem.Kind, problem.Message));
+                problems.Add(new ValidationProblem(Wrap(control), problem.Kind, problem.Message));
         }
 
         return problems;

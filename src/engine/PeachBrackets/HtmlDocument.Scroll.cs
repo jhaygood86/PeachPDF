@@ -808,7 +808,7 @@ public sealed partial class HtmlDocument
         var (moved, running) = _container.View.StepTweens(_container, now.TotalSeconds);
         var regions = new List<DirtyRegion>();
         foreach (var (scroller, port) in moved)
-            regions.AddRange(AfterScroll(new DocumentElement(scroller), port));
+            regions.AddRange(AfterScroll(Wrap(scroller), port));
 
         return (regions, running);
     }
@@ -858,7 +858,7 @@ public sealed partial class HtmlDocument
 
         var ppp = _unitsPerPoint;
         var found = _container.View.ScrollContainerAt(_container, x * ppp, y * ppp, dx, dy);
-        return found is null ? null : new DocumentElement(found);
+        return found is null ? null : Wrap(found);
     }
 
     /// <summary>
@@ -878,7 +878,7 @@ public sealed partial class HtmlDocument
 
         var regions = new List<DirtyRegion>();
         foreach (var (scroller, port) in _container.View.ScrollIntoView(_container, element.Box, (int)behavior, (int)block, (int)inline))
-            regions.AddRange(AfterScroll(new DocumentElement(scroller), port));
+            regions.AddRange(AfterScroll(Wrap(scroller), port));
 
         return regions;
     }
@@ -915,7 +915,7 @@ public sealed partial class HtmlDocument
 
         var regions = new List<DirtyRegion>();
         foreach (var (scroller, port) in _container.View.ScrollIntoView(_container, owner, (int)behavior, (int)block, (int)inline, layout))
-            regions.AddRange(AfterScroll(new DocumentElement(scroller), port));
+            regions.AddRange(AfterScroll(Wrap(scroller), port));
 
         return regions;
     }
@@ -939,7 +939,7 @@ public sealed partial class HtmlDocument
 
         var vertical = target.Vertical;
         var part = target.Part switch { < 0 => ScrollbarPart.TrackBefore, > 0 => ScrollbarPart.TrackAfter, _ => ScrollbarPart.Thumb };
-        return new ScrollbarHit(new DocumentElement(target.Box), vertical ? ScrollbarAxis.Vertical : ScrollbarAxis.Horizontal, part,
+        return new ScrollbarHit(Wrap(target.Box), vertical ? ScrollbarAxis.Vertical : ScrollbarAxis.Horizontal, part,
             (vertical ? target.Track.Y : target.Track.X) / ppp, (vertical ? target.Track.Height : target.Track.Width) / ppp,
             (vertical ? target.Thumb.Y : target.Thumb.X) / ppp, (vertical ? target.Thumb.Height : target.Thumb.Width) / ppp);
     }
@@ -1006,7 +1006,7 @@ public sealed partial class HtmlDocument
     {
         ArgumentNullException.ThrowIfNull(element);
         ThrowIfDisposed();
-        return _container.View.ScrollContainerFor(_container, element.Box, dx, dy) is { } found ? new DocumentElement(found) : null;
+        return _container.View.ScrollContainerFor(_container, element.Box, dx, dy) is { } found ? Wrap(found) : null;
     }
 
     /// <summary>The element of a node of the accessibility tree, or null when the node is not an element.</summary>
@@ -1018,7 +1018,7 @@ public sealed partial class HtmlDocument
         return node.Id.Length >= 2 && node.Id[0] == 'e'
             && int.TryParse(node.Id.AsSpan(1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var ordinal)
             && BoxOfOrdinal(ordinal) is { } box
-                ? new DocumentElement(box)
+                ? Wrap(box)
                 : null;
     }
 

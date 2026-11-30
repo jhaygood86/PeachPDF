@@ -339,7 +339,7 @@ public sealed partial class HtmlDocument
             if (tag.Name.Equals("summary", StringComparison.OrdinalIgnoreCase))
             {
                 return box.ParentBox is { HtmlTag: { } parent } details && parent.Name.Equals("details", StringComparison.OrdinalIgnoreCase)
-                    ? new DocumentElement(details)
+                    ? Wrap(details)
                     : null;
             }
         }
