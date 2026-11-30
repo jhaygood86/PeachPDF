@@ -101,10 +101,10 @@ namespace PeachBrackets.Html.Updates
         }
 
         /// <summary>
-        /// The regions that cover the elements named by their position in the source (and everything inside them), widened to take in a shadow or an
+        /// The regions that cover the given elements (and everything inside them), widened to take in a shadow or an
         /// outline: what to repaint when their state changed but nothing moved.
         /// </summary>
-        public static List<DirtyRegion> DirtyRegionsFor(HtmlContainerInt container, HashSet<int> ordinals, IReadOnlyList<FragmentainerFragment> fragmentainers)
+        public static List<DirtyRegion> DirtyRegionsFor(HtmlContainerInt container, HashSet<PeachBrackets.Dom.Element> elements, IReadOnlyList<FragmentainerFragment> fragmentainers)
         {
             const double reach = 24;
             var regions = new List<DirtyRegion>();
@@ -115,7 +115,7 @@ namespace PeachBrackets.Html.Updates
                 var geometry = fragmentainers[page].Geometry;
                 var frame = new TextRunCollector.Frame(geometry.ContentLeftPt, geometry.ContentTopPt, container.MarginLeft, container.MarginTop, ppp);
                 var rects = new List<Rect>();
-                Walk(container, fragmentainers[page].Root, box => box.HtmlTag is { } tag && ordinals.Contains(tag.SourceOrdinal), inside: false, frame, rects);
+                Walk(container, fragmentainers[page].Root, box => box.HtmlTag is { Node: { } node } && elements.Contains(node), inside: false, frame, rects);
                 foreach (var rect in Merge(rects))
                     regions.Add(new DirtyRegion(page, new Rect(rect.X - reach, rect.Y - reach, rect.Width + (reach * 2), rect.Height + (reach * 2))));
             }

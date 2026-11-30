@@ -156,7 +156,7 @@ public sealed partial class HtmlDocument
             _attributeChanges[tag.SourceOrdinal] = changes = [with(StringComparer.OrdinalIgnoreCase)];
 
         changes[name] = value;
-        return await RestyleAsync([tag.SourceOrdinal], measuringCanvas);
+        return await RestyleAsync(ElementsOf(tag), measuringCanvas);
     }
 
     /// <summary>

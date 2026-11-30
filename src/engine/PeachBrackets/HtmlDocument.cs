@@ -474,9 +474,12 @@ public sealed partial class HtmlDocument : IDisposable
     // The element a script focused has the focus of the document, so the rules of the :focus family paint on it.
     private async ValueTask SyncScriptFocusAsync(PeachBrackets.ScriptHosting.ScriptHostServices live, Canvas measuringCanvas)
     {
-        var ordinal = live.FocusedElement is { IsConnected: true } focused ? live.OrdinalOf(focused) : -1;
-        if (ordinal != _focused)
-            await ApplyStateAsync(_pointerChain, _pressed, ordinal, _focusVisible, measuringCanvas);
+        // The live document the scripts run over and the one shown are two DOMs of the same page (what the scripts changed is loaded into the shown one), so the element is
+        // found again by its place in the source.
+        var ordinal = live.FocusedElement is { IsConnected: true } element ? live.OrdinalOf(element) : -1;
+        var focused = ordinal >= 0 ? BoxOfOrdinal(ordinal)?.HtmlTag?.Node : null;
+        if (!ReferenceEquals(focused, _focused))
+            await ApplyStateAsync(_pointerChain, _pressed, focused, _focusVisible, measuringCanvas);
     }
 
     /// <summary>
@@ -840,7 +843,7 @@ public sealed partial class HtmlDocument : IDisposable
         {
             if (box.HtmlTag is not { } tag) continue;
 
-            var focused = _container.Interaction is { } interaction && (interaction.Focused == tag.SourceOrdinal || interaction.FocusWithin.Contains(tag.SourceOrdinal));
+            var focused = _container.Interaction is { } interaction && (interaction.IsFocused(tag.Node) || (tag.Node is { } focusNode && interaction.FocusWithin.Contains(focusNode)));
             if (viewport is null || focused || selected.Contains(tag.SourceOrdinal) || box.Bounds.IntersectsWith(viewport.Value))
                 desired.Add(tag.SourceOrdinal);
         }
@@ -1517,9 +1520,9 @@ public sealed partial class HtmlDocument : IDisposable
     private bool _hasReloadSource;
     private HtmlDocumentOptions? _options;
     private bool _textEdited;
-    private HashSet<int> _pointerChain = [];
+    private HashSet<PeachBrackets.Dom.Element> _pointerChain = [];
     private bool _pressed;
-    private int _focused = -1;
+    private PeachBrackets.Dom.Element? _focused;
     private bool _focusVisible;
     private InteractionState _interaction = new();
 
@@ -1766,7 +1769,7 @@ public sealed partial class HtmlDocument : IDisposable
 
     // Gives the probe the focus a script gave an element, so the style a script reads has :focus applied.
     internal ValueTask<UpdateResult> ApplyProbeFocusAsync(int ordinal, Canvas measuringCanvas) =>
-        ApplyStateAsync(_pointerChain, _pressed, ordinal, false, measuringCanvas, reloadInFull: true);
+        ApplyStateAsync(_pointerChain, _pressed, ordinal >= 0 ? BoxOfOrdinal(ordinal)?.HtmlTag?.Node : null, false, measuringCanvas, reloadInFull: true);
 
     /// <summary>
     /// Moves focus to an element (<c>null</c> takes it away), so the rules that use <c>:focus</c>, <c>:focus-visible</c> and <c>:focus-within</c>
@@ -1782,8 +1785,8 @@ public sealed partial class HtmlDocument : IDisposable
         ArgumentNullException.ThrowIfNull(measuringCanvas);
         _ = Pages;
         // An inert element cannot take focus.
-        var ordinal = element is { Box.IsInert: false } ? element.Box.HtmlTag?.SourceOrdinal ?? -1 : -1;
-        return ApplyStateAsync(_pointerChain, _pressed, ordinal, ordinal >= 0 && focusVisible, measuringCanvas);
+        var node = element is { Box.IsInert: false } ? element.Box.HtmlTag?.Node : null;
+        return ApplyStateAsync(_pointerChain, _pressed, node, node is not null && focusVisible, measuringCanvas);
     }
 
     /// <summary>
@@ -1791,7 +1794,7 @@ public sealed partial class HtmlDocument : IDisposable
     /// and <see cref="MoveFocusAsync"/>), or null if none does or the element is not in the tree.
     /// </summary>
     /// <exception cref="InvalidOperationException">the document has not been laid out</exception>
-    public AccessibilityNode? FocusedNode => _focused >= 0 ? GetAccessibilityTree().FindById("e" + _focused.ToString(System.Globalization.CultureInfo.InvariantCulture)) : null;
+    public AccessibilityNode? FocusedNode => _focused is not null && BoxOfElement(_focused)?.HtmlTag is { SourceOrdinal: >= 0 and var ordinal } ? GetAccessibilityTree().FindById("e" + ordinal.ToString(System.Globalization.CultureInfo.InvariantCulture)) : null;
 
     /// <summary>
     /// Gives the focus to a node of the accessibility tree, as <see cref="SetFocusAsync(DocumentElement?, bool, Canvas)"/> does for an element, so
@@ -1840,23 +1843,23 @@ public sealed partial class HtmlDocument : IDisposable
     }
 
     // The source positions of an element and of the elements that contain it.
-    private static HashSet<int> ChainOf(CssBox box)
+    private static HashSet<PeachBrackets.Dom.Element> ChainOf(CssBox box)
     {
-        var chain = new HashSet<int>();
+        var chain = new HashSet<PeachBrackets.Dom.Element>();
         for (var current = box; current is not null; current = current.ParentBox)
         {
-            if (current.HtmlTag is { SourceOrdinal: >= 0 } tag)
-                chain.Add(tag.SourceOrdinal);
+            if (current.HtmlTag is { Node: { } node })
+                chain.Add(node);
         }
 
         return chain;
     }
 
-    private async ValueTask<UpdateResult> ApplyStateAsync(HashSet<int> pointerChain, bool pressed, int focused, bool focusVisible, Canvas measuringCanvas, bool reloadInFull = false)
+    private async ValueTask<UpdateResult> ApplyStateAsync(HashSet<PeachBrackets.Dom.Element> pointerChain, bool pressed, PeachBrackets.Dom.Element? focused, bool focusVisible, Canvas measuringCanvas, bool reloadInFull = false)
     {
         ThrowIfDisposed();
-        var focusWithin = new HashSet<int>();
-        if (focused >= 0 && BoxOfOrdinal(focused) is { } focusedBox)
+        var focusWithin = new HashSet<PeachBrackets.Dom.Element>();
+        if (focused is not null && BoxOfElement(focused) is { } focusedBox)
             focusWithin = ChainOf(focusedBox);
 
         var next = new InteractionState
@@ -1876,7 +1879,7 @@ public sealed partial class HtmlDocument : IDisposable
 
         // Only a kind of state some rule reads is worth a reload: pointer state for :hover/:active, focus for the :focus family.
         var pointerChanged = !_interaction.Hover.SetEquals(next.Hover) || !_interaction.Active.SetEquals(next.Active);
-        var focusChanged = _interaction.Focused != next.Focused || _interaction.FocusVisible != next.FocusVisible || !_interaction.FocusWithin.SetEquals(next.FocusWithin);
+        var focusChanged = !ReferenceEquals(_interaction.Focused, next.Focused) || _interaction.FocusVisible != next.FocusVisible || !_interaction.FocusWithin.SetEquals(next.FocusWithin);
         var affectsStyle = (pointerChanged && _container.PointerPseudoClassesInUse) || (focusChanged && _container.FocusPseudoClassesInUse);
 
         if (affectsStyle && _textEdited)
@@ -1895,7 +1898,7 @@ public sealed partial class HtmlDocument : IDisposable
             return new UpdateResult(true, null, []);
 
         // A form change waiting for its restyle is not in the tags the cascade would read until the source is loaded again.
-        if (!reloadInFull && _options.IncrementalRestyle && !FullRestyleForced && _restyleOrdinals.Count == 0 && _container.FragmentTree is { } tree)
+        if (!reloadInFull && _options.IncrementalRestyle && !FullRestyleForced && _restyleElements.Count == 0 && _container.FragmentTree is { } tree)
         {
             // The attempt restyles boxes in place before it finds out it cannot keep the change (a property that moves something), which is then loaded again:
             // what the elements looked like is taken before, for the transitions that load starts.
@@ -1910,7 +1913,7 @@ public sealed partial class HtmlDocument : IDisposable
                 _styleSnapshot = null;
 
                 // Nothing was loaded again: whatever form change was waiting for a restyle has its answer, as it has after a reload.
-                _restyleOrdinals.Clear();
+                _restyleElements.Clear();
                 if (VerifyIncrementalRestyle)
                     await VerifyAgainstFullRestyleAsync(measuringCanvas);
 
@@ -1977,10 +1980,10 @@ public sealed partial class HtmlDocument : IDisposable
 
     // Loads the source again with the document's current state and reports what to repaint: every page from the first whose geometry moved, or
     // else the regions of the elements that changed.
-    private async ValueTask<UpdateResult> RestyleAsync(HashSet<int> changed, Canvas measuringCanvas)
+    private async ValueTask<UpdateResult> RestyleAsync(HashSet<PeachBrackets.Dom.Element> changed, Canvas measuringCanvas)
     {
         // Whatever form changes were waiting for a restyle are in this one.
-        _restyleOrdinals.Clear();
+        _restyleElements.Clear();
         var geometryBefore = GeometrySignature();
         // The text the selection and highlights were built over (the runs are computed on demand, so they may not be there yet).
         var textBefore = _recordTextRuns && (_selectedRanges.Count > 0 || _highlights.Count > 0 || (_selection?.HasSelection ?? false)) ? TextSignature(TextRuns) : null;
@@ -2130,7 +2133,7 @@ public sealed partial class HtmlDocument : IDisposable
 
         // A reload keeps the state of the document; what the scripts have focused is applied below, so none is kept from an earlier answer. What the pointer is over is the
         // user's and stays for a document that is shown.
-        _focused = -1;
+        _focused = null;
         _focusVisible = false;
         _interaction = new InteractionState { Hover = _interaction.Hover, Active = _interaction.Active };
         _container.Interaction = _interaction;
@@ -2222,6 +2225,8 @@ public sealed partial class HtmlDocument : IDisposable
 
     // A handle to an element of this document: it stays the element's when the document is made again.
     private DocumentElement Wrap(CssBox box) => new(box, this);
+
+    private static HashSet<PeachBrackets.Dom.Element> ElementsOf(HtmlTag tag) => tag.Node is { } node ? [node] : [];
 
     internal CssBox? BoxTreeRoot => _container.Root;
 
@@ -2330,13 +2335,13 @@ public sealed partial class HtmlDocument : IDisposable
         if (changed.Count == 0)
             return new UpdateResult(true, null, []);
 
-        var ordinals = new HashSet<int>();
+        var elements = new HashSet<PeachBrackets.Dom.Element>();
         foreach (var image in changed)
         {
-            if (image.HtmlTag is { } tag) ordinals.Add(tag.SourceOrdinal);
+            if (image.HtmlTag is { Node: { } node }) elements.Add(node);
         }
 
-        return new UpdateResult(true, null, StyleUpdater.DirtyRegionsFor(_container, ordinals, _container.FragmentTree?.Fragmentainers ?? []));
+        return new UpdateResult(true, null, StyleUpdater.DirtyRegionsFor(_container, elements, _container.FragmentTree?.Fragmentainers ?? []));
     }
 
     /// <summary>

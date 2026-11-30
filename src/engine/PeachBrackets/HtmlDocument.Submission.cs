@@ -319,10 +319,13 @@ public sealed partial class HtmlDocument
             return UpdateResult.NotApplied("The element is in no form.");
 
         var ordinals = new HashSet<int>();
+        var elements = new HashSet<PeachBrackets.Dom.Element>();
         foreach (var owned in OwnedControls(form))
         {
             var ordinal = owned.HtmlTag!.SourceOrdinal;
             ordinals.Add(ordinal);
+            if (owned.HtmlTag.Node is { } ownedNode)
+                elements.Add(ownedNode);
             _formChanges.Remove(ordinal);
 
             // What a drop-down holds is kept on its options.
@@ -330,6 +333,8 @@ public sealed partial class HtmlDocument
             {
                 _formChanges.Remove(option.HtmlTag!.SourceOrdinal);
                 ordinals.Add(option.HtmlTag.SourceOrdinal);
+                if (option.HtmlTag.Node is { } optionNode)
+                    elements.Add(optionNode);
             }
 
             _chosenFiles.Remove(ordinal);
@@ -338,7 +343,7 @@ public sealed partial class HtmlDocument
                 _container.FormEdit.Ordinal = -1;
         }
 
-        return ordinals.Count == 0 ? UpdateResult.NotApplied("The form has no controls.") : await RestyleAsync(ordinals, measuringCanvas);
+        return ordinals.Count == 0 ? UpdateResult.NotApplied("The form has no controls.") : await RestyleAsync(elements, measuringCanvas);
     }
 
     /// <summary>Whether an element is a reset button, for a host that decides what a click on it does.</summary>

@@ -180,7 +180,7 @@ namespace PeachBrackets.Html.Paint.Content
 
             var ordinal = box.HtmlTag!.SourceOrdinal;
             var scroll = container.TextAreaScroll.GetValueOrDefault(ordinal);
-            if (container.Interaction?.Focused == ordinal)
+            if (container.Interaction?.IsFocused(box.HtmlTag!.Node) == true)
             {
                 // A field that has just been focused starts at the end of its text, as the document's own editing calls start it.
                 var session = container.FormEdit;
@@ -212,7 +212,7 @@ namespace PeachBrackets.Html.Paint.Content
         private static void PaintTextAreaEditing(Canvas g, CssBox box, Rect content, string text, IReadOnlyList<TextAreaLine> lines)
         {
             var ordinal = box.HtmlTag!.SourceOrdinal;
-            if (box.HtmlContainer is not { } container || container.Interaction?.Focused != ordinal || box.HtmlTag.HasAttribute("disabled"))
+            if (box.HtmlContainer is not { } container || container.Interaction?.IsFocused(box.HtmlTag.Node) != true || box.HtmlTag.HasAttribute("disabled"))
                 return;
 
             var session = container.FormEdit;
@@ -278,7 +278,7 @@ namespace PeachBrackets.Html.Paint.Content
         private static void PaintEditing(Canvas g, CssBox box, Rect rect, string display)
         {
             var ordinal = box.HtmlTag!.SourceOrdinal;
-            if (box.HtmlContainer is not { } container || container.Interaction?.Focused != ordinal || box.HtmlTag.HasAttribute("disabled"))
+            if (box.HtmlContainer is not { } container || container.Interaction?.IsFocused(box.HtmlTag.Node) != true || box.HtmlTag.HasAttribute("disabled"))
                 return;
 
             var session = container.FormEdit;

@@ -315,7 +315,7 @@ public sealed partial class HtmlDocument
             return UpdateResult.NotApplied("The text was edited in place, which loading the document again would undo.");
 
         SetControlAttribute(element.Box, "open", open ? string.Empty : null);
-        return await RestyleAsync([tag.SourceOrdinal], measuringCanvas);
+        return await RestyleAsync(ElementsOf(tag), measuringCanvas);
     }
 
     /// <summary>
@@ -407,18 +407,21 @@ public sealed partial class HtmlDocument
 
         // A rule that reads the state this attribute is (checked, disabled...) has to be matched again; the text of a field is not such state.
         if (_container.FormStatePseudoClassesInUse && name.ToLowerInvariant() is "checked" or "selected" or "disabled" or "readonly" or "required" or "contenteditable")
-            _restyleOrdinals.Add(tag.SourceOrdinal);
+            {
+            if (tag.Node is { } node)
+                _restyleElements.Add(node);
+        }
     }
 
     // The controls whose state changed since the document was last styled, when a rule reads that state.
-    private readonly HashSet<int> _restyleOrdinals = [];
+    private readonly HashSet<PeachBrackets.Dom.Element> _restyleElements = [];
 
     /// <summary>
     /// Whether the document has to be styled again after changes to controls (<see cref="SetChecked"/>, <see cref="SetValue"/>, <see cref="Activate"/>): true
     /// when a style sheet rule reads <c>:checked</c>, <c>:disabled</c>, <c>:enabled</c>, <c>:required</c>, <c>:optional</c>, <c>:read-only</c> or
     /// <c>:read-write</c> and a control's state it reads has changed. A host that sees it calls <see cref="RestyleFormAsync"/>.
     /// </summary>
-    public bool NeedsRestyle => _restyleOrdinals.Count > 0;
+    public bool NeedsRestyle => _restyleElements.Count > 0;
 
     /// <summary>
     /// Styles the document again with the controls as they are now, so rules such as <c>input:checked + label</c> match what a change made, and reports the
@@ -433,14 +436,14 @@ public sealed partial class HtmlDocument
         ArgumentNullException.ThrowIfNull(measuringCanvas);
         ThrowIfDisposed();
         _ = Pages;
-        if (_restyleOrdinals.Count == 0)
+        if (_restyleElements.Count == 0)
             return UpdateResult.NotApplied("No control the style sheet reads has changed.");
         if (_source is null || _options is null)
             return UpdateResult.NotApplied("Only a document loaded from HTML can be restyled for a change of state.");
         if (_textEdited)
             return UpdateResult.NotApplied("The text was edited in place, which loading the document again would undo.");
 
-        return await RestyleAsync([.. _restyleOrdinals], measuringCanvas);
+        return await RestyleAsync([.. _restyleElements], measuringCanvas);
     }
 
 

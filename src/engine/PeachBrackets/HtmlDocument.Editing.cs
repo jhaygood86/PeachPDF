@@ -400,7 +400,7 @@ public sealed partial class HtmlDocument
     // The focused element, when it is a field whose text can be edited.
     private CssBox? EditableField()
     {
-        if (_focused < 0 || BoxOfOrdinal(_focused) is not CssBoxFormField { HtmlTag: not null } field)
+        if (_focused is null || BoxOfElement(_focused) is not CssBoxFormField { HtmlTag: not null } field)
             return null;
 
         return TypeOf(field) is "textarea" || (field.HtmlTag!.Name.Equals("input", StringComparison.OrdinalIgnoreCase)

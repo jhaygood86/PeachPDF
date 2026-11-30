@@ -99,7 +99,7 @@ namespace PeachBrackets.Html.Updates
 
         private static Outcome Fail(string reason) => new(false, reason, []);
 
-        public static Outcome TryApply(HtmlContainerInt container, InteractionState before, InteractionState after, HashSet<int> changed,
+        public static Outcome TryApply(HtmlContainerInt container, InteractionState before, InteractionState after, HashSet<PeachBrackets.Dom.Element> changed,
             IReadOnlyList<FragmentainerFragment> fragmentainers)
         {
             try
@@ -114,13 +114,13 @@ namespace PeachBrackets.Html.Updates
             }
         }
 
-        private static bool ChangedInsideAFormula(CssBox box, HashSet<int> changed)
+        private static bool ChangedInsideAFormula(CssBox box, HashSet<PeachBrackets.Dom.Element> changed)
         {
             if (box is CssBoxMath math)
             {
                 foreach (var (element, _) in math.ElementRectsInPaintOrder())
                 {
-                    if (element.HtmlTag is { SourceOrdinal: >= 0 } tag && changed.Contains(tag.SourceOrdinal))
+                    if (element.HtmlTag is { Node: { } node } && changed.Contains(node))
                         return true;
                 }
 
@@ -136,7 +136,7 @@ namespace PeachBrackets.Html.Updates
             return false;
         }
 
-        private static Outcome Restyle(HtmlContainerInt container, InteractionState before, InteractionState after, HashSet<int> changed,
+        private static Outcome Restyle(HtmlContainerInt container, InteractionState before, InteractionState after, HashSet<PeachBrackets.Dom.Element> changed,
             IReadOnlyList<FragmentainerFragment> fragmentainers)
         {
             if (container.Root is not { } root || container.CssData is not { } cssData)
@@ -177,7 +177,7 @@ namespace PeachBrackets.Html.Updates
                     while (origin.HtmlTag is null && origin.ParentBox is { } parent)
                         origin = parent;
 
-                    var own = origin.HtmlTag is { SourceOrdinal: >= 0 } tag && changed.Contains(tag.SourceOrdinal);
+                    var own = origin.HtmlTag is { Node: { } node } && changed.Contains(node);
 
                     // Rules on a box's own state match it differently only when its own state changed.
                     if (!own && !box.HasRelationalStatefulCandidates)
@@ -345,7 +345,7 @@ namespace PeachBrackets.Html.Updates
         /// Collects into <paramref name="reached"/> the inline SVGs an element whose state changed can restyle an element of through a rule that reads state.
         /// False when one of them cannot be built again in place, which leaves the change to a full load.
         /// </summary>
-        private static bool TryCollectStatefulSvgsReached(CssBox root, HashSet<int> changed, List<CssBoxSvg> reached)
+        private static bool TryCollectStatefulSvgsReached(CssBox root, HashSet<PeachBrackets.Dom.Element> changed, List<CssBoxSvg> reached)
         {
             var svgs = new List<CssBox>();
             var changedBoxes = new List<CssBox>();
@@ -390,9 +390,9 @@ namespace PeachBrackets.Html.Updates
             return extents;
         }
 
-        private static void CollectSvgsAndChanged(CssBox box, HashSet<int> changed, List<CssBox> svgs, List<CssBox> changedBoxes)
+        private static void CollectSvgsAndChanged(CssBox box, HashSet<PeachBrackets.Dom.Element> changed, List<CssBox> svgs, List<CssBox> changedBoxes)
         {
-            if (box.HtmlTag is { SourceOrdinal: >= 0 } tag && changed.Contains(tag.SourceOrdinal)
+            if (box.HtmlTag is { Node: { } node } tag && changed.Contains(node)
                 && !tag.Name.Equals("html", StringComparison.OrdinalIgnoreCase) && !tag.Name.Equals("body", StringComparison.OrdinalIgnoreCase))
             {
                 changedBoxes.Add(box);
