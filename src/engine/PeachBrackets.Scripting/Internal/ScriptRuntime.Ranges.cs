@@ -3,6 +3,7 @@ using Jint.Native;
 using Jint.Native.Object;
 using Jint.Runtime;
 using Jint.Runtime.Descriptors;
+using PeachBrackets.Dom;
 using PeachBrackets.ScriptHosting;
 using System;
 using System.Collections.Generic;
@@ -11,32 +12,37 @@ using System.Text;
 
 namespace PeachBrackets.Scripting.Internal;
 
-/// <summary>A <c>Range</c>: two boundary points, each a node and an offset into it.</summary>
+/// <summary>A <c>Range</c> as a script sees it: the face of a DOM range, whose points follow the tree.</summary>
 internal sealed class RangeObject : ObjectInstance
 {
-    public RangeObject(Engine engine, ObjectInstance prototype, ScriptNode node) : base(engine)
+    private readonly ScriptDocument _owner;
+
+    public RangeObject(Engine engine, ObjectInstance prototype, PeachBrackets.Dom.Range core, ScriptDocument owner) : base(engine)
     {
         Prototype = prototype;
-        StartNode = EndNode = node;
+        Core = core;
+        _owner = owner;
     }
 
-    public ScriptNode StartNode { get; set; }
+    public PeachBrackets.Dom.Range Core { get; }
 
-    public int StartOffset { get; set; }
+    public ScriptNode StartNode => _owner.ScriptNodeOf(Core.StartContainer)!;
 
-    public ScriptNode EndNode { get; set; }
+    public int StartOffset => Core.StartOffset;
 
-    public int EndOffset { get; set; }
+    public ScriptNode EndNode => _owner.ScriptNodeOf(Core.EndContainer)!;
 
-    public bool Collapsed => ReferenceEquals(StartNode, EndNode) && StartOffset == EndOffset;
+    public int EndOffset => Core.EndOffset;
+
+    public bool Collapsed => Core.Collapsed;
+
+    public ScriptDocument Owner => _owner;
 }
 
 internal sealed partial class ScriptRuntime
 {
     private ObjectInstance AbstractRangePrototype = null!;
     private ObjectInstance RangePrototype = null!;
-    private readonly List<RangeObject> _ranges = [];
-    private bool _dataReplacedByRange;
 
     private static int LengthOf(ScriptNode node) => node.Kind switch
     {
@@ -131,272 +137,7 @@ internal sealed partial class ScriptRuntime
 
     private RangeObject Rg(JsValue self) => self as RangeObject ?? throw TypeError("Illegal invocation");
 
-    private void SetBoundary(RangeObject range, ScriptNode node, int offset, bool start)
-    {
-        if (node.Kind == ScriptNodeKind.DocumentType)
-            throw DomError("InvalidNodeTypeError", "A document type cannot be a boundary.");
-        if (offset > LengthOf(node) || offset < 0)
-            throw DomError("IndexSizeError", "The offset is larger than the node's length.");
-
-        if (start)
-        {
-            if (!ReferenceEquals(RootOf(node), RootOf(range.StartNode)) || ComparePoints(node, offset, range.EndNode, range.EndOffset) > 0)
-            {
-                range.EndNode = node;
-                range.EndOffset = offset;
-            }
-
-            range.StartNode = node;
-            range.StartOffset = offset;
-        }
-        else
-        {
-            if (!ReferenceEquals(RootOf(node), RootOf(range.StartNode)) || ComparePoints(node, offset, range.StartNode, range.StartOffset) < 0)
-            {
-                range.StartNode = node;
-                range.StartOffset = offset;
-            }
-
-            range.EndNode = node;
-            range.EndOffset = offset;
-        }
-    }
-
     private static int OffsetArg(JsValue value) => (int)Math.Min(TypeConverter.ToUint32(value), int.MaxValue);
-
-    // Replaces count characters of a node's data from offset, moving the ranges that point into it as the standard says.
-    private void ReplaceData(ScriptNode node, int offset, int count, string replacement)
-    {
-        var data = node.Data ?? string.Empty;
-        _dataReplacedByRange = true;
-        try
-        {
-            node.Data = string.Concat(data.AsSpan(0, offset), replacement, data.AsSpan(offset + count));
-        }
-        finally
-        {
-            _dataReplacedByRange = false;
-        }
-
-        foreach (var range in _ranges)
-        {
-            if (ReferenceEquals(range.StartNode, node) && range.StartOffset > offset && range.StartOffset <= offset + count)
-                range.StartOffset = offset;
-            else if (ReferenceEquals(range.StartNode, node) && range.StartOffset > offset + count)
-                range.StartOffset += replacement.Length - count;
-
-            if (ReferenceEquals(range.EndNode, node) && range.EndOffset > offset && range.EndOffset <= offset + count)
-                range.EndOffset = offset;
-            else if (ReferenceEquals(range.EndNode, node) && range.EndOffset > offset + count)
-                range.EndOffset += replacement.Length - count;
-        }
-    }
-
-    // Splits a text node at an offset, the second part becoming its next sibling.
-    private ScriptNode SplitTextNode(ScriptNode node, int offset)
-    {
-        var data = node.Data ?? string.Empty;
-        if (offset > data.Length)
-            throw DomError("IndexSizeError", "The offset is greater than the length of the data.");
-
-        var tail = node.OwnerDocument.CreateTextNode(data[offset..]);
-        var parent = node.Parent;
-        parent?.InsertBefore(tail, node.NextSibling);
-        if (parent is not null)
-        {
-            var index = IndexOf(node);
-            foreach (var range in _ranges)
-            {
-                if (ReferenceEquals(range.StartNode, node) && range.StartOffset > offset)
-                {
-                    range.StartNode = tail;
-                    range.StartOffset -= offset;
-                }
-
-                if (ReferenceEquals(range.EndNode, node) && range.EndOffset > offset)
-                {
-                    range.EndNode = tail;
-                    range.EndOffset -= offset;
-                }
-
-                if (ReferenceEquals(range.StartNode, parent) && range.StartOffset == index + 1)
-                    range.StartOffset++;
-                if (ReferenceEquals(range.EndNode, parent) && range.EndOffset == index + 1)
-                    range.EndOffset++;
-            }
-        }
-
-        ReplaceData(node, offset, data.Length - offset, string.Empty);
-        return tail;
-    }
-
-    // The live ranges follow what happened to the tree.
-    private void AdjustRanges(ScriptMutation mutation)
-    {
-        switch (mutation.Kind)
-        {
-            case ScriptMutationKind.ChildList:
-            {
-                var parent = mutation.Target;
-                var siblings = parent.Children.ToList();
-                var at = mutation.Previous is null ? 0 : siblings.IndexOf(mutation.Previous) + 1;
-                foreach (var removed in mutation.Removed ?? [])
-                {
-                    foreach (var range in _ranges)
-                    {
-                        if (IsInclusiveAncestor(removed, range.StartNode))
-                        {
-                            range.StartNode = parent;
-                            range.StartOffset = at;
-                        }
-                        else if (ReferenceEquals(range.StartNode, parent) && range.StartOffset > at)
-                        {
-                            range.StartOffset--;
-                        }
-
-                        if (IsInclusiveAncestor(removed, range.EndNode))
-                        {
-                            range.EndNode = parent;
-                            range.EndOffset = at;
-                        }
-                        else if (ReferenceEquals(range.EndNode, parent) && range.EndOffset > at)
-                        {
-                            range.EndOffset--;
-                        }
-                    }
-                }
-
-                if (mutation.Added is { Count: > 0 } added)
-                {
-                    var index = siblings.IndexOf(added[0]);
-                    if (index >= 0)
-                    {
-                        foreach (var range in _ranges)
-                        {
-                            if (ReferenceEquals(range.StartNode, parent) && range.StartOffset > index)
-                                range.StartOffset += added.Count;
-                            if (ReferenceEquals(range.EndNode, parent) && range.EndOffset > index)
-                                range.EndOffset += added.Count;
-                        }
-                    }
-                }
-
-                break;
-            }
-
-            case ScriptMutationKind.CharacterData when !_dataReplacedByRange:
-            {
-                // data = ... replaces all of it.
-                var oldLength = mutation.OldValue?.Length ?? 0;
-                var newLength = mutation.Target.Data?.Length ?? 0;
-                foreach (var range in _ranges)
-                {
-                    if (ReferenceEquals(range.StartNode, mutation.Target))
-                        range.StartOffset = range.StartOffset > 0 && range.StartOffset <= oldLength ? 0 : range.StartOffset > oldLength ? range.StartOffset + newLength - oldLength : range.StartOffset;
-                    if (ReferenceEquals(range.EndNode, mutation.Target))
-                        range.EndOffset = range.EndOffset > 0 && range.EndOffset <= oldLength ? 0 : range.EndOffset > oldLength ? range.EndOffset + newLength - oldLength : range.EndOffset;
-                }
-
-                break;
-            }
-        }
-    }
-
-    private ScriptNode CloneForRange(ScriptNode node, bool deep)
-    {
-        var copy = node.CloneNode(deep);
-        CopyNamespaces(node, copy, deep);
-        return copy;
-    }
-
-    // The extract and clone algorithm, which delete share: the fragment holds what the range covers.
-    private ScriptNode ExtractOrClone(RangeObject range, bool extract)
-    {
-        var fragment = range.StartNode.OwnerDocument.CreateEmptyFragment();
-        if (range.Collapsed)
-            return fragment;
-
-        var (sn, so, en, eo) = (range.StartNode, range.StartOffset, range.EndNode, range.EndOffset);
-        if (ReferenceEquals(sn, en) && IsCharacterData(sn))
-        {
-            var clone = CloneForRange(sn, false);
-            clone.Data = sn.Data![so..eo];
-            fragment.AppendChild(clone);
-            if (extract)
-                ReplaceData(sn, so, eo - so, string.Empty);
-
-            return fragment;
-        }
-
-        var common = sn;
-        while (!IsInclusiveAncestor(common, en))
-            common = common.Parent!;
-
-        ScriptNode? firstPartial = IsInclusiveAncestor(sn, en) ? null : common.Children.First(c => IsPartiallyContained(range, c));
-        ScriptNode? lastPartial = IsInclusiveAncestor(en, sn) ? null : common.Children.Last(c => IsPartiallyContained(range, c));
-        var contained = common.Children.Where(c => IsContained(range, c)).ToList();
-        if (contained.Any(c => c.Kind == ScriptNodeKind.DocumentType))
-            throw DomError("HierarchyRequestError", "The range contains a document type.");
-
-        ScriptNode newNode;
-        int newOffset;
-        if (IsInclusiveAncestor(sn, en))
-        {
-            (newNode, newOffset) = (sn, so);
-        }
-        else
-        {
-            var reference = sn;
-            while (!IsInclusiveAncestor(reference.Parent!, en))
-                reference = reference.Parent!;
-
-            newNode = reference.Parent!;
-            newOffset = IndexOf(reference) + 1;
-        }
-
-        if (firstPartial is not null && IsCharacterData(firstPartial))
-        {
-            var clone = CloneForRange(sn, false);
-            clone.Data = sn.Data![so..];
-            fragment.AppendChild(clone);
-            if (extract)
-                ReplaceData(sn, so, LengthOf(sn) - so, string.Empty);
-        }
-        else if (firstPartial is not null)
-        {
-            var clone = CloneForRange(firstPartial, false);
-            fragment.AppendChild(clone);
-            var sub = new RangeObject(Engine, RangePrototype, sn) { StartNode = sn, StartOffset = so, EndNode = firstPartial, EndOffset = LengthOf(firstPartial) };
-            clone.AppendChild(ExtractOrClone(sub, extract));
-        }
-
-        foreach (var child in contained)
-            fragment.AppendChild(extract ? child : CloneForRange(child, true));
-
-        if (lastPartial is not null && IsCharacterData(lastPartial))
-        {
-            var clone = CloneForRange(en, false);
-            clone.Data = en.Data![..eo];
-            fragment.AppendChild(clone);
-            if (extract)
-                ReplaceData(en, 0, eo, string.Empty);
-        }
-        else if (lastPartial is not null)
-        {
-            var clone = CloneForRange(lastPartial, false);
-            fragment.AppendChild(clone);
-            var sub = new RangeObject(Engine, RangePrototype, lastPartial) { StartNode = lastPartial, StartOffset = 0, EndNode = en, EndOffset = eo };
-            clone.AppendChild(ExtractOrClone(sub, extract));
-        }
-
-        if (extract)
-        {
-            range.StartNode = range.EndNode = newNode;
-            range.StartOffset = range.EndOffset = newOffset;
-        }
-
-        return fragment;
-    }
 
     // What a selection says is what is drawn: the single letter of an mi is its italic form (text-transform: math-auto), which the data of the text node is not.
     private string Rendered(ScriptNode node, string piece)
@@ -443,6 +184,23 @@ internal sealed partial class ScriptRuntime
         return text.ToString();
     }
 
+    // What the DOM refuses as the standard's exceptions a script can catch.
+    private T Dom<T>(Func<T> action)
+    {
+        try
+        {
+            return action();
+        }
+        catch (DomException error)
+        {
+            throw DomError(error.Name, error.Message);
+        }
+    }
+
+    private Node DomNodeArg(JsValue[] args, int index) => RangeNodeArg(args, index).AsDomNode;
+
+    private RangeObject MakeRangeObject(PeachBrackets.Dom.Range core, ScriptDocument owner) => new(Engine, RangePrototype, core, owner);
+
     private void InstallRanges()
     {
         var objectPrototype = Engine.Intrinsics.Object.PrototypeObject;
@@ -462,21 +220,17 @@ internal sealed partial class ScriptRuntime
         Js.Accessor(Engine, p, "commonAncestorContainer", self =>
         {
             var range = Rg(self);
-            var common = range.StartNode;
-            while (!IsInclusiveAncestor(common, range.EndNode))
-                common = common.Parent!;
-
-            return Wrap(common);
+            return Wrap(range.Owner.ScriptNodeOf(range.Core.CommonAncestorContainer)!);
         });
 
         Js.Method(Engine, p, "setStart", 2, (self, args) =>
         {
-            SetBoundary(Rg(self), RangeNodeArg(args, 0), OffsetArg(Js.Arg(args, 1)), start: true);
+            Dom(() => { Rg(self).Core.SetStart(DomNodeArg(args, 0), OffsetArg(Js.Arg(args, 1))); return 0; });
             return JsValue.Undefined;
         });
         Js.Method(Engine, p, "setEnd", 2, (self, args) =>
         {
-            SetBoundary(Rg(self), RangeNodeArg(args, 0), OffsetArg(Js.Arg(args, 1)), start: false);
+            Dom(() => { Rg(self).Core.SetEnd(DomNodeArg(args, 0), OffsetArg(Js.Arg(args, 1))); return 0; });
             return JsValue.Undefined;
         });
         foreach (var (name, start, after) in new[] { ("setStartBefore", true, false), ("setStartAfter", true, true), ("setEndBefore", false, false), ("setEndAfter", false, true) })
@@ -484,193 +238,79 @@ internal sealed partial class ScriptRuntime
             var (isStart, isAfter) = (start, after);
             Js.Method(Engine, p, name, 1, (self, args) =>
             {
-                var node = RangeNodeArg(args, 0);
-                var parent = node.Parent ?? throw DomError("InvalidNodeTypeError", "The node has no parent.");
-                SetBoundary(Rg(self), parent, IndexOf(node) + (isAfter ? 1 : 0), isStart);
+                Dom(() =>
+                {
+                    var core = Rg(self).Core;
+                    var node = DomNodeArg(args, 0);
+                    if (isStart)
+                    {
+                        if (isAfter) core.SetStartAfter(node); else core.SetStartBefore(node);
+                    }
+                    else if (isAfter)
+                    {
+                        core.SetEndAfter(node);
+                    }
+                    else
+                    {
+                        core.SetEndBefore(node);
+                    }
+
+                    return 0;
+                });
                 return JsValue.Undefined;
             });
         }
 
         Js.Method(Engine, p, "collapse", 0, (self, args) =>
         {
-            var range = Rg(self);
-            if (args.Length > 0 && TypeConverter.ToBoolean(args[0]))
-            {
-                range.EndNode = range.StartNode;
-                range.EndOffset = range.StartOffset;
-            }
-            else
-            {
-                range.StartNode = range.EndNode;
-                range.StartOffset = range.EndOffset;
-            }
-
+            Rg(self).Core.Collapse(args.Length > 0 && TypeConverter.ToBoolean(args[0]));
             return JsValue.Undefined;
         });
         Js.Method(Engine, p, "selectNode", 1, (self, args) =>
         {
-            var node = RangeNodeArg(args, 0);
-            var parent = node.Parent ?? throw DomError("InvalidNodeTypeError", "The node has no parent.");
-            var range = Rg(self);
-            var index = IndexOf(node);
-            range.StartNode = range.EndNode = parent;
-            range.StartOffset = index;
-            range.EndOffset = index + 1;
+            Dom(() => { Rg(self).Core.SelectNode(DomNodeArg(args, 0)); return 0; });
             return JsValue.Undefined;
         });
         Js.Method(Engine, p, "selectNodeContents", 1, (self, args) =>
         {
-            var node = RangeNodeArg(args, 0);
-            if (node.Kind == ScriptNodeKind.DocumentType)
-                throw DomError("InvalidNodeTypeError", "A document type cannot be a boundary.");
-
-            var range = Rg(self);
-            range.StartNode = range.EndNode = node;
-            range.StartOffset = 0;
-            range.EndOffset = LengthOf(node);
+            Dom(() => { Rg(self).Core.SelectNodeContents(DomNodeArg(args, 0)); return 0; });
             return JsValue.Undefined;
         });
         Js.Method(Engine, p, "compareBoundaryPoints", 2, (self, args) =>
         {
-            var range = Rg(self);
             var how = (int)(TypeConverter.ToUint32(Js.Arg(args, 0)) & 0xFFFF);
             var other = Js.Arg(args, 1) as RangeObject ?? throw TypeError("The argument is not a Range.");
-            if (how > 3)
-                throw DomError("NotSupportedError", "The comparison type is not supported.");
-            if (!ReferenceEquals(RootOf(range.StartNode), RootOf(other.StartNode)))
-                throw DomError("WrongDocumentError", "The ranges are in different trees.");
-
-            var (thisNode, thisOffset, otherNode, otherOffset) = how switch
-            {
-                0 => (range.StartNode, range.StartOffset, other.StartNode, other.StartOffset),
-                1 => (range.EndNode, range.EndOffset, other.StartNode, other.StartOffset),
-                2 => (range.EndNode, range.EndOffset, other.EndNode, other.EndOffset),
-                _ => (range.StartNode, range.StartOffset, other.EndNode, other.EndOffset),
-            };
-
-            return Js.Num(ComparePoints(thisNode, thisOffset, otherNode, otherOffset));
+            return Js.Num(Dom(() => Rg(self).Core.CompareBoundaryPoints((RangeBoundaryComparison)how, other.Core)));
         });
         Js.Method(Engine, p, "deleteContents", 0, (self, _) =>
         {
-            var range = Rg(self);
-            ExtractOrClone(range, extract: true);
+            Dom(() => { Rg(self).Core.DeleteContents(); return 0; });
             return JsValue.Undefined;
         });
-        Js.Method(Engine, p, "extractContents", 0, (self, _) => Wrap(ExtractOrClone(Rg(self), extract: true)));
-        Js.Method(Engine, p, "cloneContents", 0, (self, _) => Wrap(ExtractOrClone(Rg(self), extract: false)));
+        Js.Method(Engine, p, "extractContents", 0, (self, _) => Wrap(Rg(self).Owner.ScriptNodeOf(Dom(() => Rg(self).Core.ExtractContents()))!));
+        Js.Method(Engine, p, "cloneContents", 0, (self, _) => Wrap(Rg(self).Owner.ScriptNodeOf(Dom(() => Rg(self).Core.CloneContents()))!));
         Js.Method(Engine, p, "insertNode", 1, (self, args) =>
         {
-            var range = Rg(self);
-            var node = RangeNodeArg(args, 0);
-            var start = range.StartNode;
-            if (start.Kind is ScriptNodeKind.ProcessingInstruction or ScriptNodeKind.Comment
-                || (start.Kind == ScriptNodeKind.Text && start.Parent is null) || ReferenceEquals(node, start))
-                throw DomError("HierarchyRequestError", "The node cannot be inserted here.");
-
-            ScriptNode? reference = start.Kind == ScriptNodeKind.Text ? start : start.Children.ElementAtOrDefault(range.StartOffset);
-            var parent = reference is null ? start : reference.Parent!;
-            if (start.Kind == ScriptNodeKind.Text)
-                reference = SplitTextNode(start, range.StartOffset);
-
-            if (ReferenceEquals(node, reference))
-                reference = reference!.NextSibling;
-
-            node.Parent?.RemoveChild(node);
-            var newOffset = reference is null ? LengthOf(parent) : IndexOf(reference);
-            newOffset += node.Kind == ScriptNodeKind.Fragment ? LengthOf(node) : 1;
-            Guard(() => parent.InsertBefore(node, reference));
-            if (range.Collapsed)
-            {
-                range.EndNode = parent;
-                range.EndOffset = newOffset;
-            }
-
+            Dom(() => { Rg(self).Core.InsertNode(DomNodeArg(args, 0)); return 0; });
             return JsValue.Undefined;
         });
         Js.Method(Engine, p, "surroundContents", 1, (self, args) =>
         {
-            var range = Rg(self);
-            var parent = RangeNodeArg(args, 0);
-            var common = range.StartNode;
-            while (!IsInclusiveAncestor(common, range.EndNode))
-                common = common.Parent!;
-
-            bool PartialNonText(ScriptNode node) =>
-                node.Children.Any(c => (c.Kind != ScriptNodeKind.Text && IsPartiallyContained(range, c)) || (IsPartiallyContained(range, c) && PartialNonText(c)));
-
-            if (range.StartNode.Kind != ScriptNodeKind.Text && IsPartiallyContained(range, range.StartNode) && !ReferenceEquals(range.StartNode, common)
-                || range.EndNode.Kind != ScriptNodeKind.Text && IsPartiallyContained(range, range.EndNode) && !ReferenceEquals(range.EndNode, common)
-                || common.Children.Any(c => c.Kind != ScriptNodeKind.Text && IsPartiallyContained(range, c)))
-                throw DomError("InvalidStateError", "The range partially contains a node that is not text.");
-
-            if (parent.Kind is ScriptNodeKind.Document or ScriptNodeKind.DocumentType or ScriptNodeKind.Fragment)
-                throw DomError("InvalidNodeTypeError", "The node cannot be a parent.");
-
-            var fragment = ExtractOrClone(range, extract: true);
-            foreach (var child in parent.Children)
-                parent.RemoveChild(child);
-
-            InvokeMethod(self, "insertNode", Wrap(parent));
-            parent.AppendChild(fragment);
-            InvokeMethod(self, "selectNode", Wrap(parent));
+            Dom(() => { Rg(self).Core.SurroundContents(DomNodeArg(args, 0)); return 0; });
             return JsValue.Undefined;
         });
-        Js.Method(Engine, p, "cloneRange", 0, (self, _) =>
-        {
-            var range = Rg(self);
-            var clone = new RangeObject(Engine, RangePrototype, range.StartNode) { StartNode = range.StartNode, StartOffset = range.StartOffset, EndNode = range.EndNode, EndOffset = range.EndOffset };
-            _ranges.Add(clone);
-            return clone;
-        });
+        Js.Method(Engine, p, "cloneRange", 0, (self, _) => MakeRangeObject(Rg(self).Core.CloneRange(), Rg(self).Owner));
         Js.Method(Engine, p, "detach", 0, (_, _) => JsValue.Undefined);
         Js.Method(Engine, p, "isPointInRange", 2, (self, args) =>
-        {
-            var range = Rg(self);
-            var node = RangeNodeArg(args, 0);
-            var offset = OffsetArg(Js.Arg(args, 1));
-            if (!ReferenceEquals(RootOf(node), RootOf(range.StartNode)))
-                return JsBoolean.False;
-            if (node.Kind == ScriptNodeKind.DocumentType)
-                throw DomError("InvalidNodeTypeError", "A document type cannot be a boundary.");
-            if (offset > LengthOf(node))
-                throw DomError("IndexSizeError", "The offset is larger than the node's length.");
-
-            return Js.Bool(ComparePoints(node, offset, range.StartNode, range.StartOffset) >= 0 && ComparePoints(node, offset, range.EndNode, range.EndOffset) <= 0);
-        });
+            Js.Bool(Dom(() => Rg(self).Core.IsPointInRange(DomNodeArg(args, 0), OffsetArg(Js.Arg(args, 1))))));
         Js.Method(Engine, p, "comparePoint", 2, (self, args) =>
-        {
-            var range = Rg(self);
-            var node = RangeNodeArg(args, 0);
-            var offset = OffsetArg(Js.Arg(args, 1));
-            if (!ReferenceEquals(RootOf(node), RootOf(range.StartNode)))
-                throw DomError("WrongDocumentError", "The node is in another tree.");
-            if (node.Kind == ScriptNodeKind.DocumentType)
-                throw DomError("InvalidNodeTypeError", "A document type cannot be a boundary.");
-            if (offset > LengthOf(node))
-                throw DomError("IndexSizeError", "The offset is larger than the node's length.");
-
-            if (ComparePoints(node, offset, range.StartNode, range.StartOffset) < 0)
-                return Js.Num(-1);
-
-            return Js.Num(ComparePoints(node, offset, range.EndNode, range.EndOffset) > 0 ? 1 : 0);
-        });
-        Js.Method(Engine, p, "intersectsNode", 1, (self, args) =>
-        {
-            var range = Rg(self);
-            var node = RangeNodeArg(args, 0);
-            if (!ReferenceEquals(RootOf(node), RootOf(range.StartNode)))
-                return JsBoolean.False;
-
-            var parent = node.Parent;
-            if (parent is null)
-                return JsBoolean.True;
-
-            var offset = IndexOf(node);
-            return Js.Bool(ComparePoints(parent, offset, range.EndNode, range.EndOffset) < 0 && ComparePoints(parent, offset + 1, range.StartNode, range.StartOffset) > 0);
-        });
-        Js.Method(Engine, p, "toString", 0, (self, _) => Js.Str(RangeText(Rg(self))));
+            Js.Num(Dom(() => Rg(self).Core.ComparePoint(DomNodeArg(args, 0), OffsetArg(Js.Arg(args, 1))))));
+        Js.Method(Engine, p, "intersectsNode", 1, (self, args) => Js.Bool(Dom(() => Rg(self).Core.IntersectsNode(DomNodeArg(args, 0)))));
+        Js.Method(Engine, p, "toString", 0, (self, _) => Js.Str(Rg(self).Core.ToString()));
         Js.Method(Engine, p, "createContextualFragment", 1, (self, args) =>
-            args.Length == 0 ? throw TypeError("Failed to execute 'createContextualFragment' on 'Range': 1 argument required, but only 0 present.") : Wrap(Rg(self).StartNode.OwnerDocument.CreateFragment(Js.AsText(Js.Arg(args, 0)))));
+            args.Length == 0
+                ? throw TypeError("Failed to execute 'createContextualFragment' on 'Range': 1 argument required, but only 0 present.")
+                : Wrap(Rg(self).Owner.ScriptNodeOf(Dom(() => Rg(self).Core.CreateContextualFragment(Js.AsText(Js.Arg(args, 0)))))!));
 
         var constructor = Js.Constructor(Engine, "Range", RangePrototype, 0, (_, _, _) => MakeRange(Document.Root));
         foreach (var (name, value) in new[] { ("START_TO_START", 0), ("START_TO_END", 1), ("END_TO_END", 2), ("END_TO_START", 3) })
@@ -775,15 +415,17 @@ internal sealed partial class ScriptRuntime
         void SetRange(SelectionObject selection, ScriptNode anchor, int anchorOffset, ScriptNode focus, int focusOffset)
         {
             var backward = ComparePoints(anchor, anchorOffset, focus, focusOffset) > 0;
-            var range = new RangeObject(Engine, RangePrototype, anchor);
-            _ranges.Add(range);
+            var range = MakeRange(Document.Root);
             if (backward)
-                (range.StartNode, range.StartOffset, range.EndNode, range.EndOffset) = (focus, focusOffset, anchor, anchorOffset);
+            {
+                range.Core.SetStart(focus.AsDomNode, focusOffset);
+                range.Core.SetEnd(anchor.AsDomNode, anchorOffset);
+            }
             else
-                (range.StartNode, range.StartOffset, range.EndNode, range.EndOffset) = (anchor, anchorOffset, focus, focusOffset);
-
-            if (selection.Range is { } old)
-                _ranges.Remove(old);
+            {
+                range.Core.SetStart(anchor.AsDomNode, anchorOffset);
+                range.Core.SetEnd(focus.AsDomNode, focusOffset);
+            }
 
             selection.Range = range;
             selection.Backward = backward;
@@ -908,7 +550,7 @@ internal sealed partial class ScriptRuntime
         Js.Method(Engine, p, "deleteFromDocument", 0, (self, _) =>
         {
             if (Sel(self).Range is { } r)
-                ExtractOrClone(r, extract: true);
+                Dom(() => { r.Core.DeleteContents(); return 0; });
 
             return JsValue.Undefined;
         });
@@ -921,12 +563,7 @@ internal sealed partial class ScriptRuntime
             ReferenceEquals(D(self), Document) ? get(self, []) : JsValue.Null);
     }
 
-    private RangeObject MakeRange(ScriptNode node)
-    {
-        var range = new RangeObject(Engine, RangePrototype, node);
-        _ranges.Add(range);
-        return range;
-    }
+    private RangeObject MakeRange(ScriptNode node) => MakeRangeObject(node.OwnerDocument.CreateRange(), node.OwnerDocument);
 
     private JsValue InvokeMethod(JsValue self, string name, params JsValue[] args) =>
         ((ObjectInstance)self).Get(name).Call(self, args);

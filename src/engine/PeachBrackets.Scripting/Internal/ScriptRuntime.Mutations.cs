@@ -175,8 +175,6 @@ internal sealed partial class ScriptRuntime
         HandleImageMutation(mutation);
         HandleFrameMutation(mutation);
 
-        if (_ranges.Count > 0)
-            AdjustRanges(mutation);
 
         if (_registrations.Count == 0)
             return;

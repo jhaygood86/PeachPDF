@@ -34,6 +34,15 @@ public sealed class DomException : InvalidOperationException
     /// <summary>The object cannot be modified (the outer markup of the child of a document).</summary>
     public const string NoModificationAllowedError = nameof(NoModificationAllowedError);
 
+    /// <summary>An offset is past the end of the node it is an offset into.</summary>
+    public const string IndexSizeError = nameof(IndexSizeError);
+
+    /// <summary>The node is of a kind the operation cannot take (a document type as a boundary of a range).</summary>
+    public const string InvalidNodeTypeError = nameof(InvalidNodeTypeError);
+
+    /// <summary>The nodes are in different trees.</summary>
+    public const string WrongDocumentError = nameof(WrongDocumentError);
+
     /// <summary>Makes an exception.</summary>
     /// <param name="name">the standard's name of the error, one of the constants of this type</param>
     /// <param name="message">what went wrong</param>

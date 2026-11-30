@@ -325,6 +325,12 @@ public sealed partial class Document : Node
     {
         Version++;
 
+        // The live ranges follow what happened to the children of a node (what happened to the text of a node moved them already).
+        if (record.Kind == MutationKind.ChildList)
+        {
+            AdjustRangesForChildList(record);
+        }
+
         // What happens to a node that is in no document (a script builds a subtree before it inserts it) changes nothing that is laid out.
         if (record.Target.IsConnected)
         {

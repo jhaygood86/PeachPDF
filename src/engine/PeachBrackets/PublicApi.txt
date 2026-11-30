@@ -494,6 +494,12 @@ PeachBrackets.DocumentPaintLayer : enum Int32
 PeachBrackets.DocumentSyntax : enum Int32
   Html = 0
   Xml = 1
+PeachBrackets.Dom.AbstractRange : abstract class
+  property Boolean Collapsed { get; }
+  property Int32 EndOffset { get; }
+  property Int32 StartOffset { get; }
+  property Node EndContainer { get; }
+  property Node StartContainer { get; }
 PeachBrackets.Dom.AddEventListenerOptions : struct
   method virtual Boolean Equals(AddEventListenerOptions other)
   method virtual Boolean Equals(Object obj)
@@ -553,6 +559,7 @@ PeachBrackets.Dom.Document : sealed class
   method Node AdoptNode(Node node)
   method Node ImportNode(Node node, Boolean deep = False)
   method ProcessingInstruction CreateProcessingInstruction(String target, String data)
+  method Range CreateRange()
   method Text CreateTextNode(String data)
   method Void Append(Node[] nodes)
   method Void Prepend(Node[] nodes)
@@ -596,13 +603,16 @@ PeachBrackets.Dom.DocumentType : sealed class
 PeachBrackets.Dom.DomException : sealed class
   ctor(String name, String message)
   field const String HierarchyRequestError
+  field const String IndexSizeError
   field const String InvalidCharacterError
+  field const String InvalidNodeTypeError
   field const String InvalidStateError
   field const String NamespaceError
   field const String NoModificationAllowedError
   field const String NotFoundError
   field const String NotSupportedError
   field const String SyntaxError
+  field const String WrongDocumentError
   property String Name { get; }
 PeachBrackets.Dom.Element : class
   method Attr GetAttributeNode(String name)
@@ -802,6 +812,36 @@ PeachBrackets.Dom.ProcessingInstruction : sealed class
   property NodeType NodeType { get; }
   property String NodeName { get; }
   property String Target { get; }
+PeachBrackets.Dom.Range : sealed class
+  ctor(Document document)
+  method Boolean IntersectsNode(Node node)
+  method Boolean IsPointInRange(Node node, Int32 offset)
+  method DocumentFragment CloneContents()
+  method DocumentFragment CreateContextualFragment(String markup)
+  method DocumentFragment ExtractContents()
+  method Int32 CompareBoundaryPoints(RangeBoundaryComparison how, Range other)
+  method Int32 ComparePoint(Node node, Int32 offset)
+  method Range CloneRange()
+  method Void Collapse(Boolean toStart = False)
+  method Void DeleteContents()
+  method Void Detach()
+  method Void InsertNode(Node node)
+  method Void SelectNode(Node node)
+  method Void SelectNodeContents(Node node)
+  method Void SetEnd(Node node, Int32 offset)
+  method Void SetEndAfter(Node node)
+  method Void SetEndBefore(Node node)
+  method Void SetStart(Node node, Int32 offset)
+  method Void SetStartAfter(Node node)
+  method Void SetStartBefore(Node node)
+  method Void SurroundContents(Node newParent)
+  method virtual String ToString()
+  property Node CommonAncestorContainer { get; }
+PeachBrackets.Dom.RangeBoundaryComparison : enum Int32
+  EndToEnd = 2
+  EndToStart = 3
+  StartToEnd = 1
+  StartToStart = 0
 PeachBrackets.Dom.ShadowRoot : sealed class
   method String GetHtml(GetHtmlOptions options = null)
   method Void SetHtmlUnsafe(String markup)
@@ -830,8 +870,11 @@ PeachBrackets.Dom.ShadowRootMode : enum Int32
 PeachBrackets.Dom.SlotAssignmentMode : enum Int32
   Manual = 1
   Named = 0
+PeachBrackets.Dom.StaticRange : sealed class
+  ctor(Node startContainer, Int32 startOffset, Node endContainer, Int32 endOffset)
 PeachBrackets.Dom.Text : class
   ctor(String data)
+  method Text SplitText(Int32 offset)
   property Element AssignedSlot { get; }
   property NodeType NodeType { get; }
   property String NodeName { get; }
@@ -1316,6 +1359,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   method List<ValueTuple<Double, PaintColor>> InterpolateGradientStops(IReadOnlyList<ValueTuple<Double, PaintColor>> stops)
   method OffscreenSurface CreateCanvasSurface(Int32 widthPixels, Int32 heightPixels)
   method OffscreenSurface CreateCanvasSurface(Int32 widthPixels, Int32 heightPixels, Boolean wide)
+  method Range CreateRange()
   method ScriptBox? GetLayoutBox(ScriptNode element)
   method ScriptDocument CreateDocument(Boolean html, Boolean withDocumentType, String contentType = null)
   method ScriptDocument ParseDocument(String html)
@@ -1532,6 +1576,7 @@ PeachBrackets.ScriptHosting.ScriptNode : sealed class
   property IReadOnlyList<ScriptNode> Children { get; }
   property IReadOnlyList<String> AttributeNames { get; }
   property IReadOnlyList<String> ClassNames { get; }
+  property Node AsDomNode { get; }
   property ScriptDocument OwnerDocument { get; }
   property ScriptNode AssignedSlot { get; }
   property ScriptNode FirstChild { get; }

@@ -18,14 +18,17 @@ public abstract partial class CharacterData : Node
     public string Data
     {
         get => _data;
-        set
-        {
-            // Setting the same text is still a replacement of it: a live range that was in the text moves to where the replacement puts it.
-            value ??= string.Empty;
-            var old = _data;
-            _data = value;
-            OwnerDocument?.RaiseMutation(new MutationRecord(MutationKind.CharacterData, this, [], [], OldValue: old));
-        }
+        set => ReplaceDataCore(0, _data.Length, value ?? string.Empty);
+    }
+
+    // Replaces count code units from offset: the live ranges that point into the text move as the standard says, and the change is one record. Setting the same text is still a
+    // replacement of it, so a live range that was in the text moves to where the replacement puts it.
+    internal void ReplaceDataCore(int offset, int count, string data)
+    {
+        var old = _data;
+        _data = string.Concat(old.AsSpan(0, offset), data, old.AsSpan(offset + count));
+        OwnerDocument?.AdjustRangesForData(this, offset, count, data.Length);
+        OwnerDocument?.RaiseMutation(new MutationRecord(MutationKind.CharacterData, this, [], [], OldValue: old));
     }
 
     /// <summary>The number of UTF-16 code units in <see cref="Data"/>.</summary>
@@ -43,7 +46,7 @@ public abstract partial class CharacterData : Node
 
     /// <summary>Appends <paramref name="data"/> to the text.</summary>
     /// <param name="data">the text to add</param>
-    public void AppendData(string data) => Data = _data + data;
+    public void AppendData(string data) => ReplaceDataCore(_data.Length, 0, data ?? string.Empty);
 
     /// <summary>Returns <paramref name="count"/> code units of the text from <paramref name="offset"/>.</summary>
     /// <param name="offset">where to start</param>
@@ -63,9 +66,10 @@ public abstract partial class CharacterData : Node
     /// <exception cref="DomException"><paramref name="offset"/> is past the end</exception>
     public void ReplaceData(int offset, int count, string data)
     {
+        ArgumentNullException.ThrowIfNull(data);
         CheckOffset(offset);
         count = Math.Min(count, _data.Length - offset);
-        Data = _data[..offset] + data + _data[(offset + count)..];
+        ReplaceDataCore(offset, count, data);
     }
 
     private void CheckOffset(int offset)
@@ -80,6 +84,30 @@ public abstract partial class CharacterData : Node
 /// <summary>Text in an element, the standard's <see href="https://developer.mozilla.org/docs/Web/API/Text">Text</see>.</summary>
 public partial class Text : CharacterData
 {
+    /// <summary>Splits the text at the offset: this node keeps what is before it and a new text node, put after this one, has the rest (the standard's <c>splitText</c>); live ranges follow.</summary>
+    /// <param name="offset">where to split</param>
+    /// <returns>the new node</returns>
+    /// <exception cref="DomException">the offset is past the end of the text (<see cref="DomException.IndexSizeError"/>)</exception>
+    public Text SplitText(int offset)
+    {
+        if (offset < 0 || offset > Length)
+        {
+            throw new DomException(DomException.IndexSizeError, "The offset is greater than the length of the data.");
+        }
+
+        var tail = new Text(OwnerDocument, Data[offset..]);
+        var parent = ParentNode;
+        parent?.InsertBefore(tail, NextSibling);
+        if (parent is not null && OwnerDocument is { } document)
+        {
+            var index = RangeMath.IndexOf(this);
+            document.AdjustRangesForSplit(this, tail, parent, offset, index);
+        }
+
+        ReplaceDataCore(offset, Length - offset, string.Empty);
+        return tail;
+    }
+
     /// <summary>Makes a text node that belongs to no document yet (it takes on the document of the node it is added to).</summary>
     /// <param name="data">the text</param>
     public Text(string data) : base(null, data) { }

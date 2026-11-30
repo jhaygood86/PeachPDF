@@ -404,7 +404,7 @@ internal sealed partial class ScriptRuntime
             var data = DataOf(self);
             var offset = Offset(Js.Arg(args, 0), data);
             var count = (int)Math.Min(TypeConverter.ToUint32(Js.Arg(args, 1)), (uint)(data.Length - offset));
-            ReplaceData(Sn(self), offset, count, replacement);
+            ReplaceDataOf(Sn(self), offset, count, replacement);
         }
 
         Js.Method(Engine, p, "substringData", 2, (self, args) =>
@@ -416,7 +416,7 @@ internal sealed partial class ScriptRuntime
         });
         Js.Method(Engine, p, "appendData", 1, (self, args) =>
         {
-            ReplaceData(Sn(self), DataOf(self).Length, 0, Js.AsText(Js.Arg(args, 0)));
+            ReplaceDataOf(Sn(self), DataOf(self).Length, 0, Js.AsText(Js.Arg(args, 0)));
             return JsValue.Undefined;
         });
         Js.Method(Engine, p, "insertData", 2, (self, args) =>
@@ -439,9 +439,13 @@ internal sealed partial class ScriptRuntime
             var node = Sn(self);
             var data = DataOf(self);
             var offset = Offset(Js.Arg(args, 0), data);
-            return Wrap(SplitTextNode(node, offset));
+            return Wrap(node.OwnerDocument.ScriptNodeOf(((PeachBrackets.Dom.Text)node.AsDomNode).SplitText(offset))!);
         });
     }
+
+    // Replaces count code units of a node's data from offset: the DOM moves the live ranges that point into it as the standard says.
+    private static void ReplaceDataOf(ScriptNode node, int offset, int count, string replacement) =>
+        ((PeachBrackets.Dom.CharacterData)node.AsDomNode).ReplaceData(offset, count, replacement);
 
     private const int Disconnected = 1, Preceding = 2, Following = 4, Contains = 8, ContainedBy = 16, ImplementationSpecific = 32;
 

@@ -771,6 +771,9 @@ public sealed class ScriptDocument
         });
     }
 
+    /// <summary>Makes a range that is collapsed at the start of the document (the standard's <c>createRange</c>).</summary>
+    public PeachBrackets.Dom.Range CreateRange() => Dom.CreateRange();
+
     /// <summary>The window of the document, the last stop of an event that goes up from it: the one a script sees as its global object.</summary>
     public Window Window => Dom.DefaultView ?? Dom.AttachWindow();
 
