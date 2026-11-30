@@ -180,9 +180,6 @@ public sealed class ScriptDocument
     // may be in the middle of a layout or being shown, and a read has no geometry to give.
     private bool _hostDisabled;
 
-    // Whether the boxes of the page's own document were made from the tree as it is, and have not been changed in place since.
-    private bool _hostFresh;
-
     private bool IsHost(HtmlDocument? document) => document is not null && ReferenceEquals(document, _container.HostDocument);
 
     // A document a script made (or an iframe's) has a document of its own to answer for it, which is the only layout of that tree. The page's is never answered from another.
@@ -255,9 +252,9 @@ public sealed class ScriptDocument
         try
         {
             CurrentProbe(geometry: false);
-            // Made from the tree as it is now, and not changed in place since: an update in place gives the geometry a fresh load gives, which is what a read needs, but not in
-            // every detail of what is painted, which the document that is shown must be.
-            return IsHost(_probe) && _probeVersion == LayoutVersion && _hostFresh && HostTreeReusable();
+            // Made from the tree as it is now, or brought up to date in place: an update in place gives the geometry and the paint a fresh load gives (the boxes it keeps are the ones
+            // a fresh load would make, and what it lays out again it lays out as a fresh layout does).
+            return IsHost(_probe) && _probeVersion == LayoutVersion && HostTreeReusable();
         }
         catch (HtmlRenderException)
         {
@@ -336,7 +333,6 @@ public sealed class ScriptDocument
 
         if (_probe is not null && _probeVersion >= 0 && _probeVersion != LayoutVersion && TryUpdateProbe(geometry))
         {
-            _hostFresh = false;
             _probeVersion = LayoutVersion;
             ResetPendingStyleChanges();
             SnapshotHasMatches();
@@ -354,7 +350,6 @@ public sealed class ScriptDocument
                 ProbeBuilds++;
                 var make = HostProbe ?? Probe!;
                 _probe = make(Dom, _focused is { IsConnected: true } focused ? OrdinalOf(focused) : -1, PlaceholderSizeOf).AsTask().GetAwaiter().GetResult();
-                _hostFresh = true;
                 EngineWorkBytes += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
                 ProbeTime += System.Diagnostics.Stopwatch.GetElapsedTime(started);
             }
