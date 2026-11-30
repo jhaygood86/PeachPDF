@@ -369,8 +369,8 @@ internal sealed partial class ScriptRuntime
         Js.Accessor(Engine, p, "style", self =>
         {
             var node = Node(self);
-            return node.Style ??= new StyleObject(Engine, StylePrototype, node.Node);
-        }, (self, value) => new StyleObject(Engine, StylePrototype, Sn(self)).CssText = Js.AsText(value));
+            return node.Style ??= new StyleObject(Engine, StylePrototype, node.Node.Style);
+        }, (self, value) => Sn(self).Style.CssText = Js.AsText(value));
 
         Js.Accessor(Engine, p, "innerHTML", self => Js.Str(Sn(self).InnerHtml), (self, value) => Sn(self).InnerHtml = value.IsNull() ? string.Empty : Js.AsText(value));
         Js.Accessor(Engine, p, "attributeStyleMap", self => TypedOm().Get("mapOf").Call(JsValue.Undefined, [self]));
@@ -775,18 +775,21 @@ internal sealed partial class ScriptRuntime
             Prototype = runtime.TokenListPrototype;
             Node = node;
             Attribute = attribute;
+            Core = node.TokenList(attribute);
         }
 
         public ScriptNode Node { get; }
 
         public string Attribute { get; }
 
+        /// <summary>The DOM's own list, which holds the tokens.</summary>
+        public PeachBrackets.Dom.DomTokenList Core { get; }
+
         public override JsValue Get(JsValue property, JsValue receiver)
         {
             if (property.IsString() && int.TryParse(property.AsString(), out var index))
             {
-                var classes = ParseTokens(Node.GetAttribute(Attribute));
-                return index >= 0 && index < classes.Count ? Js.Str(classes[index]) : JsValue.Undefined;
+                return Core.Item(index) is { } token ? Js.Str(token) : JsValue.Undefined;
             }
 
             return base.Get(property, receiver);

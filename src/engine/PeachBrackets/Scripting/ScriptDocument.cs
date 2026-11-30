@@ -44,8 +44,22 @@ public sealed class ScriptDocument
         _baseLayoutVersion = dom.LayoutVersion;
         Root = Wrap(dom);
         dom.Mutated += OnDomMutated;
+        dom.StyleHost = new StyleHost(this);
         dom.LayoutChanged += OnLayoutChanged;
         dom.LinkActivated += link => LinkActivated?.Invoke(Wrap(link));
+    }
+
+    // What the DOM asks of the host about style: the engine's own checks, and the cascade (without a layout, what the element's own style attribute says).
+    private sealed class StyleHost(ScriptDocument owner) : IDocumentStyleHost
+    {
+        public bool SupportsDeclaration(string property, string value) => owner.SupportsDeclaration(property, value);
+
+        public string? GetComputedValue(Element element, string property)
+        {
+            var node = owner.Wrap(element);
+            return owner.GetComputedValue(node, property)
+                ?? (node.GetAttribute("style") is { } inline && owner.AllowsStyleAttribute(inline) ? InlineDeclarations.Parse(inline).Get(property) : null);
+        }
     }
 
     /// <summary>The DOM the scripts change: the document as it is now.</summary>

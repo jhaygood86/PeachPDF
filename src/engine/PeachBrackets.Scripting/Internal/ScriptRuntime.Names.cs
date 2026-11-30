@@ -105,51 +105,12 @@ internal sealed partial class ScriptRuntime
         return element;
     }
 
-    private static readonly char[] AsciiWhitespace = [' ', '\t', '\n', '\f', '\r'];
-
-    // The tokens of an attribute value: split on ASCII white space, each kept once, in order.
-    private static List<string> ParseTokens(string? value)
-    {
-        var tokens = new List<string>();
-        if (value is null)
-            return tokens;
-
-        foreach (var token in value.Split(AsciiWhitespace, StringSplitOptions.RemoveEmptyEntries))
-        {
-            if (!tokens.Contains(token))
-                tokens.Add(token);
-        }
-
-        return tokens;
-    }
-
-    private string ValidToken(JsValue value)
-    {
-        var token = Js.AsText(value);
-        if (token.Length == 0)
-            throw DomError("SyntaxError", "The token must not be empty.");
-        if (token.IndexOfAny(AsciiWhitespace) >= 0)
-            throw DomError("InvalidCharacterError", "The token must not have white space.");
-        return token;
-    }
-
-    private static List<string> Tokens(JsValue self) => ParseTokens(((TokenListObject)self).Node.GetAttribute(((TokenListObject)self).Attribute));
-
-    // The update steps: the attribute is written back as the tokens, unless there is neither an attribute nor a token.
-    private static void SaveTokens(JsValue self, List<string> tokens)
-    {
-        var list = (TokenListObject)self;
-        var node = list.Node;
-        if (tokens.Count == 0 && !node.HasAttribute(list.Attribute))
-            return;
-
-        node.SetAttribute(list.Attribute, string.Join(' ', tokens));
-    }
+    private static PeachBrackets.Dom.DomTokenList Tokens(JsValue self) => ((TokenListObject)self).Core;
 
     private void InstallTokenList()
     {
         var p = TokenListPrototype;
-        Js.Accessor(Engine, p, "length", self => Js.Num(Tokens(self).Count));
+        Js.Accessor(Engine, p, "length", self => Js.Num(Tokens(self).Length));
 
         // The iterable parts: the tokens as they are when asked for, through the array iterators.
         JsValue TokenArray(JsValue self) => Js.Array(Engine, [.. Tokens(self).Select(t => Js.Str(t))]);
@@ -171,109 +132,49 @@ internal sealed partial class ScriptRuntime
             var callback = Js.Arg(args, 0);
             if (!Js.IsCallable(callback))
                 throw TypeError("Failed to execute 'forEach' on 'DOMTokenList': parameter 1 is not of type 'Function'.");
-            var tokens = Tokens(self);
+            var tokens = Tokens(self).ToList();
             for (var i = 0; i < tokens.Count; i++)
                 callback.Call(Js.Arg(args, 1), [Js.Str(tokens[i]), Js.Num(i), self]);
             return JsValue.Undefined;
         });
-        Js.Accessor(Engine, p, "value", self => Js.Str(((TokenListObject)self).Node.GetAttribute(((TokenListObject)self).Attribute) ?? string.Empty),
-            (self, value) => ((TokenListObject)self).Node.SetAttribute(((TokenListObject)self).Attribute, Js.AsText(value)));
+        Js.Accessor(Engine, p, "value", self => Js.Str(Tokens(self).Value), (self, value) => Tokens(self).Value = Js.AsText(value));
         Js.Method(Engine, p, "item", 1, (self, args) =>
         {
-            var tokens = Tokens(self);
             var index = TypeConverter.ToNumber(Js.Arg(args, 0));
-            return index >= 0 && index < tokens.Count ? Js.Str(tokens[(int)index]) : JsValue.Null;
+            return index >= 0 && index < int.MaxValue && Tokens(self).Item((int)index) is { } token ? Js.Str(token) : JsValue.Null;
         });
         Js.Method(Engine, p, "contains", 1, (self, args) => Js.Bool(Tokens(self).Contains(Js.AsText(Js.Arg(args, 0)))));
         Js.Method(Engine, p, "add", 0, (self, args) =>
         {
-            var valid = args.Select(ValidToken).ToList();
-            var tokens = Tokens(self);
-            foreach (var token in valid)
-            {
-                if (!tokens.Contains(token)) tokens.Add(token);
-            }
-
-            SaveTokens(self, tokens);
+            var tokens = args.Select(Js.AsText).ToArray();
+            Dom(() => { Tokens(self).Add(tokens); return 0; });
             return JsValue.Undefined;
         });
         Js.Method(Engine, p, "remove", 0, (self, args) =>
         {
-            var valid = args.Select(ValidToken).ToList();
-            var tokens = Tokens(self);
-            tokens.RemoveAll(valid.Contains);
-            SaveTokens(self, tokens);
+            var tokens = args.Select(Js.AsText).ToArray();
+            Dom(() => { Tokens(self).Remove(tokens); return 0; });
             return JsValue.Undefined;
         });
         Js.Method(Engine, p, "toggle", 1, (self, args) =>
         {
-            var token = ValidToken(Js.Arg(args, 0));
+            var token = Js.AsText(Js.Arg(args, 0));
             var force = Js.Arg(args, 1);
-            var tokens = Tokens(self);
-            if (tokens.Contains(token))
-            {
-                if (!force.IsUndefined() && TypeConverter.ToBoolean(force))
-                    return JsBoolean.True;
-
-                tokens.Remove(token);
-                SaveTokens(self, tokens);
-                return JsBoolean.False;
-            }
-
-            if (!force.IsUndefined() && !TypeConverter.ToBoolean(force))
-                return JsBoolean.False;
-
-            tokens.Add(token);
-            SaveTokens(self, tokens);
-            return JsBoolean.True;
+            return Js.Bool(Dom(() => Tokens(self).Toggle(token, force.IsUndefined() ? null : TypeConverter.ToBoolean(force))));
         });
         Js.Method(Engine, p, "replace", 2, (self, args) =>
         {
             var token = Js.AsText(Js.Arg(args, 0));
             var replacement = Js.AsText(Js.Arg(args, 1));
-            if (token.Length == 0 || replacement.Length == 0)
-                throw DomError("SyntaxError", "The token must not be empty.");
-            if (token.IndexOfAny(AsciiWhitespace) >= 0 || replacement.IndexOfAny(AsciiWhitespace) >= 0)
-                throw DomError("InvalidCharacterError", "The token must not have white space.");
-
-            var tokens = Tokens(self);
-            if (!tokens.Contains(token))
-                return JsBoolean.False;
-
-            // The first item that is either token takes the new one; any other copy goes.
-            var first = tokens.FindIndex(t => t == token || t == replacement);
-            tokens[first] = replacement;
-            var kept = new List<string>();
-            for (var i = 0; i < tokens.Count; i++)
-            {
-                if (i == first || (tokens[i] != token && tokens[i] != replacement))
-                    kept.Add(tokens[i]);
-            }
-
-            SaveTokens(self, kept);
-            return JsBoolean.True;
+            return Js.Bool(Dom(() => Tokens(self).Replace(token, replacement)));
         });
         Js.Method(Engine, p, "supports", 1, (self, args) =>
         {
-            var list = (TokenListObject)self;
-            var supported = SupportedTokens(list.Node, list.Attribute) ?? throw TypeError($"The {list.Attribute} attribute has no supported tokens.");
-            return Js.Bool(supported.Contains(Js.AsText(Js.Arg(args, 0)).ToLowerInvariant()));
+            var list = Tokens(self);
+            if (!list.HasSupportedTokens)
+                throw TypeError($"The {list.Attribute} attribute has no supported tokens.");
+            return Js.Bool(list.Supports(Js.AsText(Js.Arg(args, 0))));
         });
-        Js.Method(Engine, p, "forEach", 1, (self, args) =>
-        {
-            var i = 0;
-            foreach (var token in Tokens(self)) Call(Js.Arg(args, 0), Js.Arg(args, 1), Js.Str(token), Js.Num(i++), self);
-            return JsValue.Undefined;
-        });
-        Js.Method(Engine, p, "toString", 0, (self, _) => Js.Str(((TokenListObject)self).Node.GetAttribute(((TokenListObject)self).Attribute) ?? string.Empty));
+        Js.Method(Engine, p, "toString", 0, (self, _) => Js.Str(Tokens(self).Value));
     }
-
-    // The tokens an attribute's token list supports (HTML: the "supported tokens" of each attribute), or null when it defines none.
-    private static string[]? SupportedTokens(ScriptNode node, string attribute) => (node.TagName?.ToLowerInvariant(), attribute) switch
-    {
-        ("a" or "area" or "form", "rel") => ["noopener", "noreferrer", "opener"],
-        ("link", "rel") => ["modulepreload", "preload", "preconnect", "dns-prefetch", "prefetch", "stylesheet", "icon", "alternate", "canonical", "manifest"],
-        ("iframe", "sandbox") => ["allow-downloads", "allow-forms", "allow-modals", "allow-orientation-lock", "allow-pointer-lock", "allow-popups", "allow-popups-to-escape-sandbox", "allow-presentation", "allow-same-origin", "allow-scripts", "allow-top-navigation", "allow-top-navigation-by-user-activation", "allow-top-navigation-to-custom-protocols"],
-        _ => null,
-    };
 }

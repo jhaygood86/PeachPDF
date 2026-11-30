@@ -217,7 +217,7 @@ internal sealed partial class ScriptRuntime
             if (Js.Arg(args, 0) is not NodeObject element || element.Node.Kind != ScriptNodeKind.Element)
                 throw TypeError("The argument is not an Element.");
 
-            return new StyleObject(Engine, StylePrototype, name => ComputedValue(element.Node, name), element.Node.OwnerDocument.KnowsProperty);
+            return new StyleObject(Engine, StylePrototype, element.Node.ComputedStyle());
         });
         Js.Method(Engine, global, "matchMedia", 1, (_, args) =>
         {
@@ -497,8 +497,4 @@ internal sealed partial class ScriptRuntime
         return console;
     }
 
-    // What the cascade says a property of an element is. Without a layout it is what the element's own style attribute says.
-    private string? ComputedValue(ScriptNode element, string name) =>
-        element.OwnerDocument.GetComputedValue(element, name)
-        ?? (element.GetAttribute("style") is { } inline && element.OwnerDocument.AllowsStyleAttribute(inline) ? InlineStyle.Parse(inline).Get(name) : null);
 }

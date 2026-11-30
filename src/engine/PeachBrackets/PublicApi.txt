@@ -543,6 +543,21 @@ PeachBrackets.Dom.Comment : sealed class
   ctor(String data)
   property NodeType NodeType { get; }
   property String NodeName { get; }
+PeachBrackets.Dom.CssStyleDeclaration : sealed class
+  method String GetPropertyPriority(String property)
+  method String GetPropertyValue(String property)
+  method String Item(Int32 index)
+  method String RemoveProperty(String property)
+  method Void SetProperty(String property, String value, String priority = )
+  method static Boolean KnowsProperty(String property)
+  method static String ToCssName(String scriptName)
+  method virtual IEnumerator<String> GetEnumerator()
+  method virtual String ToString()
+  property Boolean IsReadOnly { get; }
+  property Int32 Count { get; }
+  property Int32 Length { get; }
+  property String CssText { get; set; }
+  property String PropertyAt[Int32 index] { get; }
 PeachBrackets.Dom.CustomEvent : class
   ctor(String type, Object detail = null, EventInit init = null)
   property Object Detail { get; }
@@ -552,6 +567,7 @@ PeachBrackets.Dom.Document : sealed class
   method Attr CreateAttributeNS(String namespaceUri, String qualifiedName)
   method CDataSection CreateCDataSection(String data)
   method Comment CreateComment(String data)
+  method CssStyleDeclaration GetComputedStyle(Element element)
   method DocumentFragment CreateDocumentFragment()
   method DocumentType CreateDocumentType(String name, String publicId = , String systemId = )
   method Element CreateElement(String localName)
@@ -582,6 +598,7 @@ PeachBrackets.Dom.Document : sealed class
   property Element DocumentElement { get; }
   property Element Head { get; }
   property Func<EventTarget, String, EventListener> EventHandlerResolver { get; set; }
+  property IDocumentStyleHost StyleHost { get; set; }
   property Int32 Version { get; }
   property MicrotaskQueue Microtasks { get; set; }
   property NodeType NodeType { get; }
@@ -638,6 +655,22 @@ PeachBrackets.Dom.DomParserType : enum Int32
   ImageSvgXml = 4
   TextHtml = 0
   TextXml = 1
+PeachBrackets.Dom.DomTokenList : sealed class
+  method Boolean Contains(String token)
+  method Boolean Replace(String token, String newToken)
+  method Boolean Supports(String token)
+  method Boolean Toggle(String token, Boolean? force = null)
+  method String Item(Int32 index)
+  method Void Add(String[] tokens)
+  method Void Remove(String[] tokens)
+  method virtual IEnumerator<String> GetEnumerator()
+  method virtual String ToString()
+  property Boolean HasSupportedTokens { get; }
+  property Int32 Count { get; }
+  property Int32 Length { get; }
+  property String Attribute { get; }
+  property String TokenAt[Int32 index] { get; }
+  property String Value { get; set; }
 PeachBrackets.Dom.Element : class
   method Attr GetAttributeNode(String name)
   method Attr GetAttributeNodeNS(String namespaceUri, String localName)
@@ -647,6 +680,7 @@ PeachBrackets.Dom.Element : class
   method Boolean HasAttribute(String name)
   method Boolean Matches(String selectors)
   method Boolean ToggleAttribute(String name, Boolean? force = null)
+  method DomTokenList GetTokenList(String attribute)
   method Element Closest(String selectors)
   method Element QuerySelector(String selectors)
   method IReadOnlyList<Element> AssignedElements(AssignedNodesOptions options = null)
@@ -674,7 +708,9 @@ PeachBrackets.Dom.Element : class
   method Void SetHtmlUnsafe(String markup)
   property Boolean HasAttributes { get; }
   property Boolean IsHtmlElement { get; }
+  property CssStyleDeclaration Style { get; }
   property DocumentFragment Content { get; }
+  property DomTokenList ClassList { get; }
   property Element AssignedSlot { get; }
   property Element FirstElementChild { get; }
   property Element LastElementChild { get; }
@@ -756,6 +792,9 @@ PeachBrackets.Dom.GetHtmlOptions : struct
 PeachBrackets.Dom.IAbortSignalSource : interface
   method abstract IDisposable Subscribe(Action onAbort)
   property Boolean Aborted { get; }
+PeachBrackets.Dom.IDocumentStyleHost : interface
+  method abstract Boolean SupportsDeclaration(String property, String value)
+  method abstract String GetComputedValue(Element element, String property)
 PeachBrackets.Dom.KeyModifiers : enum Int32
   Alt = 4
   Control = 1
@@ -1695,6 +1734,8 @@ PeachBrackets.ScriptHosting.ScriptNode : sealed class
   method Boolean Matches(String selector)
   method Boolean RemoveAttribute(String name)
   method Boolean TryGetAttributeName(String qualifiedName, out String namespaceUri, out String prefix, out String localName)
+  method CssStyleDeclaration ComputedStyle()
+  method DomTokenList TokenList(String attribute)
   method IReadOnlyList<ScriptNode> QuerySelectorAll(String selector)
   method ScriptNode AppendChild(ScriptNode child)
   method ScriptNode AttachShadow(ScriptShadowRootOptions options)
@@ -1719,6 +1760,7 @@ PeachBrackets.ScriptHosting.ScriptNode : sealed class
   property Boolean IsLeaf { get; }
   property Boolean IsPopoverOpen { get; set; }
   property Boolean ScriptAlreadyStarted { get; set; }
+  property CssStyleDeclaration Style { get; }
   property EventTarget Events { get; }
   property IReadOnlyList<ScriptNode> AssignedNodes { get; }
   property IReadOnlyList<ScriptNode> ChildElements { get; }

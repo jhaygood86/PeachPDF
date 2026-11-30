@@ -254,6 +254,32 @@ public sealed class ScriptNode
         return Self!.RemoveAttributeNode(attribute);
     }
 
+    /// <summary>The tokens of an attribute (<c>classList</c> and the other token lists of the standard): one live list for as long as the element lives.</summary>
+    /// <param name="attribute">the attribute's name</param>
+    /// <returns>the list</returns>
+    public PeachBrackets.Dom.DomTokenList TokenList(string attribute)
+    {
+        RequireElement();
+        return Self!.GetTokenList(attribute);
+    }
+
+    /// <summary>The element's inline style (the standard's <c>style</c>): live, reading and writing the <c>style</c> attribute.</summary>
+    public PeachBrackets.Dom.CssStyleDeclaration Style
+    {
+        get
+        {
+            RequireElement();
+            return Self!.Style;
+        }
+    }
+
+    /// <summary>The element's computed style (the standard's <c>getComputedStyle</c>): read only.</summary>
+    public PeachBrackets.Dom.CssStyleDeclaration ComputedStyle()
+    {
+        RequireElement();
+        return Self!.OwnerDocument!.GetComputedStyle(Self!);
+    }
+
     /// <summary>The namespace of an element, or null.</summary>
     public string? NamespaceUri => Self?.NamespaceURI;
 
