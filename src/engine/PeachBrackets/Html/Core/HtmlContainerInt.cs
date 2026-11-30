@@ -1778,6 +1778,35 @@ namespace PeachBrackets.Html
 
         internal PeachBrackets.Dom.Document? MarkupDocumentFor(string markup) => _markupDocument is not null && string.Equals(_markupDocumentSource, markup, StringComparison.Ordinal) ? _markupDocument : null;
 
+        // The id each element has in the accessibility tree. It is the element's place in the source the first time the element is asked for (so a page that was
+        // not changed has the ids it always had) and does not change after: elements added or removed before it do not give it another one.
+        private readonly Dictionary<PeachBrackets.Dom.Element, string> _accessibilityIds = [];
+        private readonly Dictionary<string, PeachBrackets.Dom.Element> _accessibilityElements = [];
+        private int _highestAccessibilityId = -1;
+
+        /// <summary>The id of an element's node in the accessibility tree.</summary>
+        /// <param name="element">the element</param>
+        /// <param name="ordinal">the element's place in the source now, which names it the first time</param>
+        internal string AccessibilityIdOf(PeachBrackets.Dom.Element element, int ordinal)
+        {
+            if (_accessibilityIds.TryGetValue(element, out var known))
+                return known;
+
+            var number = ordinal;
+            if (number < 0 || _accessibilityElements.ContainsKey("e" + number.ToString(System.Globalization.CultureInfo.InvariantCulture)))
+                number = _highestAccessibilityId + 1;
+
+            _highestAccessibilityId = Math.Max(_highestAccessibilityId, number);
+            var id = "e" + number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            _accessibilityIds[element] = id;
+            _accessibilityElements[id] = element;
+            return id;
+        }
+
+        /// <summary>The element a node of the accessibility tree is of, or null when the id names none.</summary>
+        /// <param name="id">the node's id</param>
+        internal PeachBrackets.Dom.Element? ElementOfAccessibilityId(string id) => _accessibilityElements.TryGetValue(id, out var element) ? element : null;
+
         // The elements of a page whose boxes a parser of its own makes (XHTML, the scripted page's fallback), kept for the markup they were made of.
         private PeachBrackets.Html.Parse.ElementBinder? _binder;
         private string? _binderSource;

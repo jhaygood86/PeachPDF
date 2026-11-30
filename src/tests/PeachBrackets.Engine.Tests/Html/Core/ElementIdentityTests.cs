@@ -66,4 +66,23 @@ public class ElementIdentityTests
         for (var i = 0; i < before.Length; i++)
             Assert.Same(before[i], BoxById(container.Root!, new[] { "a", "b", "c" }[i])!.HtmlTag!.Node);
     }
+
+    [Fact]
+    public async Task AnAccessibilityIdIsTheElementsPlaceTheFirstTime_AndDoesNotChangeAfter()
+    {
+        var (root, container) = await LayoutHarness.LayoutAsync("<html><body><p id=a>one</p><p id=b>two</p></body></html>");
+        var a = BoxById(root, "a")!.HtmlTag!;
+        var b = BoxById(root, "b")!.HtmlTag!;
+
+        var first = container.AccessibilityIdOf(a.Node!, a.SourceOrdinal);
+        Assert.Equal("e" + a.SourceOrdinal, first);
+
+        // Something is put before a, so b is now where a was: b takes another id, and a keeps its own.
+        var other = container.AccessibilityIdOf(b.Node!, a.SourceOrdinal);
+        Assert.NotEqual(first, other);
+        Assert.Equal(first, container.AccessibilityIdOf(a.Node!, a.SourceOrdinal + 5));
+        Assert.Same(a.Node, container.ElementOfAccessibilityId(first));
+        Assert.Same(b.Node, container.ElementOfAccessibilityId(other));
+        Assert.Null(container.ElementOfAccessibilityId("e99999"));
+    }
 }

@@ -1015,11 +1015,9 @@ public sealed partial class HtmlDocument
     {
         ArgumentNullException.ThrowIfNull(node);
         ThrowIfDisposed();
-        return node.Id.Length >= 2 && node.Id[0] == 'e'
-            && int.TryParse(node.Id.AsSpan(1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var ordinal)
-            && BoxOfOrdinal(ordinal) is { } box
-                ? Wrap(box)
-                : null;
+        return _container.ElementOfAccessibilityId(node.Id) is { } element && BoxOfElement(element) is { } box
+            ? Wrap(box)
+            : null;
     }
 
     // Scrolling moved what a scroll container holds, so what was recorded for the old places (text runs, link rectangles) is stale.
