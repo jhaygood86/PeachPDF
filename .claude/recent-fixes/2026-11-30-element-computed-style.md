@@ -79,6 +79,36 @@
 - **The two delta loops** (`InteractionRestyler.Restyle` and `HtmlDocument.AdoptStyleDelta`) stay separate: what is shared is `StateDelta` and the changed-text handling; the rest (paint extents and transitions
   against the pinned flex/grid item sizes) is each one's own.
 
+## Design: the cascade writes an element-owned style (decided, in stages; none past stage A is done)
+
+What the code looks like today, measured: `CssBox.StyleProperties.g.cs` has 329 generated accessors and they touch exactly three things - the box's `_computedStyle`, `HtmlContainer?.StyleTransitions` (the container's
+interning cache for areas) and, for 38 of them, `DerivedStyle.InvalidateX()` (the box's layout-derived values). `CssPropertyRegistry.g.cs` (6904 lines) takes `CssBox box` for every `Set_X`/`Get_X`; the 17 `customSetter`s
+use `{box}`, `{value}` and `{parser}` only. `CssValueParser` (3197 lines, 15 `CssBox box` parameters) resolves em/ch/%/calc/`var()` against the box. `DomParser.CascadeApplyStylesAlongPath` reads from the box, besides the style:
+its tag and attributes (`HtmlTag`), its parent box's style (inheritance, item-container tests), its kind (`GetType()` keys both caches), its container (media, sizes, interaction), and many `box is CssBoxX` tests.
+
+1. **The target: `StyleCarrier`.** A new abstract base of `CssBox` that owns `_computedStyle`, `ComputedStyle`, `AdoptComputedStyle`, `ResetComputedStyleToInitial`, a `Transitions` field (the container's cache, set where `HtmlContainer`
+   is) and a `Derived` field (null on a builder). The generator emits the 329 accessors into `StyleCarrier` (`StylePropertiesEmitter` names the class; `DerivedStyle.InvalidateX()` becomes `Derived?.InvalidateX()`, a null test
+   and no virtual call, so the cascade's hot writes cost what they did) and `CssPropertyRegistry` takes `StyleCarrier` (`SymbolValidator` checks `propertyPath`/`csharpDataType` against `StyleCarrier`, PPG010/PPG011 unchanged in kind).
+   `StyleBuilder : StyleCarrier` is the element's: `Build()` gives the immutable `ComputedStyle`. The hand-written style helpers in `CssBox.StyleProperties.cs` that read only the style move down with it; the ones that read the
+   box (`ActualFont`, `ParentBox`) stay. `customSetter` tokens `{box}` become `{target}` (a `StyleCarrier`); the 17 are checked to touch nothing but carrier members, and a setter that needs more is split or kept on the box path.
+2. **Resolution context.** `CssValueParser` takes a `StyleResolution` (parent `ComputedStyle`/`DerivedStyle` for inheritance, the root and parent font sizes and the font itself for em/rem/ch/ex/lh, viewport and container query units,
+   the container's counters and quirks mode) instead of the box. Lengths that need layout (a percentage of the containing block, `calc()` with one) stay unresolved strings in the style, as they are in `ComputedStyle` today;
+   what is resolved at cascade time is exactly what `CssValueParser` resolves at cascade time now (font-size to pt, line-height, `currentcolor`), so the element style holds no layout value.
+3. **After var().** `LegacyBox.Resolve`, `ApplyCurrentColor`, `ResolveRelativeFontWeight`, `ResolveDeclaredLineHeight` and `ResolveLogicalProperties` are rewritten over `StyleCarrier` + the resolution (the replay over the corpus shows they are
+   functions of the element's style and its parent's), and the revert/revert-layer snapshots (`SnapshotProperties`) read a carrier. `FinishStyle(carrier, parentStyle, parentIsItemContainer, containment)` is then the one
+   re-runnable function; `BoxAdjust` already reads only the style, the parent's display, and `AppliesLayoutOrPaintContainment(ancestor)`, which is an ancestor-style test.
+4. **One element, many boxes.** The cascade runs once per element (and once per pseudo-element it has, named as `PseudoCascadedStyles` is) and stores the carrier's style on the element. Every box made of the element - split inline
+   parts, the table box and its wrapper, a display-contents shell, the first-letter box - starts from the element's style (`AdoptComputedStyle`) and applies `FinishStyle`/`BoxAdjust` for its own place; a wrapper or an anonymous
+   box inherits from its parent's final style as today (`inheritedOnly`). Layout-written values (`width`/`height` used values, `WidthBeforeItemPin`, the display a block-in-inline split sets) are written to the box after the
+   adoption and never to the element style: `CascadedStyle` is taken before them, which is also why a restyle's baseline is a box's own `CascadeResult`.
+5. **Caches.** `MatchedPropertiesCache.Entry` already carries `ElementStyle` and `SiblingStyle` too; the entries key over (tag, box kind, `before` style, item-container flag, rules) and become (tag, element kind, inherited style, item-container flag, rules),
+   which the element has (its tag and kind) without a box. A hit sets the element's style from the entry and the box adopts it through `FinishStyle`.
+
+**Order and the check at every stage.** A: `StyleCarrier` and the generator (CssBox derives; no behavior change; golden tests of the generator updated; benchmark the cascade before and after). B: the resolution context, with `CssValueParser`'s
+box overloads forwarding to it. C: the cascade writes a `StyleBuilder` for each element *beside* the box cascade and asserts the two styles equal (property by property, under `PEACH_STYLE_VERIFY` over the corpus and `PEACH_VERIFY_BASELINES`);
+nothing reads the builder's result. D: boxes read the element's style and apply `FinishStyle`; the old box path stays behind a switch and runs side by side until the assertion has held over the corpus and the suites. E: selector services off
+`CssBox` (interaction state through the `Document`, `@container` through size containers keyed by element, shadow scope, pseudo subjects, quirk siblings on elements, slot/`::slotted`, `:empty`), asserted against the box matchers in the
+same way. F: delete the box paths, then `ICssDomNode` from `CssBox` if nothing else needs it. Each is its own commit; box-style corpus hashes must not move.
 ## Risks for the gates
 
 - Output is unchanged for the 256 showcases (box hashes, geometry included). The change a page can see is **when a pseudo-element box is made on the indexed path**: after all the
