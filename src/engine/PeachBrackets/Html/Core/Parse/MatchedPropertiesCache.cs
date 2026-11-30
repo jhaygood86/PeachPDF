@@ -36,7 +36,7 @@ namespace PeachBrackets.Html.Parse
 
         internal sealed class Entry
         {
-            internal Entry(HtmlTag tag, Type boxType, ComputedStyle before, bool parentIsItemContainer, IStyleRule[] uaRules, (IStyleRule Rule, int Rank)[] authorRules, ComputedStyle style, bool? wasBlockLevel)
+            internal Entry(HtmlTag tag, Type boxType, ComputedStyle before, bool parentIsItemContainer, IStyleRule[] uaRules, (IStyleRule Rule, int Rank)[] authorRules, ComputedStyle style, bool? wasBlockLevel, ComputedStyle? elementStyle)
             {
                 Tag = tag;
                 BoxType = boxType;
@@ -46,6 +46,7 @@ namespace PeachBrackets.Html.Parse
                 AuthorRules = authorRules;
                 Style = style;
                 WasBlockLevel = wasBlockLevel;
+                ElementStyle = elementStyle;
             }
 
             internal HtmlTag Tag { get; }
@@ -61,6 +62,9 @@ namespace PeachBrackets.Html.Parse
 
             /// <summary>What blockification found out about it (<see cref="CssBox.WasBlockLevelBeforeBlockification"/>), which the style does not hold.</summary>
             internal bool? WasBlockLevel { get; }
+
+            /// <summary>The style before box generation adjusted it (<see cref="PeachBrackets.Dom.Element.CascadedStyle"/>).</summary>
+            internal ComputedStyle? ElementStyle { get; }
         }
 
         /// <summary>A hash of the key, from the identity of the rules and styles (the same on every call for the same instances).</summary>
@@ -104,14 +108,14 @@ namespace PeachBrackets.Html.Parse
         }
 
         /// <summary>Stores the style an element ended up with. Returns null (and stores nothing) once the cache is full.</summary>
-        internal Entry? Add(int hash, HtmlTag tag, Type boxType, ComputedStyle before, bool parentIsItemContainer, List<IStyleRule> uaRules, List<CssData.LayeredStyleRule> authorRules, ComputedStyle style, bool? wasBlockLevel)
+        internal Entry? Add(int hash, HtmlTag tag, Type boxType, ComputedStyle before, bool parentIsItemContainer, List<IStyleRule> uaRules, List<CssData.LayeredStyleRule> authorRules, ComputedStyle style, bool? wasBlockLevel, ComputedStyle? elementStyle)
         {
             if (_count >= Capacity) return null;
 
             var author = new (IStyleRule Rule, int Rank)[authorRules.Count];
             for (var i = 0; i < author.Length; i++) author[i] = (authorRules[i].Rule, authorRules[i].LayerRank);
 
-            var entry = new Entry(tag, boxType, before, parentIsItemContainer, [.. uaRules], author, style, wasBlockLevel);
+            var entry = new Entry(tag, boxType, before, parentIsItemContainer, [.. uaRules], author, style, wasBlockLevel, elementStyle);
             if (!_buckets.TryGetValue(hash, out var bucket)) _buckets[hash] = bucket = [];
             bucket.Add(entry);
             _count++;

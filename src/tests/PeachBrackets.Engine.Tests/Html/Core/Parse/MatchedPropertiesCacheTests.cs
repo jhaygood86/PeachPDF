@@ -149,7 +149,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
 
             var hash = MatchedPropertiesCache.HashOf(tag, typeof(CssBox), before, false, ua, author);
             Assert.Null(cache.Find(hash, tag, typeof(CssBox), before, false, ua, author));
-            Assert.NotNull(cache.Add(hash, tag, typeof(CssBox), before, false, ua, author, result, true));
+            Assert.NotNull(cache.Add(hash, tag, typeof(CssBox), before, false, ua, author, result, true, null));
 
             var sameTagAgain = new HtmlTag("p", false, new Dictionary<string, string> { ["class"] = "a" });
             Assert.NotNull(cache.Find(hash, sameTagAgain, typeof(CssBox), before, false, ua, author));
@@ -173,9 +173,9 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
             List<CssData.LayeredStyleRule> author = [];
 
             for (var i = 0; i < MatchedPropertiesCache.Capacity; i++)
-                Assert.NotNull(cache.Add(i, tag, typeof(CssBox), ComputedStyle.Default, false, ua, author, ComputedStyle.Default, null));
+                Assert.NotNull(cache.Add(i, tag, typeof(CssBox), ComputedStyle.Default, false, ua, author, ComputedStyle.Default, null, null));
 
-            Assert.Null(cache.Add(-1, tag, typeof(CssBox), ComputedStyle.Default, false, ua, author, ComputedStyle.Default, null));
+            Assert.Null(cache.Add(-1, tag, typeof(CssBox), ComputedStyle.Default, false, ua, author, ComputedStyle.Default, null, null));
             Assert.Equal(MatchedPropertiesCache.Capacity, cache.Count);
         }
     }

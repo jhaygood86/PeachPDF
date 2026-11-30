@@ -1446,6 +1446,9 @@ namespace PeachBrackets.Html.Parse
 
         private sealed class SiblingStyle(HtmlTag tag, Type boxType, ComputedStyle before, bool eligible)
         {
+            /// <summary>The style the first of them had before box generation adjusted it (<see cref="PeachBrackets.Dom.Element.CascadedStyle"/>).</summary>
+            internal ComputedStyle? ElementStyle { get; set; }
+
             internal HtmlTag Tag { get; } = tag;
 
             internal Type BoxType { get; } = boxType;
@@ -1509,6 +1512,33 @@ namespace PeachBrackets.Html.Parse
             return (normal, important);
         }
 
+        // Keeps what an element computes to (before box generation adjusts it) on the element, or on its pseudo-element's name when the box is one.
+        private static void RecordElementStyle(CssBox box, ComputedStyle? style)
+        {
+            if (style is null)
+                return;
+
+            if (!box.IsPseudoElement)
+            {
+                if (box.HtmlTag?.Node is { } element)
+                    element.CascadedStyle = style;
+
+                return;
+            }
+
+            var name = box.IsBeforePseudoElement ? "before" : box.IsAfterPseudoElement ? "after" : box.IsMarkerPseudoElement ? "marker"
+                : box.IsFirstLetterPseudoElement ? "first-letter" : box.IsPlaceholderPseudoElement ? "placeholder" : null;
+            if (name is null)
+                return;
+
+            var origin = box.ParentBox;
+            while (origin is not null && origin.HtmlTag?.Node is null)
+                origin = origin.ParentBox;
+
+            if (origin?.HtmlTag?.Node is { } owner)
+                (owner.PseudoCascadedStyles ??= [])[name] = style;
+        }
+
         /// <summary>
         /// Applies style to all boxes in the tree.<br/>
         /// If the html tag has style defined for each apply that style to the css box of the tag.<br/>
@@ -1546,6 +1576,8 @@ namespace PeachBrackets.Html.Parse
             // a parent of one style gets the same result, which the cascade of a long table was recomputing for each of them. A
             // parent with custom properties is left out (each child takes its own copy of the dictionary), as is a document being
             // animated (the sampled values are applied per box).
+            // What the element computes to before box generation adjusts it, taken after step 9 below (or from the style it shares).
+            ComputedStyle? elementStyle = null;
             var inheritedOnly = box.HtmlTag is null && !box.IsPseudoElement
                 && box.ParentBox is not null
                 && box.HtmlContainer?.AnimationProgress is null && box.HtmlContainer?.LiveOverridesActive != true;
@@ -1597,6 +1629,7 @@ namespace PeachBrackets.Html.Parse
                     else
                     {
                         box.AdoptComputedStyle(siblingStyle);
+                        RecordElementStyle(box, sibling.ElementStyle);
                         box.WasBlockLevelBeforeBlockification = sibling.WasBlockLevel;
                         box.CopyStatefulCandidatesFrom(sibling.Stateful, sibling.StatefulRelational);
                         goto styleSettled;
@@ -1774,6 +1807,7 @@ namespace PeachBrackets.Html.Parse
                     else
                     {
                         box.AdoptComputedStyle(matchedEntry.Style);
+                        RecordElementStyle(box, matchedEntry.ElementStyle);
                         box.WasBlockLevelBeforeBlockification = matchedEntry.WasBlockLevel;
                         goto styleSettled;
                     }
@@ -1919,6 +1953,8 @@ namespace PeachBrackets.Html.Parse
 
             // 9. Resolve var() references now that every custom property's final cascaded value is known
             ResolveDeferredVarProperties(valueParser, box, pendingVarProperties);
+            elementStyle = box.ComputedStyle;
+            RecordElementStyle(box, elementStyle);
 
             // 10. Blockify an absolutely/fixed-positioned box (CSS 2.1 §9.7 / CSS Display 3 §2.7), whose `float`
             // also computes to `none`: its
@@ -1974,7 +2010,7 @@ namespace PeachBrackets.Html.Parse
                 // (turned physical after the cascade), a fixed box (whose containing block is an ancestor's containment, NormalizeFixedInContainment),
                 // or a declaration that read the element's place among its siblings (sibling-index(), sibling-count()): the rules that matched say
                 // nothing of that, so two elements the same rules matched get different values from the same declarations.
-                valueParser.MatchedProperties.Add(matchedHash, box.HtmlTag!, box.GetType(), matchedBefore!, matchedParentIsItemContainer, uaRules, authorNormal, box.ComputedStyle, box.WasBlockLevelBeforeBlockification);
+                valueParser.MatchedProperties.Add(matchedHash, box.HtmlTag!, box.GetType(), matchedBefore!, matchedParentIsItemContainer, uaRules, authorNormal, box.ComputedStyle, box.WasBlockLevelBeforeBlockification, elementStyle);
             }
 
             if (verifyingInheritedOnly)
@@ -2003,6 +2039,7 @@ namespace PeachBrackets.Html.Parse
                 // mode is known (ResolveLogicalProperties), so what the style this box ends with holds is not all it was given: a sibling that adopted it would have
                 // the physical result of the first one's cascade only where that resolution had run, and never the logical values themselves.
                 sibling.Style = box.ComputedStyle;
+                sibling.ElementStyle = elementStyle;
                 sibling.WasBlockLevel = box.WasBlockLevelBeforeBlockification;
             }
 
