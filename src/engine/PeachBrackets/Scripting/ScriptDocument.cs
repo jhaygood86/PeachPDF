@@ -774,6 +774,13 @@ public sealed class ScriptDocument
     /// <summary>Makes a range that is collapsed at the start of the document (the standard's <c>createRange</c>).</summary>
     public PeachBrackets.Dom.Range CreateRange() => Dom.CreateRange();
 
+    /// <summary>What runs the delivery of the changes observers saw, after the script that made them (see <see cref="Document.MicrotaskScheduler"/>).</summary>
+    public Action<Action>? MicrotaskScheduler
+    {
+        get => Dom.MicrotaskScheduler;
+        set => Dom.MicrotaskScheduler = value;
+    }
+
     /// <summary>The selection of the document (the standard's <c>getSelection</c>).</summary>
     public PeachBrackets.Dom.Selection GetSelection() => Dom.GetSelection();
 

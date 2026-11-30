@@ -3,6 +3,7 @@ using Jint.Native;
 using Jint.Native.Object;
 using Jint.Runtime;
 using Jint.Runtime.Descriptors;
+using PeachBrackets.Dom;
 using PeachBrackets.ScriptHosting;
 using System;
 using System.Collections.Generic;
@@ -10,50 +11,45 @@ using System.Linq;
 
 namespace PeachBrackets.Scripting.Internal;
 
-/// <summary>A <c>MutationObserver</c>: the callback, the records waiting for it, and what it is watching.</summary>
+/// <summary>A <c>MutationObserver</c> as a script sees it: the face of the DOM's own observer, which tells the script's callback.</summary>
 internal sealed class ObserverObject : ObjectInstance
 {
-    public ObserverObject(Engine engine, ObjectInstance prototype, JsValue callback) : base(engine)
+    public ObserverObject(Engine engine, ObjectInstance prototype, JsValue callback, Action<ObserverObject, IReadOnlyList<MutationRecord>> deliver) : base(engine)
     {
         Prototype = prototype;
         Callback = callback;
+        Core = new PeachBrackets.Dom.MutationObserver((records, _) => deliver(this, records));
     }
 
     public JsValue Callback { get; }
 
-    public List<JsValue> Queue { get; } = [];
-
-    public List<ObserverRegistration> Registrations { get; } = [];
+    public PeachBrackets.Dom.MutationObserver Core { get; }
 }
-
-/// <summary>What an observer was asked to watch on one node.</summary>
-internal sealed class ObserverRegistration(ObserverObject observer, ScriptNode target, ObserverOptions options, ObserverRegistration? source = null)
-{
-    public ObserverObject Observer { get; } = observer;
-
-    public ScriptNode Target { get; } = target;
-
-    public ObserverOptions Options { get; set; } = options;
-
-    /// <summary>For a registration made so a removed subtree stays watched until the records are delivered: the one it came from.</summary>
-    public ObserverRegistration? Source { get; } = source;
-}
-
-internal sealed record ObserverOptions(bool ChildList, bool Attributes, bool CharacterData, bool Subtree, bool AttributeOldValue, bool CharacterDataOldValue, IReadOnlyList<string>? AttributeFilter);
 
 internal sealed partial class ScriptRuntime
 {
     private ObjectInstance MutationObserverPrototype = null!;
     private ObjectInstance MutationRecordPrototype = null!;
-    private readonly List<ObserverRegistration> _registrations = [];
-    private readonly List<ObserverObject> _notify = [];
     private readonly HashSet<ScriptDocument> _watched = [];
-    private bool _deliveryQueued;
+    private JsValue? _queueMicrotask;
 
     private void WatchDocument(ScriptDocument document)
     {
-        if (_watched.Add(document))
-            document.Mutated += OnMutated;
+        if (!_watched.Add(document))
+            return;
+
+        document.Mutated += OnMutated;
+
+        // The standard's microtask: after the script that made the change, before anything else.
+        document.MicrotaskScheduler = action =>
+        {
+            _queueMicrotask ??= Engine.Evaluate("(function (f) { Promise.resolve().then(f); })");
+            _queueMicrotask.Call(JsValue.Undefined, [Js.Function(Engine, "notify", 0, (_, _) =>
+            {
+                action();
+                return JsValue.Undefined;
+            })]);
+        };
     }
 
     private void InstallMutationObserver()
@@ -70,7 +66,7 @@ internal sealed partial class ScriptRuntime
             if (!Js.IsCallable(Js.Arg(args, 0)))
                 throw TypeError("The callback provided as parameter 1 is not a function.");
 
-            return new ObserverObject(Engine, MutationObserverPrototype, args[0]);
+            return new ObserverObject(Engine, MutationObserverPrototype, args[0], DeliverTo);
         }));
 
         ObserverObject Observer(JsValue self) => self as ObserverObject ?? throw TypeError("Illegal invocation");
@@ -82,46 +78,27 @@ internal sealed partial class ScriptRuntime
                 throw TypeError("The parameter 1 is not of type 'Node'.");
 
             var options = ReadOptions(Js.Arg(args, 1));
-            var existing = observer.Registrations.FirstOrDefault(r => r.Source is null && ReferenceEquals(r.Target, target.Node));
-            if (existing is not null)
+            try
             {
-                foreach (var transient in observer.Registrations.Where(r => ReferenceEquals(r.Source, existing)).ToArray())
-                {
-                    observer.Registrations.Remove(transient);
-                    _registrations.Remove(transient);
-                }
-
-                existing.Options = options;
+                observer.Core.Observe(target.Node.AsDomNode, options);
             }
-            else
+            catch (ArgumentException error)
             {
-                var registration = new ObserverRegistration(observer, target.Node, options);
-                observer.Registrations.Add(registration);
-                _registrations.Add(registration);
+                throw TypeError(error.Message.Split('(')[0].Trim());
             }
 
             return JsValue.Undefined;
         });
         Js.Method(Engine, MutationObserverPrototype, "disconnect", 0, (self, _) =>
         {
-            var observer = Observer(self);
-            foreach (var registration in observer.Registrations)
-                _registrations.Remove(registration);
-
-            observer.Registrations.Clear();
-            observer.Queue.Clear();
+            Observer(self).Core.Disconnect();
             return JsValue.Undefined;
         });
         Js.Method(Engine, MutationObserverPrototype, "takeRecords", 0, (self, _) =>
-        {
-            var observer = Observer(self);
-            var taken = Js.Array(Engine, [.. observer.Queue]);
-            observer.Queue.Clear();
-            return taken;
-        });
+            Js.Array(Engine, [.. Observer(self).Core.TakeRecords().Select(MakeRecord)]));
     }
 
-    private ObserverOptions ReadOptions(JsValue value)
+    private MutationObserverInit ReadOptions(JsValue value)
     {
         if (value is not ObjectInstance bag)
         {
@@ -133,12 +110,6 @@ internal sealed partial class ScriptRuntime
 
         bool? Flag(string name) => bag.HasProperty(name) && !bag.Get(name).IsUndefined() ? TypeConverter.ToBoolean(bag.Get(name)) : null;
 
-        var childList = Flag("childList") ?? false;
-        var attributes = Flag("attributes");
-        var characterData = Flag("characterData");
-        var subtree = Flag("subtree") ?? false;
-        var attributeOldValue = Flag("attributeOldValue");
-        var characterDataOldValue = Flag("characterDataOldValue");
         IReadOnlyList<string>? filter = null;
         if (bag.HasProperty("attributeFilter") && bag.Get("attributeFilter") is { } list && !list.IsUndefined())
         {
@@ -147,24 +118,19 @@ internal sealed partial class ScriptRuntime
             filter = [.. Enumerable.Range(0, length).Select(i => Js.AsText(array.Get(i.ToString(System.Globalization.CultureInfo.InvariantCulture))))];
         }
 
-        if (attributes is null && (attributeOldValue is not null || filter is not null))
-            attributes = true;
-        if (characterData is null && characterDataOldValue is not null)
-            characterData = true;
-
-        if (!childList && attributes != true && characterData != true)
-            throw TypeError("The options must have childList, attributes or characterData set.");
-        if (attributeOldValue == true && attributes == false)
-            throw TypeError("attributeOldValue needs attributes.");
-        if (filter is not null && attributes == false)
-            throw TypeError("attributeFilter needs attributes.");
-        if (characterDataOldValue == true && characterData == false)
-            throw TypeError("characterDataOldValue needs characterData.");
-
-        return new ObserverOptions(childList, attributes == true, characterData == true, subtree, attributeOldValue == true, characterDataOldValue == true, filter);
+        return new MutationObserverInit
+        {
+            ChildList = Flag("childList") ?? false,
+            Attributes = Flag("attributes"),
+            CharacterData = Flag("characterData"),
+            Subtree = Flag("subtree") ?? false,
+            AttributeOldValue = Flag("attributeOldValue"),
+            CharacterDataOldValue = Flag("characterDataOldValue"),
+            AttributeFilter = filter,
+        };
     }
 
-    // A change was made: queue a record for each observer watching the node or an ancestor that watches its subtree.
+    // A change was made: what the runtime keeps up to date (the observers are the DOM's own).
     private void OnMutated(ScriptMutation mutation)
     {
         NoteSlotMutation(mutation);
@@ -174,132 +140,42 @@ internal sealed partial class ScriptRuntime
 
         HandleImageMutation(mutation);
         HandleFrameMutation(mutation);
-
-
-        if (_registrations.Count == 0)
-            return;
-
-        var chain = new List<ScriptNode>();
-        for (var node = mutation.Target; node is not null; node = node.Parent)
-            chain.Add(node);
-
-        var interested = new List<(ObserverObject Observer, bool OldValue)>();
-        foreach (var registration in _registrations.ToArray())
-        {
-            var depth = chain.IndexOf(registration.Target);
-            if (depth < 0 || (depth > 0 && !registration.Options.Subtree))
-                continue;
-
-            var o = registration.Options;
-            var matches = mutation.Kind switch
-            {
-                ScriptMutationKind.ChildList => o.ChildList,
-                ScriptMutationKind.Attributes => o.Attributes && (o.AttributeFilter is null || (AttributeNamespaceOf(mutation) is null && o.AttributeFilter.Contains(mutation.AttributeName!))),
-                _ => o.CharacterData,
-            };
-
-            if (!matches)
-                continue;
-
-            var wantsOld = mutation.Kind == ScriptMutationKind.Attributes ? o.AttributeOldValue : mutation.Kind == ScriptMutationKind.CharacterData && o.CharacterDataOldValue;
-            var at = interested.FindIndex(i => ReferenceEquals(i.Observer, registration.Observer));
-            if (at < 0)
-                interested.Add((registration.Observer, wantsOld));
-            else if (wantsOld)
-                interested[at] = (registration.Observer, true);
-        }
-
-        // A removed node keeps being watched by whoever watched it, until the records are delivered.
-        if (mutation.Kind == ScriptMutationKind.ChildList && mutation.Removed is { Count: > 0 } removed)
-        {
-            foreach (var registration in _registrations.ToArray())
-            {
-                var depth = chain.IndexOf(registration.Target);
-                if (depth < 0 || (depth > 0 && !registration.Options.Subtree) || !registration.Options.Subtree)
-                    continue;
-
-                foreach (var node in removed)
-                {
-                    var transient = new ObserverRegistration(registration.Observer, node, registration.Options, registration.Source ?? registration);
-                    registration.Observer.Registrations.Add(transient);
-                    _registrations.Add(transient);
-                }
-            }
-        }
-
-        foreach (var (observer, oldValue) in interested)
-        {
-            observer.Queue.Add(MakeRecord(mutation, oldValue));
-            if (!_notify.Contains(observer))
-                _notify.Add(observer);
-        }
-
-        if (interested.Count > 0 && !_deliveryQueued)
-        {
-            _deliveryQueued = true;
-            Engine.Evaluate("(function (f) { Promise.resolve().then(f); })").Call(JsValue.Undefined, [Js.Function(Engine, "notify", 0, (_, _) =>
-            {
-                DeliverRecords();
-                return JsValue.Undefined;
-            })]);
-        }
     }
 
-    private string? AttributeNamespaceOf(ScriptMutation mutation)
+    private JsValue MakeRecord(MutationRecord record)
     {
-        var element = Wrap(mutation.Target);
-        return element.AttributeNames.TryGetValue(mutation.AttributeName!, out var info) ? info.Namespace : null;
-    }
+        var made = new JsObject(Engine) { Prototype = MutationRecordPrototype };
+        void Set(string name, JsValue value) => made.FastSetProperty(name, new PropertyDescriptor(value, PropertyFlag.ConfigurableEnumerableWritable));
+        ScriptNode Node(PeachBrackets.Dom.Node node) => Document.ScriptNodeOf(node)!;
 
-    private JsValue MakeRecord(ScriptMutation mutation, bool withOldValue)
-    {
-        var record = new JsObject(Engine) { Prototype = MutationRecordPrototype };
-        void Set(string name, JsValue value) => record.FastSetProperty(name, new PropertyDescriptor(value, PropertyFlag.ConfigurableEnumerableWritable));
-
-        Set("type", Js.Str(mutation.Kind switch
+        Set("type", Js.Str(record.Kind switch
         {
-            ScriptMutationKind.ChildList => "childList",
-            ScriptMutationKind.Attributes => "attributes",
+            MutationKind.ChildList => "childList",
+            MutationKind.Attributes => "attributes",
             _ => "characterData",
         }));
-        Set("target", Wrap(mutation.Target));
-        Set("addedNodes", WrapList(mutation.Added ?? []));
-        Set("removedNodes", WrapList(mutation.Removed ?? []));
-        Set("previousSibling", WrapOrNull(mutation.Previous));
-        Set("nextSibling", WrapOrNull(mutation.Next));
-        Set("attributeName", mutation.AttributeName is null ? JsValue.Null : Js.Str(mutation.AttributeName));
-        Set("attributeNamespace", mutation.Kind == ScriptMutationKind.Attributes ? Js.Str(AttributeNamespaceOf(mutation)) : JsValue.Null);
-        Set("oldValue", withOldValue && mutation.OldValue is not null ? Js.Str(mutation.OldValue) : JsValue.Null);
-        return record;
+        Set("target", Wrap(Node(record.Target)));
+        Set("addedNodes", WrapList(record.AddedNodes.Select(Node).ToList()));
+        Set("removedNodes", WrapList(record.RemovedNodes.Select(Node).ToList()));
+        Set("previousSibling", WrapOrNull(record.PreviousSibling is { } previous ? Node(previous) : null));
+        Set("nextSibling", WrapOrNull(record.NextSibling is { } next ? Node(next) : null));
+        Set("attributeName", record.AttributeName is null ? JsValue.Null : Js.Str(record.AttributeName));
+        Set("attributeNamespace", record.Kind == MutationKind.Attributes && record.AttributeNamespace is { } ns ? Js.Str(ns) : JsValue.Null);
+        Set("oldValue", record.OldValue is null ? JsValue.Null : Js.Str(record.OldValue));
+        return made;
     }
 
-    // The microtask after a change: each observer with records gets them in one call.
-    private void DeliverRecords()
+    // The DOM tells an observer the changes it saw: its script callback gets them in one call.
+    private void DeliverTo(ObserverObject observer, IReadOnlyList<MutationRecord> records)
     {
-        _deliveryQueued = false;
-        var observers = _notify.ToArray();
-        _notify.Clear();
-        foreach (var observer in observers)
+        var array = Js.Array(Engine, [.. records.Select(MakeRecord)]);
+        try
         {
-            foreach (var transient in observer.Registrations.Where(r => r.Source is not null).ToArray())
-            {
-                observer.Registrations.Remove(transient);
-                _registrations.Remove(transient);
-            }
-
-            if (observer.Queue.Count == 0)
-                continue;
-
-            var records = Js.Array(Engine, [.. observer.Queue]);
-            observer.Queue.Clear();
-            try
-            {
-                Call(observer.Callback, observer, records, observer);
-            }
-            catch (Exception error) when (IsScriptFailure(error))
-            {
-                ReportError(error);
-            }
+            Call(observer.Callback, observer, array, observer);
+        }
+        catch (Exception error) when (IsScriptFailure(error))
+        {
+            ReportError(error);
         }
     }
 }

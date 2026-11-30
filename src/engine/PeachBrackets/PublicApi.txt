@@ -565,9 +565,11 @@ PeachBrackets.Dom.Document : sealed class
   method Text CreateTextNode(String data)
   method TreeWalker CreateTreeWalker(Node root, NodeFilterShow whatToShow = All, NodeFilter filter = null)
   method Void Append(Node[] nodes)
+  method Void DeliverMutationRecords()
   method Void Prepend(Node[] nodes)
   method Void ReplaceChildren(Node[] nodes)
   method static Document ParseHtmlUnsafe(String markup)
+  property Action<Action> MicrotaskScheduler { get; set; }
   property Boolean IsHtml { get; }
   property DocumentMode Mode { get; set; }
   property DocumentType Doctype { get; }
@@ -750,10 +752,29 @@ PeachBrackets.Dom.MouseEvent : class
   property Int32 Buttons { get; init; }
   property KeyModifiers Modifiers { get; init; }
   property ValueTuple<Double, Double> Client { get; init; }
+PeachBrackets.Dom.MutationCallback : sealed class
+  ctor(Object object, IntPtr method)
+  method virtual IAsyncResult BeginInvoke(IReadOnlyList<MutationRecord> records, MutationObserver observer, AsyncCallback callback, Object object)
+  method virtual Void EndInvoke(IAsyncResult result)
+  method virtual Void Invoke(IReadOnlyList<MutationRecord> records, MutationObserver observer)
 PeachBrackets.Dom.MutationKind : enum Int32
   Attributes = 0
   CharacterData = 1
   ChildList = 2
+PeachBrackets.Dom.MutationObserver : sealed class
+  ctor(MutationCallback callback)
+  method IReadOnlyList<MutationRecord> TakeRecords()
+  method Void Disconnect()
+  method Void Observe(Node target, MutationObserverInit options)
+PeachBrackets.Dom.MutationObserverInit : sealed class
+  ctor()
+  property Boolean ChildList { get; init; }
+  property Boolean Subtree { get; init; }
+  property Boolean? AttributeOldValue { get; init; }
+  property Boolean? Attributes { get; init; }
+  property Boolean? CharacterData { get; init; }
+  property Boolean? CharacterDataOldValue { get; init; }
+  property IReadOnlyList<String> AttributeFilter { get; init; }
 PeachBrackets.Dom.MutationRecord : sealed class
   ctor(MutationKind Kind, Node Target, IReadOnlyList<Node> AddedNodes, IReadOnlyList<Node> RemovedNodes, Node PreviousSibling = null, Node NextSibling = null, String AttributeName = null, String AttributeNamespace = null, String OldValue = null)
   method MutationRecord <Clone>$()
@@ -1471,6 +1492,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   method Void SetPlaceholderSize(ScriptNode canvas, Double width, Double height)
   method static Boolean TryParseNonNegativeInteger(String text, out UInt32 value)
   method static Boolean TryTransformMathAuto(String text, out String mapped)
+  property Action<Action> MicrotaskScheduler { get; set; }
   property Boolean CanMeasure { get; }
   property Boolean FontFacesLoaded { get; }
   property Boolean HasMediaProvider { get; }

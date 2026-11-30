@@ -321,7 +321,7 @@ public sealed partial class Document : Node
     public IReadOnlyList<Element> GetElementsByTagName(string qualifiedName) =>
         DocumentElement is { } root ? [.. new[] { root }.Concat(root.DescendantElements()).Where(e => qualifiedName == "*" || e.QualifiedName == qualifiedName || (IsHtml && e.IsHtmlElement && e.QualifiedName == Ascii.ToLower(qualifiedName)))] : [];
 
-    internal void RaiseMutation(MutationRecord record)
+    internal void RaiseMutation(MutationRecord record, bool observable = true)
     {
         Version++;
 
@@ -339,6 +339,10 @@ public sealed partial class Document : Node
         }
 
         Mutated?.Invoke(record);
+        if (observable)
+        {
+            QueueMutationRecord(record);
+        }
     }
 
     internal void NoteChanged()

@@ -85,7 +85,7 @@ internal static class SlotAlgorithms
         }
 
         shadow.ManualAssignments[slot] = given;
-        shadow.OwnerDocument?.RaiseMutation(new MutationRecord(MutationKind.Attributes, slot, [], [], AttributeName: "slot-assignment"));
+        shadow.OwnerDocument?.RaiseMutation(new MutationRecord(MutationKind.Attributes, slot, [], [], AttributeName: "slot-assignment"), observable: false);
     }
 }
 
