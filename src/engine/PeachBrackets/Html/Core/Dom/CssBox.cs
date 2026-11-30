@@ -70,6 +70,8 @@ namespace PeachBrackets.Html.Dom
         /// </summary>
         private const double VisibilityClipEpsilon = 1e-6;
 
+        // The id now names only a size container that is no element's (a pseudo-element, an anonymous box); an element's container is named by the element
+        // (ContainerQuerySizes.KeyOf).
         // AsyncLocal, not a plain static: HtmlContainerInt.PerformLayout's container-query convergence
         // loop (see ContainerQuerySizes's own remarks) depends on CssBox.Id being STABLE across its own
         // two back-to-back SetHtml/DomParser.GenerateCssTree calls - the same document re-parsed twice
@@ -1297,7 +1299,7 @@ namespace PeachBrackets.Html.Dom
             // before any layout exists) has no size to offer. The previous pass's is the best answer there is, and the
             // convergence loop re-runs the pass until the sizes agree.
             if (rawWidthPt <= 0 && HtmlContainer?.PreviousPassContainerSizes is { } previous
-                && previous.TryGet(container.Id, out var earlier))
+                && previous.TryGet(container, out var earlier))
             {
                 return (earlier.WidthPt, earlier.HeightPt, earlier.InlineSizePt, earlier.BlockSizePt);
             }

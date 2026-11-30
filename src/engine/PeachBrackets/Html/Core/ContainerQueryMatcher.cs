@@ -67,7 +67,7 @@ namespace PeachBrackets.Html
             // size-tracking one after all (shouldn't happen given FindNearestQueryContainer's own
             // Size-kind filter, but the lookup can still miss if a size box hasn't been visited by
             // BuildContainerQuerySizes for some reason) - falsy either way, not permissive.
-            if (sizes is null || !sizes.TryGet(sizeContainer.Id, out var ctx)) return null;
+            if (sizes is null || !sizes.TryGet(sizeContainer, out var ctx)) return null;
 
             foreach (var medium in condition)
             {

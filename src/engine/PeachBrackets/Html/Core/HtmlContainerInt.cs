@@ -2596,7 +2596,7 @@ namespace PeachBrackets.Html
         /// cross-pass key.</summary>
         private ContainerQuerySizes BuildContainerQuerySizes()
         {
-            var byId = new Dictionary<uint, ContainerQueryContext>();
+            var byId = new Dictionary<ContainerQuerySizes.ContainerKey, ContainerQueryContext>();
             var pixelsPerPoint = RenderContext?.LayoutUnitsPerPoint ?? 1.0;
 
             void Walk(CssBox box)
@@ -2612,7 +2612,7 @@ namespace PeachBrackets.Html
                     // orientation stay physical regardless (CSS Containment 3 §7.3).
                     var isVertical = box.WritingMode.Value.IsVertical();
 
-                    byId[box.Id] = new ContainerQueryContext(
+                    byId[ContainerQuerySizes.KeyOf(box)] = new ContainerQueryContext(
                         WidthPt: widthPt,
                         HeightPt: isSize ? heightPt : null,
                         InlineSizePt: isVertical ? heightPt : widthPt,
