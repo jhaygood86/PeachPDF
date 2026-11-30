@@ -172,7 +172,7 @@ All script output goes to `JintScriptOptions.Logger`; with none set it is discar
 ## The DOM scripts see
 
 - **`window`**: `document`, `location`, `navigator`, `history`, `console`, `performance`, timers and animation frames, `getComputedStyle`, `matchMedia`,
-  `atob`/`btoa`, `CSS.supports`, `innerWidth`/`innerHeight`, `screen`, `MutationObserver`, `getSelection`, `IntersectionObserver` and `ResizeObserver` (see below), and an inert `PerformanceObserver` constructor.
+  `atob`/`btoa`, `CSS.supports`, `innerWidth`/`innerHeight` and `screen` (the viewport the host laid the page out for, in CSS pixels: the sheet's width and `ViewportHeightPoints`, or 600 high when the host did not pin one), `MutationObserver`, `getSelection`, `IntersectionObserver` and `ResizeObserver` (see below), and an inert `PerformanceObserver` constructor.
   `localStorage` and `sessionStorage` keep their items for as long as the document lives (nothing is written anywhere), `crypto.getRandomValues` and
   `crypto.randomUUID` draw on the platform's cryptographic generator, and `performance.timing` answers the legacy navigation timing with the start of the virtual clock.
 - **`document`**: `documentElement`, `head`, `body`, `title`, `readyState`, `currentScript`, `getElementById`, `getElementsByTagName`/`ClassName`/`Name`,
@@ -285,7 +285,7 @@ Module workers, shared workers and service workers are not provided.
 - `<script type="module">` has no `import`; Web APIs outside the DOM (Web Animations, custom elements,
   constructed-sheet media) are not provided; `location` is inert, and `document.cookie` is a jar of the page's own scripts for the run: what a server sets with `Set-Cookie` is not in it, and nothing is sent with a request unless the network the host supplies sends it.
 - Custom elements, `StaticRange` and `moveBefore` are not provided. Shadow DOM has no focus delegation (`delegatesFocus` is kept, not acted on), `ShadowRoot.styleSheets`,
-  or `elementFromPoint` into a shadow tree, and a `Range` whose boundary is in a shadow tree is not shadow-aware. Namespaces are tracked per element and attribute on the script side, so a script's namespaced markup keeps its names but an XML document is written back as HTML when it is the page's own. A document made by a script is never styled or laid out (`getComputedStyle` and `getBoundingClientRect` read the page only), has no `window` unless it is an iframe's, and fires no load events.
+  or `elementFromPoint` into a shadow tree, and a `Range` whose boundary is in a shadow tree is not shadow-aware. Namespaces are tracked per element and attribute on the script side, so a script's namespaced markup keeps its names but an XML document is written back as HTML when it is the page's own. A document made by a script is never styled or laid out (`getComputedStyle` and `getBoundingClientRect` read the page only), has no `window` unless it is an iframe's, and fires no load events. An iframe's `window` is an event target that knows its `parent`, `top` and `frameElement`, takes `postMessage`, and has the page's clock, console and standard globals, but runs no scripts of its own: a document that an iframe loads is parsed and can be read and changed by the page, and its own `<script>` elements are not run.
 
 ## Testing
 

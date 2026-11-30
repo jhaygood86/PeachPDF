@@ -517,6 +517,37 @@ internal sealed partial class ScriptRuntime
         return new ImageViewport(Read("width", "width", 300), Read("height", "height", 150));
     }
 
+    // What a script finds on an iframe's window besides its document: it is an event target (the ad and consent scripts of a page listen on it for messages), knows its
+    // parent and its frame element, and has the clock, the console and the other globals the page's own window has. A window that is not made of the page's own window is
+    // as far from one as a document made by a script is from a page: it runs no scripts of its own.
+    private const string FrameWindowScript = """
+        (function (frame, parent, element) {
+            var target = new EventTarget();
+            ["addEventListener", "removeEventListener", "dispatchEvent"].forEach(function (name) {
+                Object.defineProperty(frame, name, { value: function () { return target[name].apply(target, arguments); }, writable: true, configurable: true, enumerable: true });
+            });
+            function define(name, value) { Object.defineProperty(frame, name, { value: value, writable: true, configurable: true, enumerable: true }); }
+            define("self", frame);
+            define("frames", frame);
+            define("length", 0);
+            define("parent", parent);
+            define("top", parent.top || parent);
+            define("name", element.getAttribute("name") || "");
+            define("frameElement", element);
+            define("innerWidth", Number(element.getAttribute("width")) || 300);
+            define("innerHeight", Number(element.getAttribute("height")) || 150);
+            ["navigator", "console", "performance", "setTimeout", "clearTimeout", "setInterval", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame",
+             "queueMicrotask", "MessageEvent", "CustomEvent", "URL", "URLSearchParams", "Promise", "JSON", "Math", "Date", "Symbol", "Map", "Set", "WeakMap", "WeakSet", "RegExp",
+             "String", "Number", "Boolean", "encodeURIComponent", "decodeURIComponent", "encodeURI", "decodeURI", "parseInt", "parseFloat", "isNaN", "isFinite", "atob", "btoa",
+             "TextEncoder", "TextDecoder", "XMLHttpRequest", "fetch", "AbortController", "Uint8Array", "ArrayBuffer", "DataView", "Intl", "Reflect", "Proxy"].forEach(function (name) {
+                if (!(name in frame) && name in parent) define(name, typeof parent[name] === "function" && !/^[A-Z]/.test(name) ? parent[name].bind(parent) : parent[name]);
+            });
+            define("postMessage", function (data) {
+                parent.setTimeout(function () { target.dispatchEvent(new parent.MessageEvent("message", { data: data, origin: parent.location.origin, source: parent })); }, 0);
+            });
+        })
+        """;
+
     // An iframe's document: loaded from its src the first time a script asks (a blank one without a src, or when it cannot be read).
     private void InstallFrames()
     {
@@ -569,6 +600,7 @@ internal sealed partial class ScriptRuntime
             }
 
             Js.Value(window, "window", window);
+            Engine.Evaluate(FrameWindowScript).AsObject().Call(JsValue.Undefined, [window, Engine.Global, Wrap(element.Node)]);
             Js.Method(Engine, window, "getComputedStyle", 1, (_, args) =>
             {
                 if (Js.Arg(args, 0) is not NodeObject target || target.Node.Kind != ScriptNodeKind.Element)

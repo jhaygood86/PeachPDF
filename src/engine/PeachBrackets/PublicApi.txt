@@ -1230,6 +1230,7 @@ PeachBrackets.ScriptHosting.ScriptDocument : sealed class
   property TimeSpan ProbeUpdateTime { get; }
   property Uri BaseAddress { get; }
   property Uri BaseUri { get; }
+  property ValueTuple<Double, Double> ViewportSize { get; }
 PeachBrackets.ScriptHosting.ScriptElementPicture : sealed class
   ctor(Image Image, Double Width, Double Height)
   method ScriptElementPicture <Clone>$()

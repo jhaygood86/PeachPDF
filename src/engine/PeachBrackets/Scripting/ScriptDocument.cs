@@ -503,6 +503,22 @@ public sealed class ScriptDocument
 
     private readonly Dictionary<string, int> _refusals = [];
 
+    /// <summary>
+    /// The size of the viewport the page is shown in, in CSS pixels: the width of the sheet the host laid the page out for and the height it pinned for the viewport
+    /// (<see cref="HtmlDocumentOptions.ViewportHeightPoints"/>), or 600 when it did not say. What <c>innerWidth</c>, <c>innerHeight</c> and the screen report.
+    /// </summary>
+    public (double Width, double Height) ViewportSize
+    {
+        get
+        {
+            var unitsPerPoint = _container.RenderContext?.LayoutUnitsPerPoint ?? 1.0;
+            var pointsPerPixel = PeachBrackets.Css.Length.PointsPerPx;
+            var width = _container.PageSize.Width > 0 ? _container.PageSize.Width / unitsPerPoint / pointsPerPixel : 800;
+            var height = _container.ViewportHeight is > 0 and var pinned ? pinned / unitsPerPoint / pointsPerPixel : 600;
+            return (Math.Round(width), Math.Round(height));
+        }
+    }
+
     private void NoteRefusal(string why) => _refusals[why] = _refusals.GetValueOrDefault(why) + 1;
 
     /// <summary>Why the laid-out copy of the document was made again instead of being brought up to date, and how many times each.</summary>

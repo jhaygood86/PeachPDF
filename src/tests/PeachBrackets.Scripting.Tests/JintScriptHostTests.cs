@@ -795,6 +795,32 @@ public class JintScriptHostTests
         Assert.Equal("number|24|www.example.com|a=4; b=two", document.GetAttribute(document.GetElement("out")!, "data-r"));
     }
 
+    // The window and the screen are the viewport the host laid the page out for, in CSS pixels (a point is 4/3 of one).
+    [Fact]
+    public async Task TheWindowAndTheScreen_AreTheViewportTheHostLaidThePageOutFor()
+    {
+        var reporter = new Reporter();
+        var context0 = await TestDocument.NewContextAsync();
+        var (_, document) = await TestDocument.LoadAsync(
+            TestDocument.Wrap("<div id=out></div><script>document.getElementById('out').setAttribute('data-r', [innerWidth, innerHeight, outerWidth, screen.width, screen.height, screen.availWidth].join(','));</script>"),
+            new HtmlDocumentOptions { MediaType = MediaType.Screen, PageWidthPoints = 300, ViewportHeightPoints = 150, ScriptHost = reporter.Host(), MeasuringCanvasFactory = () => context0.CreateCanvas(1, 1) });
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+        Assert.Equal("400,200,400,400,200,400", document.GetAttribute(document.GetElement("out")!, "data-r"));
+    }
+
+    // An iframe's window is an event target that knows its parent: what the ad and consent scripts of a page rely on.
+    [Fact]
+    public async Task AnIframesWindow_IsAnEventTargetThatKnowsItsParentAndGetsItsMessages()
+    {
+        var (reporter, _, document) = await RunAsync(@"<iframe id=f name=ad width=200 height=100></iframe><div id=out></div><script>
+            var w = document.getElementById('f').contentWindow, seen = [];
+            w.addEventListener('message', function (e) { seen.push(e.data); document.getElementById('out').setAttribute('data-r', [typeof w.addEventListener, w.parent === window, w.top === window, w.name, w.frameElement.id, w.innerWidth, seen.join(',')].join('|')); });
+            w.postMessage('hello', '*');
+        </script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+        Assert.Equal("function|true|true|ad|f|200|hello", document.GetAttribute(document.GetElement("out")!, "data-r"));
+    }
+
     [Fact]
     public async Task ChildListWrites_ThatChangeWhatAHasRuleMatches_ReadBackAsAFreshLoadWould()
     {

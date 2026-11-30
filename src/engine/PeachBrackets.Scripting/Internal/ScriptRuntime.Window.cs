@@ -324,10 +324,11 @@ internal sealed partial class ScriptRuntime
         Js.Method(Engine, global, "confirm", 1, (_, _) => JsBoolean.False);
         Js.Method(Engine, global, "prompt", 1, (_, _) => JsValue.Null);
 
-        Define("innerWidth", Js.Num(800));
-        Define("innerHeight", Js.Num(600));
-        Define("outerWidth", Js.Num(800));
-        Define("outerHeight", Js.Num(600));
+        // The viewport the host laid the page out for: read when asked, since a host that resizes loads the document again.
+        foreach (var name in new[] { "innerWidth", "outerWidth" })
+            Js.Accessor(Engine, global, name, _ => Js.Num(Document.ViewportSize.Width), (_, _) => { });
+        foreach (var name in new[] { "innerHeight", "outerHeight" })
+            Js.Accessor(Engine, global, name, _ => Js.Num(Document.ViewportSize.Height), (_, _) => { });
         Define("devicePixelRatio", Js.Num(1));
         foreach (var name in new[] { "scrollX", "pageXOffset" })
             Js.Accessor(Engine, global, name, _ => Js.Num(scrollX));
@@ -339,8 +340,12 @@ internal sealed partial class ScriptRuntime
 
         // The screen: the one the viewport above is a window on.
         var screen = Js.NewObject(Engine);
-        foreach (var (name, value) in new (string, double)[] { ("width", 800), ("height", 600), ("availWidth", 800), ("availHeight", 600), ("availLeft", 0), ("availTop", 0), ("colorDepth", 24), ("pixelDepth", 24) })
+        foreach (var (name, value) in new (string, double)[] { ("availLeft", 0), ("availTop", 0), ("colorDepth", 24), ("pixelDepth", 24) })
             Js.Value(screen, name, Js.Num(value));
+        foreach (var name in new[] { "width", "availWidth" })
+            Js.Accessor(Engine, screen, name, _ => Js.Num(Document.ViewportSize.Width));
+        foreach (var name in new[] { "height", "availHeight" })
+            Js.Accessor(Engine, screen, name, _ => Js.Num(Document.ViewportSize.Height));
         var orientation = Js.NewObject(Engine);
         Js.Value(orientation, "type", Js.Str("landscape-primary"));
         Js.Value(orientation, "angle", Js.Num(0));
