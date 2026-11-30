@@ -74,4 +74,21 @@ public class CssomScriptTests
 
         Assert.Equal(["true,true,1", "rgb(255, 0, 0)", "rgb(0, 0, 255)", "NotAllowedError"], log);
     }
+
+    [Fact]
+    public async Task AStyleHasAnAttributeForEachProperty()
+    {
+        var log = await LogAsync("""
+            var p = document.getElementById('p');
+            p.style.backgroundColor = 'red';
+            p.style['margin-top'] = '3px';
+            p.style.cssFloat = 'left';
+            p.style.webkitBackdropFilter = 'none';
+            console.log([p.style.backgroundColor, p.style.marginTop, p.style['background-color'], p.style.cssFloat, p.style.webkitBackdropFilter, 'WebkitBackdropFilter' in p.style].join('|'));
+            p.style.notAProperty = 'x';
+            console.log(p.style.notAProperty + ' ' + p.style.length + ' ' + p.style.getPropertyValue('not-a-property') + '|' + ('color' in getComputedStyle(p)) + ('nonsense' in getComputedStyle(p)));
+            """, "<p id=p></p>");
+
+        Assert.Equal(["red|3px|red|left|none|true", "x 4 |truefalse"], log);
+    }
 }

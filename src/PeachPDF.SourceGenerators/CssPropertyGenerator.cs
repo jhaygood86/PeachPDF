@@ -71,6 +71,8 @@ namespace PeachPDF.SourceGenerators
             context.AddSource("CssBox.StyleProperties.g.cs", stylePropertiesSource);
 
             context.AddSource("CssomProperties.g.cs", CssomPropertiesEmitter.Emit(document.Entries));
+
+            context.AddSource("CssStyleDeclaration.Properties.g.cs", StyleDeclarationEmitter.Emit(document.Entries, document.Shorthands));
         }
 
         private static bool IsError(DiagnosticCode code) => Diagnostics.For(code).DefaultSeverity == DiagnosticSeverity.Error;

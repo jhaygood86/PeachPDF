@@ -146,7 +146,7 @@ internal sealed class InlineDeclarations
 /// A list of property declarations (the standard's <see href="https://developer.mozilla.org/docs/Web/API/CSSStyleDeclaration">CSSStyleDeclaration</see>): the <c>style</c> of an element, which is live and
 /// reads and writes the element's <c>style</c> attribute, or the computed style of an element, which is read only.
 /// </summary>
-public sealed class CssStyleDeclaration : IReadOnlyList<string>
+public sealed partial class CssStyleDeclaration : IReadOnlyList<string>
 {
     private readonly Element? _inlineOwner;
     private readonly Element? _computedFor;

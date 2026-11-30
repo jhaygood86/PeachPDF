@@ -764,6 +764,22 @@ internal sealed partial class ScriptRuntime
             return JsValue.Undefined;
         });
         Js.Method(Engine, p, "removeProperty", 1, (self, args) => Js.Str(Style(self).RemoveValue(Js.AsText(Js.Arg(args, 0)))));
+
+        // One attribute for each property the DOM's declaration has an accessor for (its table is generated from css-properties.json): the camel-cased name, the CSS name
+        // as written, and for a vendor property the capitalized one too (`webkitFoo`, `WebkitFoo`, `-webkit-foo`).
+        foreach (var property in PeachBrackets.Dom.CssPropertyNames.All)
+        {
+            var cssName = property.CssName;
+            var names = new HashSet<string>(StringComparer.Ordinal) { property.ScriptName, cssName };
+            if (cssName.StartsWith('-') && char.IsLower(property.ScriptName[0]))
+                names.Add(char.ToUpperInvariant(property.ScriptName[0]) + property.ScriptName[1..]);
+
+            foreach (var name in names)
+            {
+                Js.Accessor(Engine, p, name, self => Js.Str(Style(self).GetValue(cssName)),
+                    (self, value) => Style(self).SetValue(cssName, Js.IsNullish(value) ? string.Empty : Js.AsText(value), string.Empty));
+            }
+        }
     }
 
     private StyleObject Style(JsValue self) => self as StyleObject ?? throw TypeError("Illegal invocation");

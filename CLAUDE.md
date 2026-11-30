@@ -276,6 +276,12 @@ with `PEACH_UPDATE_BASELINE=1` and review the diff). The only hand-written `Prop
 that are not a named longhand: `CustomProperty`, `UnknownProperty`, `FeatureProperty`, `SvgOnlyProperty`,
 `LegacyBoxProperty` and the `@font-face` descriptor classes.
 
+**Style declaration accessors**: the document's top-level `shorthands` array names the shorthands the `properties` array does not hold (they have no render-layer binding: they expand to longhands). From `properties` and `shorthands`
+the generator emits `CssStyleDeclaration.Properties.g.cs`: a typed `string` accessor for every property on the public `PeachBrackets.Dom.CssStyleDeclaration` (`style.BackgroundColor`), the same accessors on the engine's own
+`PeachBrackets.Css.StyleDeclaration` (so its hand-written ones are gone), and `CssPropertyNames.All`, the public table of CSS name, script name (`backgroundColor`, `cssFloat`, `webkitFoo`) and shorthand flag, from which the Jint
+package installs the attributes of a script's `style` (no property list of its own). The engine's own vendor names (`-peachpdf-`, `-prince-`) are left out. A new shorthand goes in `shorthands`, which `ShorthandListDriftTests`
+holds equal to what `PropertyFactory` registers.
+
 **Adding a property**: add one object to `css-properties.json`'s `properties` array. `cssDataType` names
 a grammar (`length`, `color`, `keyword` + `supportedValues`, `integer`, `{type:"enum-keyword", ...}` for a
 `CssProperty<T>`-backed property, `svg-paint`, etc. — see the schema file for the full list) that the

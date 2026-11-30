@@ -19,12 +19,16 @@ namespace PeachPDF.SourceGenerators.Model
         public IReadOnlyList<PropertyEntry> Entries { get; }
         public IReadOnlyList<ModelDiagnostic> Diagnostics { get; }
 
-        public ParsedDocument(string path, string sourceText, IReadOnlyList<PropertyEntry> entries, IReadOnlyList<ModelDiagnostic> diagnostics)
+        /// <summary>The shorthand properties the <c>properties</c> array does not hold (the document's top-level <c>shorthands</c> array of names).</summary>
+        public IReadOnlyList<string> Shorthands { get; }
+
+        public ParsedDocument(string path, string sourceText, IReadOnlyList<PropertyEntry> entries, IReadOnlyList<ModelDiagnostic> diagnostics, IReadOnlyList<string>? shorthands = null)
         {
             Path = path;
             SourceText = sourceText;
             Entries = entries;
             Diagnostics = diagnostics;
+            Shorthands = shorthands ?? System.Array.Empty<string>();
         }
 
         public static ParsedDocument Parse(string path, string sourceText)
@@ -38,7 +42,17 @@ namespace PeachPDF.SourceGenerators.Model
             }
 
             var (entries, diagnostics2) = PropertyModelParser.Parse(root!);
-            return new ParsedDocument(path, sourceText, entries, diagnostics2);
+            var shorthands = new List<string>();
+            if (root!.IsObject && root.TryGetProperty("shorthands", out var shorthandValues) && shorthandValues.IsArray)
+            {
+                foreach (var item in shorthandValues.ArrayItems)
+                {
+                    if (item.IsString && item.StringValue is { Length: > 0 } name)
+                        shorthands.Add(name);
+                }
+            }
+
+            return new ParsedDocument(path, sourceText, entries, diagnostics2, shorthands);
         }
 
         public bool Equals(ParsedDocument? other) =>
