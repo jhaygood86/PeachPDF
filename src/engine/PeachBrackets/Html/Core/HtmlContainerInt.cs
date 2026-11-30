@@ -1989,8 +1989,10 @@ namespace PeachBrackets.Html
                 // The boxes the layout reads were answered from are brought up to date with what the scripts left, if there are any.
                 var hostTree = document.EndHostProbe();
 
-                // A page the scripts left as it was keeps its own source: a page that changed nothing gains nothing from being made from its DOM.
-                if (document.Version != 0)
+                // A page the scripts left as it was keeps its own source: a page that changed nothing gains nothing from being made from its DOM. One whose scripts stay
+                // live is made from it all the same: the boxes then are of the very elements the scripts hold, so an element a script names is the one the layout has.
+                keep = document.KeepAlive || ScriptApis.Any(api => api.ObservesLayout);
+                if (document.Version != 0 || keep)
                 {
                     AdoptTree(dom, document.PlaceholderSizeOf);
                     HostTreeReady = hostTree;
@@ -2000,7 +2002,6 @@ namespace PeachBrackets.Html
                     // Boxes the reads made of a page the scripts left as it was: it is made from its own markup, as one that was never read is.
                     DiscardHostTree();
                 }
-                keep = document.KeepAlive || ScriptApis.Any(api => api.ObservesLayout);
             }
             finally
             {
