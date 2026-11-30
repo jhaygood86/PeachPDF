@@ -1322,6 +1322,7 @@ PeachBrackets.Dom.Element : class
   method Void Assign(Node[] nodes)
   method Void Before(Node[] nodes)
   method Void Blur()
+  method Void Close(String returnValue = null)
   method Void Focus()
   method Void InsertAdjacentHtml(String position, String markup)
   method Void Prepend(Node[] nodes)
@@ -1329,11 +1330,15 @@ PeachBrackets.Dom.Element : class
   method Void RemoveAttributeNS(String namespaceUri, String localName)
   method Void ReplaceChildren(Node[] nodes)
   method Void ReplaceWith(Node[] nodes)
+  method Void RequestClose(String returnValue = null)
   method Void SetAttribute(String name, String value)
   method Void SetAttributeNS(String namespaceUri, String qualifiedName, String value)
   method Void SetHtmlUnsafe(String markup)
+  method Void Show()
+  method Void ShowModal()
   property Boolean HasAttributes { get; }
   property Boolean IsHtmlElement { get; }
+  property Boolean IsModalDialog { get; }
   property Boolean PopoverOpen { get; set; }
   property CssStyleDeclaration Style { get; }
   property CssStyleSheet Sheet { get; }
@@ -1359,6 +1364,7 @@ PeachBrackets.Dom.Element : class
   property String OuterHtml { get; set; }
   property String Prefix { get; }
   property String QualifiedName { get; }
+  property String ReturnValue { get; set; }
   property String Slot { get; set; }
   property String TagName { get; }
 PeachBrackets.Dom.Event : class

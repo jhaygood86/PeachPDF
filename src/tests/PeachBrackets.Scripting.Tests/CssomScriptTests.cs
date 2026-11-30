@@ -91,4 +91,20 @@ public class CssomScriptTests
 
         Assert.Equal(["red|3px|red|left|none|true", "x 4 |truefalse"], log);
     }
+
+    [Fact]
+    public async Task ADialogOpensAndClosesAsAScriptAsksIt()
+    {
+        var log = await LogAsync("""
+            var d = document.getElementById('d');
+            d.addEventListener('close', function () { console.log('closed:' + d.returnValue); });
+            d.showModal();
+            console.log([d.open, document.activeElement.id].join());
+            try { d.show(); } catch (e) { console.log(e.name); }
+            d.close('ok');
+            console.log([d.open, d.returnValue, document.activeElement.id].join());
+            """, "<button id=b></button><dialog id=d><button id=i></button></dialog><script>document.getElementById('b').focus();</script>");
+
+        Assert.Equal(["true,i", "InvalidStateError", "false,ok,b", "closed:ok"], log);
+    }
 }

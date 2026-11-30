@@ -84,6 +84,8 @@ internal sealed partial class ScriptRuntime
             InstallReflected(prototype, ReflectedFor(name));
             if (name == "HTMLSlotElement")
                 InstallSlotElement(prototype);
+            if (name == "HTMLDialogElement")
+                InstallDialog(prototype);
             if (name == "HTMLStyleElement")
                 Js.Accessor(Engine, prototype, "sheet", self => CssFaceOf(Sn(self).Sheet));
             if (name == "HTMLTemplateElement")

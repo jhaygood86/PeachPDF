@@ -25,3 +25,6 @@ Trap: building a shadow tree is itself a change, so the first checkpoint tells t
 Follow-up: focus moved into the DOM (`Element.Focus/Blur/IsFocusable`, `Document.FocusedElement/ActiveElement/RunAutofocus/SetFocusedElement`, `ShadowRoot.ActiveElement`): the focusable-area rules, the four focus events
 (trusted, composed, with their related targets) and the retargeted `activeElement`. The focused element is the document's, not the services'; a move of the focus (by a script or by the host) only invalidates the
 layout copy (`Document.FocusMoved`), it is not a change of the document. Autofocus runs from the runtime just before `DOMContentLoaded`. The popover port waits on forms and dialog (`.claude` order: dialog, forms, popovers).
+
+Follow-up: the dialog element is in the DOM (`Element.Show/ShowModal/Close/RequestClose/ReturnValue/IsModalDialog`). It was never implemented in script (the popover code asked a flag, `__modal`, nothing set), so this
+is new behavior, not a port; see `.claude/accepted-gaps/dialog-is-not-drawn-in-a-top-layer-and-does-not-inert-the-page.md` for what it leaves out.

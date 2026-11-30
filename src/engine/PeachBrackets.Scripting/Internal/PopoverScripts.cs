@@ -90,7 +90,7 @@ internal static class PopoverScripts
                     if (throwExceptions) throw error("InvalidStateError", "Invalid on disconnected popover elements.");
                     return false;
                 }
-                if (element.localName === "dialog" && element.hasAttribute("open") && element.__modal) {
+                if (element.localName === "dialog" && element.hasAttribute("open") && native.isModal(element)) {
                     if (throwExceptions) throw error("InvalidStateError", "The element is a modal dialog, which cannot be a popover.");
                     return false;
                 }

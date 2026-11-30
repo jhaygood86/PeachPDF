@@ -14,6 +14,7 @@ internal sealed partial class ScriptRuntime
             return JsValue.Undefined;
         });
         InstallFocus();
+        Js.Method(Engine, native, "isModal", 1, (_, args) => Js.Bool(Sn(Js.Arg(args, 0)).DomNode is PeachBrackets.Dom.Element { IsModalDialog: true }));
         Engine.Invoke(Engine.Evaluate(PopoverScripts.Dataset), JsValue.Undefined, [Engine.Global]);
         InstallCssom();
         Engine.Invoke(Engine.Evaluate(FormScripts.Source), JsValue.Undefined, [native, Engine.Global]);
@@ -44,5 +45,27 @@ internal sealed partial class ScriptRuntime
         Js.Accessor(Engine, DocumentPrototype, "activeElement", self => D(self).Dom.ActiveElement is { } active ? Wrap(D(self).Wrap(active)) : JsValue.Null);
         Js.Accessor(Engine, ShadowRootPrototype, "activeElement", self =>
             Sn(self).DomNode is PeachBrackets.Dom.ShadowRoot { ActiveElement: { } active } ? Wrap(Sn(self).OwnerDocument.Wrap(active)) : JsValue.Null);
+    }
+
+    // HTMLDialogElement: show, showModal, close, requestClose and returnValue, which are the DOM's own.
+    private void InstallDialog(Jint.Native.Object.ObjectInstance prototype)
+    {
+        PeachBrackets.Dom.Element Dialog(JsValue self) => Sn(self).DomNode as PeachBrackets.Dom.Element ?? throw TypeError("Illegal invocation");
+
+        Js.Method(Engine, prototype, "show", 0, (self, _) => { Dom(() => { Dialog(self).Show(); return 0; }); return JsValue.Undefined; });
+        Js.Method(Engine, prototype, "showModal", 0, (self, _) => { Dom(() => { Dialog(self).ShowModal(); return 0; }); return JsValue.Undefined; });
+        Js.Method(Engine, prototype, "close", 0, (self, args) =>
+        {
+            var value = Jint.JsValueExtensions.IsUndefined(Js.Arg(args, 0)) ? null : Js.AsText(args[0]);
+            Dom(() => { Dialog(self).Close(value); return 0; });
+            return JsValue.Undefined;
+        });
+        Js.Method(Engine, prototype, "requestClose", 0, (self, args) =>
+        {
+            var value = Jint.JsValueExtensions.IsUndefined(Js.Arg(args, 0)) ? null : Js.AsText(args[0]);
+            Dom(() => { Dialog(self).RequestClose(value); return 0; });
+            return JsValue.Undefined;
+        });
+        Js.Accessor(Engine, prototype, "returnValue", self => Js.Str(Dialog(self).ReturnValue), (self, value) => Dialog(self).ReturnValue = Js.AsText(value));
     }
 }
