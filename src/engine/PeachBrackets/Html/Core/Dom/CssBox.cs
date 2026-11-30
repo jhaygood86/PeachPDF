@@ -9261,7 +9261,10 @@ namespace PeachBrackets.Html.Dom
                     }
                     else
                     {
-                        boxWord.Width = g.MeasureString(boxWord.Text!, font, ResolveWordShapingFeatures(boxWord)).Width;
+                        // A word a layout already put in visual order (reversed and mirrored: see CssLayoutEngine.MirrorWordTextIfNeeded) is measured from the text it was made
+                        // with, as a word that was never laid out is, so measuring it again gives the width it had.
+                        var measuredText = (boxWord as CssRectWord)?.PreMirrorText ?? boxWord.Text!;
+                        boxWord.Width = g.MeasureString(measuredText, font, ResolveWordShapingFeatures(boxWord)).Width;
                         boxWord.Width += KerningWithNextWord(g, wordIndex, boxWord, font);
                         lineX += boxWord.Width;
                     }
