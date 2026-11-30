@@ -2,7 +2,7 @@ namespace PeachBrackets.Html
 {
     /// <summary>
     /// Where the caret and selection of the text field being edited are, which the painter draws and <see cref="HtmlDocument"/> changes. It belongs to
-    /// the field with the source ordinal <see cref="Ordinal"/>; when the focus moves to another field it starts over at the end of the new text.
+    /// the field <see cref="Element"/>; when the focus moves to another field it starts over at the end of the new text.
     /// </summary>
     internal sealed class FormEditSession
     {
