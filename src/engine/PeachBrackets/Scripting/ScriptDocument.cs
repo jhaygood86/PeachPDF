@@ -1055,6 +1055,17 @@ public sealed class ScriptDocument
         return Wrap(Dom.CreateParsedElement(IsHtml || ContentType == "application/xhtml+xml" ? Namespaces.Html : null, name));
     }
 
+    /// <summary>Makes an attribute that is on no element (the standard's <c>createAttribute</c>).</summary>
+    /// <param name="name">the name</param>
+    /// <returns>the attribute</returns>
+    public PeachBrackets.Dom.Attr CreateAttribute(string name) => Dom.CreateAttribute(name);
+
+    /// <summary>Makes an attribute in a namespace that is on no element (the standard's <c>createAttributeNS</c>).</summary>
+    /// <param name="namespaceUri">the namespace, or null</param>
+    /// <param name="qualifiedName">the name, with its prefix if it has one</param>
+    /// <returns>the attribute</returns>
+    public PeachBrackets.Dom.Attr CreateAttributeNs(string? namespaceUri, string qualifiedName) => Dom.CreateAttributeNS(namespaceUri, qualifiedName);
+
     /// <summary>Makes an element in a namespace that is not in the tree (the standard's <c>createElementNS</c>).</summary>
     /// <param name="namespaceUri">the namespace, or null</param>
     /// <param name="qualifiedName">the name, with its prefix if it has one</param>

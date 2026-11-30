@@ -231,6 +231,29 @@ public sealed class ScriptNode
         }
     }
 
+    /// <summary>The attribute node with a qualified name, exactly as it is on the element, or null.</summary>
+    /// <param name="qualifiedName">the attribute's name</param>
+    /// <returns>the attribute</returns>
+    public PeachBrackets.Dom.Attr? AttributeNode(string qualifiedName) => Self?.Attributes.FirstOrDefault(a => a.Name == qualifiedName);
+
+    /// <summary>Puts an attribute node on the element (the standard's <c>setAttributeNode</c>).</summary>
+    /// <param name="attribute">the attribute</param>
+    /// <returns>the attribute it replaced, or null</returns>
+    public PeachBrackets.Dom.Attr? SetAttributeNode(PeachBrackets.Dom.Attr attribute)
+    {
+        RequireElement();
+        return Self!.SetAttributeNode(attribute);
+    }
+
+    /// <summary>Takes an attribute node off the element (the standard's <c>removeAttributeNode</c>).</summary>
+    /// <param name="attribute">the attribute</param>
+    /// <returns>the attribute</returns>
+    public PeachBrackets.Dom.Attr RemoveAttributeNode(PeachBrackets.Dom.Attr attribute)
+    {
+        RequireElement();
+        return Self!.RemoveAttributeNode(attribute);
+    }
+
     /// <summary>The namespace of an element, or null.</summary>
     public string? NamespaceUri => Self?.NamespaceURI;
 

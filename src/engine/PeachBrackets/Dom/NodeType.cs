@@ -10,6 +10,9 @@ public enum NodeType
     /// <summary>An <see cref="Element"/>.</summary>
     Element = 1,
 
+    /// <summary>An <see cref="Attr"/>.</summary>
+    Attribute = 2,
+
     /// <summary>A <see cref="Text"/> node.</summary>
     Text = 3,
 

@@ -220,6 +220,33 @@ public sealed partial class Document : Node
         return NewElement(string.IsNullOrEmpty(namespaceUri) ? null : namespaceUri, prefix, local);
     }
 
+    /// <summary>Makes an attribute that is on no element (the standard's <c>createAttribute</c>); its name is made lower case in an HTML document.</summary>
+    /// <param name="localName">the name</param>
+    /// <returns>the attribute, whose value is empty</returns>
+    /// <exception cref="DomException">the name is not a valid XML name</exception>
+    public Attr CreateAttribute(string localName)
+    {
+        ArgumentNullException.ThrowIfNull(localName);
+        if (!DomNames.IsName(localName))
+        {
+            throw new DomException(DomException.InvalidCharacterError, $"'{localName}' is not a valid attribute name.");
+        }
+
+        return new Attr(this, null, null, IsHtml ? Ascii.ToLower(localName) : localName, string.Empty);
+    }
+
+    /// <summary>Makes an attribute in a namespace that is on no element (the standard's <c>createAttributeNS</c>).</summary>
+    /// <param name="namespaceUri">the namespace, or null</param>
+    /// <param name="qualifiedName">the name, with its prefix if it has one</param>
+    /// <returns>the attribute, whose value is empty</returns>
+    /// <exception cref="DomException">the name is not valid, or the prefix does not agree with the namespace</exception>
+    public Attr CreateAttributeNS(string? namespaceUri, string qualifiedName)
+    {
+        ArgumentNullException.ThrowIfNull(qualifiedName);
+        var (prefix, local) = ValidateAndExtract(namespaceUri, qualifiedName);
+        return new Attr(this, string.IsNullOrEmpty(namespaceUri) ? null : namespaceUri, prefix, local, string.Empty);
+    }
+
     /// <summary>Makes a text node.</summary>
     /// <param name="data">the text</param>
     /// <returns>the new node, which has no parent</returns>

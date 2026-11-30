@@ -97,8 +97,7 @@ internal sealed partial class ScriptRuntime
     // createElementNS: validate and extract the namespace, prefix and local name, then make the element.
     private JsValue CreateElementNs(ScriptDocument document, JsValue namespaceArg, string qualifiedName)
     {
-        var (ns, prefix, local) = ValidateAndExtract(namespaceArg, qualifiedName);
-
+        var ns = NullIfEmpty(namespaceArg);
         var element = Wrap(Dom(() => document.CreateElementNs(ns, qualifiedName)));
         // The interface of an HTML element belongs to the HTML namespace only.
         if (ns != HtmlNamespace)

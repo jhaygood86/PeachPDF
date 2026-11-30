@@ -46,9 +46,6 @@ internal sealed class NodeObject : TargetObject
     /// <summary>The namespace, prefix and local name of an element, which the DOM holds; null for a node that is not one.</summary>
     public ElementNamespace? NamespaceInfo => Node.Kind == ScriptNodeKind.Element ? new ElementNamespace(Node.NamespaceUri, Node.Prefix, Node.TagName!) : null;
 
-    /// <summary>The <c>Attr</c> objects made for the element's attributes, by qualified name, so the same attribute is the same object.</summary>
-    public Dictionary<string, AttrObject> AttrNodes { get; } = [];
-
     /// <summary>The node's <c>childNodes</c> and <c>children</c> lists, made when first read: each is one object for the life of the node.</summary>
     public JsValue? ChildNodesList { get; set; }
 

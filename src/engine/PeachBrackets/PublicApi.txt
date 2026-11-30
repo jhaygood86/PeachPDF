@@ -516,11 +516,15 @@ PeachBrackets.Dom.AssignedNodesOptions : struct
   method virtual String ToString()
   property Boolean Flatten { get; init; }
 PeachBrackets.Dom.Attr : sealed class
+  property Boolean Specified { get; }
   property Element OwnerElement { get; }
+  property NodeType NodeType { get; }
   property String LocalName { get; }
   property String Name { get; }
   property String NamespaceURI { get; }
+  property String NodeName { get; }
   property String Prefix { get; }
+  property String TextContent { get; set; }
   property String Value { get; set; }
 PeachBrackets.Dom.CDataSection : sealed class
   property NodeType NodeType { get; }
@@ -544,6 +548,8 @@ PeachBrackets.Dom.CustomEvent : class
   property Object Detail { get; }
 PeachBrackets.Dom.Document : sealed class
   ctor(Boolean isHtml = True)
+  method Attr CreateAttribute(String localName)
+  method Attr CreateAttributeNS(String namespaceUri, String qualifiedName)
   method CDataSection CreateCDataSection(String data)
   method Comment CreateComment(String data)
   method DocumentFragment CreateDocumentFragment()
@@ -608,6 +614,7 @@ PeachBrackets.Dom.DocumentType : sealed class
 PeachBrackets.Dom.DomException : sealed class
   ctor(String name, String message)
   field const String HierarchyRequestError
+  field const String InUseAttributeError
   field const String IndexSizeError
   field const String InvalidCharacterError
   field const String InvalidNodeTypeError
@@ -633,6 +640,10 @@ PeachBrackets.Dom.DomParserType : enum Int32
   TextXml = 1
 PeachBrackets.Dom.Element : class
   method Attr GetAttributeNode(String name)
+  method Attr GetAttributeNodeNS(String namespaceUri, String localName)
+  method Attr RemoveAttributeNode(Attr attribute)
+  method Attr SetAttributeNode(Attr attribute)
+  method Attr SetAttributeNodeNS(Attr attribute)
   method Boolean HasAttribute(String name)
   method Boolean Matches(String selectors)
   method Boolean ToggleAttribute(String name, Boolean? force = null)
@@ -669,9 +680,9 @@ PeachBrackets.Dom.Element : class
   property Element LastElementChild { get; }
   property Element NextElementSibling { get; }
   property Element PreviousElementSibling { get; }
-  property IReadOnlyList<Attr> Attributes { get; }
   property IReadOnlyList<Element> Children { get; }
   property Int32 ChildElementCount { get; }
+  property NamedNodeMap Attributes { get; }
   property NodeType NodeType { get; }
   property ShadowRoot ShadowRoot { get; }
   property String ClassName { get; set; }
@@ -810,6 +821,18 @@ PeachBrackets.Dom.MutationRecord : sealed class
   property String AttributeName { get; init; }
   property String AttributeNamespace { get; init; }
   property String OldValue { get; init; }
+PeachBrackets.Dom.NamedNodeMap : sealed class
+  method Attr GetNamedItem(String name)
+  method Attr GetNamedItemNS(String namespaceUri, String localName)
+  method Attr Item(Int32 index)
+  method Attr RemoveNamedItem(String name)
+  method Attr RemoveNamedItemNS(String namespaceUri, String localName)
+  method Attr SetNamedItem(Attr attribute)
+  method Attr SetNamedItemNS(Attr attribute)
+  method virtual IEnumerator<Attr> GetEnumerator()
+  property Attr AttributeAt[Int32 index] { get; }
+  property Int32 Count { get; }
+  property Int32 Length { get; }
 PeachBrackets.Dom.Namespaces : static class
   field const String Html
   field const String MathMl
@@ -871,6 +894,7 @@ PeachBrackets.Dom.NodeIterator : sealed class
   property NodeFilter Filter { get; }
   property NodeFilterShow WhatToShow { get; }
 PeachBrackets.Dom.NodeType : enum Int32
+  Attribute = 2
   CDataSection = 4
   Comment = 8
   Document = 9
@@ -1443,6 +1467,8 @@ PeachBrackets.ScriptHosting.ScriptCanvasPainting : sealed class
   property Double Width { get; init; }
   property IDisposable Owner { get; init; }
 PeachBrackets.ScriptHosting.ScriptDocument : sealed class
+  method Attr CreateAttribute(String name)
+  method Attr CreateAttributeNs(String namespaceUri, String qualifiedName)
   method Boolean AllowsStyleAttribute(String value)
   method Boolean DeclaresColorSpace(Image image)
   method Boolean DrawSvgImage(Canvas canvas, String address, Rect viewport)
@@ -1661,6 +1687,9 @@ PeachBrackets.ScriptHosting.ScriptNetworkResponse : sealed class
   property String StatusText { get; init; }
   property Uri Url { get; init; }
 PeachBrackets.ScriptHosting.ScriptNode : sealed class
+  method Attr AttributeNode(String qualifiedName)
+  method Attr RemoveAttributeNode(Attr attribute)
+  method Attr SetAttributeNode(Attr attribute)
   method Boolean HasAttribute(String name)
   method Boolean IsEqualNode(ScriptNode other)
   method Boolean Matches(String selector)

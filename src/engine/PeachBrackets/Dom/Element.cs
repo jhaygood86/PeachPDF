@@ -28,54 +28,6 @@ public static class Namespaces
     public const string XLink = "http://www.w3.org/1999/xlink";
 }
 
-/// <summary>An attribute of an <see cref="Element"/>, the standard's <see href="https://developer.mozilla.org/docs/Web/API/Attr">Attr</see>.</summary>
-public sealed class Attr
-{
-    internal Attr(Element owner, string? namespaceUri, string? prefix, string localName, string value)
-    {
-        OwnerElement = owner;
-        NamespaceURI = namespaceUri;
-        Prefix = prefix;
-        LocalName = localName;
-        _value = value;
-    }
-
-    private string _value;
-
-    /// <summary>The element the attribute is on.</summary>
-    public Element OwnerElement { get; }
-
-    /// <summary>The namespace of the attribute, or null.</summary>
-    public string? NamespaceURI { get; }
-
-    /// <summary>The prefix of the attribute's name, or null.</summary>
-    public string? Prefix { get; }
-
-    /// <summary>The name without the prefix.</summary>
-    public string LocalName { get; }
-
-    /// <summary>The qualified name: <c>prefix:localName</c>, or the local name when there is no prefix.</summary>
-    public string Name => Prefix is null ? LocalName : Prefix + ":" + LocalName;
-
-    /// <summary>The value. Setting it raises a <see cref="MutationKind.Attributes"/> record.</summary>
-    public string Value
-    {
-        get => _value;
-        set
-        {
-            value ??= string.Empty;
-            if (value == _value)
-            {
-                return;
-            }
-
-            var old = _value;
-            _value = value;
-            OwnerElement.AttributeChanged(this, old);
-        }
-    }
-}
-
 /// <summary>What <see cref="Element.AttachShadow"/> is told about the shadow root it makes.</summary>
 /// <param name="Mode">whether the host's <see cref="Element.ShadowRoot"/> returns the root</param>
 public readonly record struct ShadowRootInit(ShadowRootMode Mode)
@@ -162,8 +114,12 @@ public partial class Element : Node
 
     private bool IsHtmlInHtmlDocument => IsHtmlElement && OwnerDocument is { IsHtml: true };
 
-    /// <summary>The attributes, in the order they were added.</summary>
-    public IReadOnlyList<Attr> Attributes => _attributes;
+    private NamedNodeMap? _attributeMap;
+
+    /// <summary>The attributes, in the order they were added: the standard's <c>attributes</c>, which is live.</summary>
+    public NamedNodeMap Attributes => _attributeMap ??= new NamedNodeMap(this);
+
+    internal List<Attr> AttributeList => _attributes;
 
     /// <summary>Whether the element has any attributes.</summary>
     public bool HasAttributes => _attributes.Count > 0;
@@ -262,6 +218,78 @@ public partial class Element : Node
     /// <param name="name">the name</param>
     /// <returns>the attribute, or null</returns>
     public Attr? GetAttributeNode(string name) => FindAttribute(name);
+
+    /// <summary>The attribute node of that namespace and local name, or null.</summary>
+    /// <param name="namespaceUri">the attribute's namespace, or null</param>
+    /// <param name="localName">the name without the prefix</param>
+    /// <returns>the attribute, or null</returns>
+    public Attr? GetAttributeNodeNS(string? namespaceUri, string localName)
+    {
+        ArgumentNullException.ThrowIfNull(localName);
+        var ns = NullIfEmpty(namespaceUri);
+        return _attributes.FirstOrDefault(a => a.NamespaceURI == ns && a.LocalName == localName);
+    }
+
+    /// <summary>Puts an attribute node on the element, in place of the one with its namespace and local name when there is one (the standard's <c>setAttributeNode</c>).</summary>
+    /// <param name="attribute">the attribute, which belongs to no element or to this one</param>
+    /// <returns>the attribute it replaced, or null</returns>
+    /// <exception cref="DomException">the attribute is on another element (<see cref="DomException.InUseAttributeError"/>)</exception>
+    public Attr? SetAttributeNode(Attr attribute)
+    {
+        ArgumentNullException.ThrowIfNull(attribute);
+        if (attribute.OwnerElement is { } owner && !ReferenceEquals(owner, this))
+        {
+            throw new DomException(DomException.InUseAttributeError, "The attribute is in use by another element.");
+        }
+
+        var old = _attributes.FirstOrDefault(a => a.NamespaceURI == attribute.NamespaceURI && a.LocalName == attribute.LocalName);
+        if (ReferenceEquals(old, attribute))
+        {
+            return attribute;
+        }
+
+        if (OwnerDocument is { } document)
+        {
+            attribute.SetOwner(document);
+        }
+
+        if (old is not null)
+        {
+            _attributes[_attributes.IndexOf(old)] = attribute;
+            old.OwnerElement = null;
+            attribute.OwnerElement = this;
+            AttributeChanged(attribute, old.Value);
+        }
+        else
+        {
+            _attributes.Add(attribute);
+            attribute.OwnerElement = this;
+            AttributeChanged(attribute, null);
+        }
+
+        return old;
+    }
+
+    /// <summary>The same as <see cref="SetAttributeNode"/> (the standard's <c>setAttributeNodeNS</c>).</summary>
+    /// <param name="attribute">the attribute</param>
+    /// <returns>the attribute it replaced, or null</returns>
+    public Attr? SetAttributeNodeNS(Attr attribute) => SetAttributeNode(attribute);
+
+    /// <summary>Takes an attribute node off the element; it keeps its value.</summary>
+    /// <param name="attribute">the attribute</param>
+    /// <returns>the attribute</returns>
+    /// <exception cref="DomException">the attribute is not on this element (<see cref="DomException.NotFoundError"/>)</exception>
+    public Attr RemoveAttributeNode(Attr attribute)
+    {
+        ArgumentNullException.ThrowIfNull(attribute);
+        if (!ReferenceEquals(attribute.OwnerElement, this))
+        {
+            throw new DomException(DomException.NotFoundError, "The attribute is not on this element.");
+        }
+
+        Remove(attribute);
+        return attribute;
+    }
 
     /// <summary>Sets an attribute by its qualified name, adding it when the element has none of that name.</summary>
     /// <param name="name">the name (made lower case for an HTML element in an HTML document)</param>
@@ -495,7 +523,7 @@ public partial class Element : Node
     {
         foreach (var attribute in _attributes)
         {
-            copy._attributes.Add(new Attr(copy, attribute.NamespaceURI, attribute.Prefix, attribute.LocalName, attribute.Value));
+            copy._attributes.Add(new Attr(copy.OwnerDocument, attribute.NamespaceURI, attribute.Prefix, attribute.LocalName, attribute.Value) { OwnerElement = copy });
         }
 
         if (Content is { } content)
@@ -530,7 +558,7 @@ public partial class Element : Node
     /// <summary>Adds an attribute without saying so: what a parser does while it builds a tree nobody observes yet.</summary>
     internal Attr AddAttributeQuietly(string? namespaceUri, string? prefix, string localName, string value)
     {
-        var attribute = new Attr(this, namespaceUri, prefix, localName, value);
+        var attribute = new Attr(OwnerDocument, namespaceUri, prefix, localName, value) { OwnerElement = this };
         _attributes.Add(attribute);
         return attribute;
     }
@@ -538,6 +566,7 @@ public partial class Element : Node
     internal void Remove(Attr attribute)
     {
         _attributes.Remove(attribute);
+        attribute.OwnerElement = null;
         AttributeChanged(attribute, attribute.Value);
     }
 

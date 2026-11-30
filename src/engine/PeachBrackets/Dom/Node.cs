@@ -341,6 +341,11 @@ public abstract partial class Node
             child.SetOwner(owner);
         if (this is Element { ShadowRoot: { } shadow })
             shadow.SetOwner(owner);
+        if (this is Element element)
+        {
+            foreach (var attribute in element.AttributeList)
+                attribute.SetOwner(owner);
+        }
     }
 
     internal void AppendChildQuietly(Node child)

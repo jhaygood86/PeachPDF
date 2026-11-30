@@ -43,6 +43,9 @@ public sealed class DomException : InvalidOperationException
     /// <summary>The nodes are in different trees.</summary>
     public const string WrongDocumentError = nameof(WrongDocumentError);
 
+    /// <summary>An attribute is already on another element.</summary>
+    public const string InUseAttributeError = nameof(InUseAttributeError);
+
     /// <summary>Makes an exception.</summary>
     /// <param name="name">the standard's name of the error, one of the constants of this type</param>
     /// <param name="message">what went wrong</param>
