@@ -2028,6 +2028,7 @@ namespace PeachBrackets.Html.Parse
             // longhands cascaded onto this box (CssBox.LogicalProperties.cs) to their physical edge, now
             // that this box's own Direction/WritingMode are fully resolved.
             box.ResolveLogicalProperties();
+            box.CascadeResult = box.ComputedStyle;
 
             if (!box.FirstLineProcessed)
             {

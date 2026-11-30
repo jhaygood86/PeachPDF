@@ -169,6 +169,79 @@ public class BoxStyleCorpusTests
         await File.WriteAllLinesAsync(output, lines);
     }
 
+    /// <summary>
+    /// With <c>PEACH_STYLE_STORED=&lt;file&gt;</c> and the corpus: cascades every document again under the state it was last cascaded under and writes the boxes whose stored cascade result
+    /// (<c>CssBox.CascadeResult</c>, what a restyle takes as its baseline) is not what that gives, or that have none.
+    /// </summary>
+    [Fact]
+    public async Task TheStoredCascadeResultsAreWhatCascadingAgainGivesOverTheCorpus()
+    {
+        var directory = Environment.GetEnvironmentVariable("PEACH_STYLE_CORPUS");
+        var output = Environment.GetEnvironmentVariable("PEACH_STYLE_STORED");
+        if (string.IsNullOrEmpty(directory) || string.IsNullOrEmpty(output))
+            return;
+
+        var lines = new List<string>();
+        foreach (var file in Directory.GetFiles(directory, "*.html").OrderBy(f => f, StringComparer.Ordinal))
+        {
+            try
+            {
+                var (root, container) = await LayoutHarness.LayoutAsync(await File.ReadAllTextAsync(file));
+                var all = new List<CssBox>();
+                Collect(root, all);
+                var stored = new Dictionary<CssBox, (PeachBrackets.Html.Dom.ComputedStyle? Style, string Snapshot)>();
+                foreach (var box in all)
+                    stored[box] = (box.CascadeResult, box.CascadeResult is null ? "" : Describe(box, box.CascadeResult));
+
+                var bad = 0;
+                var missing = 0;
+                var example = "";
+                PeachBrackets.Html.Parse.DomParser.RecascadeForState(container, root);
+                foreach (var box in all)
+                {
+                    if (box.IsPseudoElement && box.HtmlTag is not null)
+                        continue;
+
+                    var (style, snapshot) = stored[box];
+                    if (style is null)
+                    {
+                        missing++;
+                        continue;
+                    }
+
+                    if (Describe(box, box.CascadeResult!) != snapshot)
+                    {
+                        bad++;
+                        example = example.Length == 0 ? (box.HtmlTag?.Name ?? (box.IsPseudoElement ? "::pseudo" : "#box")) : example;
+                    }
+                }
+
+                if (bad > 0 || missing > 0)
+                    lines.Add(Path.GetFileName(file) + "	differ " + bad + "	none " + missing + "	" + example);
+            }
+            catch (Exception exception)
+            {
+                lines.Add(Path.GetFileName(file) + "	error " + exception.GetType().Name + ": " + exception.Message);
+            }
+        }
+
+        await File.WriteAllLinesAsync(output, lines);
+    }
+
+    private static string Describe(CssBox box, PeachBrackets.Html.Dom.ComputedStyle style)
+    {
+        var own = box.ComputedStyle;
+        box.AdoptComputedStyle(style);
+        try
+        {
+            return string.Join(';', CssUtils.SnapshotProperties(box).OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + '=' + p.Value));
+        }
+        finally
+        {
+            box.AdoptComputedStyle(own);
+        }
+    }
+
     private static void Collect(CssBox box, List<CssBox> into)
     {
         into.Add(box);

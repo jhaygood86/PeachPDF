@@ -131,7 +131,12 @@ namespace PeachBrackets.Html.Parse
                     DropBoxModel(valueParser, shells[i]);
 
                 foreach (var child in shells[i].LiftDisplayContentsChildren())
+                {
                     NormalizeFlexOrGridItem(child);
+
+                    // The cascade of the child now would find it under its new parent and make this of it, so this is what it last made (what a restyle compares a new cascade with).
+                    child.CascadeResult = child.ComputedStyle;
+                }
             }
         }
 

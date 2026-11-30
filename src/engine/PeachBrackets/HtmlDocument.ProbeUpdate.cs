@@ -139,12 +139,11 @@ public sealed partial class HtmlDocument
 
         // Cascading a box again does not redo what the load did to it after the cascade (an inline that holds blocks is made a block, a flex item is blockified), so the
         // cascade is run with the attributes as they were first, and only what differs from that run is the change's doing: a box keeps what it has everywhere else.
-        foreach (var scope in scopes)
-            PeachBrackets.Html.Parse.DomParser.RecascadeForState(_container, scope);
-
-        var baseline = new Dictionary<CssBox, PeachBrackets.Html.Dom.ComputedStyle>(kept.Count);
-        foreach (var each in kept.Keys)
-            baseline[each] = each.ComputedStyle;
+        var baseline = PeachBrackets.Html.Updates.InteractionRestyler.BaselineOf(kept.Keys, () =>
+        {
+            foreach (var scope in scopes)
+                PeachBrackets.Html.Parse.DomParser.RecascadeForState(_container, scope);
+        });
 
         foreach (var (tag, name, value) in edits)
         {
@@ -245,10 +244,7 @@ public sealed partial class HtmlDocument
         if (!string.Equals(oldData.PseudoElementRulesFingerprint(), newData.PseudoElementRulesFingerprint(), StringComparison.Ordinal))
             return Refuse("the style sheets changed the rules on pseudo-elements");
 
-        PeachBrackets.Html.Parse.DomParser.RecascadeForState(_container, root);
-        var baseline = new Dictionary<CssBox, PeachBrackets.Html.Dom.ComputedStyle>(kept.Count);
-        foreach (var each in kept.Keys)
-            baseline[each] = each.ComputedStyle;
+        var baseline = PeachBrackets.Html.Updates.InteractionRestyler.BaselineOf(kept.Keys, () => PeachBrackets.Html.Parse.DomParser.RecascadeForState(_container, root));
 
         _container.ReplaceCssData(newData);
         PeachBrackets.Html.Parse.DomParser.RecascadeForState(_container, root);

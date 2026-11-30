@@ -1895,7 +1895,10 @@ public sealed partial class HtmlDocument : IDisposable
             // The attempt restyles boxes in place before it finds out it cannot keep the change (a property that moves something), which is then loaded again:
             // what the elements looked like is taken before, for the transitions that load starts.
             _styleSnapshot = _container.AnimationsEnabled ? SnapshotStyles(_container.Root) : null;
+            // A document that checks its restyles in place against a load also checks that the cascade results it keeps are what running the cascade again under the old state gives.
+            InteractionRestyler.VerifyStoredBaselines.Value = VerifyIncrementalRestyle;
             var outcome = InteractionRestyler.TryApply(_container, previous, next, changed, tree.Fragmentainers);
+            InteractionRestyler.VerifyStoredBaselines.Value = false;
             LastRestyleFallbackReason = outcome.Reason;
             if (!outcome.Applied)
                 PeachBrackets.Html.Paint.PaintStatistics.Note($"restyle not applied in place: {outcome.Reason}");
