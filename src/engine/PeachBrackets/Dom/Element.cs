@@ -431,9 +431,6 @@ public partial class Element : Node
     /// <summary>The first box made for this element in the layout tree (an element can have more: a block inside an inline splits it), or null before one was made.</summary>
     internal PeachBrackets.Html.Dom.CssBox? PrimaryBox { get; set; }
 
-    /// <summary>Whether the element is a popover that is showing (<c>:popover-open</c> matches it). A host that plays the popover methods keeps it up to date.</summary>
-    public bool PopoverOpen { get; set; }
-
     /// <summary>Whether a <c>script</c> element has run or was made by the fragment parser, so that it does not run (again): the HTML standard's "already started" slot, which a cloned element copies.</summary>
     internal bool ScriptAlreadyStarted { get; set; }
 
@@ -514,6 +511,7 @@ public partial class Element : Node
     {
         FormAttributeChanged(attribute, oldValue);
         RaiseAttributeMutation(attribute, oldValue);
+        PopoverAttributeChanged(attribute, oldValue);
     }
 
     private void RaiseAttributeMutation(Attr attribute, string? oldValue) =>

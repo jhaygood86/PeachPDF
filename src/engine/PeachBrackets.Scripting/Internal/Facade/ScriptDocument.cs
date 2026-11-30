@@ -144,6 +144,9 @@ internal sealed class ScriptDocument
     /// <summary>The microtasks of the document (see <see cref="Document.Microtasks"/>).</summary>
     public MicrotaskQueue Microtasks => Dom.Microtasks;
 
+    /// <summary>The tasks of the document (see <see cref="Document.Tasks"/>).</summary>
+    public TaskQueue Tasks => Dom.Tasks;
+
     /// <summary>The selection of the document (the standard's <c>getSelection</c>).</summary>
     public PeachBrackets.Dom.Selection GetSelection() => Dom.GetSelection();
 

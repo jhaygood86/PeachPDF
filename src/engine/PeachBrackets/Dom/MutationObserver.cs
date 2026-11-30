@@ -170,6 +170,11 @@ public sealed partial class Document
     /// </summary>
     public MicrotaskQueue Microtasks { get; set; } = new();
 
+    private TaskQueue? _tasks;
+
+    /// <summary>The tasks of this document: what the standard queues to run after the current script (the <c>toggle</c> event of a popover). A host runs them with <see cref="TaskQueue.RunPending"/>.</summary>
+    public TaskQueue Tasks => _tasks ??= new TaskQueue(() => Microtasks);
+
     // The standard's "queue a mutation record": every observer that watches the target, or something above it that watches what is below, is given the record.
     private void QueueMutationRecord(MutationRecord record)
     {

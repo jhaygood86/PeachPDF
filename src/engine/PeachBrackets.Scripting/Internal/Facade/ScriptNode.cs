@@ -215,17 +215,6 @@ internal sealed class ScriptNode
     /// <summary>The names of the element's attributes, in the order they were set.</summary>
     public IReadOnlyList<string> AttributeNames => Self is { } element ? [.. element.Attributes.Select(a => a.Name)] : [];
 
-    /// <summary>Whether the element is a popover that is showing, which <c>:popover-open</c> matches. A script host keeps it up to date.</summary>
-    public bool IsPopoverOpen
-    {
-        get => Self?.PopoverOpen ?? false;
-        set
-        {
-            if (Self is { } element)
-                element.PopoverOpen = value;
-        }
-    }
-
     /// <summary>The attribute node with a qualified name, exactly as it is on the element, or null.</summary>
     /// <param name="qualifiedName">the attribute's name</param>
     /// <returns>the attribute</returns>

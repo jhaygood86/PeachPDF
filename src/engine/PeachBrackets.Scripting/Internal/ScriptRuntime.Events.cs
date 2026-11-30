@@ -314,6 +314,7 @@ internal sealed partial class ScriptRuntime
         FocusEvent => "FocusEvent",
         UIEvent => "UIEvent",
         CustomEvent => "CustomEvent",
+        ToggleEvent => "ToggleEvent",
         _ => "Event",
     };
 
@@ -328,6 +329,13 @@ internal sealed partial class ScriptRuntime
         _eventObjects.Add(core, ev);
         if (name != "Event")
             ApplyEventMembers(ev, name, null);
+
+        if (core is ToggleEvent toggle)
+        {
+            ev.FastSetProperty("oldState", new PropertyDescriptor(Js.Str(toggle.OldState), PropertyFlag.ConfigurableEnumerableWritable));
+            ev.FastSetProperty("newState", new PropertyDescriptor(Js.Str(toggle.NewState), PropertyFlag.ConfigurableEnumerableWritable));
+            ev.FastSetProperty("source", new PropertyDescriptor(Expose(TargetOf(toggle.Source)), PropertyFlag.ConfigurableEnumerableWritable));
+        }
 
         return ev;
     }
@@ -345,6 +353,12 @@ internal sealed partial class ScriptRuntime
             "KeyboardEvent" => new KeyboardEvent(type, init),
             "UIEvent" or "InputEvent" or "TouchEvent" or "CompositionEvent" or "TextEvent" => new UIEvent(type, init),
             "CustomEvent" => new CustomEvent(type, null, init),
+            "ToggleEvent" => new ToggleEvent(
+                type,
+                init,
+                members?.Get("oldState") is { } oldState && !oldState.IsUndefined() ? Js.AsText(oldState) : string.Empty,
+                members?.Get("newState") is { } newState && !newState.IsUndefined() ? Js.AsText(newState) : string.Empty,
+                members?.Get("source") is NodeObject { Node.DomNode: PeachBrackets.Dom.Element sourceElement } ? sourceElement : null),
             _ => new Event(type, init),
         };
         core.TimeStamp = NowMs;

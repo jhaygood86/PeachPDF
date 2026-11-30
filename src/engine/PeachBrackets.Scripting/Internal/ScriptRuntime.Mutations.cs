@@ -50,6 +50,13 @@ internal sealed partial class ScriptRuntime
                 return JsValue.Undefined;
             })]);
         };
+
+        // The standard's tasks (a popover's toggle event) run on the timer clock, after the script that queued them.
+        document.Tasks.Scheduler = run => AddTimer(Js.Function(Engine, "task", 0, (_, _) =>
+        {
+            run();
+            return JsValue.Undefined;
+        }), 0, [], repeat: false, frame: false);
     }
 
     private void InstallMutationObserver()

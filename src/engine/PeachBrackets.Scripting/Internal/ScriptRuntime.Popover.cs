@@ -1,19 +1,80 @@
 using System.Linq;
+using Jint;
 using Jint.Native;
 
 namespace PeachBrackets.Scripting.Internal;
 
 internal sealed partial class ScriptRuntime
 {
-    // The Popover API: script over the DOM, with the one native it cannot do itself (the showing state that :popover-open matches).
+    // The Popover API is the DOM's own (show, hide, toggle, the events, the stacks, invokers and light dismiss); the script members are the faces of it.
+    private void InstallPopoverApi()
+    {
+        PeachBrackets.Dom.Element El(JsValue self) => Sn(self).DomNode as PeachBrackets.Dom.Element ?? throw TypeError("Illegal invocation");
+        JsValue WrapElement(JsValue self, PeachBrackets.Dom.Element? element) => element is null ? JsValue.Null : Wrap(Sn(self).OwnerDocument.Wrap(element));
+
+        PeachBrackets.Dom.Element? SourceOf(JsValue options)
+        {
+            if (Js.IsNullish(options))
+                return null;
+
+            if (!options.IsObject())
+                throw TypeError("The options argument is not an object.");
+
+            var source = options.AsObject().Get("source");
+            if (Js.IsNullish(source))
+                return null;
+
+            return source is NodeObject { Node.DomNode: PeachBrackets.Dom.Element element } ? element : throw TypeError("The 'source' member is not of type Element.");
+        }
+
+        Js.Accessor(Engine, ElementPrototype, "popover",
+            self => El(self).Popover is { } kind ? Js.Str(kind) : JsValue.Null,
+            (self, value) => El(self).Popover = value.Type == Jint.Runtime.Types.Null ? null : Js.AsText(value));
+        Js.Method(Engine, ElementPrototype, "showPopover", 0, (self, args) =>
+        {
+            var source = SourceOf(Js.Arg(args, 0));
+            Dom(() => { El(self).ShowPopover(source); return 0; });
+            return JsValue.Undefined;
+        });
+        Js.Method(Engine, ElementPrototype, "hidePopover", 0, (self, _) =>
+        {
+            Dom(() => { El(self).HidePopover(); return 0; });
+            return JsValue.Undefined;
+        });
+        Js.Method(Engine, ElementPrototype, "togglePopover", 0, (self, args) =>
+        {
+            bool? force = null;
+            PeachBrackets.Dom.Element? source = null;
+            var options = Js.Arg(args, 0);
+            if (options.IsBoolean())
+            {
+                force = options.AsBoolean();
+            }
+            else if (!Js.IsNullish(options))
+            {
+                source = SourceOf(options);
+                if (options.AsObject().Get("force") is { } given && !given.IsUndefined())
+                    force = Jint.Runtime.TypeConverter.ToBoolean(given);
+            }
+
+            return Js.Bool(Dom(() => El(self).TogglePopover(force, source)));
+        });
+        Js.Accessor(Engine, ElementPrototype, "popoverTargetElement",
+            self => WrapElement(self, El(self).PopoverTargetElement),
+            (self, value) =>
+            {
+                if (value.Type == Jint.Runtime.Types.Null)
+                    El(self).PopoverTargetElement = null;
+                else
+                    El(self).PopoverTargetElement = value is NodeObject { Node.DomNode: PeachBrackets.Dom.Element element } ? element : throw TypeError("The provided value is not of type 'Element'.");
+            });
+        Js.Accessor(Engine, ElementPrototype, "popoverTargetAction", self => Js.Str(El(self).PopoverTargetAction), (self, value) => El(self).PopoverTargetAction = Js.AsText(value));
+    }
+
     private void InstallPopover()
     {
         var native = Js.NewObject(Engine);
-        Js.Method(Engine, native, "setOpen", 2, (_, args) =>
-        {
-            Sn(Js.Arg(args, 0)).IsPopoverOpen = Jint.Runtime.TypeConverter.ToBoolean(Js.Arg(args, 1));
-            return JsValue.Undefined;
-        });
+        InstallPopoverApi();
         InstallFocus();
         // The form owner and the elements of a form are the DOM's own.
         Js.Method(Engine, native, "formOwner", 1, (_, args) =>
@@ -35,7 +96,6 @@ internal sealed partial class ScriptRuntime
             ev.Trusted = true;
             return Js.Bool(DispatchEvent((TargetObject)Js.Arg(args, 0), ev));
         });
-        Engine.Invoke(Engine.Evaluate(PopoverScripts.Source), JsValue.Undefined, [native, Engine.Global]);
     }
 
     // Focus: the DOM's own (the focusable-area rules, the focus and blur events, activeElement and autofocus); the script objects are the faces of it.

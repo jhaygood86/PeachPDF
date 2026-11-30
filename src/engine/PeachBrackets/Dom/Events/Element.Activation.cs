@@ -70,6 +70,8 @@ public partial class Element
             DispatchEvent(new Event("change", new EventInit { Bubbles = true }));
         }
 
+        RunPopoverTargetActivation();
+
         if (IsLink)
         {
             OwnerDocument?.RaiseLinkActivated(this);
