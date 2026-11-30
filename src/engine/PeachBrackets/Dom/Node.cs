@@ -22,9 +22,6 @@ public abstract partial class Node
 
     internal Node(Document? ownerDocument) => OwnerDocument = ownerDocument;
 
-    /// <summary>What a host keeps for this node (the script host's one object for it), so it need not look it up by node.</summary>
-    internal object? Handle { get; set; }
-
     /// <summary>The text of the constructed style sheets adopted onto a document or shadow root, which style it after its own sheets; null for none.</summary>
     internal IReadOnlyList<string>? AdoptedStyleSheets { get; set; }
 

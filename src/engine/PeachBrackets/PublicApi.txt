@@ -494,6 +494,15 @@ PeachBrackets.DocumentPaintLayer : enum Int32
 PeachBrackets.DocumentSyntax : enum Int32
   Html = 0
   Xml = 1
+PeachBrackets.Dom.AddEventListenerOptions : struct
+  method virtual Boolean Equals(AddEventListenerOptions other)
+  method virtual Boolean Equals(Object obj)
+  method virtual Int32 GetHashCode()
+  method virtual String ToString()
+  property Boolean Capture { get; init; }
+  property Boolean Once { get; init; }
+  property Boolean? Passive { get; init; }
+  property IAbortSignalSource Signal { get; init; }
 PeachBrackets.Dom.AssignedNodesOptions : struct
   method virtual Boolean Equals(AssignedNodesOptions other)
   method virtual Boolean Equals(Object obj)
@@ -524,6 +533,9 @@ PeachBrackets.Dom.Comment : sealed class
   ctor(String data)
   property NodeType NodeType { get; }
   property String NodeName { get; }
+PeachBrackets.Dom.CustomEvent : class
+  ctor(String type, Object detail = null, EventInit init = null)
+  property Object Detail { get; }
 PeachBrackets.Dom.Document : sealed class
   ctor(Boolean isHtml = True)
   method CDataSection CreateCDataSection(String data)
@@ -558,6 +570,7 @@ PeachBrackets.Dom.Document : sealed class
   property String NodeName { get; }
   property String TextContent { get; set; }
   property String Title { get; set; }
+  property Window DefaultView { get; }
 PeachBrackets.Dom.DocumentFragment : class
   ctor()
   method Element GetElementById(String elementId)
@@ -643,6 +656,50 @@ PeachBrackets.Dom.Element : class
   property String QualifiedName { get; }
   property String Slot { get; set; }
   property String TagName { get; }
+PeachBrackets.Dom.Event : class
+  ctor(String type, EventInit init = null)
+  method IReadOnlyList<EventTarget> ComposedPath()
+  method Void PreventDefault()
+  method Void StopImmediatePropagation()
+  method Void StopPropagation()
+  property Boolean Bubbles { get; }
+  property Boolean Cancelable { get; }
+  property Boolean Composed { get; }
+  property Boolean DefaultPrevented { get; }
+  property Boolean IsTrusted { get; }
+  property Double TimeStamp { get; set; }
+  property EventPhase Phase { get; }
+  property EventTarget CurrentTarget { get; }
+  property EventTarget Target { get; }
+  property String Type { get; }
+  property static Func<Double> Clock { get; set; }
+PeachBrackets.Dom.EventInit : struct
+  method virtual Boolean Equals(EventInit other)
+  method virtual Boolean Equals(Object obj)
+  method virtual Int32 GetHashCode()
+  method virtual String ToString()
+  property Boolean Bubbles { get; init; }
+  property Boolean Cancelable { get; init; }
+  property Boolean Composed { get; init; }
+PeachBrackets.Dom.EventListener : abstract class
+  method abstract Void HandleEvent(Event e)
+  method static EventListener From(Action<Event> handler)
+PeachBrackets.Dom.EventPhase : enum Int32
+  AtTarget = 2
+  Bubbling = 3
+  Capturing = 1
+  None = 0
+PeachBrackets.Dom.EventTarget : class
+  ctor()
+  method Boolean DispatchEvent(Event e)
+  method Boolean HasEventListeners(String type)
+  method Void AddEventListener(String type, Action<Event> handler, Boolean capture = False)
+  method Void AddEventListener(String type, EventListener callback, AddEventListenerOptions options = null)
+  method Void RemoveEventListener(String type, Action<Event> handler, Boolean capture = False)
+  method Void RemoveEventListener(String type, EventListener callback, Boolean capture = False)
+PeachBrackets.Dom.FocusEvent : class
+  ctor(String type, EventInit init = null, EventTarget relatedTarget = null)
+  property EventTarget RelatedTarget { get; }
 PeachBrackets.Dom.GetHtmlOptions : struct
   method virtual Boolean Equals(GetHtmlOptions other)
   method virtual Boolean Equals(Object obj)
@@ -650,6 +707,28 @@ PeachBrackets.Dom.GetHtmlOptions : struct
   method virtual String ToString()
   property Boolean SerializableShadowRoots { get; init; }
   property IReadOnlyList<ShadowRoot> ShadowRoots { get; init; }
+PeachBrackets.Dom.IAbortSignalSource : interface
+  method abstract IDisposable Subscribe(Action onAbort)
+  property Boolean Aborted { get; }
+PeachBrackets.Dom.KeyModifiers : enum Int32
+  Alt = 4
+  Control = 1
+  Meta = 8
+  None = 0
+  Shift = 2
+PeachBrackets.Dom.KeyboardEvent : class
+  ctor(String type, EventInit init = null)
+  property Boolean Repeat { get; init; }
+  property KeyModifiers Modifiers { get; init; }
+  property String Code { get; init; }
+  property String Key { get; init; }
+PeachBrackets.Dom.MouseEvent : class
+  ctor(String type, EventInit init = null, EventTarget relatedTarget = null)
+  property EventTarget RelatedTarget { get; }
+  property Int32 Button { get; init; }
+  property Int32 Buttons { get; init; }
+  property KeyModifiers Modifiers { get; init; }
+  property ValueTuple<Double, Double> Client { get; init; }
 PeachBrackets.Dom.MutationKind : enum Int32
   Attributes = 0
   CharacterData = 1
@@ -749,6 +828,11 @@ PeachBrackets.Dom.Text : class
   property NodeType NodeType { get; }
   property String NodeName { get; }
   property String WholeText { get; }
+PeachBrackets.Dom.UIEvent : class
+  ctor(String type, EventInit init = null, Int32 detail = 0)
+  property Int32 Detail { get; }
+PeachBrackets.Dom.Window : sealed class
+  property Document Document { get; }
 PeachBrackets.FontDefaults : static class
   method static IReadOnlyList<AxisSetting> ToAxisSettings(String encoded, Double sizeInPixels)
   property static Double DefaultSizePoints { get; }
