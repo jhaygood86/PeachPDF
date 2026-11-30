@@ -38,7 +38,7 @@ public class ParsingAndSerializationTests
 
         Assert.Equal(
         [
-            "<root xmlns=\"urn:a\" xmlns:p=\"urn:p\"><p:child p:attr=\"a&amp;b &lt;\">x</p:child><!--c--><?pi data?><empty/></root>",
+            "<root xmlns=\"urn:a\" xmlns:p=\"urn:p\"><p:child p:attr=\"a&amp;b &lt;\"><![CDATA[x]]></p:child><!--c--><?pi data?><empty/></root>",
             "<r xmlns:ns1=\"urn:q\" ns1:name=\"v&#10;\"/>",
             "<br xmlns=\"http://www.w3.org/1999/xhtml\" />",
             "a&lt;b&amp;c",
