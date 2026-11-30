@@ -233,7 +233,6 @@ public sealed partial class HtmlDocument
         SetControlAttribute(control, ScreenFormControlPainter.ChosenFilesAttribute, chosen.Count == 0 ? null : string.Join('\n', chosen));
 
         // Names alone replace any files held before (SetFiles puts them back); a name that was already chosen keeps its bytes.
-        var ordinal = control.HtmlTag.SourceOrdinal;
         var node = control.HtmlTag.Node!;
         var before = _chosenFiles.GetValueOrDefault(node) ?? [];
         if (chosen.Count == 0)

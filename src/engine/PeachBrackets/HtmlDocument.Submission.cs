@@ -114,14 +114,10 @@ public sealed partial class HtmlDocument
             or "datetime-local" or "number" or "";
 
     // The live box of an element handle: the handle may be from before a restyle (a change of focus loads the source again), so it is found again by its
-    // element, or by its place in the source when the document has no element for it.
+    // element.
     private CssBox? LiveBoxOf(DocumentElement element)
     {
-        if (element.Box.HtmlTag?.Node is { } node)
-            return BoxOfElement(node);
-
-        var ordinal = element.Box.HtmlTag?.SourceOrdinal ?? -1;
-        return ordinal < 0 ? null : BoxOfOrdinal(ordinal);
+        return element.Box.HtmlTag?.Node is { } node ? BoxOfElement(node) : null;
     }
 
     private FormSubmission BuildSubmission(CssBox form, CssBox? submitter, (int X, int Y) point)
@@ -318,13 +314,10 @@ public sealed partial class HtmlDocument
         if (form is null)
             return UpdateResult.NotApplied("The element is in no form.");
 
-        var ordinals = new HashSet<int>();
         var elements = new HashSet<PeachBrackets.Dom.Element>();
         foreach (var owned in OwnedControls(form))
         {
-            var ordinal = owned.HtmlTag!.SourceOrdinal;
-            ordinals.Add(ordinal);
-            if (owned.HtmlTag.Node is { } ownedNode)
+            if (owned.HtmlTag!.Node is { } ownedNode)
                 elements.Add(ownedNode);
             if (owned.HtmlTag.Node is { } ownedKey)
                 _formChanges.Remove(ownedKey);
@@ -334,7 +327,6 @@ public sealed partial class HtmlDocument
             {
                 if (option.HtmlTag!.Node is { } optionKey)
                     _formChanges.Remove(optionKey);
-                ordinals.Add(option.HtmlTag.SourceOrdinal);
                 if (option.HtmlTag.Node is { } optionNode)
                     elements.Add(optionNode);
             }
@@ -349,7 +341,7 @@ public sealed partial class HtmlDocument
             }
         }
 
-        return ordinals.Count == 0 ? UpdateResult.NotApplied("The form has no controls.") : await RestyleAsync(elements, measuringCanvas);
+        return elements.Count == 0 ? UpdateResult.NotApplied("The form has no controls.") : await RestyleAsync(elements, measuringCanvas);
     }
 
     /// <summary>Whether an element is a reset button, for a host that decides what a click on it does.</summary>

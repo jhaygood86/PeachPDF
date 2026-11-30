@@ -2224,9 +2224,6 @@ public sealed partial class HtmlDocument : IDisposable
 
     internal CssBox? BoxOf(PeachBrackets.Dom.Element element) => BoxOfElement(element);
 
-    // The box of the element that is the ordinal-th of the source.
-    private CssBox? BoxOfOrdinal(int ordinal) => _index.BoxOfOrdinal(_container.Root, ordinal);
-
     private static string TextSignature(IReadOnlyList<TextRun> runs) => string.Join('\n', runs.Select(run => run.Text));
 
     // The rectangle of every fragment of every page, rounded: what changes when a rule moves or resizes something.

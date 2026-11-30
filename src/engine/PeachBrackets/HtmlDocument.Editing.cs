@@ -357,9 +357,8 @@ public sealed partial class HtmlDocument
         ArgumentNullException.ThrowIfNull(element);
         ArgumentNullException.ThrowIfNull(measuringCanvas);
         _ = Pages;
-        // The element may be from before a restyle (a change of focus loads the source again), so the box is found again by its place in the source.
-        var ordinal = element.Box.HtmlTag?.SourceOrdinal ?? -1;
-        if (ordinal < 0 || BoxOfOrdinal(ordinal) is not CssBoxFormField { IsTextArea: true } field
+        // The element may be from before a restyle (a change of focus loads the source again), so the box is found again by its element.
+        if (element.Box.HtmlTag?.Node is not { } node || BoxOfElement(node) is not CssBoxFormField { IsTextArea: true } field
             || StyleUpdater.BoxRegionOf(_container, field, _container.FragmentTree?.Fragmentainers ?? []) is not { } region)
         {
             return UpdateResult.NotApplied("The element is not a text area.");

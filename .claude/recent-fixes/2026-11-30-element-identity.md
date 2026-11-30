@@ -52,16 +52,35 @@ parsed the markup again, so no `Element` outlived a reload and everything a page
   unaffected; one that computed an id as `"e" + ordinal` of a later element would now be wrong.
 - `ScrollAnchorAt`/`KeepViewportOver` and the text-run keys `RunKeys` (selection, highlights carried over a reload) are keyed by element.
 
+## One document for the scripts and the layout
+
+The two DOMs of a scripted page were one only when the scripts changed the page (`AdoptTree(dom)`); for a page they left as it was, the shown boxes came from the box
+parser and the ordinal numbered the same elements in both. Now `RunScriptsAsync` keeps the DOM the scripts ran over (`_scriptedDocument`) when `Version == 0`, and
+`BindParsedElements` seeds the `ElementBinder` with its elements: the boxes the box parser makes (unchanged, so output is byte-identical) are bound, in order, to the
+elements the scripts hold, and the binder falls back to a mirror of its own only if the shape or the names differ. Every consumer then reads `tag.Node`:
+`SyncScriptFocusAsync`, the target of `DispatchScriptInputAsync`, `BoxReport.Element`, the probe's `ProbeBounds/Boxes/RenderAsync/TextRects/CaretAt/ComputedValue`,
+`CanvasPaintings`, the media position callback and `ProbeHostAsync`/`ApplyProbeFocusAsync`. `ScriptHostServices.OrdinalOf` and `ElementsInOrder` (public) are gone, and
+`BoxOfOrdinal`/`ElementIndex.BoxOfOrdinal` with them. Only a page whose scripts changed nothing relies on the order match; a page they changed is built from the DOM itself.
+
 ## Not done, and why
 
-- **`SourceOrdinal`, `NumberElements`, the ordinal shifting of in-place updates and `HtmlDocument.ProbeContent`'s ordinal rebuilds stay.** What still reads them: the
-  script host seam, which bridges two DOMs of one page (the live document the scripts run over, and the shown one the boxes are made from): `OrdinalOf`,
-  `ElementsInOrder`, `ProbeHostAsync(.., int focusedOrdinal, ..)`, `BoxReport.Element` (`ElementAt(ordinal)`), `CanvasPaintings` (published to the host by ordinal), the
-  media position callback and the caret position the host receives; the disclosure twin (a third DOM); and the in-place content rebuild (`RebuildContentsAsync`), which
-  numbers what it makes the way a load does. Deleting them needs the live and the shown DOM to be one (the plan's next step), not a re-keying.
-- `StructureNode` stays keyed by box: an element with several boxes (a split inline) is tagged once per box today; keying by element would merge them and change the
-  tagged-PDF output, which the plan said to do only if it stayed byte-identical.
+- **`SourceOrdinal`, `NumberElements` and the ordinal shifting stay.** What still reads them: the in-place content rebuild in `HtmlDocument.ProbeContent`
+  (`RebuildContentsAsync(ordinal, ...)`, `TryInsert`, `ShiftOrdinals`, `FirstOrdinalAfter` and `DomParser.RebuildContentsAsync(.., ordinal + 1)` number the boxes
+  they make so a placement can be found among the numbers of what follows); the disclosure twin (`OrdinalAttributeOverrides` and the `PlaceBoxes` table, a third DOM);
+  the first-seen number of an accessibility id (`AccessibilityIdOf(element, ordinal)`, which keeps ids of an unchanged page as they were); and the layout signature text of
+  `VerifySharedStyles`. Deleting them means re-deriving the placement in the rebuild from elements (an element's position among its parent's children), which is a rewrite of
+  that path and of its ~2000 tests' expectations of numbering, not a re-keying; and choosing a numbering for accessibility ids that does not read the source position.
+- `ContainerQuerySizes` keys a box that is no element's by `CssBox.Id`, so the per-parse counter stays.
+- `StructureNode` stays keyed by box (an element with several boxes is tagged once per box; by element would merge them and change tagged-PDF output).
 - Nothing measured for memory: the DOM is kept next to the boxes on every path, a deliberate cost.
+
+## Risks for the scripted WPT gates (reftest/scripting floors)
+
+- Output of a page is unchanged by construction (the boxes are made by the same parsers); what changed is which `Element` a box names. A page whose scripts changed nothing is bound
+  to the live DOM by order: if the box parser and the DOM parser disagree on the shape (an implied element one makes and the other does not), the binder falls back to its own mirror and
+  the page's script-held elements then no longer name its boxes, so a canvas picture, a layout read or a focus would be missed. A page the scripts changed is built from the DOM as before.
+- `CanvasPaintings` is now looked up by `HtmlTag.Node`: a canvas whose box is not bound (a mismatch as above) is drawn blank instead of from a neighbor's ordinal.
+- `GetLayoutBox` and the other reads answer null for an element that is not connected, where an ordinal < 0 was the test before (a connected element in a closed shadow tree behaves as before).
 
 ## Verified (net10.0, Debug)
 
