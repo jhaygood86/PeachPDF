@@ -44,7 +44,61 @@ namespace PeachBrackets.Html.Dom
         /// box is created with) after construction, so a document-level stylesheet's own type selector
         /// (<c>li { ... }</c>) can target it. Never reassigned for a box produced by HTML parsing.
         /// </summary>
-        public string Name { get; internal set; }
+        public string Name
+        {
+            get => _name;
+            internal set
+            {
+                _name = value;
+                _idents = null;
+            }
+        }
+
+        private string _name = string.Empty;
+        private TagIdents? _idents;
+
+        /// <summary>
+        /// The case-folded hashes (<see cref="IdentHash"/>) of the tag name, the <c>id</c> and each class token, worked out once. Dropped by every member
+        /// that changes the name or an attribute, so a reader never sees a stale one.
+        /// </summary>
+        internal TagIdents Idents => _idents ??= TagIdents.Of(this);
+
+        internal sealed class TagIdents
+        {
+            private static readonly uint[] NoClasses = [];
+
+            internal uint TagHash { get; private init; }
+            internal uint IdHash { get; private init; }
+            internal uint[] ClassHashes { get; private init; } = NoClasses;
+
+            internal bool HasClass(uint hash)
+            {
+                foreach (var h in ClassHashes)
+                    if (h == hash) return true;
+                return false;
+            }
+
+            internal static TagIdents Of(HtmlTag tag)
+            {
+                var classes = tag.Attributes is not null && tag.Attributes.TryGetValue("class", out var classValue) && !string.IsNullOrEmpty(classValue)
+                    ? HashTokens(classValue)
+                    : NoClasses;
+                var id = tag.Attributes is not null && tag.Attributes.TryGetValue("id", out var idValue) ? idValue : null;
+                return new TagIdents { TagHash = IdentHash.Of(tag.Name), IdHash = IdentHash.Of(id), ClassHashes = classes };
+            }
+
+            private static uint[] HashTokens(string value)
+            {
+                var count = 0;
+                foreach (var _ in new SpaceSeparatedTokens(value)) count++;
+                if (count == 0) return NoClasses;
+
+                var hashes = new uint[count];
+                var i = 0;
+                foreach (var token in new SpaceSeparatedTokens(value)) hashes[i++] = IdentHash.Of(token);
+                return hashes;
+            }
+        }
 
         /// <summary>
         /// Gets collection of attributes and their value the html tag has
@@ -132,10 +186,15 @@ namespace PeachBrackets.Html.Dom
         {
             Attributes ??= [with(StringComparer.OrdinalIgnoreCase)];
             Attributes[name] = value;
+            _idents = null;
         }
 
         /// <summary>Removes an attribute, when this tag has it.</summary>
-        internal void RemoveAttribute(string name) => Attributes?.Remove(name);
+        internal void RemoveAttribute(string name)
+        {
+            Attributes?.Remove(name);
+            _idents = null;
+        }
 
         public override string ToString()
         {

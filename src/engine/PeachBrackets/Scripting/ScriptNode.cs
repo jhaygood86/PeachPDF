@@ -588,6 +588,9 @@ public sealed class ScriptNode
         var parsed = Parse(selector);
         var found = new List<ScriptNode>();
 
+        // :scope is the element the query was made on (Selectors 4 §6.1).
+        using var scope = CssData.BindScope(DomNode);
+
         bool Walk(Node node)
         {
             foreach (var child in node.ChildNodes.ToArray())
@@ -617,23 +620,14 @@ public sealed class ScriptNode
     /// <param name="selector">a selector list</param>
     /// <returns>whether it matches</returns>
     /// <exception cref="ArgumentException">the selector is not valid</exception>
-    public bool Matches(string selector) => Self is { } element && CssData.SelectorMatches(Parse(selector), element);
+    public bool Matches(string selector) => Self is { } element && ElementQuery.Matches(element, selector);
 
     /// <summary>The closest element at or above this one that the CSS selector matches, or null.</summary>
     /// <param name="selector">a selector list</param>
     /// <returns>the element, or null</returns>
     /// <exception cref="ArgumentException">the selector is not valid</exception>
-    public ScriptNode? Closest(string selector)
-    {
-        var parsed = Parse(selector);
-        for (var node = DomNode; node is not null; node = node.ParentNode)
-        {
-            if (node is Element element && CssData.SelectorMatches(parsed, element))
-                return OwnerDocument.Wrap(element);
-        }
-
-        return null;
-    }
+    public ScriptNode? Closest(string selector) =>
+        Self is { } element && ElementQuery.Closest(element, selector) is Element closest ? OwnerDocument.Wrap(closest) : null;
 
     private static ISelector Parse(string selector)
     {

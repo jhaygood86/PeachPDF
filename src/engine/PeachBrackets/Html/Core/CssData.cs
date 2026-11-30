@@ -70,7 +70,7 @@ namespace PeachBrackets.Html
         // (null = unlayered). The layer's numeric precedence rank is resolved lazily at sort time from
         // _layerRanks - which is only known after the whole layer tree has been walked (a nested
         // sub-layer's rank depends on where its parent first appeared), so it can't be baked in here.
-        private readonly record struct IndexedRule(IStyleRule Rule, bool IsUserAgent, int DocumentOrder, MediaList[]? EnclosingMedia, ContainerCondition[]? EnclosingContainers, string? LayerName, RuleSharing Sharing, bool IsStartingStyle = false, bool QuirksOnly = false);
+        internal readonly record struct IndexedRule(IStyleRule Rule, bool IsUserAgent, int DocumentOrder, MediaList[]? EnclosingMedia, ContainerCondition[]? EnclosingContainers, string? LayerName, RuleSharing Sharing, bool IsStartingStyle = false, bool QuirksOnly = false);
 
         // Whether the rule being indexed is inside an @starting-style block, which can hold @media and the like around the style rules.
         private bool _indexInStartingStyle;
@@ -105,7 +105,7 @@ namespace PeachBrackets.Html
         /// What the cascade needs to know of a rule to let siblings share a computed style (see <see cref="CanShareStyleAmongSiblings"/>),
         /// worked out once when the rule is indexed.
         /// </summary>
-        private sealed class RuleSharing
+        internal sealed class RuleSharing
         {
             internal static readonly RuleSharing Plain = new(stable: true, null, usesInteractionState: false, stateOnSubjectOnly: false, mathScoped: false);
 
@@ -490,10 +490,21 @@ namespace PeachBrackets.Html
             _indexSawStartingStyle = false;
             _indexInStartingStyle = false;
 
-            foreach (var stylesheet in Stylesheets)
+            var ruleSet = new RuleSet();
+            _indexingRuleSet = ruleSet;
+            try
             {
-                IndexRules(stylesheet.Rules, stylesheet.IsUserAgent, null, null, null, tagIndex, classIndex, idIndex, universal, keys, layerRegistry, ref order, ref hasFirstLineRules);
+                foreach (var stylesheet in Stylesheets)
+                {
+                    IndexRules(stylesheet.Rules, stylesheet.IsUserAgent, null, null, null, tagIndex, classIndex, idIndex, universal, keys, layerRegistry, ref order, ref hasFirstLineRules);
+                }
             }
+            finally
+            {
+                _indexingRuleSet = null;
+            }
+
+            _ruleSet = ruleSet;
 
             _layerRanks = layerRegistry.ComputeRanks();
             HasCascadeLayers = _layerRanks.Count > 0;
@@ -687,6 +698,7 @@ namespace PeachBrackets.Html
                             if (shadowKinds.HasFlag(ShadowStyleMatching.SubjectKinds.Slotted)) _indexSlottedRules!.Add(indexedRule);
                             if (shadowKinds.HasFlag(ShadowStyleMatching.SubjectKinds.Part)) _indexPartRules!.Add(indexedRule);
                         }
+                        _indexingRuleSet?.Add(indexedRule);
 
                         keys.Clear();
                         CollectIndexKeys(styleRule.Selector, keys);
@@ -1189,7 +1201,30 @@ namespace PeachBrackets.Html
         /// apply their own cascade ordering. Extracted so the normal and <c>!important</c> author
         /// orderings can share one matching pass (see <see cref="GetAuthorStyleRulesForCascade"/>).
         /// </summary>
-        private List<IndexedRule> GatherMatchedRules(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes = null, string pseudoName = PseudoElementNames.FirstLine, int statefulMode = 0)
+        private bool PassesCandidateFilters(in IndexedRule indexed, MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, ContainerQuerySizes? containerSizes, int statefulMode)
+        {
+            if (userAgentOnly.HasValue && indexed.IsUserAgent != userAgentOnly.Value) return false;
+            if (indexed.IsStartingStyle && !_startingStylePass) return false;
+            if (statefulMode != 0 && (!indexed.Sharing.UsesInteractionState || (statefulMode == 2 && indexed.Sharing.StateOnSubjectOnly))) return false;
+            if (!MediaQueryMatcher.Matches(indexed.EnclosingMedia, media)) return false;
+            // A rule that reads the interaction state could match this box under another state: the incremental restyle looks at these boxes
+            // when the state changes (see StatefulRulesOf).
+            if (indexed.Sharing.UsesInteractionState)
+            {
+                if (node is CssBox statefulCandidate) statefulCandidate.NoteStatefulCandidate(indexed.Sharing.StateOnSubjectOnly);
+                else if (node is PeachBrackets.Svg.SvgCssBoxDomNode svgCandidate) svgCandidate.NoteStatefulCandidate(indexed.Rule.Selector);
+            }
+            // @container is HTML-only (no query-container concept for SVG) - an SVG node (never a
+            // CssBox) permissively skips the check the same way a rule with no @container nesting
+            // does, since ContainerQueryMatcher.Matches needs a CssBox to walk ParentBox from.
+            if (indexed.EnclosingContainers is not null && node is CssBox containerCandidate
+                && !ContainerQueryMatcher.Matches(indexed.EnclosingContainers, containerCandidate, containerSizes))
+                return false;
+
+            return true;
+        }
+
+        internal List<IndexedRule> GatherMatchedRulesLegacy(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes = null, string pseudoName = PseudoElementNames.FirstLine, int statefulMode = 0)
         {
             // Matching only says which pseudo-elements the element has (the requests collect in order); the boxes are made here once the rules are known,
             // so what matching reads is the element's own tree and not one it is adding to.
@@ -1326,23 +1361,7 @@ namespace PeachBrackets.Html
 
             void Collect(IndexedRule indexed)
             {
-                if (userAgentOnly.HasValue && indexed.IsUserAgent != userAgentOnly.Value) return;
-                if (indexed.IsStartingStyle && !_startingStylePass) return;
-                if (statefulMode != 0 && (!indexed.Sharing.UsesInteractionState || (statefulMode == 2 && indexed.Sharing.StateOnSubjectOnly))) return;
-                if (!MediaQueryMatcher.Matches(indexed.EnclosingMedia, media)) return;
-                // A rule that reads the interaction state could match this box under another state: the incremental restyle looks at these boxes
-                // when the state changes (see StatefulRulesOf).
-                if (indexed.Sharing.UsesInteractionState)
-                {
-                    if (node is CssBox statefulCandidate) statefulCandidate.NoteStatefulCandidate(indexed.Sharing.StateOnSubjectOnly);
-                    else if (node is PeachBrackets.Svg.SvgCssBoxDomNode svgCandidate) svgCandidate.NoteStatefulCandidate(indexed.Rule.Selector);
-                }
-                // @container is HTML-only (no query-container concept for SVG) - an SVG node (never a
-                // CssBox) permissively skips the check the same way a rule with no @container nesting
-                // does, since ContainerQueryMatcher.Matches needs a CssBox to walk ParentBox from.
-                if (indexed.EnclosingContainers is not null && node is CssBox containerCandidate
-                    && !ContainerQueryMatcher.Matches(indexed.EnclosingContainers, containerCandidate, containerSizes))
-                    return;
+                if (!PassesCandidateFilters(indexed, media, node, userAgentOnly, containerSizes, statefulMode)) return;
                 // firstLineOnly is HTML-cascade-only (DomParser.ResolveFirstLineStyle), always a CssBox.
                 var isMatch = firstLineOnly
                     ? MatchesAsPseudoSubject(indexed.Rule.Selector, (CssBox)node, pseudoName)
@@ -2420,6 +2439,10 @@ namespace PeachBrackets.Html
         private static bool DoesSelectorMatch(PseudoClassSelector pseudoClassSelector, ICssDomNode? node)
         {
             var name = pseudoClassSelector.Class;
+
+            // :scope while a query runs (ElementQuery) is the element the query was made on (Selectors 4 §6.1).
+            if (name == PseudoClassNames.Scope && _scopeElement is { } scopeElement)
+                return node is not null && node.Equals(scopeElement);
 
             // :scope with no scoping root in play is :root (Selectors 4 §6.6) - PeachPDF never matches
             // against a scoping element, so the two always give the same answer.
