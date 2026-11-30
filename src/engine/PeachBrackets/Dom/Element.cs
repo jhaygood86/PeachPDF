@@ -187,8 +187,8 @@ public partial class Element : Node
     /// <summary>The shadow root attached to this element when it is open, else null (a closed root is not reachable this way).</summary>
     public ShadowRoot? ShadowRoot => AttachedShadowRoot is { Mode: ShadowRootMode.Open } open ? open : null;
 
-    /// <summary>The shadow root attached to this element, whatever its mode: for a host that has to follow a closed tree too (the engine and the script host), not for page script, which has <see cref="ShadowRoot"/>.</summary>
-    public ShadowRoot? AttachedShadowRoot { get; private set; }
+    // The shadow root attached to this element, whatever its mode: the engine follows a closed tree too (a page, and a C# caller, only reach an open one through ShadowRoot).
+    internal ShadowRoot? AttachedShadowRoot { get; private set; }
 
     /// <summary>The content of a <c>template</c> element in the HTML namespace (the fragment its children were parsed into); null for any other element.</summary>
     public DocumentFragment? Content { get; internal set; }

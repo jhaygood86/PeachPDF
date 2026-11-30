@@ -1408,7 +1408,6 @@ PeachBrackets.Dom.Element : class
   property Int32? SelectionStart { get; set; }
   property NamedNodeMap Attributes { get; }
   property NodeType NodeType { get; }
-  property ShadowRoot AttachedShadowRoot { get; }
   property ShadowRoot ShadowRoot { get; }
   property String ClassName { get; set; }
   property String DefaultValue { get; set; }
@@ -2318,7 +2317,6 @@ PeachBrackets.ScriptHosting.ScriptHostServices : sealed class
   method ValueTuple<Element, Int32>? GetCaretAt(Double x, Double y)
   method ValueTuple<Int32, Int32, Byte[], Single[]>? ConvertImageToColorSpace(Image image, String colorSpace, Boolean wide)
   method ValueTuple<ScriptBox, ScriptBox>? GetBoundingBoxes(Element element)
-  method Void NoteChanged()
   method Void RequestNavigation(ScriptNavigation navigation)
   method Void RequestScroll(Double x, Double y)
   method Void SetCanvasPainting(Element canvas, ScriptCanvasPainting painting)

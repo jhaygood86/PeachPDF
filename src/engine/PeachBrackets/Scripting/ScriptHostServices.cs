@@ -677,7 +677,7 @@ public sealed class ScriptHostServices : IDocumentStyleHost
     private int LayoutVersion => Dom.LayoutVersion - _baseLayoutVersion;
 
     /// <summary>Says that the host changed something the layout depends on that the DOM cannot see (a canvas drew, a media element moved on): the layout reads are answered afresh.</summary>
-    public void NoteChanged() => Dom.NoteChanged();
+    internal void NoteChanged() => Dom.NoteChanged();
 
     /// <summary>
     /// The SVG <c>filter</c> element with the given <c>id</c>, built to be applied to pixels, or null when there is none (or the element of that id is not a filter in an inline
