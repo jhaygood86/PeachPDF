@@ -433,6 +433,41 @@ public class JintScriptHostTests
     }
 
     [Fact]
+    public async Task ComputedStyleReads_AfterWrites_NeedNoLayout_AndAreTheSameAfterOne()
+    {
+        // A read of style alone is answered from the updated boxes with the layout left for later; the values must be those a layout leaves and a fresh load has.
+        const string props = "['display','position','float','width','height','min-width','margin-top','margin-left','padding-left','border-top-width','color','background-color','font-size','font-weight','line-height','text-align','overflow','visibility','opacity','flex-grow','z-index','box-sizing','content','top','left']";
+        const string read = @"var rect = function (id) { var b = document.getElementById(id).getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join(','); };
+            var ids = ['pre', 'list', 'mid', 'ul', 'last', 'n1', 'n2'];
+            var style = function () { return ids.map(function (id) { var cs = getComputedStyle(document.getElementById(id)); return " + props + @".map(function (p) { return cs.getPropertyValue(p); }).join('/'); }).join(' | '); };";
+        const string markup = "<p id=n1 class=big>new one</p><div id=n2 style=\"float: left; width: 50px; margin: 3px\">float</div>";
+        var (reporter, _, document) = await RunAsync(RebuildSheet + RebuildFirst + "<div id=out></div><script>" + read + @"
+            ['pre', 'list', 'mid', 'ul', 'last', 'old'].map(rect);
+            document.getElementById('list').innerHTML = '" + markup + @"';
+            document.getElementById('mid').className = 'big';
+            var deferred = style();
+            var geometry = ['pre', 'list', 'mid', 'ul', 'last', 'n1', 'n2'].map(rect).join(' | ');
+            var after = style();
+            document.getElementById('out').setAttribute('data-r', deferred + ' ## ' + after + ' ## ' + geometry);
+        </script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+
+        var (fresh, _, freshDocument) = await RunAsync(RebuildSheet
+            + "<div id=pre>before</div><div id=list>" + markup + "</div><div id=mid class=big>middle</div><ul id=ul><li id=l1>one</li></ul><div id=last>last</div><div id=out></div><script>" + read + @"
+            var s = style();
+            var geometry = ['pre', 'list', 'mid', 'ul', 'last', 'n1', 'n2'].map(rect).join(' | ');
+            document.getElementById('out').setAttribute('data-r', s + ' ## ' + style() + ' ## ' + geometry);
+        </script>");
+        Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+        var written = document.GetAttribute(document.GetElement("out")!, "data-r")!.Split(" ## ");
+        var expected = freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r")!.Split(" ## ");
+        Assert.Equal(written[0], written[1]);
+        Assert.Equal(expected[0], written[0]);
+        Assert.Equal(expected[2], written[2]);
+    }
+
+    [Fact]
     public async Task ChildListWrites_ThatChangeWhatAHasRuleMatches_ReadBackAsAFreshLoadWould()
     {
         const string extra = "<style>.card:has(> .x) { margin-left: 30px; width: 120px }</style>";

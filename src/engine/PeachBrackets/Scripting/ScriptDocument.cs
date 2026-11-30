@@ -179,12 +179,39 @@ public sealed class ScriptDocument
     private int _probeVersion = -1;
 
     // The document as it is now, laid out: loaded again from the tree when the tree has changed since.
-    private HtmlDocument? CurrentProbe()
+    //
+    // A read of style alone (a computed value) does not need the geometry: an update that can be applied in place is applied without laying the document out, which waits for the
+    // read that needs it, and then once for all the changes since.
+    private HtmlDocument? CurrentProbe(bool geometry = true)
+    {
+        var probe = CurrentProbeUpToDate(geometry);
+        if (geometry && probe is { ProbeLayoutStale: true } && _container.MeasuringCanvasFactory is { } canvasFactory)
+        {
+            try
+            {
+                var started = System.Diagnostics.Stopwatch.GetTimestamp();
+                probe.LayOutProbeAsync(canvasFactory).AsTask().GetAwaiter().GetResult();
+                ProbeTime += System.Diagnostics.Stopwatch.GetElapsedTime(started);
+                ProbeUpdateTime += System.Diagnostics.Stopwatch.GetElapsedTime(started);
+            }
+            catch (HtmlRenderException)
+            {
+                _probe?.Dispose();
+                _probe = null;
+                _probeVersion = -1;
+                return CurrentProbeUpToDate(geometry);
+            }
+        }
+
+        return probe;
+    }
+
+    private HtmlDocument? CurrentProbeUpToDate(bool geometry)
     {
         if (Probe is null)
             return null;
 
-        if (_probe is not null && _probeVersion >= 0 && _probeVersion != LayoutVersion && TryUpdateProbe())
+        if (_probe is not null && _probeVersion >= 0 && _probeVersion != LayoutVersion && TryUpdateProbe(geometry))
         {
             _probeVersion = LayoutVersion;
             ResetPendingStyleChanges();
@@ -281,7 +308,7 @@ public sealed class ScriptDocument
 
     // Brings the probe up to date by applying what changed to its boxes, when that is all of a kind it can follow: a script writing the style or class attribute of an
     // element in the document, or the text of an element that holds nothing else (the checks on the boxes are made by HtmlDocument.TryApplyChangesAsync).
-    private bool TryUpdateProbe()
+    private bool TryUpdateProbe(bool layOut)
     {
         if (_pending.Count == 0 || _pending.Count > MaxPendingChanges || _probe is null)
             return false;
@@ -332,7 +359,7 @@ public sealed class ScriptDocument
                 return false;
 
             _probe.ProbeHasOutcomesUnchanged = HasMatchesUnchanged();
-            var applied = _probe.TryApplyChangesAsync(attributes, textOwners, sheetsChanged, canvasFactory).AsTask().GetAwaiter().GetResult();
+            var applied = _probe.TryApplyChangesAsync(attributes, textOwners, sheetsChanged, canvasFactory, layOut).AsTask().GetAwaiter().GetResult();
             if (!applied)
                 NoteRefusal(_probe.ProbeRefusal ?? "a change the style of the boxes cannot take");
             EngineWorkBytes += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
@@ -539,7 +566,7 @@ public sealed class ScriptDocument
         ArgumentNullException.ThrowIfNull(element);
         ArgumentNullException.ThrowIfNull(property);
         var ordinal = OrdinalOf(element);
-        return ordinal < 0 || CurrentProbe() is not { } probe ? null : probe.ProbeComputedValue(ordinal, property);
+        return ordinal < 0 || CurrentProbe(geometry: false) is not { } probe ? null : probe.ProbeComputedValue(ordinal, property);
     }
 
     /// <summary>

@@ -85,6 +85,8 @@ A `:has()` rule does not stop any of that unless the change can alter what it ma
 
 What is still loaded again: footnotes, `string-set`, running elements and `target-counter()`/`target-text()` (they are numbered or collected through the whole document), a style-sheet change in a document with shadow trees, a block that is itself a shadow host, an element with a shadow tree in the changed content that is assigned to a slot, an inline split by a block, more than 5000 elements in the changed content, and more than 256 changes between two reads.
 
+A read of style alone (`getComputedStyle`) is answered as soon as the copy is up to date, without laying the document out; the layout waits for the first read that needs geometry and then covers every change since, so a script that writes and reads styles in a loop pays for one layout, not one for each read.
+
 To see which applies to a page, read the log: when the scripts finish, an information entry (`ScriptPendingWork`) says how many times the document was loaded again for a layout read, how many times it was brought up to date, how long each took, and, after "what could not be followed", the reason for each reload with its count. In C# the same figures are `ScriptDocument.ProbeBuilds`, `ProbeUpdates`, `ProbeTime`, `ProbeUpdateTime` and `ProbeRefusals`.
 
 ## The PDF object

@@ -32,9 +32,10 @@ public sealed partial class HtmlDocument
     /// <param name="contentOwners">the elements whose children changed</param>
     /// <param name="sheetsChanged">whether a <c>style</c> or <c>link</c> element was added, taken out or changed: the style sheets are collected again</param>
     /// <param name="canvasFactory">makes the canvas the layout measures text on</param>
+    /// <param name="layOut">whether to lay the document out now; when false the boxes are as the DOM says and the layout is that of before (see <see cref="ProbeLayoutStale"/>)</param>
     /// <returns>whether it was applied; when it was not, the boxes may have been changed and the document is to be loaded again</returns>
     internal async ValueTask<bool> TryApplyChangesAsync(IReadOnlyList<(PeachBrackets.Dom.Element Element, string Name)> attributes, IReadOnlyList<PeachBrackets.Dom.Element> contentOwners,
-        bool sheetsChanged, Func<PeachDrawing.Core.Canvas> canvasFactory)
+        bool sheetsChanged, Func<PeachDrawing.Core.Canvas> canvasFactory, bool layOut = true)
     {
         ProbeRefusal = null;
         _sheetsChanged = sheetsChanged;
@@ -80,7 +81,7 @@ public sealed partial class HtmlDocument
                 return false;
         }
 
-        return await FinishAsync(canvasFactory);
+        return await FinishAsync(canvasFactory, layOut);
     }
 
     // The attributes applied to the style of the boxes: the cascade is repeated for the element and what is under it (or under its parent, when a rule uses a sibling
@@ -233,15 +234,36 @@ public sealed partial class HtmlDocument
         return AdoptStyleDelta(kept, baseline);
     }
 
-    private async ValueTask<bool> FinishAsync(Func<PeachDrawing.Core.Canvas> canvasFactory)
+    /// <summary>Whether the boxes were brought up to date without laying the document out (the read asked only for style): the geometry is that of an earlier layout until <see cref="LayOutProbeAsync"/>.</summary>
+    internal bool ProbeLayoutStale { get; private set; }
+
+    /// <summary>Lays the document out when an update left that for later; one layout covers every update since.</summary>
+    internal async ValueTask LayOutProbeAsync(Func<PeachDrawing.Core.Canvas> canvasFactory)
+    {
+        if (!ProbeLayoutStale)
+            return;
+
+        using var canvas = canvasFactory();
+        await LayOutAsync(canvas);
+        ProbeLayoutStale = false;
+    }
+
+    private async ValueTask<bool> FinishAsync(Func<PeachDrawing.Core.Canvas> canvasFactory, bool layOut)
     {
         _container.ClipReport.Words.Clear();
         _container.SelectionModel = null;
         _textRuns = null;
         _container.ResetSemanticTree();
         _annotations = null;
+        if (!layOut)
+        {
+            ProbeLayoutStale = true;
+            return true;
+        }
+
         using var canvas = canvasFactory();
         await LayOutAsync(canvas);
+        ProbeLayoutStale = false;
         return true;
     }
 
