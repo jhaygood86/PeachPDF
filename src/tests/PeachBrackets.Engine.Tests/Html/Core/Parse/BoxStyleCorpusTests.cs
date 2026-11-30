@@ -1,0 +1,105 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading.Tasks;
+using PeachBrackets.Engine.Tests.TestSupport;
+using PeachBrackets.Html.Dom;
+using PeachBrackets.Html.Utils;
+using Xunit;
+
+namespace PeachBrackets.Engine.Tests.Html.Core.Parse;
+
+/// <summary>
+/// A safety net for changes to how styles are made: a text of every box of a laid-out document (what each is, every computed property it holds, where it is), hashed.
+/// The corpus tool writes one hash per document of a directory (the harness's <c>--html-only</c> export of the showcases) to a file, so a change that must not move any
+/// box can be compared against the file a build before it wrote: <c>PEACH_STYLE_CORPUS=&lt;dir&gt; PEACH_STYLE_OUT=&lt;file&gt;</c> and run this class.
+/// </summary>
+public class BoxStyleCorpusTests
+{
+    internal static string Dump(CssBox root)
+    {
+        var text = new StringBuilder();
+        Walk(root, 0, text);
+        return text.ToString();
+    }
+
+    private static void Walk(CssBox box, int depth, StringBuilder text)
+    {
+        text.Append(' ', depth).Append(box.GetType().Name).Append(' ').Append(box.HtmlTag?.Name ?? "-");
+        if (box.IsBeforePseudoElement) text.Append(" ::before");
+        if (box.IsAfterPseudoElement) text.Append(" ::after");
+        if (box.IsMarkerPseudoElement) text.Append(" ::marker");
+        if (box.IsFirstLetterPseudoElement) text.Append(" ::first-letter");
+        text.Append(" display=").Append(box.Display).Append('/').Append(box.ComputedDisplay)
+            .Append(" position=").Append(box.Position).Append('/').Append(box.ComputedPosition)
+            .Append(" float=").Append(box.Float).Append('/').Append(box.ComputedFloat);
+        if (box.Text is { Length: > 0 } own)
+            text.Append(" text=").Append(own.Length);
+        text.Append(" at=").Append(box.Location.X.ToString("0.###", CultureInfo.InvariantCulture)).Append(',').Append(box.Location.Y.ToString("0.###", CultureInfo.InvariantCulture))
+            .Append(" to=").Append(box.ActualRight.ToString("0.###", CultureInfo.InvariantCulture)).Append(',').Append(box.ActualBottom.ToString("0.###", CultureInfo.InvariantCulture)).AppendLine();
+
+        foreach (var (name, value) in CssUtils.SnapshotProperties(box).OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            if (value is not null)
+                text.Append(' ', depth + 1).Append(name).Append(": ").Append(value).AppendLine();
+        }
+
+        if (CssUtils.SnapshotCustomProperties(box) is { } custom)
+        {
+            foreach (var (name, value) in custom.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                text.Append(' ', depth + 1).Append("--").Append(name).Append(": ").Append(value).AppendLine();
+        }
+
+        foreach (var child in box.Boxes)
+            Walk(child, depth + 1, text);
+    }
+
+    private static string HashOf(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16];
+
+    [Fact]
+    public async Task ADumpOfTheSameDocumentIsTheSameTwice()
+    {
+        const string html = "<html><body style='margin:0'><style>p::before{content:'x'} .f{display:flex}</style><div class=f><p>one</p><span style='position:absolute'>two</span></div></body></html>";
+        var (first, _) = await LayoutHarness.LayoutAsync(html);
+        var (second, _) = await LayoutHarness.LayoutAsync(html);
+
+        Assert.Equal(Dump(first), Dump(second));
+        Assert.Contains("::before", Dump(first));
+    }
+
+    [Fact]
+    public async Task DumpTheCorpus()
+    {
+        var directory = Environment.GetEnvironmentVariable("PEACH_STYLE_CORPUS");
+        var output = Environment.GetEnvironmentVariable("PEACH_STYLE_OUT");
+        if (string.IsNullOrEmpty(directory) || string.IsNullOrEmpty(output))
+            return;
+
+        var lines = new List<string>();
+        foreach (var file in Directory.GetFiles(directory, "*.html").OrderBy(f => f, StringComparer.Ordinal))
+        {
+            string line;
+            try
+            {
+                // With PEACH_STYLE_VERIFY set every style the cascade shares is compared with the one it would have made (a difference throws).
+                var check = Environment.GetEnvironmentVariable("PEACH_STYLE_VERIFY") is { Length: > 0 } ? new PeachBrackets.Html.Parse.DomParser.SharedStyleCheck() : null;
+                PeachBrackets.Html.Parse.DomParser.VerifySharedStyles.Value = check;
+                var (root, _) = await LayoutHarness.LayoutAsync(await File.ReadAllTextAsync(file));
+                line = HashOf(Dump(root));
+            }
+            catch (Exception exception)
+            {
+                line = "error " + exception.GetType().Name;
+            }
+
+            PeachBrackets.Html.Parse.DomParser.VerifySharedStyles.Value = null;
+            lines.Add(Path.GetFileName(file) + "\t" + line);
+        }
+
+        await File.WriteAllLinesAsync(output, lines);
+    }
+}
