@@ -42,6 +42,7 @@ PeachBrackets.WinUI.HtmlView : sealed class
   property HtmlViewScrollMode ScrollMode { get; set; }
   property IMediaProvider MediaProvider { get; set; }
   property IScriptHost ScriptHost { get; set; }
+  property IScriptNetwork ScriptNetwork { get; set; }
   property InputCapabilities Input { get; set; }
   property String Html { get; set; }
   property String SelectedText { get; }

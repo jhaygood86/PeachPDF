@@ -110,6 +110,7 @@ internal sealed partial class ScriptRuntime
         Engine.Execute(ExtrasScripts.Interfaces);
         Engine.Execute(ObservableScripts.Source);
         Engine.Execute(GeometryScripts.Source);
+        Engine.Execute(LayoutObserverScripts.Source);
 
         // Object.prototype.toString shows the interface a page's object has.
         foreach (var (name, prototype) in new (string, ObjectInstance)[]

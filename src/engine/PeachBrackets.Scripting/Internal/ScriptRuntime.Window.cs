@@ -335,7 +335,17 @@ internal sealed partial class ScriptRuntime
             Js.Accessor(Engine, global, name, _ => Js.Num(scrollY));
         Define("screenX", Js.Num(0));
         Define("screenY", Js.Num(0));
-        Define("isSecureContext", JsBoolean.False);
+        Define("isSecureContext", Document.BaseUri is { IsAbsoluteUri: true, Scheme: "https" } ? JsBoolean.True : JsBoolean.False);
+
+        // The screen: the one the viewport above is a window on.
+        var screen = Js.NewObject(Engine);
+        foreach (var (name, value) in new (string, double)[] { ("width", 800), ("height", 600), ("availWidth", 800), ("availHeight", 600), ("availLeft", 0), ("availTop", 0), ("colorDepth", 24), ("pixelDepth", 24) })
+            Js.Value(screen, name, Js.Num(value));
+        var orientation = Js.NewObject(Engine);
+        Js.Value(orientation, "type", Js.Str("landscape-primary"));
+        Js.Value(orientation, "angle", Js.Num(0));
+        Js.Value(screen, "orientation", orientation);
+        Define("screen", screen);
 
         var css = Js.NewObject(Engine);
         Js.Method(Engine, css, "supports", 2, (_, args) =>
@@ -359,7 +369,7 @@ internal sealed partial class ScriptRuntime
 
         Define("CSS", css);
 
-        foreach (var name in new[] { "ResizeObserver", "IntersectionObserver", "PerformanceObserver" })
+        foreach (var name in new[] { "PerformanceObserver" })
             Define(name, ObserverConstructor(name));
 
         return window;

@@ -746,6 +746,55 @@ public class JintScriptHostTests
         Assert.Equal(freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r"), document.GetAttribute(document.GetElement("out")!, "data-r"));
     }
 
+    // An IntersectionObserver reports each target when it is observed and again when it crosses a threshold, from the layout the page has.
+    [Fact]
+    public async Task AnIntersectionObserver_ReportsATargetInViewAndOneBelowItAndThenTheOneThatMovesIn()
+    {
+        var (reporter, _, document) = await RunAsync(@"<div id=near style=""position: absolute; top: 10px; left: 10px; width: 50px; height: 50px""></div>
+            <div id=far style=""position: absolute; top: 5000px; left: 10px; width: 50px; height: 50px""></div><div id=out></div><script>
+            var seen = [];
+            var observer = new IntersectionObserver(function (entries) {
+                entries.forEach(function (e) { seen.push(e.target.id + ':' + e.isIntersecting + ':' + e.intersectionRatio); });
+                document.getElementById('out').setAttribute('data-r', seen.join(' '));
+            });
+            observer.observe(document.getElementById('near'));
+            observer.observe(document.getElementById('far'));
+            setTimeout(function () { document.getElementById('far').style.top = '100px'; }, 1000);
+        </script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+        Assert.Equal("near:true:1 far:false:0 far:true:1", document.GetAttribute(document.GetElement("out")!, "data-r"));
+    }
+
+    [Fact]
+    public async Task AResizeObserver_ReportsTheSizeOfATargetAndAgainWhenItChanges()
+    {
+        var (reporter, _, document) = await RunAsync(@"<div id=box style=""width: 120px; height: 40px""></div><div id=out></div><script>
+            var seen = [];
+            new ResizeObserver(function (entries) {
+                entries.forEach(function (e) { seen.push(Math.round(e.contentRect.width) + 'x' + Math.round(e.contentRect.height)); });
+                document.getElementById('out').setAttribute('data-r', seen.join(' '));
+            }).observe(document.getElementById('box'));
+            setTimeout(function () { document.getElementById('box').style.width = '60px'; }, 1000);
+        </script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+        Assert.Equal("120x40 60x40", document.GetAttribute(document.GetElement("out")!, "data-r"));
+    }
+
+    // What a page asks of its window and document before it decides what to do: the screen, the domain, the cookies it set.
+    [Fact]
+    public async Task TheWindowHasAScreen_TheDocumentADomain_AndCookiesThatAreReadBack()
+    {
+        var (reporter, _, document) = await RunAsync(@"<div id=out></div><script>
+            document.cookie = 'a=1; path=/';
+            document.cookie = 'b=two';
+            document.cookie = 'c=3; max-age=0';
+            document.cookie = 'a=4';
+            document.getElementById('out').setAttribute('data-r', [typeof screen.width, screen.colorDepth, document.domain, document.cookie].join('|'));
+        </script>", head: "<base href=\"https://www.example.com/page\">");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+        Assert.Equal("number|24|www.example.com|a=4; b=two", document.GetAttribute(document.GetElement("out")!, "data-r"));
+    }
+
     [Fact]
     public async Task ChildListWrites_ThatChangeWhatAHasRuleMatches_ReadBackAsAFreshLoadWould()
     {

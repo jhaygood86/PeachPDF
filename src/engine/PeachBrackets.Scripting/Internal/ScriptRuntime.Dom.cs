@@ -617,7 +617,8 @@ internal sealed partial class ScriptRuntime
         Js.Accessor(Engine, p, "currentScript", self => WrapOrNull(CurrentScript));
         Js.Accessor(Engine, p, "visibilityState", self => Js.Str("visible"));
         Js.Accessor(Engine, p, "hidden", self => JsBoolean.False);
-        Js.Accessor(Engine, p, "cookie", self => Js.Str(string.Empty), (self, _) => { });
+        Js.Accessor(Engine, p, "cookie", self => Js.Str(ReadCookies(D(self))), (self, value) => WriteCookie(D(self), Js.AsText(value)));
+        Js.Accessor(Engine, p, "domain", self => Js.Str(D(self).BaseUri is { IsAbsoluteUri: true } domainUri && domainUri.Scheme is "http" or "https" ? domainUri.Host : string.Empty), (self, _) => { });
         Js.Accessor(Engine, p, "referrer", self => Js.Str(string.Empty));
         Js.Accessor(Engine, p, "scripts", self => WrapLive(D(self), () => D(self).Scripts, true));
         Js.Accessor(Engine, p, "forms", self => WrapLive(D(self), () => ElementsByTagName(D(self).Root, "form"), true));

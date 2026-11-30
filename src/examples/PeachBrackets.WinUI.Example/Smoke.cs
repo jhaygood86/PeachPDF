@@ -97,6 +97,8 @@ internal static class Smoke
                     scriptOptions.UserScripts.Add(new PeachBrackets.Scripting.UserScript(userScript, File.ReadAllText(userScript)));
 
                 view.ScriptHost = new PeachBrackets.Scripting.JintScriptHost(scriptOptions);
+                if (Environment.GetEnvironmentVariable("PEACH_HTTP_NETWORK") == "1")
+                    view.ScriptNetwork = new HttpScriptNetwork();
                 ScriptLog.Begin(address);
             }
 

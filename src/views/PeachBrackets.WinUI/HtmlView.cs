@@ -231,6 +231,26 @@ public sealed partial class HtmlView : UserControl
         }
     }
 
+    private PeachBrackets.ScriptHosting.IScriptNetwork? _scriptNetwork;
+
+    /// <summary>
+    /// How the document's scripts reach the network (<c>fetch</c>, <c>XMLHttpRequest</c>), or <see langword="null"/> (the default) for the resource loader's: a <c>GET</c> that
+    /// answers 200 or fails, with none of the request's headers, so a script cannot post or send credentials or an <c>Origin</c>. An application that wants its pages' scripts to
+    /// talk to servers the way a browser's do supplies its own. It applies to documents loaded after it is set, and changing it loads the document again.
+    /// </summary>
+    public PeachBrackets.ScriptHosting.IScriptNetwork? ScriptNetwork
+    {
+        get => _scriptNetwork;
+        set
+        {
+            if (ReferenceEquals(_scriptNetwork, value))
+                return;
+
+            _scriptNetwork = value;
+            OnOptionsChanged();
+        }
+    }
+
     // A canvas to measure what a script asks about: made for each layout read, which gives the canvas back when it is done; the composers that hold
     // their bitmaps are released with the document.
     private PeachDrawing.Core.Canvas MakeMeasuringCanvas()
@@ -681,6 +701,7 @@ public sealed partial class HtmlView : UserControl
         Preferences = PlaysAnimations ? new UserPreferences { ReducedMotion = false } : null,
         MediaProvider = MediaProvider,
         ScriptHost = _scriptHost,
+        ScriptNetwork = _scriptNetwork,
         MeasuringCanvasFactory = _scriptHost is null ? null : MakeMeasuringCanvas,
         CanvasSurfaces = _scriptHost is not null,
     };
