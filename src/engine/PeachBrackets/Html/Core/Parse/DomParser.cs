@@ -2922,7 +2922,10 @@ namespace PeachBrackets.Html.Parse
                         if (!string.IsNullOrEmpty(child.Text)) child.ParseToWords();
                     }
 
-                    Refresh(child);
+                    // The load does not go into a box that has text (CorrectTextBoxes parses it into words and stops): a generated list item's own marker is not given its
+                    // content there, and is not here.
+                    if (child.Text is null)
+                        Refresh(child);
                 }
             }
         }

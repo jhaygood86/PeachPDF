@@ -633,6 +633,47 @@ public class JintScriptHostTests
         Assert.Equal(freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r")!.Split(" | "), document.GetAttribute(document.GetElement("out")!, "data-r")!.Split(" | "));
     }
 
+    // A page that is laid out again after a script changed it is painted as a fresh load of the changed markup is: each case is a page from the web platform tests.
+    [Theory]
+    [InlineData("reversed-list-display-change",
+        "<style>.item { display: list-item; } .item:after { content: counter(section); display: list-item; } .table-header { display: table-header-group; }</style>",
+        "<ol reversed=reversed><span id=span CLASS><figure class=item></figure></span></ol>",
+        "document.getElementById('span').offsetTop; document.getElementById('span').setAttribute('class', 'table-header');", "class=\"table-header\"")]
+    public async Task ARelaidOutPage_IsPaintedAsAFreshLoadOfTheSameMarkupIs(string name, string style, string markup, string change, string finalClass)
+    {
+        _ = name;
+        var (reporter, context, document) = await RunAsync(markup.Replace("CLASS", "") + "<script>" + change + "</script>", head: style);
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+        var (fresh, freshContext, freshDocument) = await RunAsync(markup.Replace("CLASS", finalClass), head: style);
+        Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+        using var painted = await TestDocument.PaintAsync(context, document);
+        using var expected = await TestDocument.PaintAsync(freshContext, freshDocument);
+        Assert.Equal(expected.ToPixelBuffer().PremultipliedRgba.ToArray(), painted.ToPixelBuffer().PremultipliedRgba.ToArray());
+    }
+
+    // A change to the text of a block, and a block added next to it, read together: both are in what the read answers.
+    [Fact]
+    public async Task ATextChange_ReadWithABlockAddedBesideIt_IsInTheAnswer()
+    {
+        const string read = @"var w = function (id) { return Math.round(document.getElementById(id).getBoundingClientRect().width); };";
+        var (reporter, _, document) = await RunAsync("<div id=box><div id=t style=\"width: max-content\">abc</div></div><div id=out></div><script>" + read + @"
+            w('t');
+            document.getElementById('t').firstChild.appendData('defghijkl');
+            var added = document.createElement('div'); added.id = 'added'; added.textContent = 'x';
+            document.getElementById('box').appendChild(added);
+            document.getElementById('out').setAttribute('data-r', w('t') + ',' + w('added'));
+        </script>");
+        Assert.True(reporter.Errors.Count == 0, string.Join(" / ", reporter.Errors));
+
+        var (fresh, _, freshDocument) = await RunAsync("<div id=box><div id=t style=\"width: max-content\">abcdefghijkl</div><div id=added>x</div></div><div id=out></div><script>" + read + @"
+            document.getElementById('out').setAttribute('data-r', w('t') + ',' + w('added'));
+        </script>");
+        Assert.True(fresh.Errors.Count == 0, string.Join(" / ", fresh.Errors));
+
+        Assert.Equal(freshDocument.GetAttribute(freshDocument.GetElement("out")!, "data-r"), document.GetAttribute(document.GetElement("out")!, "data-r"));
+    }
+
     [Fact]
     public async Task ChildListWrites_ThatChangeWhatAHasRuleMatches_ReadBackAsAFreshLoadWould()
     {

@@ -147,8 +147,9 @@ public sealed partial class HtmlDocument
                 elevated.Add(target);
         }
 
-        // An owner under another is made again with it.
-        var owners = elevated.Where(each => !elevated.Any(other => !ReferenceEquals(other, each) && other.Contains(each))).ToList();
+        // An owner under another is made again with it, unless the other only had boxes added among those it holds (see _rebuildKeptChildren): then the boxes of the
+        // owner under it are as they were, and its own change is still to be applied.
+        var owners = elevated.ToList();
         owners.Sort((a, b) => a.CompareDocumentPosition(b) is var position && (position & 4) != 0 ? -1 : (position & 2) != 0 ? 1 : 0);
 
         foreach (var element in owners)
@@ -172,7 +173,9 @@ public sealed partial class HtmlDocument
 
             if (tag.SourceOrdinal >= 0 && await RebuildContentsAsync(tag.SourceOrdinal, box, cssData))
             {
-                remade.Add(element);
+                if (!_rebuildKeptChildren)
+                    remade.Add(element);
+
                 continue;
             }
 
@@ -190,7 +193,8 @@ public sealed partial class HtmlDocument
             if (!await RebuildContentsAsync(blockTag.SourceOrdinal, block, cssData))
                 return false;
 
-            remade.Add(blockElement);
+            if (!_rebuildKeptChildren)
+                remade.Add(blockElement);
         }
 
         return true;
@@ -304,8 +308,12 @@ public sealed partial class HtmlDocument
     // The boxes under a block are made again from the DOM and put in its place, the elements after them numbered anew. What is refused is what reaches beyond the block:
     // a rule that ties an element to the rest of the document, a block that sits in an inline, content the builder does not make the same way, a shadow host that the
     // block is in, or boxes it already holds that something else keeps.
+    // Whether the last block made again kept the boxes it had and had others made among them, so what is under it is not made again with it.
+    private bool _rebuildKeptChildren;
+
     private async ValueTask<bool> RebuildContentsAsync(int ordinal, CssBox owner, PeachBrackets.Html.CssData cssData)
     {
+        _rebuildKeptChildren = false;
         if (cssData.SharesDocumentState)
             return Refuse("a rule ties elements to the rest of the document (footnotes, page floats, running elements, strings, container queries)");
 
@@ -373,6 +381,7 @@ public sealed partial class HtmlDocument
         // What a script adds among the children there are (after the last, most often) is the commonest change of all, and the whole block is not made again for it.
         if (TryInsert(owner, element, ordinal, firstAfter, existing, cssData, documentRoot) is not null)
         {
+            _rebuildKeptChildren = true;
             if (cssData.UsesCounters)
                 PeachBrackets.Html.Parse.DomParser.RefreshGeneratedContent(documentRoot);
 
