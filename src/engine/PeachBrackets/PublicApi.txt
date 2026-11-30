@@ -1446,6 +1446,15 @@ PeachBrackets.Dom.EventTarget : class
 PeachBrackets.Dom.FocusEvent : class
   ctor(String type, EventInit init = null, EventTarget relatedTarget = null)
   property EventTarget RelatedTarget { get; }
+PeachBrackets.Dom.FormValues : static class
+  method static Boolean IsTextLike(String type)
+  method static Boolean IsValueMode(String type)
+  method static Double? ParseFloat(String text)
+  method static Double? ToNumber(String type, String text)
+  method static String FromNumber(String type, Double number)
+  method static String InputTypeOf(String typeAttribute)
+  method static String NumberToString(Double number)
+  method static String Sanitize(String type, String value)
 PeachBrackets.Dom.GetHtmlOptions : struct
   method virtual Boolean Equals(GetHtmlOptions other)
   method virtual Boolean Equals(Object obj)
