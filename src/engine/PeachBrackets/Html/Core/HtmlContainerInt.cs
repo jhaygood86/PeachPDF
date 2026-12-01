@@ -1970,7 +1970,8 @@ namespace PeachBrackets.Html
 
         private async ValueTask RunScriptsAsync(IScriptHost host, string htmlSource)
         {
-            var dom = Parse.HtmlDomParser.ParseDocument(htmlSource, scripting: true);
+            // An XHTML document is the DOM the XML parser makes (its elements are the ones the layout is made of when the scripts leave the page as it was).
+            var dom = DocumentSyntax == DocumentSyntax.Xml ? Parse.XhtmlDomParser.ParseDocument(htmlSource) : Parse.HtmlDomParser.ParseDocument(htmlSource, scripting: true);
             if (EnableTexMath)
                 Parse.TexMathRewriter.Rewrite(dom);
             dom.Mode = DocumentModeOverride ?? dom.Mode;
@@ -2009,6 +2010,8 @@ namespace PeachBrackets.Html
                 else
                 {
                     _scriptedDocument = dom;
+                    if (DocumentSyntax == DocumentSyntax.Xml)
+                        RetainMarkupDocument(htmlSource, dom);
                     if (hostTree || Root is not null)
                     {
                         // Boxes the reads made of a page the scripts left as it was: it is made from its own markup, as one that was never read is.

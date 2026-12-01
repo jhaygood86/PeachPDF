@@ -540,6 +540,18 @@ public partial class Element : Node
             }
         }
 
+        // An XHTML document says the language with xml:lang as well as, or instead of, lang.
+        if (name == "lang" && OwnerDocument is { ContentType: "application/xhtml+xml" })
+        {
+            foreach (var attribute in _attributes)
+            {
+                if (attribute.Name == "xml:lang")
+                {
+                    return attribute.Value;
+                }
+            }
+        }
+
         return null;
     }
 

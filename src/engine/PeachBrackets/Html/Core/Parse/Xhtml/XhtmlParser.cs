@@ -61,7 +61,7 @@ namespace PeachBrackets.Html.Parse
 
             try
             {
-                using var reader = XmlReader.Create(new StringReader(WithExternalSubset(source)), settings);
+                using var reader = XmlReader.Create(new StringReader(XhtmlDomParser.WithExternalSubset(source)), settings);
                 Build(reader, root);
             }
             catch (XmlException exception)
@@ -190,76 +190,5 @@ namespace PeachBrackets.Html.Parse
             return attributes;
         }
 
-        /// <summary>
-        /// Gives a DOCTYPE with no external subset the one that holds the named character entities, so <c>&amp;nbsp;</c> works in a document
-        /// that says <c>&lt;!DOCTYPE html&gt;</c> or names only a public identifier, as it does in a browser. A document with no DOCTYPE, or one
-        /// that names its own system identifier, is left as it is (the resolver maps a DTD address to the same list).
-        /// </summary>
-        internal static string WithExternalSubset(string source)
-        {
-            var i = 0;
-
-            // The prolog: white space, the XML declaration and other processing instructions, and comments.
-            while (i < source.Length)
-            {
-                if (char.IsWhiteSpace(source[i])) i++;
-                else if (At(source, i, "<?")) i = SkipTo(source, i + 2, "?>");
-                else if (At(source, i, "<!--")) i = SkipTo(source, i + 4, "-->");
-                else break;
-            }
-
-            if (!At(source, i, "<!DOCTYPE")) return source;
-
-            i += "<!DOCTYPE".Length;
-            i = SkipWhitespace(source, i);
-
-            // The name.
-            while (i < source.Length && !char.IsWhiteSpace(source[i]) && source[i] is not ('[' or '>')) i++;
-            i = SkipWhitespace(source, i);
-
-            const string external = " SYSTEM \"" + XhtmlEntityResolver.EntitiesUri + "\" ";
-
-            if (i < source.Length && source[i] is '[' or '>')
-                return source.Insert(i, external);
-
-            if (At(source, i, "PUBLIC"))
-            {
-                i = SkipWhitespace(source, i + "PUBLIC".Length);
-                var afterPublicId = SkipLiteral(source, i);
-                if (afterPublicId < 0) return source;
-
-                var next = SkipWhitespace(source, afterPublicId);
-                // A system literal follows: the document names its own.
-                if (next < source.Length && source[next] is '"' or '\'') return source;
-
-                return source.Insert(afterPublicId, " \"" + XhtmlEntityResolver.EntitiesUri + "\"");
-            }
-
-            return source;
-        }
-
-        private static bool At(string source, int index, string text) =>
-            string.CompareOrdinal(source, index, text, 0, text.Length) == 0;
-
-        private static int SkipTo(string source, int index, string end)
-        {
-            var at = source.IndexOf(end, index, StringComparison.Ordinal);
-            return at < 0 ? source.Length : at + end.Length;
-        }
-
-        private static int SkipWhitespace(string source, int index)
-        {
-            while (index < source.Length && char.IsWhiteSpace(source[index])) index++;
-            return index;
-        }
-
-        // The index after a quoted literal that starts at index, or -1 when there is none.
-        private static int SkipLiteral(string source, int index)
-        {
-            if (index >= source.Length || source[index] is not ('"' or '\'')) return -1;
-
-            var close = source.IndexOf(source[index], index + 1);
-            return close < 0 ? -1 : close + 1;
-        }
     }
 }
