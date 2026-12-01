@@ -124,6 +124,24 @@ same way. F: delete the box paths, then `ICssDomNode` from `CssBox` if nothing e
   158-177): no regression; the one virtual call per accessor write (`Transitions`, and `Derived` for the 38 that invalidate) did not show.
 - **Stages B-F are not started.** B (a `StyleResolution` that `CssValueParser` and the carrier's `NoEms*`/`Resolve*ValueComputation` take instead of a box) is next; the other stages follow the order above.
 
+## Stage B is done: the derived values and the length parsing run over a `StyleCarrier`
+
+- `DerivedStyle` is `record DerivedStyle(StyleCarrier Owner)`. The carrier gained what the derived values read of their owner - `DerivedStyle`, `ParentCarrier`, `HasElement`, `IsScreenMedia`, `Language`, `IsInlineBoxSplitByBlock`,
+  the two font registries, `GetViewportUnitBasis`, `GetContainerRelativeUnitBasis`, `GetCachedFont`, `GetCachedFontForCodepoint`, `GetActualColor`, and `GetEmHeight`/`GetRemHeight`/`PaddingApplies` as concrete members - each
+  an abstract member `CssBox` overrides. The four `CssValueParser.ParseLength` overloads (`Length`, `LengthOrCalc`, `LengthOrUnitless`, `string`) take a `StyleCarrier`. The root-element search of `rem` and the parent chain of
+  `font-weight`, `text-align` and `line-height` walk `ParentCarrier`. What is layout or paint (`GetActualBorderWidth`, `ForcedColorsAdjuster`, transforms, `Size`, `ContainingBlock`, `ActualBoxSizing*`, `FormulaOwner`) is reached through
+  `DerivedStyle.Box` (`(CssBox)Owner`): a carrier that is not a box has none of it, which is right for a style no layout is made of.
+- Nothing changed in output: the 256 corpus hashes are the same, the suites pass, and the cascade benchmark (`PEACH_CASCADE_BENCH`) reads 205 and 257 ms median (best 171, 178) against 196-224 before: noise on a busy machine.
+
+## What the next retype hits (tried, reverted)
+
+Retyping the apply helpers (`AssignCssBlock(s)`, `ApplyAuthorRulesInLayerBands`, `AssignCustomPropertyDeclaration`, `ResolveDeferredVarProperties`, `TranslateAttributes`, `CssUtils.Get/SetPropertyValue`, `ApplyCurrentColor`,
+`SnapshotProperties`) to take the carrier gives about 45 errors in `DomParser.cs` and `CssUtils.cs`, and they are not one problem: `ParentBox` (to `ParentCarrier`), the custom-property storage
+(`CustomProperties`, `CustomPropertiesForWrite`, `ShareCustomProperties`: these move to the carrier), `UsesSiblingPosition` and the `ICssDomNode` conversions that `var()` resolution makes of its box (`sibling-index()`),
+`IsWithinForeignContent` and `HtmlTag` in `TranslateAttributes`, and a dozen callees typed `CssBox` that each repeat the exercise (`LegacyBox.TryApply`, the presentational-attribute translations by tag, the font and
+url helpers). Each is mechanical and none changes output, but together they are the size of the cascade's apply half, and only after them does a builder have something to be the target of. It was reverted to keep the tree at the
+stage B state, which is green.
+
 ## Stages B-F measured, and why they are not started
 
 What stage B (the resolution context) turned out to need, counted on the code after stage A:
