@@ -18,14 +18,17 @@ public sealed partial class HtmlDocument
     // that when the reader does. Only one is alive at a time (the slot), the one the last request needed; asking for another replaces it. It is
     // dropped when the document is laid out again or disposed.
     private HtmlDocument? _twin;
-    private int _twinKey = NoTwin;
+    private object _twinKey = NoTwin;
     private int _liveTwins;
-    private List<int> _closedOrdinals = [];
+    private List<PeachBrackets.Dom.Element> _closedDetails = [];
+
+    // The element of the twin that stands in the twin for each element of this document, for the twin in the slot.
+    private Dictionary<PeachBrackets.Dom.Element, PeachBrackets.Dom.Element> _twinPairs = [];
     private IReadOnlyList<PageDisclosure>? _disclosures;
 
-    // What a twin is made for: every closed details opened at once, or one open leaf (named by its place in the source) closed.
-    private const int NoTwin = -2;
-    private const int AllClosedOpened = -1;
+    // What a twin is made for: every closed details opened at once (this key), or one open leaf (its element) closed.
+    private static readonly object NoTwin = new();
+    private static readonly object AllClosedOpened = new();
 
     // Each open details offered for collapsing costs a layout of the document of its own.
     private const int MaxCollapsibleDetails = 16;
@@ -67,13 +70,13 @@ public sealed partial class HtmlDocument
 
         if (closed.Count > 0)
         {
-            _closedOrdinals = [.. closed.Select(box => box.HtmlTag!.SourceOrdinal)];
+            _closedDetails = [.. closed.Select(box => box.HtmlTag!.Node!)];
             var twin = await TwinAsync(AllClosedOpened, measuringCanvas);
             var there = PlaceBoxes(twin);
             foreach (var box in closed)
             {
-                var ordinal = box.HtmlTag!.SourceOrdinal;
-                if (!here.TryGetValue(ordinal, out var summaryOn) || !there.TryGetValue(ordinal, out var openOn))
+                var element = box.HtmlTag!.Node!;
+                if (!here.TryGetValue(element, out var summaryOn) || !_twinPairs.TryGetValue(element, out var twinElement) || !there.TryGetValue(twinElement, out var openOn))
                     continue;
 
                 // The details box itself is where a reader clicks and where the content goes; the twin's is how far down it would reach.
@@ -102,12 +105,12 @@ public sealed partial class HtmlDocument
         var collapsible = new List<PageDisclosure>();
         foreach (var box in open.Take(MaxCollapsibleDetails).Reverse())
         {
-            var ordinal = box.HtmlTag!.SourceOrdinal;
-            if (!here.TryGetValue(ordinal, out var openOn) || !openOn.OnePage || _container.FragmentTree?.Fragmentainers is not { } fragmentainers)
+            var element = box.HtmlTag!.Node!;
+            if (!here.TryGetValue(element, out var openOn) || !openOn.OnePage || _container.FragmentTree?.Fragmentainers is not { } fragmentainers)
                 continue;
 
-            var twin = await TwinAsync(ordinal, measuringCanvas);
-            if (!PlaceBoxes(twin).TryGetValue(ordinal, out var closedOn) || closedOn.PageIndex != openOn.PageIndex)
+            var twin = await TwinAsync(element, measuringCanvas);
+            if (!_twinPairs.TryGetValue(element, out var twinElement) || !PlaceBoxes(twin).TryGetValue(twinElement, out var closedOn) || closedOn.PageIndex != openOn.PageIndex)
                 continue;
 
             var geometry = fragmentainers[openOn.PageIndex].Geometry;
@@ -126,7 +129,7 @@ public sealed partial class HtmlDocument
                 ToggleBounds = toggle,
                 ContentBounds = new Rect(left, toggle.Bottom, right - left, bodyHeight),
                 AccessibleName = NameOf(box),
-                TwinKey = ordinal,
+                TwinKey = element,
                 TwinPageIndex = closedOn.PageIndex,
                 Source = new Rect(left, closedOn.Bounds.Bottom, right - left, bodyHeight),
                 HeadingSource = closedOn.Bounds,
@@ -205,26 +208,49 @@ public sealed partial class HtmlDocument
     }
 
     // The twin for a key: the one in the slot, or else the document made again with that change, laid out; it takes the slot, and the one that was there goes.
-    private async ValueTask<HtmlDocument> TwinAsync(int key, Canvas measuringCanvas)
+    private async ValueTask<HtmlDocument> TwinAsync(object key, Canvas measuringCanvas)
     {
-        if (_twin is { } held && _twinKey == key)
+        if (_twin is { } held && ReferenceEquals(_twinKey, key))
             return held;
 
         ReleaseTwin();
 
         // What the host changed in the page (attributes, form state, the details it opened or closed) is in the twin, so it differs from the page by the one change.
-        var overrides = HostOverridesByOrdinal();
-        if (key == AllClosedOpened)
+        var overrides = new Dictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>>();
+        foreach (var (element, changes) in AttributeOverridesForReload())
+            overrides[element] = new Dictionary<string, string?>(changes, StringComparer.OrdinalIgnoreCase);
+
+        if (ReferenceEquals(key, AllClosedOpened))
         {
-            foreach (var ordinal in _closedOrdinals)
-                OverrideOpen(overrides, ordinal, string.Empty);
+            foreach (var element in _closedDetails)
+                OverrideOpen(overrides, element, string.Empty);
         }
         else
         {
-            OverrideOpen(overrides, key, null);
+            OverrideOpen(overrides, (PeachBrackets.Dom.Element)key, null);
         }
 
-        var twin = await LoadWithOverridesAsync(_source!, _renderContext, _options, overrides);
+        // The twin is a copy of the DOM this page was parsed into, so it is not parsed again. A page whose boxes another parser made (scripts, XML) is loaded from its
+        // source, and the twin's elements are found by walking both documents together once the twin has them.
+        var markup = _container.MarkupDocumentFor(_source!);
+        var live = markup ?? DocumentOf(this);
+        var markupCopy = markup is not null ? PeachBrackets.Html.Parse.DocumentCopy.Of(markup) : null;
+        Dictionary<PeachBrackets.Dom.Element, PeachBrackets.Dom.Element> pairs = [];
+        IReadOnlyDictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>> ByTwinElement(PeachBrackets.Dom.Document twinDom)
+        {
+            pairs = live is null ? [] : PeachBrackets.Html.Parse.ElementPairing.Pair(live, twinDom);
+            var mapped = new Dictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>>();
+            foreach (var (element, changes) in overrides)
+            {
+                if (pairs.TryGetValue(element, out var other))
+                    mapped[other] = changes;
+            }
+
+            return mapped;
+        }
+
+        var twin = await LoadWithOverridesAsync(_source!, _renderContext, _options, ByTwinElement, markupCopy: markupCopy);
+        _twinPairs = pairs;
         _liveTwins++;
         DisclosureTwinPeak = Math.Max(DisclosureTwinPeak, _liveTwins);
         try
@@ -243,33 +269,32 @@ public sealed partial class HtmlDocument
         return twin;
     }
 
-    private static void OverrideOpen(Dictionary<int, Dictionary<string, string?>> overrides, int ordinal, string? value)
+    private static void OverrideOpen(Dictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>> overrides, PeachBrackets.Dom.Element element, string? value)
     {
-        if (!overrides.TryGetValue(ordinal, out var changes))
-            overrides[ordinal] = changes = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        if (!overrides.TryGetValue(element, out var changes))
+            overrides[element] = changes = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
 
         changes["open"] = value;
     }
 
-    // The host's changes since the source was loaded, by the place of each element in the source (a twin parses the source again, so its elements are others).
-    private Dictionary<int, Dictionary<string, string?>> HostOverridesByOrdinal()
+    // The DOM the document's boxes were made from, or null when none has an element.
+    private static PeachBrackets.Dom.Document? DocumentOf(HtmlDocument document)
     {
-        var byOrdinal = new Dictionary<int, Dictionary<string, string?>>();
-        var host = AttributeOverridesForReload();
-        if (host.Count == 0 || _container.Root is not { } root)
-            return byOrdinal;
-
-        void Walk(CssBox box)
+        static PeachBrackets.Dom.Element? First(CssBox box)
         {
-            if (box.HtmlTag is { Node: { } node, SourceOrdinal: >= 0 and var ordinal } && host.TryGetValue(node, out var changes) && !byOrdinal.ContainsKey(ordinal))
-                byOrdinal[ordinal] = new Dictionary<string, string?>(changes, StringComparer.OrdinalIgnoreCase);
+            if (box.HtmlTag?.Node is { } element)
+                return element;
 
             foreach (var child in box.Boxes)
-                Walk(child);
+            {
+                if (First(child) is { } found)
+                    return found;
+            }
+
+            return null;
         }
 
-        Walk(root);
-        return byOrdinal;
+        return document._container.Root is { } root ? First(root)?.OwnerDocument : null;
     }
 
     private void ReleaseTwin()
@@ -279,6 +304,7 @@ public sealed partial class HtmlDocument
 
         _twin = null;
         _twinKey = NoTwin;
+        _twinPairs = [];
         twin.Dispose();
         _liveTwins--;
     }
@@ -286,7 +312,7 @@ public sealed partial class HtmlDocument
     // The closed details that are on a page: not inside the content of another closed one, which is not laid out.
     private static void CollectClosedDetails(CssBox box, List<CssBox> into)
     {
-        if (box.HtmlTag is { SourceOrdinal: >= 0 } tag && tag.Name.Equals("details", StringComparison.OrdinalIgnoreCase) && !tag.HasAttribute("open"))
+        if (box.HtmlTag is { Node: not null } tag && tag.Name.Equals("details", StringComparison.OrdinalIgnoreCase) && !tag.HasAttribute("open"))
         {
             into.Add(box);
             return;
@@ -299,7 +325,7 @@ public sealed partial class HtmlDocument
     // The open details that hold no other details and are not inside one: the ones whose collapsed page is simple.
     private static void CollectOpenLeafDetails(CssBox box, List<CssBox> into)
     {
-        if (box.HtmlTag is { SourceOrdinal: >= 0 } tag && tag.Name.Equals("details", StringComparison.OrdinalIgnoreCase))
+        if (box.HtmlTag is { Node: not null } tag && tag.Name.Equals("details", StringComparison.OrdinalIgnoreCase))
         {
             if (tag.HasAttribute("open") && !ContainsDetails(box))
                 into.Add(box);
@@ -324,10 +350,10 @@ public sealed partial class HtmlDocument
 
     private readonly record struct Placed(int PageIndex, Rect Bounds, bool OnePage);
 
-    // Where each details element is, by its place in the source: the page of its first box and the box in points from that page's top-left corner.
-    private static Dictionary<int, Placed> PlaceBoxes(HtmlDocument document)
+    // Where each details element is: the page of its first box and the box in points from that page's top-left corner.
+    private static Dictionary<PeachBrackets.Dom.Element, Placed> PlaceBoxes(HtmlDocument document)
     {
-        var placed = new Dictionary<int, Placed>();
+        var placed = new Dictionary<PeachBrackets.Dom.Element, Placed>();
         var container = document._container;
         if (container.Root is not { } root || container.FragmentTree?.Fragmentainers is not { } fragmentainers)
             return placed;
@@ -337,7 +363,7 @@ public sealed partial class HtmlDocument
 
         void Walk(CssBox box)
         {
-            if (box.HtmlTag is { SourceOrdinal: >= 0 } tag && tag.Name.Equals("details", StringComparison.OrdinalIgnoreCase)
+            if (box.HtmlTag is { Node: { } element } tag && tag.Name.Equals("details", StringComparison.OrdinalIgnoreCase)
                 && box.DerivedStyle.ActualDisplay != PeachBrackets.Css.Keywords.None)
             {
                 var pixelRect = CommonUtils.GetFirstValueOrDefault(box.Rectangles, box.Bounds);
@@ -349,7 +375,7 @@ public sealed partial class HtmlDocument
                     var top = geometry.ContentTopPt + ((pixelRect.Top - container.PageTopOf(slot)) / ppp);
                     var left = geometry.ContentLeftPt + ((pixelRect.Left - container.MarginLeft) / ppp);
                     var onePage = container.PageIndexOf(pixelRect.Bottom - 1) == slot;
-                    placed.TryAdd(tag.SourceOrdinal, new Placed(pageIndex, new Rect(left, top, pixelRect.Width / ppp, pixelRect.Height / ppp), onePage));
+                    placed.TryAdd(element, new Placed(pageIndex, new Rect(left, top, pixelRect.Width / ppp, pixelRect.Height / ppp), onePage));
                 }
             }
 
@@ -393,7 +419,7 @@ public sealed class PageDisclosure
     /// </summary>
     public bool InitiallyOpen { get; init; }
 
-    internal int TwinKey { get; init; }
+    internal object TwinKey { get; init; } = null!;
 
     internal int TwinPageIndex { get; init; }
 

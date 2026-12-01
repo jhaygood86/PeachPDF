@@ -85,11 +85,14 @@ public sealed partial class HtmlDocument : IDisposable
     /// <returns>the loaded document</returns>
     /// <exception cref="ArgumentNullException"><paramref name="html"/> or <paramref name="renderContext"/> is null</exception>
     public static ValueTask<HtmlDocument> LoadAsync(string html, RenderContext renderContext, HtmlDocumentOptions? options = null) =>
-        LoadWithOverridesAsync(html, renderContext, options, attributeOverrides: null);
+        LoadWithOverridesAsync(html, renderContext, options, overridesFor: null);
 
-    // A DOM is the document when one is given (its boxes are made from it; see HtmlContainerInt.SetDocument): html is then not read.
+    // A DOM is the document when one is given (its boxes are made from it; see HtmlContainerInt.SetDocument): html is then not read. A markup copy is the DOM the markup
+    // would be parsed into (a copy of the page's own, for the twin of a disclosure): the load then does not parse, and overridesFor names what the host changed by its elements.
+    // Without one the markup is parsed and overridesFor is asked once that has made a DOM.
     private static async ValueTask<HtmlDocument> LoadWithOverridesAsync(
-        string html, RenderContext renderContext, HtmlDocumentOptions? options, IReadOnlyDictionary<int, Dictionary<string, string?>>? attributeOverrides, PeachBrackets.Dom.Document? tree = null, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>? placeholderSizeOf = null)
+        string html, RenderContext renderContext, HtmlDocumentOptions? options, Func<PeachBrackets.Dom.Document, IReadOnlyDictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>>>? overridesFor,
+        PeachBrackets.Dom.Document? tree = null, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>? placeholderSizeOf = null, PeachBrackets.Dom.Document? markupCopy = null)
     {
         ArgumentNullException.ThrowIfNull(html);
         ArgumentNullException.ThrowIfNull(renderContext);
@@ -155,7 +158,7 @@ public sealed partial class HtmlDocument : IDisposable
                 container.ScriptHostProbe = (tree, focused, placeholderSizeOf) => document.ProbeHostAsync(tree, focused, placeholderSizeOf, canvasFactory);
                 container.ScriptProbe = async (tree, focused, placeholderSizeOf) =>
                 {
-                    var probe = await LoadWithOverridesAsync(string.Empty, renderContext, probeOptions, attributeOverrides: null, tree, placeholderSizeOf);
+                    var probe = await LoadWithOverridesAsync(string.Empty, renderContext, probeOptions, overridesFor: null, tree, placeholderSizeOf);
                     using var canvas = canvasFactory();
                     await probe.LayoutAsync(canvas);
 
@@ -187,7 +190,17 @@ public sealed partial class HtmlDocument : IDisposable
             document._source = tree is null ? html : null;
             document._hasReloadSource = true;
             document._options = options;
-            container.OrdinalAttributeOverrides = attributeOverrides;
+            if (markupCopy is not null && tree is null)
+            {
+                container.RetainMarkupDocument(html, markupCopy);
+                if (overridesFor is not null)
+                    container.AttributeOverrides = overridesFor(markupCopy);
+            }
+            else
+            {
+                container.AttributeOverridesResolver = overridesFor;
+            }
+
             if (tree is not null)
                 await container.SetDocument(tree, userStyles, placeholderSizeOf: placeholderSizeOf);
             else

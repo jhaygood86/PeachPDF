@@ -1634,8 +1634,36 @@ namespace PeachBrackets.Html
         /// </summary>
         internal System.Collections.Generic.IReadOnlyDictionary<PeachBrackets.Dom.Element, System.Collections.Generic.Dictionary<string, string?>>? AttributeOverrides { get; set; }
 
-        /// <summary>The same for a document that is another load of a page whose elements this one does not have (the twin of a disclosure): by place in the source.</summary>
-        internal System.Collections.Generic.IReadOnlyDictionary<int, System.Collections.Generic.Dictionary<string, string?>>? OrdinalAttributeOverrides { get; set; }
+        /// <summary>
+        /// For a document that is another load of a page whose elements this one does not have (the twin of a disclosure, loaded from its source): what a host changed in the
+        /// first, given the DOM this one was made from once it has one. The result becomes <see cref="AttributeOverrides"/> before the cascade; it is asked for once.
+        /// </summary>
+        internal System.Func<PeachBrackets.Dom.Document, System.Collections.Generic.IReadOnlyDictionary<PeachBrackets.Dom.Element, System.Collections.Generic.Dictionary<string, string?>>>? AttributeOverridesResolver { get; set; }
+
+        /// <summary>Takes the host's changes from <see cref="AttributeOverridesResolver"/>, over the DOM the boxes under <paramref name="root"/> were made from, unless it was already asked or <see cref="AttributeOverrides"/> is set.</summary>
+        internal void ResolveAttributeOverrides(CssBox root)
+        {
+            if (AttributeOverridesResolver is not { } resolver || AttributeOverrides is not null)
+                return;
+
+            AttributeOverridesResolver = null;
+            if (FirstElement(root) is { OwnerDocument: { } document })
+                AttributeOverrides = resolver(document);
+
+            static PeachBrackets.Dom.Element? FirstElement(CssBox box)
+            {
+                if (box.HtmlTag?.Node is { } element)
+                    return element;
+
+                foreach (var child in box.Boxes)
+                {
+                    if (FirstElement(child) is { } found)
+                        return found;
+                }
+
+                return null;
+            }
+        }
 
         /// <summary>How far each text area is scrolled up, by the source ordinal of the element, in layout units; the painter keeps the value inside the text.</summary>
         internal System.Collections.Generic.Dictionary<PeachBrackets.Dom.Element, double> TextAreaScroll { get; } = [];

@@ -26,23 +26,8 @@ internal sealed class ElementBinder
     {
         if (seed is not null)
         {
-            foreach (var element in InOrder(seed))
+            foreach (var element in ElementPairing.InOrder(seed))
                 _elements.Add((element, element.LocalName));
-        }
-    }
-
-    // An element, then the elements of its shadow tree, then its light children: the order the boxes of a parse are in.
-    private static IEnumerable<Element> InOrder(Node node)
-    {
-        var children = node is Element { AttachedShadowRoot: { } shadow } ? [.. shadow.ChildNodes, .. node.ChildNodes] : node.ChildNodes.ToArray();
-        foreach (var child in children)
-        {
-            if (child is not Element element)
-                continue;
-
-            yield return element;
-            foreach (var inner in InOrder(element))
-                yield return inner;
         }
     }
 

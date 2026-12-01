@@ -109,15 +109,13 @@ namespace PeachBrackets.Html.Parse
         private static void ApplyAttributeOverrides(CssBox box, HtmlContainerInt container)
         {
             var overrides = container.AttributeOverrides;
-            var byOrdinal = container.OrdinalAttributeOverrides;
-            if (overrides is not { Count: > 0 } && byOrdinal is not { Count: > 0 })
+            if (overrides is not { Count: > 0 })
                 return;
 
             void Visit(CssBox current)
             {
                 Dictionary<string, string?>? changes = null;
-                if (current.HtmlTag is { } tag && ((tag.Node is { } node && overrides is not null && overrides.TryGetValue(node, out changes))
-                    || (tag.SourceOrdinal >= 0 && byOrdinal is not null && byOrdinal.TryGetValue(tag.SourceOrdinal, out changes))))
+                if (current.HtmlTag is { Node: { } node } tag && overrides.TryGetValue(node, out changes))
                 {
                     foreach (var (name, value) in changes)
                     {
@@ -209,6 +207,7 @@ namespace PeachBrackets.Html.Parse
 
             NumberElements(root, new int[1]);
             SeedTextAreaValues(root);
+            htmlContainer.ResolveAttributeOverrides(root);
             ApplyAttributeOverrides(root, htmlContainer);
             var hasShadowTrees = ShadowTrees.Contains(root);
             if (hasShadowTrees)
