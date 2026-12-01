@@ -1,6 +1,6 @@
 # Declarative pages are styled from their DOM (Stage 4, S2)
 
-The follow-up to [the S1 note](2026-12-01-declarative-pages-kept-as-a-dom-beside-their-boxes.md): the DOM path is now the production path of `HtmlDocument.CreateAsync`; `PEACH_DECLARATIVE_DOM=0` keeps the builders' own style for one release (`HtmlDocument.DeclarativeFromDom`, an AsyncLocal for tests, null = the environment's default).
+The follow-up to [the S1 note](2026-12-01-declarative-pages-kept-as-a-dom-beside-their-boxes.md): the DOM path is now the production path of `HtmlDocument.CreateAsync`. (S3 and S4 removed the `PEACH_DECLARATIVE_DOM=0` switch and the builders'-own-style path: see [the S3/S4 note](2026-12-01-declarative-html-fragments-are-shadow-trees-and-the-box-path-is-gone.md).)
 
 ## The load-bearing change: the boxes the builders made are the boxes that lay out
 
@@ -25,4 +25,4 @@ Nothing else: no box appeared, disappeared or changed type, every text is the sa
 
 ## Tests
 
-`DeclarativeDomEquivalenceTests` (17: 10 showcases, the stylesheet showcase with a non-inherited rule, the inheritance difference, 5 feature pages) compares the DOM path with the builders' own style (`fromDom: false`): content stream per PDF page, structure tree, and style dump (the comparable form leaves out the three mechanical differences above and a marker's inherited `list-style-*`). `DeclarativeDomMirrorTests` pins what a builder call leaves in the DOM. The box-dump tests pin the DOM path explicitly, so `PEACH_DECLARATIVE_DOM=0` does not change them. See the [migration note](../migration-notes/2026-12-01-declarative-stylesheet-inherits-into-text.md) for what a document author sees.
+`DeclarativeDomEquivalenceTests` (17: 10 showcases, the stylesheet showcase with a non-inherited rule, the inheritance difference, 5 feature pages) compared the DOM path with the builders' own style: content stream per PDF page, structure tree, and style dump (the comparable form left out the three mechanical differences above and a marker's inherited `list-style-*`). They were replaced by pins when the builders' own-style path was deleted (S3/S4 note). `DeclarativeDomMirrorTests` pins what a builder call leaves in the DOM. See the [migration note](../migration-notes/2026-12-01-declarative-stylesheet-inherits-into-text.md) for what a document author sees.

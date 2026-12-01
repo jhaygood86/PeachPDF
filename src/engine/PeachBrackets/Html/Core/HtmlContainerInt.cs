@@ -2187,38 +2187,22 @@ namespace PeachBrackets.Html
         /// </param>
         /// <param name="stylesheet">
         /// A document-level stylesheet attached via <c>Layout.IDocumentBuilder.Stylesheet</c>, or null
-        /// for a declarative document styled purely by direct
-        /// <see cref="Utils.CssPropertyFactory.Set(CssBox, string, string)"/> calls (the only behavior before
-        /// this parameter existed). When non-null: its <c>@font-face</c> rules are registered
+        /// for a declarative document with no style sheet of its own. When non-null: its <c>@font-face</c> rules are registered
         /// (<see cref="DomParser.CascadeApplyStyleFonts"/>), its <c>@property</c>/<c>@font-palette-values</c>
         /// rules populate <see cref="RegisteredProperties"/>/<see cref="FontPaletteValues"/>, and its
-        /// ordinary style rules are matched and applied against the whole <paramref name="root"/> tree
-        /// (<see cref="DomParser.ApplyDeclarativeStylesheet"/>) - all before bidi levels are assigned,
+        /// ordinary style rules are matched against the elements of the page's DOM by the element cascade
+        /// (<see cref="DomParser.ApplyDeclarativeDom"/>) - all before bidi levels are assigned,
         /// mirroring <see cref="DomParser.GenerateCssTree"/>'s own cascade-before-bidi ordering, so a
         /// stylesheet-set <c>direction</c> is visible to bidi assignment. Its own <c>@page</c> rules are
         /// handled separately by <c>PdfGenerator.AddDeclarativePage</c> (whole-document page geometry
         /// needs the page's own <c>PageSize</c>/margins already resolved, and this method runs before that).
         /// </param>
-        /// <param name="dom">The DOM the page's builders kept beside the boxes (<see cref="Building.DeclarativeDom"/>), whose elements style the boxes through the element cascade, or null
-        /// for the boxes to keep the style the builders gave them (the way pages were made before: <c>PEACH_DECLARATIVE_DOM=0</c>).</param>
-        /// <param name="fragmentDisplayContentsShells">The <c>display: contents</c> elements
-        /// <c>IContainer.Html(...)</c> fragments already spliced out of their own trees while the document was
-        /// built (<see cref="Utils.CssPropertyFactory.DisplayContentsShells"/>); adopted into
-        /// <see cref="DisplayContentsShells"/> so they stay addressable.</param>
-        internal async ValueTask SetDeclarativeRoot(CssBox root, string? documentLanguage, CssData? stylesheet = null, IReadOnlyList<CssBox>? fragmentDisplayContentsShells = null, Building.DeclarativeDom? dom = null)
+        /// <param name="dom">The DOM the page's builders kept beside the boxes (<see cref="Building.DeclarativeDom"/>), whose elements style the boxes through the element cascade
+        /// and whose shadow trees are the page's HTML fragments.</param>
+        internal async ValueTask SetDeclarativeRoot(CssBox root, string? documentLanguage, CssData? stylesheet, Building.DeclarativeDom dom)
         {
             Clear();
             CssBox.ClearCounter();
-
-            await SetUpDeclarativePage(root, documentLanguage, stylesheet, fragmentDisplayContentsShells, dom);
-        }
-
-        private async ValueTask SetUpDeclarativePage(CssBox root, string? documentLanguage, CssData? stylesheet, IReadOnlyList<CssBox>? fragmentDisplayContentsShells, Building.DeclarativeDom? dom)
-        {
-            // Fragments spliced their own display: contents elements out before they were grafted in, so
-            // this is the only place left that still knows about them.
-            if (fragmentDisplayContentsShells is not null)
-                DisplayContentsShells.AddRange(fragmentDisplayContentsShells);
 
             root.IsRoot = true;
             root.HtmlContainer = this;
@@ -2250,10 +2234,7 @@ namespace PeachBrackets.Html
             }
 
             var media = MediaQueryContext.FromContainer(this, Media);
-            if (dom is not null)
-                await DomParser.ApplyDeclarativeDom(this, root, dom, CssData, media, DisplayContentsShells);
-            else if (stylesheet is not null)
-                DomParser.ApplyDeclarativeStylesheet(root, CssData, media, RenderContext, DisplayContentsShells);
+            await DomParser.ApplyDeclarativeDom(this, root, dom, CssData, media, DisplayContentsShells);
 
             // Step 10 of the HTML cascade, which this path never runs: a positioned box is blockified and its float computed to none once
             // the builder's and the stylesheet's styles are final.
@@ -2270,8 +2251,7 @@ namespace PeachBrackets.Html
             DomParser.FlattenDisplayContents(DisplayContentsShells, new CssValueParser(RenderContext));
 
             // What an HTML fragment's boxes need once the page's passes are done: the load's own box corrections.
-            if (dom is not null)
-                DomParser.CorrectDeclarativeFragments(dom);
+            DomParser.CorrectDeclarativeFragments(dom);
 
             ParseToWordsRecursive(root);
         }

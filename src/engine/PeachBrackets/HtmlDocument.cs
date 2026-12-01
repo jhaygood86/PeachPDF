@@ -262,9 +262,6 @@ public sealed partial class HtmlDocument : IDisposable
         var properties = page.Context.Properties;
         var overrides = page.Overrides;
 
-        var fromDom = DeclarativeFromDom.Value ?? DeclarativeFromDomByDefault;
-        if (!fromDom)
-            ResolvePendingAutoDirections(page.Root.Box, properties);
 
         var container = new HtmlContainerInt(renderContext);
         var document = new HtmlDocument(container, renderContext);
@@ -293,7 +290,7 @@ public sealed partial class HtmlDocument : IDisposable
             container.PageNumberOffset = options.PageNumberOffset;
             container.TotalPagesOverride = options.TotalPagesOverride;
             document.ApplyTextOptions(options);
-            await container.SetDeclarativeRoot(page.Root.Box, options.DefaultLanguage, styleSheet?.Data, properties.DisplayContentsShells, fromDom ? page.Dom : null);
+            await container.SetDeclarativeRoot(page.Root.Box, options.DefaultLanguage, styleSheet?.Data, page.Dom);
 
             if (styleSheet is not null)
             {
@@ -327,27 +324,6 @@ public sealed partial class HtmlDocument : IDisposable
             document.Dispose();
             throw;
         }
-    }
-
-    /// <summary>
-    /// Whether <see cref="CreateAsync"/> styles the boxes of a page from the DOM the builders kept beside them (<see cref="HtmlContainerInt.SetDeclarativeRoot"/>) instead of
-    /// leaving the style the builders gave each box; null for the default, <see cref="DeclarativeFromDomByDefault"/>. For tests.
-    /// </summary>
-    internal static readonly System.Threading.AsyncLocal<bool?> DeclarativeFromDom = new();
-
-    /// <summary>The default of <see cref="DeclarativeFromDom"/>: on, unless the environment says <c>PEACH_DECLARATIVE_DOM=0</c> (the builders' own boxes, kept for one release).</summary>
-    internal static readonly bool DeclarativeFromDomByDefault = Environment.GetEnvironmentVariable("PEACH_DECLARATIVE_DOM") != "0";
-
-    private static void ResolvePendingAutoDirections(CssBox root, CssPropertyFactory properties)
-    {
-        if (root.PendingAutoDirection)
-        {
-            properties.Set(root, "direction", BidiDirectionalityResolver.ScanForStrongDirection(root) ?? Keywords.Ltr);
-            root.PendingAutoDirection = false;
-        }
-
-        foreach (var child in root.Boxes)
-            ResolvePendingAutoDirections(child, properties);
     }
 
     /// <summary>

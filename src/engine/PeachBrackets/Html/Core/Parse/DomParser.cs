@@ -478,80 +478,6 @@ namespace PeachBrackets.Html.Parse
         }
 
         /// <summary>
-        /// Matches and applies a document-level stylesheet's ordinary style rules (<c>IDocumentBuilder.Stylesheet</c>) against an already-built, already-styled declarative
-        /// <see cref="CssBox"/> tree (<see cref="HtmlContainerInt.SetDeclarativeRoot"/>) - the declarative
-        /// counterpart of <see cref="CascadeApplyStyles"/>, but far narrower: it does no defaulting/reset, no
-        /// <see cref="StyleCarrier.InheritStyle"/> re-run, no user-agent-rule matching, no presentational-attribute
-        /// translation, no inline-<c>style=""</c> phase (a declarative box never has one), no
-        /// display-normalization (beyond settling <c>display: contents</c>, which needs the box tree
-        /// <see cref="FlattenDisplayContents"/> splices), and no placeholder/first-line/first-letter/footnote/<c>@page</c> handling -
-        /// every declaratively-built box already carries its own final, directly-assigned style, and this only
-        /// layers a caller's own class/id/compound/descendant selector rules on top of it.
-        /// <para>
-        /// Precedence models a declarative <c>Layout.ContainerBuilder</c> call as equivalent to an
-        /// inline <c>style=""</c> attribute: a matched non-<c>!important</c> declaration is skipped for any
-        /// property name already in <see cref="CssBox.BuilderSetProperties"/> (see <see cref="AssignCssBlock"/>'s
-        /// <c>skipPropertyNames</c>), but a matched <c>!important</c> declaration always applies - matching real
-        /// CSS, where <c>!important</c> beats inline.
-        /// </para>
-        /// <para>
-        /// A box flagged <see cref="CssBox.IsFragmentStyled"/> (the root, or any descendant, of an
-        /// <c>IContainer.Html(...)</c>-spliced fragment - see <see cref="GenerateFragmentCssTree"/>) is skipped
-        /// for matching, since it already went through a real, specificity-ordered HTML cascade of its own and
-        /// re-matching a low-specificity document rule against it risks silently overriding a high-specificity
-        /// fragment-internal one - but this still recurses into its children regardless of the flag, since a
-        /// &lt;slot&gt; filled with ordinary declarative content (never itself flagged) must still participate
-        /// normally.
-        /// </para>
-        /// </summary>
-        internal static void ApplyDeclarativeStylesheet(CssBox root, CssData cssData, MediaQueryContext media, RenderContext renderContext, List<CssBox> displayContentsShells, Func<CssBox, bool>? alreadyStyled = null)
-        {
-            var valueParser = new CssValueParser(renderContext);
-            ApplyDeclarativeStylesheetToBox(valueParser, root, cssData, media, displayContentsShells, alreadyStyled);
-        }
-
-        private static void ApplyDeclarativeStylesheetToBox(CssValueParser valueParser, CssBox box, CssData cssData, MediaQueryContext media, List<CssBox> displayContentsShells, Func<CssBox, bool>? alreadyStyled)
-        {
-            if (!box.IsFragmentStyled && alreadyStyled?.Invoke(box) != true)
-            {
-                var (authorNormal, authorImportant) = cssData.GetAuthorStyleRulesForCascade(media, box);
-
-                if (authorNormal.Count > 0 || authorImportant.Count > 0)
-                {
-                    var pendingVarProperties = new PendingVarMap();
-
-                    var needsRevert = RulesUseRevertKeyword(authorNormal) || RulesUseRevertKeyword(authorImportant);
-                    var priorSnapshot = needsRevert ? CssUtils.SnapshotProperties(box) : null;
-                    var priorCustomSnapshot = needsRevert ? CssUtils.SnapshotCustomProperties(box) : null;
-                    var captureLayerBands = cssData.HasCascadeLayers && RulesUseRevertLayerKeyword(authorNormal);
-
-                    // Normal pass - skips any property name the declarative builder already set directly.
-                    ApplyAuthorRulesInLayerBands(valueParser, box, authorNormal, importantPass: false,
-                        priorSnapshot, priorCustomSnapshot, captureLayerBands, pendingVarProperties,
-                        skipPropertyNames: box.BuilderSetProperties);
-
-                    var afterNormalSnapshot = needsRevert ? CssUtils.SnapshotProperties(box) : priorSnapshot;
-                    var afterNormalCustomSnapshot = needsRevert ? CssUtils.SnapshotCustomProperties(box) : priorCustomSnapshot;
-
-                    // !important pass - never skips; always wins, even over a builder-set value.
-                    ApplyAuthorRulesInLayerBands(valueParser, box, authorImportant, importantPass: true,
-                        afterNormalSnapshot, afterNormalCustomSnapshot, captureLayerBands, pendingVarProperties,
-                        skipPropertyNames: null);
-
-                    ResolveDeferredVarProperties(valueParser, box, pendingVarProperties);
-                    box.ResolveLogicalProperties();
-                    CssUtils.ApplyCurrentColor(box, valueParser);
-                }
-
-                // A document stylesheet can hand a declaratively-built box display: contents too.
-                ResolveDisplayContents(box, displayContentsShells);
-            }
-
-            foreach (var child in box.Boxes)
-                ApplyDeclarativeStylesheetToBox(valueParser, child, cssData, media, displayContentsShells, alreadyStyled);
-        }
-
-        /// <summary>
         /// Merges a declarative page's own synthesized <c>@page</c> rules (<c>PageDescriptorBuilder.PageRules</c> - today, at most one base rule, built only by
         /// <c>Layout.IPageDescriptor.Header</c>/<c>Layout.IPageDescriptor.Footer</c> for their
         /// margin-box <c>content: element(...)</c> declarations) with a document-level stylesheet's own
@@ -661,89 +587,6 @@ namespace PeachBrackets.Html.Parse
                 if (sizeIsExplicit && property.Name.Isi(PropertyNames.Size)) continue;
                 target.SetProperty(property);
             }
-        }
-
-        /// <summary>
-        /// Parses and cascades an HTML fragment for splicing into a declarative container
-        /// (<c>Layout.ContainerBuilder.Html</c>)
-        /// - the fragment-scoped counterpart of <see cref="GenerateCssTree"/>, reusing its own cascade/
-        /// correction passes but skipping every whole-document-only concern: no <c>@page</c> handling (a
-        /// fragment has no page of its own), no bidi-level assignment (the whole-tree
-        /// <see cref="HtmlContainerInt.SetDeclarativeRoot"/> call already covers the fragment once it's
-        /// spliced in, since splicing happens during tree-building, before that call runs - running it here
-        /// too would be pure duplicated work with identical results), no table presentational-attribute/
-        /// list-marker/first-letter/footnote whole-document bookkeeping beyond what each pass already does
-        /// per-subtree, and no <c>&lt;link rel="stylesheet"&gt;</c> loading (see <see cref="CascadeParseStyles"/>'s
-        /// own remarks - no <see cref="HtmlContainerInt"/> exists yet at fragment-splice time to resolve a
-        /// network/relative URL through; a documented v1 limitation, not a bug to route around).
-        /// </summary>
-        /// <param name="html">the fragment markup to parse</param>
-        /// <param name="renderContext">the platform adapter (for UA default styles, `&#64;font-face` registration, and value parsing)</param>
-        /// <param name="cssData">
-        /// The stylesheet to cascade the fragment against - typically the caller's own
-        /// <c>PeachPdfCssContent</c> merged with UA defaults, already cloned by the caller so this
-        /// method's own `&lt;style&gt;` tag collection (<see cref="CascadeParseStyles"/>) never mutates a
-        /// shared instance.
-        /// </param>
-        /// <returns>
-        /// The fragment's own synthetic root box (<see cref="HtmlParser.ParseDocument(string, CssBox?, bool)"/>'s
-        /// default fresh <see cref="CssBox.CreateBlock()"/>) - never itself attached anywhere; the caller
-        /// grafts its children onto the real tree (<see cref="CssBox.SetAllBoxes"/>) - together with the
-        /// <c>display: contents</c> shells the fragment's own splice already removed from it, which no
-        /// tree walk can find any more and the caller has to hand on to the container that will own the
-        /// document (<see cref="HtmlContainerInt.DisplayContentsShells"/>).
-        /// </returns>
-        internal async ValueTask<(CssBox Root, List<CssBox> DisplayContentsShells)> GenerateFragmentCssTree(string html, RenderContext renderContext, CssData cssData)
-        {
-            var root = HtmlParser.ParseDocument(html);
-            var cssValueParser = new CssValueParser(renderContext);
-
-            // A shadow tree in the fragment is styled by its own sheets and the base ones, not by the fragment's.
-            var scopeBaseData = cssData;
-            var shadowRoots = ShadowTrees.Roots(root);
-
-            (cssData, _) = await CascadeParseStyles(root, htmlContainer: null, cssData, cssDataChanged: false);
-            foreach (var shadowRoot in shadowRoots)
-                (shadowRoot.StyleData, _) = await CascadeParseStyles(shadowRoot.Root, htmlContainer: null, scopeBaseData, cssDataChanged: false);
-
-            await CascadeApplyStyleFonts(cssData, renderContext);
-            foreach (var shadowData in shadowRoots.Select(shadow => shadow.StyleData!).Where(data => !ReferenceEquals(data, scopeBaseData)).Distinct())
-                await CascadeApplyStyleFonts(shadowData, renderContext);
-
-            ShadowTrees.Flatten(root);
-
-            // No page context exists at splice time, so there is no real viewport/page-box geometry to
-            // evaluate @media width/height/orientation features against - the same "no HtmlContainerInt"
-            // situation the standalone-SVG styling path is already in (MediaQueryContext.TypeOnly's own
-            // doc comment). "print" matches the rest of the declarative pipeline's implicit target.
-            var media = MediaQueryContext.TypeOnly("print");
-
-            ResolveAutoDirectionality(root);
-
-            var displayContentsShells = new List<CssBox>();
-            CascadeApplyStyles(cssValueParser, root, cssData, media, displayContentsShells: displayContentsShells);
-
-            EnsureListItemMarkers(cssValueParser, root, cssData, media);
-            ApplyFirstLetterPseudoElements(cssValueParser, root, cssData, media);
-
-            // No bidi pass runs here (see this method's remarks), so this is spliced against the
-            // as-authored tree exactly as GenerateCssTree's own is, just without a bidi pass before it.
-            FlattenDisplayContents(displayContentsShells, cssValueParser);
-
-            SkipHiddenContents(root);
-
-            WrapDetailsContents(root);
-            CorrectTextBoxes(root);
-            CorrectReplacedElementBoxes(root);
-            CorrectLineBreaksBlocks(root);
-            CorrectInlineBoxesParent(root);
-            CorrectAbsolutelyPositionedInlineElements(root);
-            CorrectBlockInsideInline(root);
-            CorrectInlineBoxesParent(root);
-            CollapseWhitespaceAcrossInlineBoundaries(root);
-            CorrectAnonymousTables(root);
-
-            return (root, displayContentsShells);
         }
 
         #region Private methods
@@ -909,8 +752,8 @@ namespace PeachBrackets.Html.Parse
         /// <param name="box">the box to parse style data in</param>
         /// <param name="htmlContainer">
         /// the html container to use for reference resolve, or <see langword="null"/> when parsing an
-        /// <c>IContainer.Html(...)</c>-spliced fragment (<see cref="GenerateFragmentCssTree"/>), which has no
-        /// container yet to resolve a <c>&lt;link&gt;</c>'s network/relative URL through - a
+        /// <c>IContainer.Html(...)</c>-spliced fragment (a page's fragment is made into boxes when the page is loaded), where no
+        /// container is passed to resolve a <c>&lt;link&gt;</c>'s network/relative URL through - a
         /// <c>&lt;link rel=stylesheet&gt;</c> is silently skipped in that case (documented v1 limitation); a
         /// fragment's own <c>&lt;style&gt;</c> tag is unaffected, since it never needs <paramref name="htmlContainer"/>.
         /// </param>
@@ -965,7 +808,7 @@ namespace PeachBrackets.Html.Parse
         /// value - false when the declarative document-building API's own <c>IPageDescriptor.MarginLeft</c>
         /// call already set it explicitly (see <c>PdfGenerator.AddDeclarativePage</c>), so an
         /// explicit builder call always outranks a document-level stylesheet's base <c>@page</c> rule, the
-        /// same precedence <see cref="ApplyDeclarativeStylesheet"/> gives an ordinary property. True (every
+        /// same precedence an inline style gives an ordinary property. True (every
         /// declared value applies) for the ordinary whole-document HTML path, which has no such override to
         /// protect.
         /// </param>
@@ -3615,11 +3458,10 @@ namespace PeachBrackets.Html.Parse
             IReadOnlyDictionary<string, string?>? revertLayerTarget,
             IReadOnlyDictionary<string, string>? customPropertyRevertTarget,
             IReadOnlyDictionary<string, string>? customPropertyRevertLayerTarget,
-            PendingVarMap pendingVarProperties,
-            IReadOnlySet<string>? skipPropertyNames = null)
+            PendingVarMap pendingVarProperties)
         {
             foreach (var rule in rules)
-                AssignCssBlock(valueParser, box, rule, importantPass, revertTarget, revertLayerTarget, customPropertyRevertTarget, customPropertyRevertLayerTarget, pendingVarProperties, skipPropertyNames);
+                AssignCssBlock(valueParser, box, rule, importantPass, revertTarget, revertLayerTarget, customPropertyRevertTarget, customPropertyRevertLayerTarget, pendingVarProperties);
         }
 
         /// <summary>
@@ -3641,8 +3483,7 @@ namespace PeachBrackets.Html.Parse
             IReadOnlyDictionary<string, string?>? revertTarget,
             IReadOnlyDictionary<string, string>? customPropertyRevertTarget,
             bool captureLayerBands,
-            PendingVarMap pendingVarProperties,
-            IReadOnlySet<string>? skipPropertyNames = null)
+            PendingVarMap pendingVarProperties)
         {
             var revertLayerTarget = revertTarget;
             var customPropertyRevertLayerTarget = customPropertyRevertTarget;
@@ -3657,7 +3498,7 @@ namespace PeachBrackets.Html.Parse
                     customPropertyRevertLayerTarget = CssUtils.SnapshotCustomProperties(box);
                 }
 
-                AssignCssBlock(valueParser, box, layered.Rule, importantPass, revertTarget, revertLayerTarget, customPropertyRevertTarget, customPropertyRevertLayerTarget, pendingVarProperties, skipPropertyNames);
+                AssignCssBlock(valueParser, box, layered.Rule, importantPass, revertTarget, revertLayerTarget, customPropertyRevertTarget, customPropertyRevertLayerTarget, pendingVarProperties);
             }
         }
 
@@ -3821,14 +3662,6 @@ namespace PeachBrackets.Html.Parse
         /// <param name="customPropertyRevertTarget">Case-sensitive custom-property snapshot for <c>revert</c></param>
         /// <param name="customPropertyRevertLayerTarget">Case-sensitive custom-property snapshot for <c>revert-layer</c></param>
         /// <param name="pendingVarProperties">Accumulates regular declarations whose value contains var(...), keyed by property name</param>
-        /// <param name="skipPropertyNames">
-        /// Property names to leave untouched during a non-<c>!important</c> pass - used only by the
-        /// declarative document-building API's <see cref="ApplyDeclarativeStylesheet"/> to protect a value
-        /// <see cref="Utils.CssPropertyFactory.Set(CssBox, string, string)"/> already assigned directly, the
-        /// same precedence an inline <c>style=""</c> attribute would have over an author stylesheet. An <c>!important</c>
-        /// declaration always applies regardless (matches real CSS: <c>!important</c> beats inline). Null
-        /// for every ordinary HTML cascade call.
-        /// </param>
         private static void AssignCssBlock(
             CssValueParser valueParser,
             StyleCarrier box,
@@ -3838,8 +3671,7 @@ namespace PeachBrackets.Html.Parse
             IReadOnlyDictionary<string, string?>? revertLayerTarget,
             IReadOnlyDictionary<string, string>? customPropertyRevertTarget,
             IReadOnlyDictionary<string, string>? customPropertyRevertLayerTarget,
-            PendingVarMap pendingVarProperties,
-            IReadOnlySet<string>? skipPropertyNames = null)
+            PendingVarMap pendingVarProperties)
         {
             // color-scheme decides which arm of a light-dark() the other declarations of this rule take (a gradient's colour stops are read as the
             // declaration is applied), whichever order the rule writes them in, so a plain value of it is applied first. It is applied again in its
@@ -3854,9 +3686,6 @@ namespace PeachBrackets.Html.Parse
             foreach (var prop in stylesheetRule.Style)
             {
                 if (prop.IsImportant != importantPass)
-                    continue;
-
-                if (!importantPass && skipPropertyNames is { Count: > 0 } && skipPropertyNames.Contains(prop.Name))
                     continue;
 
                 if (PropertyFactory.IsCustomPropertyName(prop.Name))

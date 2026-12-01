@@ -2089,8 +2089,6 @@ namespace PeachBrackets.Engine.Tests.Integration
 
             Assert.Equal(PeachBrackets.Css.HorizontalAlignment.Right, paragraph!.ActualTextAlignAll);
             Assert.Equal(PeachBrackets.Css.TextAlignLast.Auto, paragraph.ActualTextAlignLast);
-            // Recorded as builder-set, so a document-level stylesheet's plain rule cannot override it.
-            Assert.Contains("text-align-all", paragraph.BuilderSetProperties!);
         }
 
         [Theory]

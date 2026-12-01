@@ -170,11 +170,10 @@ namespace PeachBrackets.Html.Parse
         /// <summary>
         /// Runs <see cref="BlockifyPositionedBox"/> over a declaratively built tree: the declarative path never runs the HTML cascade, so step 10 of
         /// it (blockify an absolutely or fixed positioned box and compute its <c>float</c> to <c>none</c>) is applied once its styles are final.
-        /// A box flagged <see cref="CssBox.IsFragmentStyled"/> went through a real cascade of its own and is skipped, but its children are visited.
         /// </summary>
         internal static void BlockifyPositionedBoxes(CssBox box)
         {
-            if (!box.IsFragmentStyled) BlockifyPositionedBox(box);
+            BlockifyPositionedBox(box);
 
             foreach (var child in box.Boxes)
                 BlockifyPositionedBoxes(child);

@@ -85,8 +85,6 @@ namespace PeachBrackets.Html.Dom
         internal double? StripInlineExtent;
         internal double? ColumnsFullInlineExtent;
         internal double? AlgorithmicDefiniteHeight;
-        internal HashSet<string>? BuilderSetProperties;
-        internal bool IsFragmentStyled;
         internal ShadowRootInfo? ShadowRoot;
         internal ShadowRootInfo? OwnedShadowRoot;
         internal ShadowRootInfo? TreeScope;

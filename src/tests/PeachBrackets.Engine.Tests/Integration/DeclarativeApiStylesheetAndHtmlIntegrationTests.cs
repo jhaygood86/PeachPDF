@@ -835,9 +835,9 @@ namespace PeachBrackets.Engine.Tests.Integration
         [Fact]
         public async Task Slot_ReplacementContent_ParticipatesNormallyInTheWholeTreeStylesheetPass()
         {
-            // Confirms the IsFragmentStyled per-box-not-subtree-skip design: slot-replacement content is
-            // built via ordinary ContainerBuilder calls, so it should be reachable and stylable by the
-            // document-level stylesheet exactly like any other declarative content.
+            // Slot-replacement content is built via ordinary ContainerBuilder calls (a child of the fragment's host,
+            // in the page's own tree), so it is reachable and stylable by the document-level stylesheet exactly
+            // like any other declarative content.
             var stylesheet = await new PdfGenerator().ParseStyleSheet(".filled { color: rgb(20, 30, 40); }");
             ContainerBuilder? cb = null;
 
@@ -857,7 +857,6 @@ namespace PeachBrackets.Engine.Tests.Integration
             var wrapper = Assert.Single(cb!.Node.Box.Boxes);
             var div = Assert.Single(wrapper.Boxes);
             var replacement = Assert.Single(div.Boxes);
-            Assert.False(replacement.IsFragmentStyled);
             Assert.Equal("rgb(20, 30, 40)", replacement.Color);
         }
 

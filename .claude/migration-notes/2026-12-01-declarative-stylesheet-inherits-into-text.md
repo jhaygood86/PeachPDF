@@ -4,7 +4,7 @@
 
 **Now**: a declarative page is styled the way an HTML page is. Each node is an element of a DOM the builders keep beside the boxes, what a builder sets is the element's `style`, and the element cascade styles the boxes top-down, so a box inherits from its parent's final style and the rule's `color` reaches the text (`.invoice-title` text is `#2C3E50`). A property that a builder sets directly on the text (`Span(...).FontColor(...)`) still wins over an inherited one, and a builder's call still wins over a non-`!important` rule on the same element, as before.
 
-**Why**: the old order made a rule's inherited properties silently stop at the element it matched, unlike CSS anywhere else in the product, and the documentation never said so. A page that set an inherited property in a style sheet and relied on it not reaching the text can set the property on the text instead. `PEACH_DECLARATIVE_DOM=0` in the environment keeps the previous behavior for one release.
+**Why**: the old order made a rule's inherited properties silently stop at the element it matched, unlike CSS anywhere else in the product, and the documentation never said so. A page that set an inherited property in a style sheet and relied on it not reaching the text can set the property on the text instead. 
 
 Other, smaller differences in the same change that do not move a box or a glyph, except the one in the second item:
 - `outline-color` and `column-rule-color` are computed to the box's color instead of staying `currentcolor`.

@@ -49,7 +49,6 @@ public sealed class DocumentBuildContext
     /// <returns>the new page</returns>
     public DeclarativePage CreatePage()
     {
-        Properties.DisplayContentsShells.Clear();
         var dom = new DeclarativeDom();
         var rootBox = CssBox.CreateBlock();
         Bind(rootBox, dom.Root);

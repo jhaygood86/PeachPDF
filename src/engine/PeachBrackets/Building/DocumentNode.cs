@@ -373,10 +373,7 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     {
         ArgumentNullException.ThrowIfNull(html);
 
-        if ((HtmlDocument.DeclarativeFromDom.Value ?? HtmlDocument.DeclarativeFromDomByDefault) && Binding is { Node: PeachBrackets.Dom.Element })
-            return AppendHtmlFragmentAsShadowTree(html, styleSheet, fillSlot);
-
-        return AppendHtmlFragmentOnBoxes(html, styleSheet, fillSlot);
+        return AppendHtmlFragmentAsShadowTree(html, styleSheet, fillSlot);
     }
 
     // The fragment is the shadow tree of a block that hosts it (the node returned): its markup is parsed into the shadow root, a <slot> is a hole the caller fills with a
@@ -457,105 +454,6 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
         }
 
         return false;
-    }
-
-    private DocumentNode AppendHtmlFragmentOnBoxes(string html, StyleSheet? styleSheet, Func<HtmlFragmentSlot, DocumentNode, bool>? fillSlot)
-    {
-        var wrapper = AppendBlock();
-        wrapper.SetStyle("display", "block");
-
-        var (fragmentRoot, shells) = BuildFragmentAsync(html, styleSheet).AsTask().GetAwaiter().GetResult();
-        Context.Properties.DisplayContentsShells.AddRange(shells);
-
-        // Must run before slot processing: a slot's replacement content is built afterwards, and those boxes must NOT be flagged - only the
-        // fragment's own real-cascade-styled boxes should be.
-        MarkFragmentStyled(fragmentRoot);
-
-        ProcessSlots(fragmentRoot, fillSlot);
-
-        wrapper.Box.SetAllBoxes(fragmentRoot);
-
-        // A shell that was a top-level node of the fragment still names the discarded root as its parent.
-        foreach (var shell in shells)
-        {
-            if (ReferenceEquals(shell.ParentBox, fragmentRoot))
-                shell.RetargetShellParent(wrapper.Box);
-        }
-
-        return wrapper;
-    }
-
-    private async ValueTask<(CssBox Root, List<CssBox> DisplayContentsShells)> BuildFragmentAsync(string html, StyleSheet? styleSheet)
-    {
-        var renderContext = Context.RenderContext;
-
-        // Cloned so this fragment's own <style> tag collection never mutates a caller-shared style sheet, or the cached built-in defaults.
-        var cssData = (styleSheet?.Data ?? await DefaultCssDataCache.GetAsync(renderContext)).Clone();
-
-        var cssParser = new CssParser(renderContext, htmlContainer: null);
-        var domParser = new DomParser(cssParser);
-        return await domParser.GenerateFragmentCssTree(html, renderContext, cssData);
-    }
-
-    private static void MarkFragmentStyled(CssBox box)
-    {
-        box.IsFragmentStyled = true;
-        foreach (var child in box.Boxes)
-            MarkFragmentStyled(child);
-    }
-
-    private void ProcessSlots(CssBox fragmentRoot, Func<HtmlFragmentSlot, DocumentNode, bool>? fillSlot)
-    {
-        var slotBoxes = new List<CssBox>();
-        CollectSlotBoxes(fragmentRoot, slotBoxes);
-
-        if (slotBoxes.Count == 0 || fillSlot is null)
-            return;
-
-        foreach (var slotBox in slotBoxes)
-        {
-            // A <slot> nested inside an earlier sibling slot's own fallback content is still in this list (collection is a single up-front pass,
-            // before any slot is filled) even after that ancestor slot's own fill already detached the whole fallback subtree it lived in -
-            // invoking its callback at that point would fire real side effects for content that can never reach the final tree, so it is skipped.
-            if (!IsAttached(slotBox, fragmentRoot))
-                continue;
-
-            var attributes = slotBox.HtmlTag?.Attributes is { } tagAttributes
-                ? new Dictionary<string, string>(tagAttributes, StringComparer.OrdinalIgnoreCase)
-                : [with(StringComparer.OrdinalIgnoreCase)];
-            var name = slotBox.HtmlTag?.TryGetAttribute("name", "") ?? "";
-
-            var parent = slotBox.ParentBox!;
-            var replacementWrapper = CssBox.CreateBox(parent, tag: null, before: slotBox);
-
-            var filled = fillSlot(new HtmlFragmentSlot(name, attributes), new DocumentNode(replacementWrapper, Context));
-
-            if (filled)
-                slotBox.ParentBox = null;
-            else
-                replacementWrapper.ParentBox = null;
-        }
-    }
-
-    private static bool IsAttached(CssBox box, CssBox root)
-    {
-        for (var current = box; current is not null; current = current.ParentBox)
-        {
-            if (ReferenceEquals(current, root))
-                return true;
-        }
-
-        return false;
-    }
-
-    private static void CollectSlotBoxes(CssBox box, List<CssBox> result)
-    {
-        // A slot of a shadow tree in the fragment takes the host's children; only the others are holes the caller fills.
-        if (box.HtmlTag?.Name.Equals("slot", StringComparison.OrdinalIgnoreCase) == true && !box.IsShadowSlot)
-            result.Add(box);
-
-        foreach (var child in box.Boxes.ToArray())
-            CollectSlotBoxes(child, result);
     }
 
     /// <inheritdoc />

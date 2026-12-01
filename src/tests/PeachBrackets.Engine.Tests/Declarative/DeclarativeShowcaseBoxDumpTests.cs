@@ -31,7 +31,7 @@ namespace PeachBrackets.Engine.Tests.Declarative
         [MemberData(nameof(Slugs))]
         public async Task TheBoxesOfAShowcaseAreWhatWasRecorded(string slug)
         {
-            var pages = await DeclarativeShowcaseRunner.DumpAsync(slug, fromDom: true);
+            var pages = await DeclarativeShowcaseRunner.DumpAsync(slug);
             Assert.NotEmpty(pages);
 
             Check(Path.Combine(Directory(), slug + ".style.txt"), Join(pages.Select(page => page.Style)), pin: true);
@@ -42,8 +42,8 @@ namespace PeachBrackets.Engine.Tests.Declarative
         [MemberData(nameof(Slugs))]
         public async Task ABuildOfAShowcaseIsTheSameAsAnotherInTheSameProcess(string slug)
         {
-            var first = await DeclarativeShowcaseRunner.DumpAsync(slug, fromDom: true);
-            var second = await DeclarativeShowcaseRunner.DumpAsync(slug, fromDom: true);
+            var first = await DeclarativeShowcaseRunner.DumpAsync(slug);
+            var second = await DeclarativeShowcaseRunner.DumpAsync(slug);
 
             Assert.Equal(Join(first.Select(page => page.Style)), Join(second.Select(page => page.Style)));
             Assert.Equal(Join(first.Select(page => page.Geometry)), Join(second.Select(page => page.Geometry)));

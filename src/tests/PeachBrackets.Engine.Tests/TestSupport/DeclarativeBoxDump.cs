@@ -20,15 +20,12 @@ namespace PeachBrackets.Engine.Tests.TestSupport
 
         /// <summary>The style part of the dump of the tree under <paramref name="root"/>.</summary>
         /// <param name="root">the root box</param>
-        /// <param name="comparable">whether the dump leaves out what the two descriptions of a declarative page legitimately say differently, so that the dump of the boxes
-        /// the builders made can be compared with the dump of the boxes made from their DOM: the colors the cascade resolves from <c>currentcolor</c> after the cascade (the
-        /// outline and the column rule) are left out when they are the box's own color, so is the <c>table-layout</c> of a box that is no table, and there is no hash line</param>
-        public static string Style(CssBox root, bool comparable = false)
+        public static string Style(CssBox root)
         {
             var text = new StringBuilder();
             var all = new StringBuilder();
-            WalkStyle(root, 0, text, all, comparable);
-            return comparable ? text.ToString() : "full-sha256: " + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(all.ToString())))[..32] + "\n" + text;
+            WalkStyle(root, 0, text, all);
+            return "full-sha256: " + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(all.ToString())))[..32] + "\n" + text;
         }
 
         /// <summary>The geometry part of the dump of the tree under <paramref name="root"/>.</summary>
@@ -39,10 +36,9 @@ namespace PeachBrackets.Engine.Tests.TestSupport
             return text.ToString();
         }
 
-        private static void WalkStyle(CssBox box, int depth, StringBuilder text, StringBuilder all, bool comparable)
+        private static void WalkStyle(CssBox box, int depth, StringBuilder text, StringBuilder all)
         {
-            // The content a slot is filled with is in a div of the page's DOM, where the builders' boxes had an anonymous box.
-            var head = new StringBuilder().Append(' ', depth).Append(box.GetType().Name).Append(' ').Append(box.HtmlTag?.Name ?? (comparable && box.GetType() == typeof(CssBox) && box.Text is null ? "div" : "-"));
+            var head = new StringBuilder().Append(' ', depth).Append(box.GetType().Name).Append(' ').Append(box.HtmlTag?.Name ?? "-");
             if (box.HtmlTag?.Attributes is { Count: > 0 } attributes)
             {
                 // The style attribute is the builder's own record in the DOM, not something both builds have.
@@ -71,22 +67,6 @@ namespace PeachBrackets.Engine.Tests.TestSupport
                 if (value is null)
                     continue;
 
-                if (comparable && name is "outline-color" or "column-rule-color" && value == snapshot.GetValueOrDefault("color"))
-                    continue;
-
-                // The table-layout of a table reaches every box below it (its style area is inherited whole), but only the boxes made after it was set: a leak of the
-                // engine that depends on when a box inherits, and one that no box but a table reads.
-                if (comparable && name == "table-layout" && box.Display.Value is not (DisplayMode.Table or DisplayMode.InlineTable))
-                    continue;
-
-                // The box a slot is filled with is marked as no structure element; the builders' anonymous box needed no mark.
-                if (comparable && name == "-peachpdf-pdf-tag-type" && value == "none")
-                    continue;
-
-                // A marker takes its list style from its item when the page is loaded; the builders' marker took it when it was made, before the list set it on the item.
-                if (comparable && box is CssBoxMarker && name.StartsWith("list-style", StringComparison.Ordinal))
-                    continue;
-
                 // The font a machine falls back to is its own, and is the initial font-family wherever it is.
                 var isDefaultFont = name == PropertyNames.FontFamily && value == DefaultFontResolver.DefaultFont;
                 var line = new StringBuilder().Append(' ', depth + 1).Append(name).Append(": ").Append(isDefaultFont ? "<default>" : value).Append('\n');
@@ -106,7 +86,7 @@ namespace PeachBrackets.Engine.Tests.TestSupport
             }
 
             foreach (var child in box.Boxes)
-                WalkStyle(child, depth + 1, text, all, comparable);
+                WalkStyle(child, depth + 1, text, all);
         }
 
         private static void WalkGeometry(CssBox box, int depth, StringBuilder text)

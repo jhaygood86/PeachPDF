@@ -6,22 +6,15 @@ using Xunit;
 namespace PeachBrackets.Engine.Tests.Declarative
 {
     /// <summary>
-    /// What the showcases do not reach of the builders: each of these pages uses a few more of them, and is made from the builders' boxes and from the DOM they keep, and the
-    /// two are compared as the showcases are (see <see cref="DeclarativeDomEquivalenceTests"/>).
+    /// What the showcases do not reach of the builders: each of these pages uses a few more of them, and is pinned as the showcases are (see <see cref="DeclarativeOutputPinTests"/>).
     /// </summary>
-    public partial class DeclarativeDomEquivalenceTests
+    public partial class DeclarativeOutputPinTests
     {
         // A 1x1 PNG.
         private static readonly byte[] Png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
 
-        private static async Task AssertSameAsync(Func<PdfGenerator, Task<PeachPdfDocument>> build)
-        {
-            var differences = await CompareAsync(build);
-            Assert.True(differences.Count == 0, string.Join("\n", differences.Take(80)));
-        }
-
         [Fact]
-        public Task APageInARightToLeftLanguageWithAnAutoDirection() => AssertSameAsync(gen => gen.CreateDocument(doc => doc.Page(page =>
+        public Task APageInARightToLeftLanguageWithAnAutoDirection() => PinAsync(gen => gen.CreateDocument(doc => doc.Page(page =>
         {
             page.Size(300, 300);
             page.Margin(20);
@@ -41,7 +34,7 @@ namespace PeachBrackets.Engine.Tests.Declarative
         })));
 
         [Fact]
-        public Task BookmarksLinksAndPictures() => AssertSameAsync(gen => gen.CreateDocument(doc => doc.Page(page =>
+        public Task BookmarksLinksAndPictures() => PinAsync(gen => gen.CreateDocument(doc => doc.Page(page =>
         {
             page.Size(300, 300);
             page.Margin(20);
@@ -64,7 +57,7 @@ namespace PeachBrackets.Engine.Tests.Declarative
         })));
 
         [Fact]
-        public Task ListsColumnsAndClampedText() => AssertSameAsync(gen => gen.CreateDocument(doc => doc.Page(page =>
+        public Task ListsColumnsAndClampedText() => PinAsync(gen => gen.CreateDocument(doc => doc.Page(page =>
         {
             page.Size(300, 400);
             page.Margin(20);
@@ -102,7 +95,7 @@ namespace PeachBrackets.Engine.Tests.Declarative
         [Fact]
         public async Task AStyleSheetWithPositionedBoxesDisplayContentsTagsAndIds()
         {
-            await AssertSameAsync(async gen =>
+            await PinAsync(async gen =>
             {
                 var sheet = await gen.ParseStyleSheet("""
                     h1 { padding-top: 3pt; background-color: #EEEEEE }
@@ -136,7 +129,7 @@ namespace PeachBrackets.Engine.Tests.Declarative
         }
 
         [Fact]
-        public Task HeadersFootersAndSectionsAcrossPages() => AssertSameAsync(gen => gen.CreateDocument(doc =>
+        public Task HeadersFootersAndSectionsAcrossPages() => PinAsync(gen => gen.CreateDocument(doc =>
         {
             doc.Page(page =>
             {
@@ -164,7 +157,7 @@ namespace PeachBrackets.Engine.Tests.Declarative
             gen.CreateDocument(build, new PdfGenerateConfig { EnableTaggedPdf = true });
 
         [Fact]
-        public Task AFragmentWithItsOwnStylesListsATableAndGeneratedContent() => AssertSameAsync(gen => Tagged(gen, doc => doc.Page(page =>
+        public Task AFragmentWithItsOwnStylesListsATableAndGeneratedContent() => PinAsync(gen => Tagged(gen, doc => doc.Page(page =>
         {
             page.Size(300, 400);
             page.Margin(20);
@@ -191,7 +184,7 @@ namespace PeachBrackets.Engine.Tests.Declarative
         })));
 
         [Fact]
-        public Task AFragmentWithSlotsFilledSkippedAndNested() => AssertSameAsync(gen => Tagged(gen, doc => doc.Page(page =>
+        public Task AFragmentWithSlotsFilledSkippedAndNested() => PinAsync(gen => Tagged(gen, doc => doc.Page(page =>
         {
             page.Size(300, 300);
             page.Margin(20);
@@ -215,7 +208,7 @@ namespace PeachBrackets.Engine.Tests.Declarative
         })));
 
         [Fact]
-        public Task AFragmentInsideAFlexRowAndATableCell() => AssertSameAsync(gen => Tagged(gen, doc => doc.Page(page =>
+        public Task AFragmentInsideAFlexRowAndATableCell() => PinAsync(gen => Tagged(gen, doc => doc.Page(page =>
         {
             page.Size(300, 300);
             page.Margin(20);
@@ -248,7 +241,7 @@ namespace PeachBrackets.Engine.Tests.Declarative
             {
                 page.Size(300, 300);
                 page.Content(container => container.Html("<style>.big { font-size: 20pt } p::first-letter { font-size: 2em }</style><h2>Heading</h2><div class=big>large</div><p>paragraph</p>"));
-            })), fromDom: true);
+            })));
 
             Assert.Single(pages);
             Assert.Contains("20 Tf", content[0], StringComparison.Ordinal);
