@@ -74,15 +74,22 @@ public class ElementIdentityTests
         var a = BoxById(root, "a")!.HtmlTag!;
         var b = BoxById(root, "b")!.HtmlTag!;
 
-        var first = container.AccessibilityIdOf(a.Node!, a.SourceOrdinal);
-        Assert.Equal("e" + a.SourceOrdinal, first);
+        // html, head, body, then a: the place of an element among the elements in document order.
+        var first = container.AccessibilityIdOf(a.Node!);
+        Assert.Equal("e3", first);
 
-        // Something is put before a, so b is now where a was: b takes another id, and a keeps its own.
-        var other = container.AccessibilityIdOf(b.Node!, a.SourceOrdinal);
-        Assert.NotEqual(first, other);
-        Assert.Equal(first, container.AccessibilityIdOf(a.Node!, a.SourceOrdinal + 5));
+        // An element is put before a and asked for: it is where a was, which a keeps, so it takes the next free number.
+        var document = a.Node!.OwnerDocument!;
+        var added = document.CreateElement("p");
+        a.Node.ParentNode!.InsertBefore(added, a.Node);
+        var next = container.AccessibilityIdOf(added);
+        Assert.Equal("e4", next);
+
+        // b is now where the one before it was: it takes its own place, and a does not move.
+        Assert.Equal("e5", container.AccessibilityIdOf(b.Node!));
+        Assert.Equal(first, container.AccessibilityIdOf(a.Node));
         Assert.Same(a.Node, container.ElementOfAccessibilityId(first));
-        Assert.Same(b.Node, container.ElementOfAccessibilityId(other));
+        Assert.Same(b.Node, container.ElementOfAccessibilityId("e5"));
         Assert.Null(container.ElementOfAccessibilityId("e99999"));
     }
 }

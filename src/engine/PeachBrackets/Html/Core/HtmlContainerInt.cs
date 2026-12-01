@@ -1807,21 +1807,21 @@ namespace PeachBrackets.Html
 
         internal PeachBrackets.Dom.Document? MarkupDocumentFor(string markup) => _markupDocument is not null && string.Equals(_markupDocumentSource, markup, StringComparison.Ordinal) ? _markupDocument : null;
 
-        // The id each element has in the accessibility tree. It is the element's place in the source the first time the element is asked for (so a page that was
-        // not changed has the ids it always had) and does not change after: elements added or removed before it do not give it another one.
+        // The id each element has in the accessibility tree. It is the element's place in its document (its index among the elements in document order, shadow
+        // trees and template content included) the first time the element is asked for, so a page that was not changed has the ids it always had, and does not
+        // change after: elements added or removed before it do not give it another one.
         private readonly Dictionary<PeachBrackets.Dom.Element, string> _accessibilityIds = [];
         private readonly Dictionary<string, PeachBrackets.Dom.Element> _accessibilityElements = [];
         private int _highestAccessibilityId = -1;
 
         /// <summary>The id of an element's node in the accessibility tree.</summary>
         /// <param name="element">the element</param>
-        /// <param name="ordinal">the element's place in the source now, which names it the first time</param>
-        internal string AccessibilityIdOf(PeachBrackets.Dom.Element element, int ordinal)
+        internal string AccessibilityIdOf(PeachBrackets.Dom.Element element)
         {
             if (_accessibilityIds.TryGetValue(element, out var known))
                 return known;
 
-            var number = ordinal;
+            var number = DocumentIndexOf(element);
             if (number < 0 || _accessibilityElements.ContainsKey("e" + number.ToString(System.Globalization.CultureInfo.InvariantCulture)))
                 number = _highestAccessibilityId + 1;
 
@@ -1830,6 +1830,30 @@ namespace PeachBrackets.Html
             _accessibilityIds[element] = id;
             _accessibilityElements[id] = element;
             return id;
+        }
+
+        // The elements of a document by their index in document order, made again when the document has changed since.
+        private PeachBrackets.Dom.Document? _indexedDocument;
+        private int _indexedVersion = -1;
+        private readonly Dictionary<PeachBrackets.Dom.Element, int> _documentIndex = [];
+
+        private int DocumentIndexOf(PeachBrackets.Dom.Element element)
+        {
+            if (element.OwnerDocument is not { } document)
+                return -1;
+
+            if (!ReferenceEquals(document, _indexedDocument) || document.Version != _indexedVersion)
+            {
+                _documentIndex.Clear();
+                var index = 0;
+                foreach (var each in Parse.ElementPairing.InOrder(document, includeTemplateContent: true))
+                    _documentIndex[each] = index++;
+
+                _indexedDocument = document;
+                _indexedVersion = document.Version;
+            }
+
+            return _documentIndex.TryGetValue(element, out var found) ? found : -1;
         }
 
         /// <summary>The element a node of the accessibility tree is of, or null when the id names none.</summary>

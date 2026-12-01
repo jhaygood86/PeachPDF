@@ -1802,7 +1802,7 @@ public sealed partial class HtmlDocument : IDisposable
     /// and <see cref="MoveFocusAsync"/>), or null if none does or the element is not in the tree.
     /// </summary>
     /// <exception cref="InvalidOperationException">the document has not been laid out</exception>
-    public AccessibilityNode? FocusedNode => _focused is not null && BoxOfElement(_focused)?.HtmlTag is { SourceOrdinal: >= 0 and var ordinal } ? GetAccessibilityTree().FindById(_container.AccessibilityIdOf(_focused, ordinal)) : null;
+    public AccessibilityNode? FocusedNode => _focused is not null && BoxOfElement(_focused) is not null ? GetAccessibilityTree().FindById(_container.AccessibilityIdOf(_focused)) : null;
 
     /// <summary>
     /// Gives the focus to a node of the accessibility tree, as <see cref="SetFocusAsync(DocumentElement?, bool, Canvas)"/> does for an element, so
@@ -1972,7 +1972,7 @@ public sealed partial class HtmlDocument : IDisposable
         {
             var values = CssUtils.SnapshotProperties(box);
             var text = new System.Text.StringBuilder();
-            text.Append(box.HtmlTag?.Name ?? (box.IsPseudoElement ? "::pseudo" : "#box")).Append('#').Append(box.HtmlTag?.SourceOrdinal ?? -1).Append(':');
+            text.Append(box.HtmlTag?.Name ?? (box.IsPseudoElement ? "::pseudo" : "#box")).Append(':');
             foreach (var name in values.Keys.OrderBy(n => n, StringComparer.Ordinal))
                 text.Append(name).Append('=').Append(values[name]).Append(';');
 
