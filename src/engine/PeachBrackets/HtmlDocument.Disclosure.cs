@@ -211,15 +211,17 @@ public sealed partial class HtmlDocument
             return held;
 
         ReleaseTwin();
-        var overrides = new Dictionary<int, Dictionary<string, string?>>();
+
+        // What the host changed in the page (attributes, form state, the details it opened or closed) is in the twin, so it differs from the page by the one change.
+        var overrides = HostOverridesByOrdinal();
         if (key == AllClosedOpened)
         {
             foreach (var ordinal in _closedOrdinals)
-                overrides[ordinal] = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { ["open"] = string.Empty };
+                OverrideOpen(overrides, ordinal, string.Empty);
         }
         else
         {
-            overrides[key] = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { ["open"] = null };
+            OverrideOpen(overrides, key, null);
         }
 
         var twin = await LoadWithOverridesAsync(_source!, _renderContext, _options, overrides);
@@ -239,6 +241,35 @@ public sealed partial class HtmlDocument
         _twin = twin;
         _twinKey = key;
         return twin;
+    }
+
+    private static void OverrideOpen(Dictionary<int, Dictionary<string, string?>> overrides, int ordinal, string? value)
+    {
+        if (!overrides.TryGetValue(ordinal, out var changes))
+            overrides[ordinal] = changes = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+
+        changes["open"] = value;
+    }
+
+    // The host's changes since the source was loaded, by the place of each element in the source (a twin parses the source again, so its elements are others).
+    private Dictionary<int, Dictionary<string, string?>> HostOverridesByOrdinal()
+    {
+        var byOrdinal = new Dictionary<int, Dictionary<string, string?>>();
+        var host = AttributeOverridesForReload();
+        if (host.Count == 0 || _container.Root is not { } root)
+            return byOrdinal;
+
+        void Walk(CssBox box)
+        {
+            if (box.HtmlTag is { Node: { } node, SourceOrdinal: >= 0 and var ordinal } && host.TryGetValue(node, out var changes) && !byOrdinal.ContainsKey(ordinal))
+                byOrdinal[ordinal] = new Dictionary<string, string?>(changes, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var child in box.Boxes)
+                Walk(child);
+        }
+
+        Walk(root);
+        return byOrdinal;
     }
 
     private void ReleaseTwin()

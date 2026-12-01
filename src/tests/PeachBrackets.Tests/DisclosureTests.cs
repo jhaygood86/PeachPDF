@@ -169,12 +169,26 @@ public class DisclosureTests
     [Fact]
     public async Task ADisclosureAfterAnAttributeEditShowsTheEdit()
     {
-        // Today the twin is made from the source alone, so the class the host gave the paragraph is not in the opened content (it is red, not green).
-        // The disclosure-twin change makes the twin carry the host's edits, and this test then expects the green reference.
-        const string Body = "<details id=d><summary>T</summary><p id=p>c</p></details><div class=after></div>";
-        var (context, document, measuring) = await LoadAsync(Body);
-        await document.AddClassAsync(document.GetElement("p")!, "g", measuring);
-        var (referenceContext, reference, _) = await LoadAsync("<details open><summary>T</summary><p>c</p></details><div class=after></div>");
+        // The twin is made from the source and the host's edits to the page: the class the host gave the details makes its paragraph green when opened.
+        const string Style = "<style>.hot p { background: rgb(0,255,0) }</style>";
+        const string Rest = "<div class=after></div>";
+        var (context, document, measuring) = await LoadAsync(Style + "<details id=d><summary>T</summary><p>c</p></details>" + Rest);
+        Assert.True((await document.AddClassAsync(document.GetElement("d")!, "hot", measuring)).Applied);
+        var (referenceContext, reference, _) = await LoadAsync(Style + "<details class=hot open><summary>T</summary><p>c</p></details>" + Rest);
+
+        var disclosure = Assert.Single(await document.GetDisclosuresAsync(measuring));
+
+        Assert.Equal(Crop(await TestDocument.PaintAsync(referenceContext, reference), disclosure.ContentBounds), Whole(await ContentOfAsync(context, document, disclosure)));
+    }
+
+    [Fact]
+    public async Task AnEditToAnOpenDetailsShowsInTheCollapsedPage()
+    {
+        // The collapsed page is the page as it is now but for the one details: the class the host gave the one after it is in it.
+        const string Style = "<style>.hot { background: rgb(255,255,0) }</style>";
+        var (context, document, measuring) = await LoadAsync(Style + "<details open><summary>T</summary><p>c</p></details><div id=x class=after></div>");
+        Assert.True((await document.AddClassAsync(document.GetElement("x")!, "hot", measuring)).Applied);
+        var (referenceContext, reference, _) = await LoadAsync(Style + "<details><summary>T</summary><p>c</p></details><div class='after hot'></div>");
 
         var disclosure = Assert.Single(await document.GetDisclosuresAsync(measuring));
 
