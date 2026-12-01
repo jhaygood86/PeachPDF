@@ -19,12 +19,16 @@ namespace PeachBrackets.Engine.Tests.TestSupport
         private static readonly Dictionary<string, string?> Initial = CssUtils.SnapshotProperties(CssBox.CreateBlock());
 
         /// <summary>The style part of the dump of the tree under <paramref name="root"/>.</summary>
-        public static string Style(CssBox root)
+        /// <param name="root">the root box</param>
+        /// <param name="comparable">whether the dump leaves out what the two descriptions of a declarative page legitimately say differently, so that the dump of the boxes
+        /// the builders made can be compared with the dump of the boxes made from their DOM: the colors the cascade resolves from <c>currentcolor</c> after the cascade (the
+        /// outline and the column rule) are left out when they are the box's own color, so is the <c>table-layout</c> of a box that is no table, and there is no hash line</param>
+        public static string Style(CssBox root, bool comparable = false)
         {
             var text = new StringBuilder();
             var all = new StringBuilder();
-            WalkStyle(root, 0, text, all);
-            return "full-sha256: " + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(all.ToString())))[..32] + "\n" + text;
+            WalkStyle(root, 0, text, all, comparable);
+            return comparable ? text.ToString() : "full-sha256: " + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(all.ToString())))[..32] + "\n" + text;
         }
 
         /// <summary>The geometry part of the dump of the tree under <paramref name="root"/>.</summary>
@@ -35,7 +39,7 @@ namespace PeachBrackets.Engine.Tests.TestSupport
             return text.ToString();
         }
 
-        private static void WalkStyle(CssBox box, int depth, StringBuilder text, StringBuilder all)
+        private static void WalkStyle(CssBox box, int depth, StringBuilder text, StringBuilder all, bool comparable)
         {
             var head = new StringBuilder().Append(' ', depth).Append(box.GetType().Name).Append(' ').Append(box.HtmlTag?.Name ?? "-");
             if (box.HtmlTag?.Attributes is { Count: > 0 } attributes)
@@ -60,9 +64,18 @@ namespace PeachBrackets.Engine.Tests.TestSupport
             text.Append(head).Append('\n');
             all.Append(head).Append('\n');
 
-            foreach (var (name, value) in CssUtils.SnapshotProperties(box).OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            var snapshot = CssUtils.SnapshotProperties(box);
+            foreach (var (name, value) in snapshot.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             {
                 if (value is null)
+                    continue;
+
+                if (comparable && name is "outline-color" or "column-rule-color" && value == snapshot.GetValueOrDefault("color"))
+                    continue;
+
+                // The table-layout of a table reaches every box below it (its style area is inherited whole), but only the boxes made after it was set: a leak of the
+                // engine that depends on when a box inherits, and one that no box but a table reads.
+                if (comparable && name == "table-layout" && box.Display.Value is not (DisplayMode.Table or DisplayMode.InlineTable))
                     continue;
 
                 // The font a machine falls back to is its own, and is the initial font-family wherever it is.
@@ -84,7 +97,7 @@ namespace PeachBrackets.Engine.Tests.TestSupport
             }
 
             foreach (var child in box.Boxes)
-                WalkStyle(child, depth + 1, text, all);
+                WalkStyle(child, depth + 1, text, all, comparable);
         }
 
         private static void WalkGeometry(CssBox box, int depth, StringBuilder text)
