@@ -6,6 +6,8 @@ using PeachBrackets.Text;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using DomElement = PeachBrackets.Dom.Element;
+using DomNode = PeachBrackets.Dom.Node;
 using DomText = PeachBrackets.Dom.Text;
 using TextPosition = PeachBrackets.Text.TextPosition;
 
@@ -382,16 +384,131 @@ namespace PeachBrackets.Html.TextGeometry
             return new HtmlTag(tag.Name, tag.IsSingle, attributes);
         }
 
-        // A box like <paramref name="original"/> (same tag, same style), as the next sibling of it.
+        // A box like <paramref name="original"/> (same tag, same style), as the next sibling of it; and, when the original stands for an element, a copy of the element (without its id) as the element's next sibling.
         private static CssBox CloneAfter(CssBox original)
         {
             var parent = original.ParentBox!;
             var index = parent.Boxes.IndexOf(original);
-            var clone = CssBox.CreateBox(parent, WithoutId(original.HtmlTag));
+            var tag = WithoutId(original.HtmlTag);
+            DomElement? copy = null;
+            if (original.HtmlTag is { Node: { ParentNode: { } elementParent } source } originalTag)
+            {
+                copy = (DomElement)source.CloneNode(false);
+                copy.RemoveAttribute("id");
+                elementParent.InsertBefore(copy, source.NextSibling);
+                tag = new HtmlTag(originalTag.Name, originalTag.IsSingle, AttributesOf(copy)) { Node = copy };
+            }
+
+            var clone = CssBox.CreateBox(parent, tag);
+            if (copy is not null) copy.PrimaryBox = clone;
             clone.AdoptComputedStyle(original.ComputedStyle);
             parent.Boxes.Remove(clone);
             parent.Boxes.Insert(index + 1, clone);
             return clone;
+        }
+
+        // The attributes of an element as the box of it holds them.
+        private static Dictionary<string, string>? AttributesOf(DomElement element)
+        {
+            if (element.Attributes.Count == 0) return null;
+
+            var attributes = new Dictionary<string, string>(element.Attributes.Count, StringComparer.OrdinalIgnoreCase);
+            foreach (var attribute in element.Attributes)
+                attributes.TryAdd(attribute.Name, attribute.Value);
+
+            return attributes;
+        }
+
+        // The DOM node a child box stands for: its element, or the text node its text is the data of; none for generated content or a box that stands for nothing of the document.
+        private static DomNode? NodeOfBox(CssBox box) => box.HtmlTag?.Node ?? (DomNode?)box.TextOrigin?.Node;
+
+        // Whether what is under a block in the box tree is what is under its element in the DOM: every box that stands for something has the node of it, and that node is a child of the
+        // node of the box's parent. A structure edit that moves the boxes moves the nodes the same way, so it needs to know they are the same tree. A document with no DOM (a declarative
+        // page) has nothing to be out of step with. <paramref name="needsElement"/> is for an edit that makes or removes the block's element (a split, a join): an anonymous block has none.
+        private static bool IsMirrored(CssBox block, bool needsElement, out string? reason)
+        {
+            reason = null;
+            var owner = block;
+            while (owner is not null && owner.HtmlTag is null)
+                owner = owner.ParentBox;
+
+            if (owner?.HtmlTag?.Node is not { } element) return true;
+
+            var mirrored = true;
+            if (ReferenceEquals(owner, block))
+            {
+                var above = block.ParentBox;
+                while (above is not null && above.HtmlTag is null)
+                    above = above.ParentBox;
+
+                mirrored = above is null ? element.ParentNode is PeachBrackets.Dom.Document : ReferenceEquals(element.ParentNode, above.HtmlTag!.Node);
+            }
+            else if (needsElement)
+            {
+                mirrored = false;
+            }
+
+            if (!mirrored || !ChildrenAreMirrored(block, element))
+            {
+                reason = "The boxes of the paragraph are not the nodes of the document, so the document would no longer say what is shown.";
+                return false;
+            }
+
+            return true;
+        }
+
+        private static bool ChildrenAreMirrored(CssBox box, DomElement element)
+        {
+            foreach (var child in box.Boxes)
+            {
+                if (child.IsPseudoElement || child is CssBoxMarker) continue;
+
+                if (child.HtmlTag is { } tag)
+                {
+                    if (tag.Node is not { } node || !ReferenceEquals(node.ParentNode, element) || !ChildrenAreMirrored(child, node)) return false;
+                }
+                else if (child.Text is not null)
+                {
+                    if (child.TextOrigin is not { } origin || !ReferenceEquals(origin.Node.ParentNode, element)) return false;
+                }
+                else if (!ChildrenAreMirrored(child, element))
+                {
+                    // A box that stands for no node (an anonymous wrapper) holds the nodes of its parent's element.
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        // Moves the node and every one after it among its siblings to the end of another element: what the boxes from a box on do, which have boxless nodes (white space, comments) among them.
+        private static void MoveNodesFrom(DomNode first, DomElement to)
+        {
+            if (first.ParentNode is not { } parent) return;
+
+            var moving = parent.ChildNodes.SkipWhile(n => !ReferenceEquals(n, first)).ToList();
+            foreach (var node in moving)
+                to.AppendChild(node);
+        }
+
+        // The first node a list of boxes stands for.
+        private static DomNode? FirstNodeOf(IEnumerable<CssBox> boxes)
+        {
+            foreach (var box in boxes)
+            {
+                if (NodeOfBox(box) is { } node) return node;
+            }
+
+            return null;
+        }
+
+        // A text box cut in two at an index of its text: the node is cut at the same place, and the new box holds the new node.
+        private static void SplitNode(CssBox box, CssBox tail, int index)
+        {
+            if (NodeOf(box) is not { } node) return;
+
+            var cut = Math.Min(box.TextOrigin!.Offset + index, node.Length);
+            tail.TextOrigin = new TextOrigin(node.SplitText(cut));
         }
 
         /// <summary>
@@ -402,7 +519,7 @@ namespace PeachBrackets.Html.TextGeometry
         public static (SourcePoint? Caret, CssBox? Block)? Split(HtmlContainerInt container, SourcePoint at, out string? reason)
         {
             var paragraph = CssBidiParagraphResolver.ParagraphRootOf(at.Box);
-            if (!IsPlainBlock(paragraph, out reason)) return null;
+            if (!IsPlainBlock(paragraph, out reason) || !IsMirrored(paragraph, true, out reason)) return null;
             if (at.Index > at.Box.Text!.Length) { reason = "The position is outside the text it names."; return null; }
 
             var emptyBefore = new HashSet<CssBox>();
@@ -423,6 +540,7 @@ namespace PeachBrackets.Html.TextGeometry
             {
                 var tail = CssBox.CreateBox(leaf.ParentBox!);
                 tail.Text = leaf.Text.Substring(at.Index);
+                SplitNode(leaf, tail, at.Index);
                 leaf.Text = leaf.Text.Substring(0, at.Index);
                 var siblings = leaf.ParentBox!.Boxes;
                 siblings.Remove(tail);
@@ -437,7 +555,9 @@ namespace PeachBrackets.Html.TextGeometry
                 var clone = CloneAfter(level);
                 if (moving is not null)
                 {
-                    foreach (var child in level.Boxes.SkipWhile(b => !ReferenceEquals(b, moving)).ToList())
+                    var moved = level.Boxes.SkipWhile(b => !ReferenceEquals(b, moving)).ToList();
+                    if (clone.HtmlTag?.Node is { } cloneElement && FirstNodeOf(moved) is { } firstNode) MoveNodesFrom(firstNode, cloneElement);
+                    foreach (var child in moved)
                         child.ParentBox = clone;
                 }
 
@@ -448,7 +568,9 @@ namespace PeachBrackets.Html.TextGeometry
             var block = CloneAfter(paragraph);
             if (moving is not null)
             {
-                foreach (var child in paragraph.Boxes.SkipWhile(b => !ReferenceEquals(b, moving)).ToList())
+                var moved = paragraph.Boxes.SkipWhile(b => !ReferenceEquals(b, moving)).ToList();
+                if (block.HtmlTag?.Node is { } blockElement && FirstNodeOf(moved) is { } firstNode) MoveNodesFrom(firstNode, blockElement);
+                foreach (var child in moved)
                     child.ParentBox = block;
             }
 
@@ -642,6 +764,19 @@ namespace PeachBrackets.Html.TextGeometry
             return (firstMoved is null ? null : new SourcePoint(firstMoved, 0), true);
         }
 
+        // The text of <paramref name="from"/> goes on the end of the text of <paramref name="into"/>, and its box and node are gone: two texts that touch are one text node.
+        private static void JoinText(CssBox into, CssBox from)
+        {
+            if (NodeOf(into) is { } intoNode && NodeOf(from) is { } fromNode)
+            {
+                intoNode.AppendData(fromNode.Data[Math.Min(from.TextOrigin!.Offset, fromNode.Length)..]);
+                fromNode.ParentNode?.RemoveChild(fromNode);
+            }
+
+            into.Text += from.Text;
+            from.ParentBox = null;
+        }
+
         private static bool IsPlainText(CssBox box) =>
             box.Text is not null && box.Boxes.Count == 0 && box.HtmlTag is null && !box.IsPseudoElement && box is not CssBoxMarker;
 
@@ -673,6 +808,7 @@ namespace PeachBrackets.Html.TextGeometry
                     && child is not (CssBoxImage or CssBoxSvg or CssBoxMath or CssBoxFormField) && !child.IsBrElement
                     && tag.Name is not (HtmlConstants.Img or "br"))
                 {
+                    if (tag.Node is { ParentNode: { } elementParent } element) elementParent.RemoveChild(element);
                     child.ParentBox = null;
                 }
             }
@@ -686,10 +822,10 @@ namespace PeachBrackets.Html.TextGeometry
         public static (SourcePoint? Caret, bool Joined)? Join(HtmlContainerInt container, SourcePoint at, out string? reason)
         {
             var first = CssBidiParagraphResolver.ParagraphRootOf(at.Box);
-            if (!IsPlainBlock(first, out reason)) return null;
+            if (!IsPlainBlock(first, out reason) || !IsMirrored(first, true, out reason)) return null;
 
             var next = NextSibling(first);
-            if (next is null || !IsPlainBlock(next, out reason))
+            if (next is null || !IsPlainBlock(next, out reason) || !IsMirrored(next, true, out reason))
             {
                 reason ??= "There is no paragraph after it to join.";
                 return null;
@@ -710,16 +846,22 @@ namespace PeachBrackets.Html.TextGeometry
 
             // A list item's marker belongs to the item, so the second one's goes with it.
             var moved = next.Boxes.Where(b => !b.IsMarkerPseudoElement).ToList();
+            if (first.HtmlTag?.Node is { } firstElement && next.HtmlTag?.Node is { } nextElement)
+            {
+                if (nextElement.FirstChild is { } firstNode) MoveNodesFrom(firstNode, firstElement);
+                nextElement.ParentNode?.RemoveChild(nextElement);
+            }
+
             foreach (var child in moved)
                 child.ParentBox = first;
 
             next.ParentBox = null;
 
             // Two plain texts that now touch are one text node in the markup this describes (and shape as one, across the join).
-            if (last is not null && moved.Count > 0 && ReferenceEquals(last.ParentBox, first) && IsPlainText(last) && IsPlainText(moved[0]))
+            if (last is not null && moved.Count > 0 && ReferenceEquals(last.ParentBox, first) && IsPlainText(last) && IsPlainText(moved[0])
+                && first.Boxes.IndexOf(moved[0]) == first.Boxes.IndexOf(last) + 1)
             {
-                last.Text += moved[0].Text;
-                moved[0].ParentBox = null;
+                JoinText(last, moved[0]);
             }
 
             RecascadeAround(container, first, null);

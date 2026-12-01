@@ -2557,6 +2557,9 @@ public sealed partial class HtmlDocument : IDisposable
 
         _textEdited = true;
 
+        // The edit may have made or removed boxes of elements, which the index of boxes by element would not know.
+        _index.Invalidate();
+
         // What the old layout looked like, to say where the new one differs.
         var signature = Signature(before, pagesBefore);
 
