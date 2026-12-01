@@ -1,34 +1,52 @@
 ## page 1
-full-sha256: EB70127BF217522291AF525D1CEDC0B2
+full-sha256: 8CDA92A3E62CECE46800AFCB2EBD2FFA
 CssBox -
+ column-rule-color: black
+ outline-color: black
  CssBox div
+  column-rule-color: black
+  outline-color: black
   position: running(peachpdf-header)
   text-align-all: center
   CssBox div text="Quarterly Report"
    color: rgb(70, 70, 70)
+   column-rule-color: rgb(70, 70, 70)
    display: inline
    font-weight: 700
+   outline-color: rgb(70, 70, 70)
    text-align-all: center
  CssBox div
+  column-rule-color: black
+  outline-color: black
   position: running(peachpdf-footer)
   text-align-all: center
   CssBox div text="Page "
+   column-rule-color: black
    display: inline
+   outline-color: black
    text-align-all: center
   CssBox div
+   column-rule-color: black
    content: counter(page)
    display: inline
+   outline-color: black
    text-align-all: center
   CssBox div text=" of "
+   column-rule-color: black
    display: inline
+   outline-color: black
    text-align-all: center
   CssBox div
+   column-rule-color: black
    content: counter(pages)
    display: inline
+   outline-color: black
    text-align-all: center
  CssBox div
+  column-rule-color: black
   display: flex
   flex-direction: column
+  outline-color: black
   row-gap: 16pt
   CssBox div
    background-color: rgb(248, 248, 248)
@@ -49,233 +67,355 @@ CssBox -
    border-top-style: solid
    border-top-width: 1pt
    box-shadow: 0pt 3pt 6pt 0pt rgba(0, 0, 0, 0.1568627450980392)
+   column-rule-color: black
    display: inline
+   outline-color: black
    padding-bottom: 16pt
    padding-left: 16pt
    padding-right: 16pt
    padding-top: 16pt
    CssBox div text="Built directly in C# - "
+    column-rule-color: black
     display: inline
     font-size: 14pt
+    outline-color: black
    CssBox div text="no HTML or CSS strings involved."
+    column-rule-color: black
     display: inline
     font-size: 14pt
     font-style: italic
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
+   outline-color: black
    CssBox div
+    column-rule-color: black
     display: table
+    outline-color: black
     table-layout: fixed
     width: 100%
     CssBox div
+     column-rule-color: black
      display: table-column-group
-     CssBox div
-      display: table-column
-      width: 50%
-     CssBox div
-      display: table-column
-      width: 25%
-     CssBox div
-      display: table-column
-      width: 25%
-    CssBox div
-     display: table-header-group
+     outline-color: black
      table-layout: fixed
      CssBox div
+      column-rule-color: black
+      display: table-column
+      outline-color: black
+      table-layout: fixed
+      width: 50%
+     CssBox div
+      column-rule-color: black
+      display: table-column
+      outline-color: black
+      table-layout: fixed
+      width: 25%
+     CssBox div
+      column-rule-color: black
+      display: table-column
+      outline-color: black
+      table-layout: fixed
+      width: 25%
+    CssBox div
+     column-rule-color: black
+     display: table-header-group
+     outline-color: black
+     table-layout: fixed
+     CssBox div
+      column-rule-color: black
       display: table-row
+      outline-color: black
       table-layout: fixed
       CssBox td
+       column-rule-color: black
        display: table-cell
+       outline-color: black
        padding-bottom: 4pt
        padding-left: 4pt
        padding-right: 4pt
        padding-top: 4pt
        table-layout: fixed
        CssBox div text="Region"
+        column-rule-color: black
         display: inline
         font-weight: 700
+        outline-color: black
         table-layout: fixed
       CssBox td
+       column-rule-color: black
        display: table-cell
+       outline-color: black
        padding-bottom: 4pt
        padding-left: 4pt
        padding-right: 4pt
        padding-top: 4pt
        table-layout: fixed
        CssBox div text="Q1"
+        column-rule-color: black
         display: inline
         font-weight: 700
+        outline-color: black
         table-layout: fixed
       CssBox td
+       column-rule-color: black
        display: table-cell
+       outline-color: black
        padding-bottom: 4pt
        padding-left: 4pt
        padding-right: 4pt
        padding-top: 4pt
        table-layout: fixed
        CssBox div text="Q2"
+        column-rule-color: black
         display: inline
         font-weight: 700
+        outline-color: black
         table-layout: fixed
     CssBox div
+     column-rule-color: black
      display: table-row
+     outline-color: black
      table-layout: fixed
      CssBox td
+      column-rule-color: black
       display: table-cell
+      outline-color: black
       padding-bottom: 4pt
       padding-left: 4pt
       padding-right: 4pt
       padding-top: 4pt
       table-layout: fixed
       CssBox div text="North"
+       column-rule-color: black
        display: inline
+       outline-color: black
        table-layout: fixed
      CssBox td
+      column-rule-color: black
       display: table-cell
+      outline-color: black
       padding-bottom: 4pt
       padding-left: 4pt
       padding-right: 4pt
       padding-top: 4pt
       table-layout: fixed
       CssBox div text="$42k"
+       column-rule-color: black
        display: inline
+       outline-color: black
        table-layout: fixed
      CssBox td
+      column-rule-color: black
       display: table-cell
+      outline-color: black
       padding-bottom: 4pt
       padding-left: 4pt
       padding-right: 4pt
       padding-top: 4pt
       table-layout: fixed
       CssBox div text="$48k"
+       column-rule-color: black
        display: inline
+       outline-color: black
        table-layout: fixed
     CssBox div
+     column-rule-color: black
      display: table-row
+     outline-color: black
      table-layout: fixed
      CssBox td
+      column-rule-color: black
       display: table-cell
+      outline-color: black
       padding-bottom: 4pt
       padding-left: 4pt
       padding-right: 4pt
       padding-top: 4pt
       table-layout: fixed
       CssBox div text="South"
+       column-rule-color: black
        display: inline
+       outline-color: black
        table-layout: fixed
      CssBox td
+      column-rule-color: black
       display: table-cell
+      outline-color: black
       padding-bottom: 4pt
       padding-left: 4pt
       padding-right: 4pt
       padding-top: 4pt
       table-layout: fixed
       CssBox div text="$31k"
+       column-rule-color: black
        display: inline
+       outline-color: black
        table-layout: fixed
      CssBox td
+      column-rule-color: black
       display: table-cell
+      outline-color: black
       padding-bottom: 4pt
       padding-left: 4pt
       padding-right: 4pt
       padding-top: 4pt
       table-layout: fixed
       CssBox div text="$35k"
+       column-rule-color: black
        display: inline
+       outline-color: black
        table-layout: fixed
     CssBox div
+     column-rule-color: black
      display: table-row
+     outline-color: black
      table-layout: fixed
      CssBox td
+      column-rule-color: black
       display: table-cell
+      outline-color: black
       padding-bottom: 4pt
       padding-left: 4pt
       padding-right: 4pt
       padding-top: 4pt
       table-layout: fixed
       CssBox div text="West"
+       column-rule-color: black
        display: inline
+       outline-color: black
        table-layout: fixed
      CssBox td
+      column-rule-color: black
       display: table-cell
+      outline-color: black
       padding-bottom: 4pt
       padding-left: 4pt
       padding-right: 4pt
       padding-top: 4pt
       table-layout: fixed
       CssBox div text="$27k"
+       column-rule-color: black
        display: inline
+       outline-color: black
        table-layout: fixed
      CssBox td
+      column-rule-color: black
       display: table-cell
+      outline-color: black
       padding-bottom: 4pt
       padding-left: 4pt
       padding-right: 4pt
       padding-top: 4pt
       table-layout: fixed
       CssBox div text="$30k"
+       column-rule-color: black
        display: inline
+       outline-color: black
        table-layout: fixed
   CssBox div
+   column-rule-color: black
    display: inline
+   outline-color: black
    CssBox div
     border-top-color: rgb(187, 187, 187)
     border-top-style: dashed
     border-top-width: 1pt
+    column-rule-color: black
     height: 0
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
+   outline-color: black
    CssBox div
+    column-rule-color: black
+    outline-color: black
     padding-left: 40px
     CssBox div
+     column-rule-color: black
      display: list-item
+     outline-color: black
      CssBoxMarker -
       display: inline
       vertical-align: middle
      CssBox div text="Revenue grew across every region."
+      column-rule-color: black
       display: inline
+      outline-color: black
     CssBox div
+     column-rule-color: black
      display: list-item
+     outline-color: black
      CssBoxMarker -
       display: inline
       vertical-align: middle
      CssBox div text="West opened its first retail location."
+      column-rule-color: black
       display: inline
+      outline-color: black
   CssBox div
    block-ellipsis: "… [continued]"
+   column-rule-color: black
    display: inline
    line-clamp: 2
+   outline-color: black
    overflow-x: hidden
    overflow-y: hidden
    CssBox div text="A full year in review: every region grew its revenue year over year, led by a particularly strong second half, and the West region opened its first physical retail location - a milestone the team has been working toward since the start of the fiscal year."
     block-ellipsis: "… [continued]"
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
+   outline-color: black
    CssBox div text="Auto-detected direction, per span: "
+    column-rule-color: black
     display: inline
+    outline-color: black
    CssBox div text="this paragraph resolves left-to-right."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
+   outline-color: black
    CssBox div
     column-gap: 12pt
+    column-rule-color: black
     display: flex
+    outline-color: black
     CssBox div
+     column-rule-color: black
      display: inline
      flex-grow: 1
+     outline-color: black
      CssBoxImage img
+      column-rule-color: black
       display: inline
+      outline-color: black
     CssBox div
+     column-rule-color: black
      display: inline
      flex-grow: 1
+     outline-color: black
      CssBoxImage img
+      column-rule-color: black
       display: inline
+      outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 160pt
+   outline-color: black
    width: 300pt
    CssBoxImage img
+    column-rule-color: black
     display: inline
     height: 100%
+    outline-color: black
     width: 100%

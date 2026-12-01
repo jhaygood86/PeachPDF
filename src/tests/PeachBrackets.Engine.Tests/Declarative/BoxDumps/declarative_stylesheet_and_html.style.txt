@@ -1,14 +1,22 @@
 ## page 1
-full-sha256: F40260D3C20E14F6F43278F34664D1E3
+full-sha256: D71C851CF5E5D8C70DD3D87662D3B427
 CssBox -
+ column-rule-color: black
+ outline-color: black
  CssBox div
+  column-rule-color: black
+  outline-color: black
   position: running(peachpdf-header)
   CssBox div text="Invoice #1042"
+   column-rule-color: black
    display: inline
    font-weight: 700
+   outline-color: black
  CssBox div
+  column-rule-color: black
   display: flex
   flex-direction: column
+  outline-color: black
   row-gap: 14pt
   CssBox div class="invoice-title"
    color: rgb(44, 62, 80)
@@ -16,60 +24,100 @@ CssBox -
    display: inline
    outline-color: rgb(44, 62, 80)
    CssBox div text="Acme Consulting Services"
+    color: rgb(44, 62, 80)
+    column-rule-color: rgb(44, 62, 80)
     display: inline
     font-size: 16pt
     font-weight: 700
+    outline-color: rgb(44, 62, 80)
   CssBox div
+   column-rule-color: black
    display: inline
+   outline-color: black
    CssBox div
+    column-rule-color: black
     display: table
+    outline-color: black
     table-layout: fixed
     width: 100%
     CssBox div
+     column-rule-color: black
      display: table-column-group
+     outline-color: black
+     table-layout: fixed
      CssBox div
+      column-rule-color: black
       display: table-column
+      outline-color: black
+      table-layout: fixed
       width: 75%
      CssBox div
+      column-rule-color: black
       display: table-column
+      outline-color: black
+      table-layout: fixed
       width: 25%
     CssBox div
+     column-rule-color: black
      display: table-header-group
+     outline-color: black
      table-layout: fixed
      CssBox div
+      column-rule-color: black
       display: table-row
+      outline-color: black
       table-layout: fixed
       CssBox td
+       column-rule-color: black
        display: table-cell
+       outline-color: black
        table-layout: fixed
        CssBox div text="Item"
+        column-rule-color: black
         display: inline
         font-weight: 700
+        outline-color: black
         table-layout: fixed
       CssBox td
+       column-rule-color: black
        display: table-cell
+       outline-color: black
        table-layout: fixed
        CssBox div text="Amount"
+        column-rule-color: black
         display: inline
         font-weight: 700
+        outline-color: black
         table-layout: fixed
     CssBox div
+     column-rule-color: black
      display: table-row
+     outline-color: black
      table-layout: fixed
      CssBox td class="line-item"
+      column-rule-color: black
       display: table-cell
+      outline-color: black
       table-layout: fixed
       CssBox div text="Consulting hours"
+       column-rule-color: black
        display: inline
+       outline-color: black
        table-layout: fixed
      CssBox td class="line-item"
+      column-rule-color: black
       display: table-cell
+      outline-color: black
       table-layout: fixed
       CssBox div text="$4,200"
+       column-rule-color: black
        display: inline
+       outline-color: black
        table-layout: fixed
     CssBox div
+     column-rule-color: black
      display: table-row
+     outline-color: black
      table-layout: fixed
      CssBox td class="line-item highlight"
       background-color: rgb(255, 243, 205)
@@ -78,7 +126,9 @@ CssBox -
       outline-color: black
       table-layout: fixed
       CssBox div text="Rush delivery fee"
+       column-rule-color: black
        display: inline
+       outline-color: black
        table-layout: fixed
      CssBox td class="line-item highlight"
       background-color: rgb(255, 243, 205)
@@ -87,11 +137,17 @@ CssBox -
       outline-color: black
       table-layout: fixed
       CssBox div text="$350"
+       column-rule-color: black
        display: inline
+       outline-color: black
        table-layout: fixed
   CssBox div
+   column-rule-color: black
    display: inline
+   outline-color: black
    CssBox div
+    column-rule-color: black
+    outline-color: black
     CssBox p
      -peachpdf-pdf-tag-type: p
      column-rule-color: black

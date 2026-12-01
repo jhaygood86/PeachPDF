@@ -1,274 +1,484 @@
 ## page 1
-full-sha256: 1024947E21059E205D24B29B7FC99476
+full-sha256: C409029B5F202AF18341163FCB9E33FF
 CssBox -
+ column-rule-color: black
+ outline-color: black
  CssBox div
+  column-rule-color: black
+  outline-color: black
   position: running(peachpdf-footer)
   text-align-all: center
   CssBox div text="Doc "
+   column-rule-color: black
    display: inline
+   outline-color: black
    text-align-all: center
   CssBox div
+   column-rule-color: black
    content: counter(page)
    display: inline
+   outline-color: black
    text-align-all: center
   CssBox div text="/"
+   column-rule-color: black
    display: inline
+   outline-color: black
    text-align-all: center
   CssBox div
+   column-rule-color: black
    content: counter(pages)
    display: inline
+   outline-color: black
    text-align-all: center
   CssBox div text="  ·  Chapter "
+   column-rule-color: black
    display: inline
+   outline-color: black
    text-align-all: center
   CssBox div section-counter="chapter1"
+   column-rule-color: black
    display: inline
+   outline-color: black
    text-align-all: center
   CssBox div text="/"
+   column-rule-color: black
    display: inline
+   outline-color: black
    text-align-all: center
   CssBox div section-counter="chapter1" section-total
+   column-rule-color: black
    display: inline
+   outline-color: black
    text-align-all: center
  CssBox div
+  column-rule-color: black
   display: flex
   flex-direction: column
+  outline-color: black
   row-gap: 12pt
   CssBox div
+   column-rule-color: black
    display: inline
+   outline-color: black
    CssBox div text="Front matter (outside the section)"
+    column-rule-color: black
     display: inline
     font-size: 16pt
     font-weight: 700
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Front matter, line 1. Not counted by the chapter's own page numbers."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Front matter, line 2. Not counted by the chapter's own page numbers."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Front matter, line 3. Not counted by the chapter's own page numbers."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Front matter, line 4. Not counted by the chapter's own page numbers."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Front matter, line 5. Not counted by the chapter's own page numbers."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Front matter, line 6. Not counted by the chapter's own page numbers."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Front matter, line 7. Not counted by the chapter's own page numbers."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Front matter, line 8. Not counted by the chapter's own page numbers."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Front matter, line 9. Not counted by the chapter's own page numbers."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Front matter, line 10. Not counted by the chapter's own page numbers."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div section-begin="chapter1"
+   column-rule-color: black
    display: inline
+   outline-color: black
    CssBox div text="Chapter 1"
+    column-rule-color: black
     display: inline
     font-size: 16pt
     font-weight: 700
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 1."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 2."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 3."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 4."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 5."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 6."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 7."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 8."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 9."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 10."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 11."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 12."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 13."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 14."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 15."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 16."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 17."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 18."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 19."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 20."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 21."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 22."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 23."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div section-end="chapter1"
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Chapter 1, paragraph 24."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
+   outline-color: black
    CssBox div text="Appendix (outside the section)"
+    column-rule-color: black
     display: inline
     font-size: 16pt
     font-weight: 700
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Appendix, line 1. Also not counted by the chapter's own page numbers."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Appendix, line 2. Also not counted by the chapter's own page numbers."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Appendix, line 3. Also not counted by the chapter's own page numbers."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Appendix, line 4. Also not counted by the chapter's own page numbers."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Appendix, line 5. Also not counted by the chapter's own page numbers."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Appendix, line 6. Also not counted by the chapter's own page numbers."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Appendix, line 7. Also not counted by the chapter's own page numbers."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Appendix, line 8. Also not counted by the chapter's own page numbers."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Appendix, line 9. Also not counted by the chapter's own page numbers."
+    column-rule-color: black
     display: inline
+    outline-color: black
   CssBox div
+   column-rule-color: black
    display: inline
    height: 28pt
+   outline-color: black
    CssBox div text="Appendix, line 10. Also not counted by the chapter's own page numbers."
+    column-rule-color: black
     display: inline
+    outline-color: black
