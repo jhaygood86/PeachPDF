@@ -95,14 +95,13 @@ namespace PeachBrackets.Html
         /// </summary>
         internal sealed class RuleData
         {
-            internal RuleData(int id, IndexedRule indexed, ISelector alternative, SelectorStep[] chain, bool unmatchable, ulong ancestorBloomMask, bool lonePseudoClassRule)
+            internal RuleData(int id, IndexedRule indexed, ISelector alternative, SelectorStep[] chain, bool unmatchable, bool lonePseudoClassRule)
             {
                 Id = id;
                 Indexed = indexed;
                 Alternative = alternative;
                 Chain = chain;
                 Unmatchable = unmatchable;
-                AncestorBloomMask = ancestorBloomMask;
                 LonePseudoClassRule = lonePseudoClassRule;
             }
 
@@ -120,22 +119,15 @@ namespace PeachBrackets.Html
             /// <summary>An entry whose chain holds a hole (a combinator with no selector), which no node can satisfy.</summary>
             internal bool Unmatchable { get; }
 
-            /// <summary>
-            /// The <see cref="AncestorBloomFilter"/> bits every ancestor of a matching node must provide together: the tag, id and classes of the
-            /// steps reached through descendant and child combinators only.
-            /// </summary>
-            internal ulong AncestorBloomMask { get; }
-
             /// <summary>Whether the whole rule (not just this alternative) is a lone <c>:hover</c>/<c>:active</c>, which Quirks Mode 4.1 treats specially.</summary>
             internal bool LonePseudoClassRule { get; }
 
             internal ISelector Subject => Alternative;
 
-            /// <summary>Whether this alternative matches <paramref name="node"/>. <paramref name="ancestorMask"/> is the filter of the node's ancestors, all ones when unknown.</summary>
-            internal bool Matches(ICssDomNode node, ulong ancestorMask)
+            /// <summary>Whether this alternative matches <paramref name="node"/>.</summary>
+            internal bool Matches(ICssDomNode node)
             {
                 if (Unmatchable) return false;
-                if ((ancestorMask & AncestorBloomMask) != AncestorBloomMask) return false;
                 if (LonePseudoClassRule) return DoesRuleSelectorMatch(Indexed.Rule.Selector, node);
                 return MatchesChain(Chain, node);
             }
@@ -343,7 +335,7 @@ namespace PeachBrackets.Html
             private void AddAlternative(IndexedRule indexed, ISelector alternative, bool lonePseudoClassRule)
             {
                 var (chain, unmatchable) = Compile(alternative);
-                var data = new RuleData(_nextId++, indexed, alternative, chain, unmatchable, AncestorMaskOf(chain), lonePseudoClassRule);
+                var data = new RuleData(_nextId++, indexed, alternative, chain, unmatchable, lonePseudoClassRule);
 
                 var keys = new List<(SelectorBucketKind Kind, string Key)>(1);
                 CollectIndexKeys(alternative, keys);
@@ -466,25 +458,6 @@ namespace PeachBrackets.Html
                     ? new SelectorStep(compound, combinator, 0, 0, null, ends)
                     : new SelectorStep(compound, combinator, tag, id, classes?.ToArray(), ends);
             }
-
-            internal static ulong AncestorMaskOf(SelectorStep[] chain)
-            {
-                ulong mask = 0;
-                for (var i = 1; i < chain.Length; i++)
-                {
-                    // Only a descendant or child combinator leads to an ancestor of the node; after any other, stop.
-                    if (chain[i].Combinator is not (">" or " " or null)) break;
-
-                    ref readonly var step = ref chain[i];
-                    mask |= AncestorBloomFilter.BitsOf(IdentHash.Salted(step.TagHash, IdentHash.TagSalt));
-                    mask |= AncestorBloomFilter.BitsOf(IdentHash.Salted(step.IdHash, IdentHash.IdSalt));
-                    if (step.ClassHashes is { } classes)
-                        foreach (var hash in classes)
-                            mask |= AncestorBloomFilter.BitsOf(IdentHash.Salted(hash, IdentHash.ClassSalt));
-                }
-
-                return mask;
-            }
         }
 
         /// <summary>Whether the cascade finds rules through the indexed rule set (true) or the string-keyed index it replaced (false, kept as the oracle).</summary>
@@ -495,37 +468,6 @@ namespace PeachBrackets.Html
         /// (set the environment variable <c>PEACHBRACKETS_VERIFY_RULESET</c> to <c>1</c>); too slow, and double-matching, for anything else.
         /// </summary>
         internal static bool VerifyIndexedRuleSet { get; set; } = Environment.GetEnvironmentVariable("PEACHBRACKETS_VERIFY_RULESET") == "1";
-
-        // The ancestor filter of the box the cascade is gathering rules for, which the gather reads without every caller between having to carry it.
-        [ThreadStatic] private static ulong _ancestorMask;
-        [ThreadStatic] private static bool _ancestorMaskSet;
-
-        /// <summary>
-        /// Makes <paramref name="mask"/> (the <see cref="AncestorBloomFilter.MaskForMatching"/> of the path above the box being styled) available to
-        /// the rule gather, until the returned scope is disposed.
-        /// </summary>
-        internal static AncestorMaskScope BeginAncestorMask(ulong mask) => new(mask);
-
-        /// <summary>Makes an ancestor mask visible to the rule gather until disposed, then puts back the one that was.</summary>
-        internal readonly ref struct AncestorMaskScope
-        {
-            private readonly ulong _savedMask;
-            private readonly bool _savedSet;
-
-            internal AncestorMaskScope(ulong mask)
-            {
-                _savedMask = _ancestorMask;
-                _savedSet = _ancestorMaskSet;
-                _ancestorMask = mask;
-                _ancestorMaskSet = true;
-            }
-
-            public void Dispose()
-            {
-                _ancestorMask = _savedMask;
-                _ancestorMaskSet = _savedSet;
-            }
-        }
 
         private List<IndexedRule> GatherMatchedRules(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes = null, string pseudoName = PseudoElementNames.FirstLine, int statefulMode = 0)
         {
@@ -569,7 +511,6 @@ namespace PeachBrackets.Html
             if (!UseIndexedRuleSet)
                 return GatherMatchedRulesLegacy(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode);
 
-            var mask = _ancestorMaskSet ? _ancestorMask : ulong.MaxValue;
             // A box in a shadow tree is matched by that tree's rules, which is what :host means in them (the string-keyed gather sets the same state).
             var savedShadow = ShadowStyleMatching.State;
             if (ShadowStyleMatching.TreeScopeOf(node) is { } treeScope)
@@ -577,7 +518,7 @@ namespace PeachBrackets.Html
             List<IndexedRule> indexed;
             try
             {
-                indexed = GatherMatchedRulesIndexed(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode, mask);
+                indexed = GatherMatchedRulesIndexed(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode);
             }
             finally
             {
@@ -589,7 +530,7 @@ namespace PeachBrackets.Html
             var expected = new HashSet<int>(legacy.Select(r => r.DocumentOrder));
             var actual = new HashSet<int>(indexed.Select(r => r.DocumentOrder));
             if (!expected.SetEquals(actual))
-                throw new InvalidOperationException($"The indexed rule set and the string-keyed index disagree on <{node.TagName} id='{node.GetAttribute("id")}' class='{node.GetAttribute("class")}'>: legacy [{string.Join(",", expected.Order())}] vs indexed [{string.Join(",", actual.Order())}] (ancestor mask {mask:x16}).");
+                throw new InvalidOperationException($"The indexed rule set and the string-keyed index disagree on <{node.TagName} id='{node.GetAttribute("id")}' class='{node.GetAttribute("class")}'>: legacy [{string.Join(",", expected.Order())}] vs indexed [{string.Join(",", actual.Order())}].");
             return indexed;
         }
 
@@ -597,10 +538,9 @@ namespace PeachBrackets.Html
 
         /// <summary>
         /// <see cref="GatherMatchedRules"/> through the indexed rule set: the same rules (as a set), found through hashed buckets and matched
-        /// through flat chains. <paramref name="ancestorMask"/> is the <see cref="AncestorBloomFilter.Mask"/> of the node's ancestors, or all ones
-        /// when not known.
+        /// through flat chains.
         /// </summary>
-        internal List<IndexedRule> GatherMatchedRulesIndexed(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes = null, string pseudoName = PseudoElementNames.FirstLine, int statefulMode = 0, ulong ancestorMask = ulong.MaxValue)
+        internal List<IndexedRule> GatherMatchedRulesIndexed(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes = null, string pseudoName = PseudoElementNames.FirstLine, int statefulMode = 0)
         {
             var ruleSet = IndexedRuleSet;
             HashSet<IStyleRule>? seen = null;
@@ -615,7 +555,7 @@ namespace PeachBrackets.Html
 
                     var isMatch = firstLineOnly
                         ? MatchesAsPseudoSubject(indexed.Rule.Selector, node, pseudoName)
-                        : data.Matches(node, ancestorMask);
+                        : data.Matches(node);
                     if (!isMatch) continue;
 
                     if (seen is null)
