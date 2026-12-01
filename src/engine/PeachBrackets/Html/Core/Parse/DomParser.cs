@@ -1766,15 +1766,19 @@ namespace PeachBrackets.Html.Parse
             // instead of paying for two full selector walks just to learn the answer is "no rules".
             if (!cssData.HasFirstLineRules) return;
 
-            // An element's box takes the style of the ::first-line of its element, the virtual child of the element cascade; a box with no element (an anonymous block) keeps the box cascade.
+            // An element's box takes the style of the ::first-line of its element, the virtual child of the element cascade; a box with no element (an anonymous block) is matched as a node with no name,
+            // which only a rule naming no element (a bare ::first-line) reaches. A pseudo-element's box has no ::first-line.
             if (ActiveElementCascade.Value is { } elementCascade && box.HtmlTag?.Node is { } owner && elementCascade.CanStyle(box))
             {
                 box.ResolvedFirstLineStyle = PseudoSubjectCarrier(elementCascade, box, owner, PseudoElementNames.FirstLine, seedVerticalAlign: true, documentSheets: false);
                 return;
             }
 
-            var firstLineUaRules = cssData.GetFirstLineStyleRules(media, box, userAgentOnly: true, containerSizes).ToList();
-            var firstLineAuthorRules = cssData.GetFirstLineStyleRules(media, box, userAgentOnly: false, containerSizes).ToList();
+            if (box.HtmlTag is not null || box.IsPseudoElement) return;
+
+            var anonymous = AnonymousBoxNode.For(box);
+            var firstLineUaRules = cssData.GetFirstLineStyleRules(media, anonymous, userAgentOnly: true, containerSizes).ToList();
+            var firstLineAuthorRules = cssData.GetFirstLineStyleRules(media, anonymous, userAgentOnly: false, containerSizes).ToList();
 
             if (firstLineUaRules.Count == 0 && firstLineAuthorRules.Count == 0) return;
 
@@ -1846,11 +1850,11 @@ namespace PeachBrackets.Html.Parse
             shadowBox.InheritStyle(parentStyle);
 
             // A run of text and an anonymous box are not elements: nothing matches them, they only inherit.
-            if (box.HtmlTag is not null || box.IsPseudoElement)
+            if ((box.IsPseudoElement ? (ICssDomNode?)box.PseudoSource : box.HtmlTag?.Node) is { } matchNode)
             {
                 var pendingVarProperties = new PendingVarMap();
-                var uaRules = cssData.GetUserAgentStyleRules(media, box, containerSizes);
-                var (authorNormal, authorImportant) = cssData.GetAuthorStyleRulesForCascade(media, box, containerSizes);
+                var uaRules = cssData.GetUserAgentStyleRules(media, matchNode, containerSizes);
+                var (authorNormal, authorImportant) = cssData.GetAuthorStyleRulesForCascade(media, matchNode, containerSizes);
 
                 IStyleRule? inlineRule = null;
                 if (box.HtmlTag is { } tag && tag.HasAttribute("style") && (box.HtmlContainer?.StylePolicy is not { } shadowPolicy || shadowPolicy.AllowsStyleAttribute(tag.TryGetAttribute("style")!)))
@@ -2398,8 +2402,9 @@ namespace PeachBrackets.Html.Parse
             }
             else
             {
-                var uaRules = cssData.GetSelectionStyleRules(media, element, userAgentOnly: true, pseudoName).ToList();
-                var authorRules = cssData.GetSelectionStyleRules(media, element, userAgentOnly: false, pseudoName).ToList();
+                ICssDomNode matchNode = (ICssDomNode?)element.HtmlTag?.Node ?? AnonymousBoxNode.For(element);
+                var uaRules = cssData.GetSelectionStyleRules(media, matchNode, userAgentOnly: true, pseudoName).ToList();
+                var authorRules = cssData.GetSelectionStyleRules(media, matchNode, userAgentOnly: false, pseudoName).ToList();
                 if (uaRules.Count == 0 && authorRules.Count == 0)
                     return Store(inherited);
 

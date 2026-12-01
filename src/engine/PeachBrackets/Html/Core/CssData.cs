@@ -1291,34 +1291,16 @@ namespace PeachBrackets.Html
             return GatherMatchedRulesScoped(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode);
         }
 
-        // Makes the boxes of the pseudo-elements a match found, or says which ones it would make, as the sink asks, and clears the names.
-        private static void TakePseudoElements(CssBox box, PseudoMatchSink sink)
-        {
-            var names = sink.Names.Distinct().ToArray();
-            sink.Names.Clear();
-            foreach (var name in names)
+        // Whether making the box of the pseudo-element called name under box would add one (a ::first-letter always would: it splits a text box).
+        internal static bool WouldCreatePseudoElementBox(CssBox box, string name) =>
+            name switch
             {
-                if (sink.CreateBoxes)
-                {
-                    CreatePseudoElementBox(box, name);
-                    continue;
-                }
-
-                if (sink.WouldCreate is { } probe)
-                {
-                    var wouldCreate = name switch
-                    {
-                        PseudoElementNames.Before => !box.Boxes.Any(b => b.IsBeforePseudoElement),
-                        PseudoElementNames.After => !box.Boxes.Any(b => b.IsAfterPseudoElement),
-                        PseudoElementNames.Marker => !box.Boxes.Any(b => b.IsMarkerPseudoElement),
-                        PseudoElementNames.FirstLetter => true,
-                        _ => false,
-                    };
-
-                    if (wouldCreate) probe.Add(name);
-                }
-            }
-        }
+                PseudoElementNames.Before => !box.Boxes.Any(b => b.IsBeforePseudoElement),
+                PseudoElementNames.After => !box.Boxes.Any(b => b.IsAfterPseudoElement),
+                PseudoElementNames.Marker => !box.Boxes.Any(b => b.IsMarkerPseudoElement),
+                PseudoElementNames.FirstLetter => true,
+                _ => false,
+            };
 
         internal static void CreatePseudoElementBox(CssBox box, string name, PeachBrackets.Dom.PseudoElement? source = null)
         {
@@ -2119,20 +2101,30 @@ namespace PeachBrackets.Html
             HtmlContainerInt container, InteractionState state, int mode)
         {
             var probe = new HashSet<string>(StringComparer.Ordinal);
-            var saved = box.PseudoMatch;
-            box.PseudoMatch = new PseudoMatchSink { CreateBoxes = false, WouldCreate = probe };
+            var rules = new HashSet<IStyleRule>();
+
+            // The rules are those of the box's element (or of its pseudo-element): what the element cascade matched. A box with neither has no rule to match.
+            ICssDomNode? node = box.IsPseudoElement ? box.PseudoSource : box.HtmlTag?.Node;
+            if (node is null)
+                return (rules, probe);
+
+            var element = node as PeachBrackets.Dom.Element;
+            var saved = element?.PseudoMatch;
+            if (element is not null)
+                element.PseudoMatch = new PseudoMatchSink { WouldCreate = probe, Box = box };
+
             container.Interaction = state;
             try
             {
-                var rules = new HashSet<IStyleRule>();
-                foreach (var matched in GatherMatchedRules(media, box, null, false, containerSizes, statefulMode: mode))
+                foreach (var matched in GatherMatchedRules(media, node, null, false, containerSizes, statefulMode: mode))
                     rules.Add(matched.Rule);
 
                 return (rules, probe);
             }
             finally
             {
-                box.PseudoMatch = saved;
+                if (element is not null)
+                    element.PseudoMatch = saved;
             }
         }
 
@@ -2252,13 +2244,7 @@ namespace PeachBrackets.Html
                 // positioned by any inline flow again. It kept whatever coordinates an earlier pass had
                 // left on it and stayed flagged CssRect.AwaitsTheNextFragmentainer, which made
                 // FragmentEmitter drop the word entirely - the text simply disappeared from the PDF.
-                if (box.HtmlTag is null) return false;
-
-                // Not made here: the request is kept and GatherMatchedRules makes the box once every rule has been matched (a marker is the UA
-                // stylesheet's li::marker, a first-letter is resolved after the cascade - see CssBox.MatchesFirstLetterSelector and
-                // DomParser.ApplyFirstLetterPseudoElements; neither needs the box to exist while matching).
-                if (box.PseudoMatch is { } sink) sink.Names.Add(pseudoElementSelector.Name);
-                else CreatePseudoElementBox(box, pseudoElementSelector.Name);
+                // A box does not say which pseudo-elements it has: the element it is the box of does, when its rules are matched (see PeachBrackets.Dom.Element.PseudoMatch).
             }
 
             return false;
@@ -2319,7 +2305,8 @@ namespace PeachBrackets.Html
         /// </summary>
         private static bool QuirksExcludesInteractionOnlyCompound(CompoundSelector compound, ICssDomNode node)
         {
-            if (node is not CssBox { HtmlContainer: { Interaction: not null, DocumentMode: DocumentMode.Quirks } } box || box.IsClickable)
+            if (!(node is CssBox { HtmlContainer: { Interaction: not null, DocumentMode: DocumentMode.Quirks } } box && !box.IsClickable
+                || node is PeachBrackets.Dom.Element { OwnerDocument: { LayoutContainer: { Interaction: not null }, Mode: DocumentMode.Quirks } } element && !PeachBrackets.Dom.ElementStates.IsLink(element)))
                 return false;
 
             for (var i = 0; i < compound.Length; i++)

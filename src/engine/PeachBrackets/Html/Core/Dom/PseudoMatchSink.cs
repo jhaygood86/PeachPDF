@@ -11,10 +11,10 @@ namespace PeachBrackets.Html.Dom
         /// <summary>The pseudo-elements matched since the names were last taken.</summary>
         internal List<string> Names { get; } = [];
 
-        /// <summary>Whether the boxes are made from the names; false for a match that leaves the tree as it is.</summary>
-        internal bool CreateBoxes { get; init; } = true;
-
         /// <summary>Where the names of the boxes that would be made (or marks that would be set) go instead, when the match is only compared.</summary>
         internal HashSet<string>? WouldCreate { get; init; }
+
+        /// <summary>The box the names are compared with for <see cref="WouldCreate"/> (the pseudo-element boxes it already has), when the match is of an element.</summary>
+        internal CssBox? Box { get; init; }
     }
 }

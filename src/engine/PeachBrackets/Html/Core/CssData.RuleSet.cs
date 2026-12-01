@@ -529,22 +529,29 @@ namespace PeachBrackets.Html
 
         private List<IndexedRule> GatherMatchedRules(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes = null, string pseudoName = PseudoElementNames.FirstLine, int statefulMode = 0)
         {
-            // Matching only says which pseudo-elements the element has (the names collect in the box's sink, in order); the boxes are made here once the rules are known,
-            // so what matching reads is the element's own tree and not one it is adding to. A caller that wants no box made (a restyle comparing two states) sets a sink of its own.
-            var box = node as CssBox;
-            var own = box is not null && box.PseudoMatch is null;
-            if (own) box!.PseudoMatch = new PseudoMatchSink();
+            // Matching only says which pseudo-elements the element has (the names collect in the element's sink, in order); the element is given them once the rules are known,
+            // so what matching reads is the element's own tree and not one it is adding to. A caller that only compares two matches (a restyle) sets a sink of its own.
             var element = node as PeachBrackets.Dom.Element;
             var ownElement = element is not null && element.PseudoMatch is null;
-            if (ownElement) element!.PseudoMatch = new PseudoMatchSink { CreateBoxes = false };
+            if (ownElement) element!.PseudoMatch = new PseudoMatchSink();
             try
             {
                 var matched = GatherMatchedRulesOf(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode);
-                if (box?.PseudoMatch is { Names.Count: > 0 } sink) TakePseudoElements(box, sink);
                 if (element?.PseudoMatch is { Names.Count: > 0 } elementSink)
                 {
                     foreach (var name in elementSink.Names.Distinct())
-                        element.AddPseudoElement(name);
+                    {
+                        // A match that only compares leaves the element as it is.
+                        if (elementSink.WouldCreate is { } probe)
+                        {
+                            if (elementSink.Box is { } owner && WouldCreatePseudoElementBox(owner, name))
+                                probe.Add(name);
+                        }
+                        else
+                        {
+                            element.AddPseudoElement(name);
+                        }
+                    }
 
                     elementSink.Names.Clear();
                 }
@@ -553,7 +560,6 @@ namespace PeachBrackets.Html
             }
             finally
             {
-                if (own) box!.PseudoMatch = null;
                 if (ownElement) element!.PseudoMatch = null;
             }
         }

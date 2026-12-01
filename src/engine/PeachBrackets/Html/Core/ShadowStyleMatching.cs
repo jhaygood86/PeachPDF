@@ -109,6 +109,7 @@ namespace PeachBrackets.Html
         internal static ShadowRootInfo? TreeScopeOf(ICssDomNode node) => node switch
         {
             CssBox box => box.TreeScope,
+            AnonymousBoxNode anonymous => anonymous.TreeScope,
             // A pseudo-element is in the tree of the element it belongs to, so a shadow tree's own style sheet reaches a ::before or ::after in it (its box is given the scope of its
             // originating box when it is made: CssData.CreatePseudoElementBox).
             PeachBrackets.Dom.PseudoElement pseudo => TreeScopeOf(pseudo.Originating),

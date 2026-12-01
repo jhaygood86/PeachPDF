@@ -620,9 +620,6 @@ namespace PeachBrackets.Html.Dom
         /// <summary>The style the cascade last made of this box, with what it does after the declarations (<c>DomParser.FinishStyle</c>, logical properties) and before anything the load or an update does to the box later: what a restyle compares a new cascade with. Null for a box the cascade has not reached.</summary>
         internal ComputedStyle? CascadeResult { get; set; }
 
-        /// <summary>The pseudo-elements the match of this box's rules has found, while a match is under way (see <see cref="PseudoMatchSink"/>); null otherwise.</summary>
-        internal PseudoMatchSink? PseudoMatch { get; set; }
-
         internal bool MatchesFirstLetterSelector { get => _rare is null ? default(bool) : _rare.MatchesFirstLetterSelector; set { if (_rare is null) { if (EqualityComparer<bool>.Default.Equals(value, default(bool))) return; _rare = new BoxRareState(); } _rare.MatchesFirstLetterSelector = value; } }
 
         /// <summary>
