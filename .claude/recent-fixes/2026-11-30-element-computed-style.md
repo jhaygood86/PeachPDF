@@ -181,3 +181,17 @@ What stage B (the resolution context) turned out to need, counted on the code af
 
 `PeachBrackets.Tests` 2139, `PeachBrackets.Engine.Tests` 20931, `PeachBrackets.Scripting.Tests` 754, `PeachPDF.Tests` 2275, all passing; corpus hashes identical to the build before
 step 1 (also with `PEACH_STYLE_VERIFY`). Showcase PDF hashes not compared (Debug `Debug.Assert` in font subsetting), to be hashed in Release.
+
+## StyleBuilder and the retype of the cascade (stages B and C)
+
+- The cascade's writing phases are two methods over a `StyleCarrier`, not a `CssBox`: `DomParser.StartStyle` (initial values, inheritance, the `th` and quirks-table rules)
+  and `DomParser.ApplyDeclarations` (user-agent, hints, author, `style`, animation, important, `var()`). `CssUtils`, the declaration helpers, the legacy attribute
+  translation, the animation origin and its interpolation, `LegacyBox`, `NoEms`/font-size resolution, `InheritStyle`, custom-property writes, declared line-height,
+  the unit bases, font and color lookups all live on the carrier now. What a style with no layout cannot answer (a container's size, a translate's reference size)
+  answers nothing known: container units stay lazy, a transform mix declines.
+- `StyleBuilder` is the carrier for one element with no box. In the check mode (`DomParser.VerifySharedStyles` set) every element's style is made again on a builder, inheriting from
+  the builder of the nearest ancestor box that had one, and compared property by property with its box's style at step 9 (before `FinishStyle`); a difference throws. `FinishInheritedStyle`
+  (current color, relative font weight, declared line-height) is run on the builder too, because those are what a child inherits. `StyleBuilderCascadeTests` pins that the comparison happens.
+- Trap: the nearest-ancestor rule has to skip boxes that are no element's (the root box, text, anonymous boxes); an element whose parent element was not checked is skipped, not compared.
+- Not done: matching (`GetUserAgentStyleRules`/`GetAuthorStyleRulesForCascade`) still takes the box, the caches and pseudo-element handling are box-side, and boxes do not read the
+  builder's style yet. Next: selector services on elements, then flip the walk, then delete the box paths.
