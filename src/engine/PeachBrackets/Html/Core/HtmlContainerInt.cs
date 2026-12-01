@@ -1752,7 +1752,7 @@ namespace PeachBrackets.Html
             CssData = baseCssData ?? await DefaultCssDataCache.GetAsync(RenderContext);
 
             var source = _documentSource!;
-            var boxes = Parse.LayoutTreeBuilder.Build(source, new Parse.LayoutTreeOptions { KeepTokenText = true, CanvasSubtrees = LayoutCanvasSubtrees, PlaceholderSizeOf = _placeholderSizeOf, Scripted = true });
+            var boxes = Parse.LayoutTreeBuilder.Build(source, new Parse.LayoutTreeOptions { KeepTokenText = true, CanvasSubtrees = LayoutCanvasSubtrees, PlaceholderSizeOf = _placeholderSizeOf, Scripted = true, Xml = DocumentSyntax == DocumentSyntax.Xml });
 
             DomParser parser = new(CssParser);
             (Root, CssData, DocumentMetadata) = await parser.GenerateCssTreeFromRoot(boxes, Parse.LayoutTreeBuilder.ModeOf(source), this, CssData, containerSizes);
@@ -1766,11 +1766,11 @@ namespace PeachBrackets.Html
 
         /// <summary>Makes the boxes of an element's children from the <paramref name="fromChild"/>-th to before the <paramref name="toChild"/>-th from the DOM this document is made from, as the load makes them.</summary>
         internal void BuildContentsFromSource(PeachBrackets.Dom.Element element, CssBox box, int fromChild, int toChild) =>
-            Parse.LayoutTreeBuilder.BuildContentsFrom(element, box, fromChild, toChild, new Parse.LayoutTreeOptions { KeepTokenText = true, CanvasSubtrees = LayoutCanvasSubtrees, PlaceholderSizeOf = _placeholderSizeOf, Scripted = true });
+            Parse.LayoutTreeBuilder.BuildContentsFrom(element, box, fromChild, toChild, new Parse.LayoutTreeOptions { KeepTokenText = true, CanvasSubtrees = LayoutCanvasSubtrees, PlaceholderSizeOf = _placeholderSizeOf, Scripted = true, Xml = DocumentSyntax == DocumentSyntax.Xml });
 
         /// <summary>Makes the boxes of an element's children from the DOM this document is made from, as the load makes them.</summary>
         internal void BuildContentsFromSource(PeachBrackets.Dom.Element element, CssBox box) =>
-            Parse.LayoutTreeBuilder.BuildContents(element, box, new Parse.LayoutTreeOptions { KeepTokenText = true, CanvasSubtrees = LayoutCanvasSubtrees, PlaceholderSizeOf = _placeholderSizeOf, Scripted = true });
+            Parse.LayoutTreeBuilder.BuildContents(element, box, new Parse.LayoutTreeOptions { KeepTokenText = true, CanvasSubtrees = LayoutCanvasSubtrees, PlaceholderSizeOf = _placeholderSizeOf, Scripted = true, Xml = DocumentSyntax == DocumentSyntax.Xml });
 
         // The DOM the markup of the last load was parsed into (a page without scripts or XML syntax): a load of the same markup again makes its boxes from it, so an element is the same
         // one across them.
@@ -1807,25 +1807,6 @@ namespace PeachBrackets.Html
         /// <summary>The element a node of the accessibility tree is of, or null when the id names none.</summary>
         /// <param name="id">the node's id</param>
         internal PeachBrackets.Dom.Element? ElementOfAccessibilityId(string id) => _accessibilityElements.TryGetValue(id, out var element) ? element : null;
-
-        // The elements of a page whose boxes a parser of its own makes (XHTML, the scripted page's fallback), kept for the markup they were made of.
-        private PeachBrackets.Html.Parse.ElementBinder? _binder;
-        private string? _binderSource;
-
-        // The DOM the scripts of the page ran over and left as the markup had it: the boxes made from the markup are bound to its elements, so the elements the scripts hold are the ones the layout has.
-        private PeachBrackets.Dom.Document? _scriptedDocument;
-
-        /// <summary>Gives the boxes a parser has just made of <paramref name="markup"/> the elements of a DOM: the same ones as the last load of the same markup.</summary>
-        internal void BindParsedElements(string markup, CssBox root)
-        {
-            if (_binder is null || !string.Equals(_binderSource, markup, StringComparison.Ordinal))
-            {
-                _binder = new PeachBrackets.Html.Parse.ElementBinder(_scriptedDocument);
-                _binderSource = markup;
-            }
-
-            _binder.Bind(root);
-        }
 
         internal void RetainMarkupDocument(string markup, PeachBrackets.Dom.Document document)
         {
@@ -1922,10 +1903,6 @@ namespace PeachBrackets.Html
 
         private void AdoptTree(PeachBrackets.Dom.Document live, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>? placeholderSizeOf)
         {
-            // What the scripts left of an XML document is a tree of elements read as HTML from then on.
-            if (DocumentSyntax == DocumentSyntax.Xml)
-                DocumentSyntax = DocumentSyntax.Html;
-
             ReleaseDocumentSource();
             _documentSource = live;
             live.LayoutContainer = this;
@@ -1999,9 +1976,8 @@ namespace PeachBrackets.Html
                 // The boxes the layout reads were answered from are brought up to date with what the scripts left, if there are any.
                 var hostTree = document.EndHostProbe();
 
-                // A page the scripts left as it was keeps its own source: a page that changed nothing gains nothing from being made from its DOM. Its boxes are bound to the
-                // elements of that DOM all the same (see BindParsedElements), so an element a script names is the one the layout has.
-                _scriptedDocument = null;
+                // A page the scripts left as it was keeps its own source, and its boxes are made from the DOM they ran over (the one markup load retains, see RetainMarkupDocument), so an element
+                // a script names is the one the layout has.
                 if (document.Version != 0)
                 {
                     AdoptTree(dom, document.PlaceholderSizeOf);
@@ -2009,7 +1985,6 @@ namespace PeachBrackets.Html
                 }
                 else
                 {
-                    _scriptedDocument = dom;
                     RetainMarkupDocument(htmlSource, dom);
                     if (hostTree || Root is not null)
                     {

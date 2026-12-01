@@ -8,16 +8,15 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using PeachBrackets.Engine.Tests.TestSupport;
 using static PeachBrackets.Engine.Tests.TestSupport.LayoutHarness;
 
 namespace PeachBrackets.Engine.Tests.Html.Core.Parse
 {
     /// <summary>
-    /// An XHTML document made into boxes by way of a DOM (<see cref="XhtmlDomParser"/> and <see cref="LayoutTreeBuilder"/>) is the same tree the XML parser that builds
-    /// boxes directly (<see cref="XhtmlParser"/>, the reference) made: the same boxes, names, attributes, text and foreign-content flags, and the same layout.
+    /// An XHTML document's boxes are styled from its elements (the element cascade), and laid out as they are when each box cascades itself: the same geometry, colors, fonts and language,
+    /// for each page of a set that covers what the XML parser makes of names, namespaces, entities, text and errors, and for a sample of the XHTML pages of web-platform-tests.
     /// </summary>
-    public class XhtmlDomParserDifferentialTests
+    public class XhtmlElementCascadeTests
     {
         private const string Ns = "http://www.w3.org/1999/xhtml";
         private const string Strict =
@@ -122,52 +121,16 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
             ["html-without-head-body"] = $"<html xmlns=\"{Ns}\"><p>x</p><div>y</div></html>",
         };
 
-        public static IEnumerable<object[]> FixtureNames() => Fixtures.Keys.Select(name => new object[] { name });
+        // An element in a namespace of its own is styled by its local name once its style comes from the element (a type selector with no namespace matches any namespace, as
+        // in a browser), where the box that carries the qualified name (x:input) matched nothing.
+        private static readonly HashSet<string> NamespacedNames = ["other-namespace-img-input", "other-namespace-svg-math"];
 
-        private static string DumpOf(CssBox root, DocumentMode mode) => BoxTreeDump.Of(root, mode);
+        public static IEnumerable<object[]> FixtureNames() => Fixtures.Keys.Where(name => !NamespacedNames.Contains(name)).Select(name => new object[] { name });
 
-        private static string ViaBoxes(string xhtml)
+        // The laid-out tree of the page, its boxes styled from their elements or cascading themselves.
+        private static async Task<string> GeometryAsync(string xhtml, bool elementCascade)
         {
-            try
-            {
-                var root = XhtmlParser.ParseDocument(xhtml, out var mode);
-                return DumpOf(root, mode);
-            }
-            catch (HtmlRenderException error)
-            {
-                return "error: " + error.RenderErrorType + ": " + error.Message;
-            }
-        }
-
-        private static string ViaDom(string xhtml)
-        {
-            try
-            {
-                var document = XhtmlDomParser.ParseDocument(xhtml);
-                var root = LayoutTreeBuilder.Build(document, new LayoutTreeOptions { Xml = true });
-                return DumpOf(root, document.Mode);
-            }
-            catch (HtmlRenderException error)
-            {
-                return "error: " + error.RenderErrorType + ": " + error.Message;
-            }
-        }
-
-        [Theory]
-        [MemberData(nameof(FixtureNames))]
-        public void TheDomMakesTheBoxesTheXmlParserMade(string name)
-        {
-            var xhtml = Fixtures[name];
-
-            Assert.Equal(ViaBoxes(xhtml), ViaDom(xhtml));
-        }
-
-        // The laid-out tree, with the boxes made from the XML parser that builds them (the reference) or from the DOM; elementCascade says whether the boxes of the DOM are styled
-        // from their elements (the default) or cascade themselves, which is what the reference's boxes do.
-        private static async Task<string> GeometryAsync(string xhtml, bool boxParser, bool elementCascade = false)
-        {
-            DomParser.XhtmlWithBoxParser.Value = boxParser;
-            DomParser.UseElementCascade.Value = !boxParser && elementCascade;
+            DomParser.UseElementCascade.Value = elementCascade;
             try
             {
                 var (root, container) = await LayoutAsync(xhtml, margin: 0, configureContainer: c => c.DocumentSyntax = DocumentSyntax.Xml);
@@ -181,7 +144,6 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
             }
             finally
             {
-                DomParser.XhtmlWithBoxParser.Value = false;
                 DomParser.UseElementCascade.Value = null;
             }
         }
@@ -203,38 +165,14 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
 
         [Theory]
         [MemberData(nameof(FixtureNames))]
-        public async Task TheDomLaysOutTheBoxesTheXmlParserMade(string name)
+        public async Task TheElementCascadeStylesAPageAsTheBoxCascadeDoes(string name)
         {
             var xhtml = Fixtures[name];
 
             // Nothing is loaded from an empty source.
             if (xhtml.Length == 0) return;
 
-            var oracle = await GeometryAsync(xhtml, boxParser: true);
-            var actual = await GeometryAsync(xhtml, boxParser: false);
-            if (Environment.GetEnvironmentVariable("PEACH_DIFF_DIR") is { } dir)
-            {
-                File.WriteAllText(Path.Combine(dir, name + ".oracle.txt"), oracle);
-                File.WriteAllText(Path.Combine(dir, name + ".dom.txt"), actual);
-            }
-
-            Assert.Equal(oracle, actual);
-        }
-
-        // An element in a namespace of its own is styled by its local name once its style comes from the element (a type selector with no namespace matches any namespace, as
-        // in a browser), where the box that carries the qualified name (x:input) matched nothing.
-        private static readonly HashSet<string> NamespacedNames = ["other-namespace-img-input", "other-namespace-svg-math"];
-
-        public static IEnumerable<object[]> FixtureNamesForTheElementCascade() => Fixtures.Keys.Where(name => !NamespacedNames.Contains(name)).Select(name => new object[] { name });
-
-        [Theory]
-        [MemberData(nameof(FixtureNamesForTheElementCascade))]
-        public async Task TheElementCascadeStylesTheDomsBoxesAsTheBoxCascadeStyledTheReference(string name)
-        {
-            var xhtml = Fixtures[name];
-            if (xhtml.Length == 0) return;
-
-            Assert.Equal(await GeometryAsync(xhtml, boxParser: true), await GeometryAsync(xhtml, boxParser: false, elementCascade: true));
+            Assert.Equal(await GeometryAsync(xhtml, elementCascade: false), await GeometryAsync(xhtml, elementCascade: true));
         }
 
         private static string? WptRoot()
@@ -246,62 +184,31 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
             return Directory.Exists(known) ? known : null;
         }
 
-        private static IEnumerable<string> WptXhtmlFiles(string root) =>
-            Directory.EnumerateFiles(root, "*.*", SearchOption.AllDirectories)
-                .Where(f => f.EndsWith(".xht", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".xhtml", StringComparison.OrdinalIgnoreCase))
-                .Order(StringComparer.Ordinal);
+        // Em margins on an element that sets font in the same rule resolve against the element's own font in the element cascade, and against its parent's in the box cascade.
+        private static readonly HashSet<string> KnownDifferences = ["bidi-009.xht"];
 
-        // Every .xht and .xhtml file of a web-platform-tests checkout (when there is one on this machine and PEACH_WPT_SWEEP=1), parsed both ways.
+        // A sample of the .xht and .xhtml files of a web-platform-tests checkout (when there is one on this machine): PEACH_XHTML_STEP=n takes every n-th file (60 by default).
         [Fact]
-        public void TheWebPlatformTestsXhtmlFilesAreTheSameBoxesBothWays()
-        {
-            if (Environment.GetEnvironmentVariable("PEACH_WPT_SWEEP") != "1" || WptRoot() is not { } root) return;
-
-            var different = new List<string>();
-            var count = 0;
-            foreach (var file in WptXhtmlFiles(root))
-            {
-                var xhtml = File.ReadAllText(file);
-                count++;
-                if (!string.Equals(ViaBoxes(xhtml), ViaDom(xhtml), StringComparison.Ordinal))
-                    different.Add(Path.GetRelativePath(root, file));
-            }
-
-            Assert.True(count > 0);
-            Assert.True(different.Count == 0, $"{different.Count} of {count} differ, first: {string.Join(", ", different.Take(10))}");
-        }
-
-        // A sample of the same files, laid out both ways. PEACH_XHTML_STEP=n takes every n-th file (60 by default) and PEACH_XHTML_ELEMENT=1 styles the DOM's boxes from their elements
-        // (to list the files whose layout the element cascade changes; it asserts nothing then).
-        [Fact]
-        public async Task ASampleOfTheWebPlatformTestsXhtmlFilesLaysOutTheSameBothWays()
+        public async Task ASampleOfTheWebPlatformTestsXhtmlFilesIsStyledTheSameBothWays()
         {
             if (WptRoot() is not { } root) return;
 
-            var different = new List<string>();
             var step = int.TryParse(Environment.GetEnvironmentVariable("PEACH_XHTML_STEP"), out var n) && n > 0 ? n : 60;
-            var elementCascade = Environment.GetEnvironmentVariable("PEACH_XHTML_ELEMENT") == "1";
-            var files = WptXhtmlFiles(root).Where((_, index) => index % step == 0).ToList();
+            var files = Directory.EnumerateFiles(root, "*.*", SearchOption.AllDirectories)
+                .Where(f => f.EndsWith(".xht", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".xhtml", StringComparison.OrdinalIgnoreCase))
+                .Order(StringComparer.Ordinal)
+                .Where((_, index) => index % step == 0)
+                .ToList();
+
+            var different = new List<string>();
             foreach (var file in files)
             {
                 var xhtml = File.ReadAllText(file);
-                var oracle = await GeometryAsync(xhtml, boxParser: true);
-                var actual = await GeometryAsync(xhtml, boxParser: false, elementCascade);
-                if (!string.Equals(oracle, actual, StringComparison.Ordinal))
+                if (!string.Equals(await GeometryAsync(xhtml, elementCascade: false), await GeometryAsync(xhtml, elementCascade: true), StringComparison.Ordinal)
+                    && !KnownDifferences.Contains(Path.GetFileName(file)))
                 {
                     different.Add(Path.GetRelativePath(root, file));
-                    if (Environment.GetEnvironmentVariable("PEACH_DIFF_DIR") is { } dir)
-                    {
-                        File.WriteAllText(Path.Combine(dir, Path.GetFileName(file) + ".oracle.txt"), oracle);
-                        File.WriteAllText(Path.Combine(dir, Path.GetFileName(file) + ".dom.txt"), actual);
-                    }
                 }
-            }
-
-            if (elementCascade)
-            {
-                File.WriteAllLines(Path.Combine(Path.GetTempPath(), "xhtml-element-cascade-differences.txt"), different);
-                return;
             }
 
             Assert.True(different.Count == 0, $"{different.Count} of {files.Count} differ, first: {string.Join(", ", different.Take(10))}");

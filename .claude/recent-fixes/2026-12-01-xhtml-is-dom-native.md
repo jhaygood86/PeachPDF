@@ -41,3 +41,23 @@ parameter (about 50 test call sites were mechanical). The two test serializers t
 - **Scripts of an XHTML page run over the XHTML DOM** (`RunScriptsAsync`): a script that leaves the page as it was keeps its elements as the layout's (the page's DOM is retained as
   the markup DOM), where the HTML-parsed script DOM used to be bound to the box parser's boxes by shape. A page the scripts changed was already built from the live DOM; it is no
   longer flipped to HTML syntax (`AdoptTree`), so it keeps the XML naming. Scripts that read a `.xhtml` page now see the XHTML tree (CDATA'd scripts, self-closed `<script/>`).
+
+## Step 2C: the scripted page's fallback is built from the DOM the scripts ran over
+
+A page whose scripts left it as it was (`document.Version == 0`) used to be parsed a second time by the box parser (`HtmlParser.ParseDocument(..., scripting: true)`) and bound to the script DOM by
+shape. `RunScriptsAsync` now retains that DOM (`RetainMarkupDocument`) and `GenerateCssTree` builds the boxes from it (`KeepTokenText: true`, `Scripted: true`), exactly as a markup page.
+`ScriptedDomDifferentialTests` compares the two for 9 hand-written pages and for 11018 `.html` pages of the dom/html/shadow-dom/domparsing/mathml/... directories of a WPT checkout
+(`PEACH_WPT_SWEEP=1`, local only): identical once three things the two parsers legitimately say differently are set aside (`BoxTreeDump` relaxed mode): a run of raw text the tokenizer
+cut in two is two boxes in the box parser and one node in the DOM; the box parser kept an HTML attribute name's case (`data-F2`), the DOM has the standard's lowercase; and inside a
+`<template>` only the box parser attached a declarative shadow root (the content is not displayed). `Scripted: true` and `false` gave the same sweep, so the plan's setting is used (script-made
+adopted style sheets and not laying out template content come along).
+
+## Step 2D: what was deleted
+
+`ElementBinder` (the mirror DOM and `MakeText`/`BindText`), `HtmlContainerInt.BindParsedElements`, `_binder`, `_scriptedDocument`, `XhtmlParser` and its `XhtmlWithBoxParser` switch, the
+`AdoptTree` flip of an XML document to HTML syntax (a live XHTML DOM is built with the XML mode: `LoadTreeAsync`/`BuildContents*` pass `Xml = DocumentSyntax == Xml`). The reference test
+(`XhtmlDomParserDifferentialTests`) went with the reference; `XhtmlParserTests` now parse through the DOM, and `XhtmlElementCascadeTests` keeps the part that is still a live oracle (the same
+pages laid out with the element cascade and with the box cascade, on fixtures and a sample of WPT files; the second oracle goes with the box cascade).
+
+**Not deleted: the `Node is null` fallbacks of `TextEditor.IsLinkedToDom`.** A box with no node is not only the binder's: declarative pages, HTML fragments (`GenerateFragmentCssTree`) and the
+formula a LaTeX source was rewritten to (`TexMathRewriter` works on boxes) have none, and a refusal there would stop editing text in them. They go with Stage 4.

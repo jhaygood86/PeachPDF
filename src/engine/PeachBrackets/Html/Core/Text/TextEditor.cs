@@ -939,7 +939,7 @@ namespace PeachBrackets.Html.TextGeometry
         }
 
         // The DOM side of an edit of a text box. The box's text is the data of its node from TextOrigin.Offset on, so replacing the characters [from, to) of the box's text replaces
-        // the same characters of the data, shifted by the offset. A box with no node (a declarative page's text) is changed alone: there is no DOM for it to be out of step with.
+        // the same characters of the data, shifted by the offset. A box with no node (a declarative page's text, an HTML fragment's, the formula a LaTeX source was rewritten to) is changed alone: there is no DOM for it to be out of step with.
 
         /// <summary>Whether the DOM can follow an edit of <paramref name="box"/>'s text: it has a node, or it stands in a document with no DOM.</summary>
         private static bool IsLinkedToDom(CssBox box, out string? reason)

@@ -159,19 +159,11 @@ namespace PeachBrackets.Html.Parse
                 {
                     if (htmlContainer.DocumentSyntax == DocumentSyntax.Xml)
                     {
-                        if (XhtmlWithBoxParser.Value)
-                        {
-                            root = XhtmlParser.ParseDocument(html, out mode);
-                            htmlContainer.BindParsedElements(html, root);
-                        }
-                        else
-                        {
-                            // As markup, the XML becomes a DOM that stays with the container, and the layout tree is made from it.
-                            var document = htmlContainer.MarkupDocumentFor(html) ?? XhtmlDomParser.ParseDocument(html);
-                            htmlContainer.RetainMarkupDocument(html, document);
-                            mode = document.Mode;
-                            root = LayoutTreeBuilder.Build(document, new LayoutTreeOptions { Xml = true, CanvasSubtrees = htmlContainer.LayoutCanvasSubtrees });
-                        }
+                        // As markup, the XML becomes a DOM that stays with the container, and the layout tree is made from it.
+                        var document = htmlContainer.MarkupDocumentFor(html) ?? XhtmlDomParser.ParseDocument(html);
+                        htmlContainer.RetainMarkupDocument(html, document);
+                        mode = document.Mode;
+                        root = LayoutTreeBuilder.Build(document, new LayoutTreeOptions { Xml = true, CanvasSubtrees = htmlContainer.LayoutCanvasSubtrees });
                     }
                     else if (htmlContainer.ScriptHost is not null)
                     {
@@ -1373,9 +1365,6 @@ namespace PeachBrackets.Html.Parse
 
         /// <summary>Whether the cascade of a document takes the style of its elements' boxes from the element cascade (see <see cref="ElementCascade"/>); null for the default, <see cref="ElementCascadeByDefault"/>. For tests.</summary>
         internal static readonly System.Threading.AsyncLocal<bool?> UseElementCascade = new();
-
-        /// <summary>Makes an XHTML document from <see cref="XhtmlParser"/>'s boxes (the oracle the DOM route is compared with) instead of from its DOM. Removed with the oracle.</summary>
-        internal static readonly System.Threading.AsyncLocal<bool> XhtmlWithBoxParser = new();
 
         /// <summary>The default of <see cref="UseElementCascade"/>: on, unless the environment says <c>PEACH_ELEMENT_CASCADE=0</c> (to compare with the box cascade).</summary>
         /// <summary>Attribute changes the elements are matched under besides the host's, for the cascade in progress (see <c>RecascadeForState</c>).</summary>

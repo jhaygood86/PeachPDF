@@ -1,6 +1,6 @@
 # XHTML: fragments, `<?xml-stylesheet?>`, MHTML bodies, view hosts and name case
 
-The XML parser (`XhtmlParser`) covers a whole document handed to `HtmlDocument.LoadAsync` or `PdfGenerator`. Four things around it are not done:
+The XML parser (`XhtmlDomParser`) covers a whole document handed to `HtmlDocument.LoadAsync` or `PdfGenerator`. Four things around it are not done:
 
 - **Fragments are always HTML.** `DomParser.GenerateFragmentCssTree` (the declarative builder's HTML content) calls the HTML parser whatever `Syntax` says. An XML fragment needs `ConformanceLevel.Fragment` and a default-namespace parser context.
 - **`<?xml-stylesheet?>` is ignored** (the reader skips processing instructions). A browser applies the sheet; `<link rel="stylesheet">` and `<style>` work.
