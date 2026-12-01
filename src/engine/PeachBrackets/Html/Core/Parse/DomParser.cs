@@ -1409,10 +1409,10 @@ namespace PeachBrackets.Html.Parse
             if (element.HasStatefulCandidates)
                 box.CopyStatefulCandidatesFrom(true, element.HasRelationalStatefulCandidates);
 
-            if (element.MatchedPseudoElements is { } names)
+            if (element.PseudoElements is { } pseudoElements)
             {
-                foreach (var name in names)
-                    CssData.CreatePseudoElementBox(box, name);
+                foreach (var pseudo in pseudoElements)
+                    CssData.CreatePseudoElementBox(box, pseudo.Name);
             }
         }
 
@@ -1705,8 +1705,15 @@ namespace PeachBrackets.Html.Parse
             while (origin is not null && origin.HtmlTag?.Node is null)
                 origin = origin.ParentBox;
 
-            if (origin?.HtmlTag?.Node is { } owner)
+            // A first-letter box is a child of the element its text sits in, which is not always the element the rule matched (div::first-letter splits the letter off a span inside it):
+            // the pseudo-element belongs to the one the rule matched, and inherits from the one its box is the child of.
+            var owner = box.IsFirstLetterPseudoElement && box.FirstLetterOriginatingBox?.HtmlTag?.Node is { } originating ? originating : origin?.HtmlTag?.Node;
+            if (owner is not null)
+            {
                 (owner.PseudoCascadedStyles ??= [])[name] = style;
+                if (origin?.HtmlTag?.Node is { } structuralParent && !ReferenceEquals(structuralParent, owner))
+                    (owner.PseudoInheritFrom ??= [])[name] = structuralParent;
+            }
         }
 
         /// <summary>

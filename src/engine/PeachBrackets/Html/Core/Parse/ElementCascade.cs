@@ -13,7 +13,7 @@ namespace PeachBrackets.Html.Parse
     /// match the element itself (<see cref="CssData"/> matches elements as it matches boxes), the way <c>DomParser</c> makes the style of a box. It is the cascade the box tree is being moved onto: nothing
     /// reads its result yet, and <see cref="Verify"/> compares it, element by element, with the style the box cascade gave the element before box generation adjusted it.
     /// </summary>
-    internal sealed class ElementCascade
+    internal sealed partial class ElementCascade
     {
         private readonly CssValueParser _valueParser;
         private readonly CssData _documentData;
@@ -176,7 +176,7 @@ namespace PeachBrackets.Html.Parse
             if (element.OwnerDocument is { } document && _prepared.Add(document))
                 ResolveAutoDirectionality(document);
 
-            element.MatchedPseudoElements = null;
+            element.PseudoElements = null;
             var parent = FlatParent(element) is { } flat ? StyleOf(flat) : RootOf(element.OwnerDocument!);
             var builder = new StyleBuilder(_container, parent, element, TagOf(_container, element), !element.IsHtmlElement);
             DomParser.StartStyle(_valueParser, builder);
@@ -235,6 +235,8 @@ namespace PeachBrackets.Html.Parse
                 compared++;
                 if (differing.Count > 0)
                     differences.Add($"<{element.LocalName}{(element.Id.Length > 0 ? "#" + element.Id : string.Empty)}>: {string.Join("; ", differing.Take(6))}");
+
+                cascade.VerifyPseudoElements(element, differences, ref compared);
             }
 
             }

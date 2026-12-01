@@ -1,0 +1,92 @@
+using PeachBrackets.Engine.Tests.TestSupport;
+using PeachBrackets.Html.Parse;
+
+namespace PeachBrackets.Engine.Tests.Html.Core.Parse
+{
+    /// <summary>
+    /// The pseudo-elements of an element are virtual children whose style the element cascade makes (<see cref="ElementCascade.StyleOfPseudo"/>). Each page is laid out as a document is, and the style the
+    /// box cascade gave every pseudo-element box is compared with the style its virtual child computes to: any difference fails the test.
+    /// </summary>
+    public class ElementCascadePseudoTests
+    {
+        public static TheoryData<string, string> Pages => new()
+        {
+            { "generated strings and attr()",
+              "<style>p::before { content: 'a ' attr(title) ' b'; color: red; font-weight: bold } p::after { content: ' end'; display: block; margin: 3px } .n::before { content: none } .z::before { content: normal } .u::before { content: url(x.png) }</style>" +
+              "<p title=t>text</p><p class=n>none</p><p class=z>normal</p><p class=u>url</p>" },
+            { "counters and quotes",
+              "<style>body { counter-reset: c } h2::before { counter-increment: c; content: counter(c) '. ' } q::before { content: open-quote } q::after { content: close-quote } q { quotes: '<' '>' }</style>" +
+              "<h2>a</h2><h2>b</h2><p>x <q>q <q>inner</q></q></p>" },
+            { "list markers",
+              "<style>li::marker { color: blue; font-size: 2em } .d { display: list-item; list-style: square inside } .m::marker { content: '* ' } ol { list-style-type: upper-roman }</style>" +
+              "<ul><li>a<li class=m>b</ul><ol><li>one<li>two</ol><div class=d>item</div><div style='display:list-item'>plain</div>" },
+            { "first-letter and first-line",
+              "<style>p::first-letter { font-size: 3em; color: green; float: left } p::first-line { color: red; font-variant: small-caps } div:first-letter { font-weight: bold }</style>" +
+              "<p>Paragraph of text that is long enough to wrap onto more lines than one if the width allows it.</p><div><span>Nested</span> text</div>" },
+            { "placeholder, selection and highlight",
+              "<style>input::placeholder { color: gray; font-style: italic } textarea::placeholder { color: red } p::selection { background: yellow } ::highlight(mark) { color: blue }</style>" +
+              "<input placeholder='name'><input placeholder='x' value='filled'><textarea placeholder='area'></textarea><p>selectable</p>" },
+            { "combinators, lists and negations",
+              "<style>div > p::before { content: '>' } .a .b::after { content: '<' } ul li:first-child::before { content: '1' } :not(.x)::before { color: red } *::after { color: teal } h1, h2::before { content: 'h' } .a + p::before { content: '+' }</style>" +
+              "<div class=a><p class=b>p</p></div><p>sib</p><ul><li>a<li>b</ul><h1>t</h1><h2>u</h2><span class=x>x</span>" },
+            { "state and structure",
+              "<style>a:hover::before { content: 'h' } a:link::after { content: '!'; color: red } p:empty::before { content: 'empty' } li:nth-child(2n)::before { content: 'even' } input:checked + span::before { content: 'checked' }</style>" +
+              "<a href=/x>l</a><p></p><ul><li>1<li>2<li>3<li>4</ul><input type=checkbox checked><span>s</span>" },
+            { "shadow trees and containers",
+              "<style>#c { container-type: inline-size; width: 300px } @container (min-width: 200px) { .q::before { content: 'wide'; color: red } } @container (min-width: 400px) { .q::before { content: 'huge' } } .c::before { content: 'self' }</style>" +
+              "<x-card><template shadowrootmode=open><style>:host { display: block } span::after { content: 'inner'; color: green }</style><span part=label>l</span><slot></slot></template><i>a</i></x-card>" +
+              "<div id=c><span class=q>q</span></div><div class=c style='container-type: inline-size'>x</div>" },
+            { "inheritance through pseudo-elements and variables",
+              "<style>:root { --c: #336699; --n: 3 } p { font: bold 14pt/1.5 serif; color: var(--c); text-indent: 1em } p::before { content: 'x'; font-size: 50%; width: calc(var(--n) * 10px); color: inherit; line-height: normal } p::after { content: 'y'; --c: red; color: var(--c); vertical-align: super } .b { position: absolute } .b::before { content: 'abs'; display: inline } .f { display: flex } .f::before { content: 'item' } .t { display: table } .t::after { content: 'cell' }</style>" +
+              "<p>t</p><p class=b>b</p><div class=f>f</div><div class=t>t</div>" },
+        };
+
+        [Theory]
+        [MemberData(nameof(Pages))]
+        public async Task EveryPseudoElementComputesToTheStyleItsBoxHas(string name, string body)
+        {
+            var (root, container) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(body));
+            var document = LayoutHarness.Descendants(root).First(box => box.HtmlTag?.Node is not null).HtmlTag!.Node!.OwnerDocument!;
+
+            var (differences, compared) = ElementCascade.Verify(container, document);
+
+            Assert.True(differences.Count == 0, name + ": " + string.Join(Environment.NewLine, differences.Take(12)));
+            Assert.True(compared >= 4, $"{name}: {compared} were compared");
+        }
+
+        /// <summary>With <c>PEACH_STYLE_CORPUS=&lt;dir&gt;</c> and <c>PEACH_STYLE_PSEUDO=&lt;file&gt;</c>: the same comparison for every showcase, one line a page and the first differences.</summary>
+        [Fact]
+        public async Task CompareTheCorpus()
+        {
+            var directory = Environment.GetEnvironmentVariable("PEACH_STYLE_CORPUS");
+            var output = Environment.GetEnvironmentVariable("PEACH_STYLE_PSEUDO");
+            if (string.IsNullOrEmpty(directory) || string.IsNullOrEmpty(output))
+                return;
+
+            var lines = new List<string>();
+            foreach (var file in Directory.GetFiles(directory, "*.html").OrderBy(f => f, StringComparer.Ordinal))
+            {
+                try
+                {
+                    var (root, container) = await LayoutHarness.LayoutAsync(await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
+                    var first = LayoutHarness.Descendants(root).FirstOrDefault(box => box.HtmlTag?.Node is not null);
+                    if (first is null)
+                        continue;
+
+                    var document = first.HtmlTag!.Node!.OwnerDocument!;
+                    var pseudo = LayoutHarness.Descendants(root).Count(box => box.IsPseudoElement);
+                    var (differences, compared) = ElementCascade.Verify(container, document);
+                    lines.Add($"{Path.GetFileName(file)}  {pseudo} pseudo boxes, {compared} compared, {differences.Count} differ");
+                    foreach (var difference in differences.Take(4))
+                        lines.Add("    " + difference);
+                }
+                catch (Exception exception)
+                {
+                    lines.Add(Path.GetFileName(file) + "  error " + exception.GetType().Name + ": " + exception.Message.Split((char)10)[0]);
+                }
+            }
+
+            await File.WriteAllLinesAsync(output, lines, TestContext.Current.CancellationToken);
+        }
+    }
+}

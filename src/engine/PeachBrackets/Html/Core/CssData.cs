@@ -1297,6 +1297,7 @@ namespace PeachBrackets.Html
             {
                 if (node is CssBox statefulCandidate) statefulCandidate.NoteStatefulCandidate(indexed.Sharing.StateOnSubjectOnly);
                 else if (node is PeachBrackets.Dom.Element statefulElement) statefulElement.NoteStatefulCandidate(indexed.Sharing.StateOnSubjectOnly);
+                else if (node is PeachBrackets.Dom.PseudoElement statefulPseudo) statefulPseudo.NoteStatefulCandidate(indexed.Sharing.StateOnSubjectOnly);
                 else if (node is PeachBrackets.Svg.SvgCssBoxDomNode svgCandidate) svgCandidate.NoteStatefulCandidate(indexed.Rule.Selector);
             }
             // @container is HTML-only (no query-container concept for SVG) - an SVG node (never a
@@ -2279,6 +2280,23 @@ namespace PeachBrackets.Html
             // Pseudo-elements (::before/::after/::marker/::first-letter) exist only in the HTML box tree
             // and the synthesis below mutates it; an SVG node never has one, so a pseudo-element compound
             // simply never matches an SVG node.
+            if (node is PeachBrackets.Dom.PseudoElement virtualPseudo)
+            {
+                // A pseudo-element as a virtual child of its element: the rest of the compound is matched against the element it is a child of, and the name against its own.
+                if (lastSelector is not PseudoElementSelector named || named.Name != virtualPseudo.Name)
+                    return false;
+
+                var virtualOrder = compoundSelector.MatchOrder;
+                for (var i = 0; i < virtualOrder.Length; i++)
+                {
+                    var selector = compoundSelector[virtualOrder[i]];
+                    if (selector is PseudoElementSelector) continue;
+                    if (!DoesSelectorMatch(selector, virtualPseudo.Originating)) return false;
+                }
+
+                return true;
+            }
+
             if (node is PeachBrackets.Dom.Element ownerElement)
             {
                 // An element has no box to hang the pseudo-element on: it says which pseudo-elements it has, from the rules whose subject names one, and the
@@ -2625,6 +2643,9 @@ namespace PeachBrackets.Html
 
         private static bool DoesSelectorMatch(PseudoElementSelector pseudoElementSelector, ICssDomNode? node)
         {
+            if (node is PeachBrackets.Dom.PseudoElement virtualPseudo)
+                return pseudoElementSelector.Name == virtualPseudo.Name;
+
             // Pseudo-elements exist only in the HTML box tree; an SVG node never matches one.
             if (node is not CssBox box)
             {
@@ -3120,6 +3141,10 @@ namespace PeachBrackets.Html
                     if (currentRef is CssBox { IsPseudoElement: true } pseudoRef && EndsWithPseudoElement(selector.Selector))
                     {
                         currentRef = pseudoRef.ParentBox;
+                    }
+                    else if (currentRef is PeachBrackets.Dom.PseudoElement virtualRef && EndsWithPseudoElement(selector.Selector))
+                    {
+                        currentRef = virtualRef.Originating;
                     }
 
                     isLowestItem = false;
