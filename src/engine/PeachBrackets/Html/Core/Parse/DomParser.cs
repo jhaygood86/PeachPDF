@@ -157,6 +157,7 @@ namespace PeachBrackets.Html.Parse
                         var document = htmlContainer.MarkupDocumentFor(html) ?? XhtmlDomParser.ParseDocument(html);
                         htmlContainer.RetainMarkupDocument(html, document);
                         mode = document.Mode;
+                        if (htmlContainer.EnableTexMath) TexMathRewriter.Rewrite(document);
                         root = LayoutTreeBuilder.Build(document, new LayoutTreeOptions { Xml = true, CanvasSubtrees = htmlContainer.LayoutCanvasSubtrees });
                     }
                     else if (htmlContainer.ScriptHost is not null)
@@ -165,6 +166,7 @@ namespace PeachBrackets.Html.Parse
                         var document = htmlContainer.MarkupDocumentFor(html) ?? HtmlDomParser.ParseDocument(html, scripting: true);
                         htmlContainer.RetainMarkupDocument(html, document);
                         mode = document.Mode;
+                        if (htmlContainer.EnableTexMath) TexMathRewriter.Rewrite(document);
                         root = LayoutTreeBuilder.Build(document, new LayoutTreeOptions { KeepTokenText = true, CanvasSubtrees = htmlContainer.LayoutCanvasSubtrees, Scripted = true });
                     }
                     else
@@ -174,6 +176,7 @@ namespace PeachBrackets.Html.Parse
                         var document = htmlContainer.MarkupDocumentFor(html) ?? HtmlDomParser.ParseDocument(html);
                         htmlContainer.RetainMarkupDocument(html, document);
                         mode = document.Mode;
+                        if (htmlContainer.EnableTexMath) TexMathRewriter.Rewrite(document);
                         root = LayoutTreeBuilder.Build(document, HtmlParser.KeepMathTokenText.Value, mathAsSource: !HtmlParser.ParseMathAsBoxes.Value);
                     }
                 }
@@ -182,10 +185,6 @@ namespace PeachBrackets.Html.Parse
                     CssBox.CanvasSubtreesWanted = false;
                 }
             }
-
-            // LaTeX in the document becomes MathML before anything reads the tree (a page the scripts changed was rewritten before they ran).
-            if (htmlContainer.EnableTexMath)
-                TexMathRewriter.Rewrite(root, htmlContainer.ScriptHost is not null);
 
             return await GenerateCssTreeFromRoot(root, mode, htmlContainer, cssData, containerSizes);
         }

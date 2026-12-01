@@ -107,21 +107,17 @@ namespace PeachBrackets.Engine.Tests.MathML
             Assert.Equal("a<b", math.Descendants("annotation").Single().Value);
         }
 
-        private static string Names(CssBox box) => string.Join(",", box.Boxes.Select(b => b.HtmlTag?.Name ?? ("#" + b.Text)));
+        private static string Names(PeachBrackets.Dom.Node node) => string.Join(",", node.ChildNodes.Select(child => child is PeachBrackets.Dom.Element element ? element.LocalName : "#" + ((PeachBrackets.Dom.CharacterData)child).Data));
 
         [Fact]
         public void ADocumentsMathSpansAndDelimiters_BecomeMathElements()
         {
-            var root = HtmlParser.ParseDocument("<p>Let <span class=\"math\">\\(x^2\\)</span> and \\(y\\) cost $5 or $z$ then $$w$$ ok.</p><div class=\"math\">\\[a\\]</div><code>\\(no\\)</code>");
-            TexMathRewriter.Rewrite(root, forScripts: false);
+            var document = HtmlDomParser.ParseDocument("<p>Let <span class=\"math\">\\(x^2\\)</span> and \\(y\\) cost $5 or $z$ then $$w$$ ok.</p><div class=\"math\">\\[a\\]</div><code>\\(no\\)</code>");
+            TexMathRewriter.Rewrite(document);
 
-            var paragraph = Find(root, "p");
-            Assert.Equal("#Let ,span,# and ,math,# cost $5 or ,math,# then ,math,# ok.", Names(paragraph));
-            Assert.Equal("math", Names(Find(root, "div")));
-            Assert.Equal("#\\(no\\)", Names(Find(root, "code")));
+            Assert.Equal("#Let ,span,# and ,math,# cost $5 or ,math,# then ,math,# ok.", Names(document.QuerySelector("p")!));
+            Assert.Equal("math", Names(document.QuerySelector("div")!));
+            Assert.Equal("#\\(no\\)", Names(document.QuerySelector("code")!));
         }
-
-        private static CssBox Find(CssBox box, string name) =>
-            box.HtmlTag?.Name == name ? box : box.Boxes.Select(child => Find(child, name)).FirstOrDefault(found => found is not null)!;
     }
 }
