@@ -212,3 +212,11 @@ step 1 (also with `PEACH_STYLE_VERIFY`). Showcase PDF hashes not compared (Debug
   the same style (`IStyleQueryCondition.Check` takes a `StyleCarrier`). An SVG element skips the check, as an SVG node always did.
 - This replaces the earlier note that such a rule does not match an element. Trap: the walk passes over an ancestor with no cascaded style yet, which only a top-down cascade makes impossible.
 - Still box-only: stateful-candidate noting and pseudo-element subjects.
+
+## Stateful candidates for elements (step 6, third part)
+
+- A rule that reads the interaction state noted as a candidate for an element is kept on the `Element` (`HasStatefulCandidates`, `HasRelationalStatefulCandidates`, `NoteStatefulCandidate`), as it is on its box, by
+  the same line of `CssData.PassesCandidateFilters`. Nothing reads the element's flags yet: `InteractionRestyler` still reads the box's, until the walk flips.
+- Trap found by the parity test: the box is also noted by the user-agent gather (the `html` element by a user-agent rule on `:focus-visible`), so an element has to be matched against both the user-agent and the author rules before
+  its flags equal its box's.
+- Only pseudo-element subjects are still box-only among the selector services.

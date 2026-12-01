@@ -196,5 +196,29 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
 
             Assert.True(compared > 8 && matched >= 4, $"{compared} elements compared, {matched} had rules");
         }
+        [Fact]
+        public async Task TheRulesThatReadTheInteractionState_AreNotedForAnElementAsForItsBox()
+        {
+            var (root, container) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                "<style>a:hover { color: red } .w:hover .v { color: blue } ul:has(:focus) li { color: green } p:focus-within { color: teal } .plain { color: gray }</style>" +
+                "<a id=a href='/x'>a</a><div class=w id=w><span class=v id=v>v</span></div><ul id=u><li id=l1><input id=in></li><li id=l2>2</li></ul><p id=p><b id=b>b</b></p><i class=plain id=i>i</i>"));
+            var media = MediaQueryContext.FromContainer(container, container.Media);
+            var any = 0;
+            var relational = 0;
+
+            foreach (var box in LayoutHarness.Descendants(root).Where(b => b.HtmlTag?.Node is not null))
+            {
+                var element = box.HtmlTag!.Node!;
+                container.CssData!.GetAuthorStyleRulesForCascade(media, element, container.PreviousPassContainerSizes);
+                container.CssData.GetUserAgentStyleRules(media, element, container.PreviousPassContainerSizes);
+                var id = box.HtmlTag.TryGetAttribute("id");
+                Assert.True(box.HasStatefulCandidates == element.HasStatefulCandidates, $"<{box.HtmlTag.Name}> #{id}: box {box.HasStatefulCandidates}, element {element.HasStatefulCandidates}");
+                Assert.True(box.HasRelationalStatefulCandidates == element.HasRelationalStatefulCandidates, $"#{id} relational: box {box.HasRelationalStatefulCandidates}, element {element.HasRelationalStatefulCandidates}");
+                if (element.HasStatefulCandidates) any++;
+                if (element.HasRelationalStatefulCandidates) relational++;
+            }
+
+            Assert.True(any >= 4 && relational >= 2, $"{any} elements had candidates, {relational} relational");
+        }
     }
 }

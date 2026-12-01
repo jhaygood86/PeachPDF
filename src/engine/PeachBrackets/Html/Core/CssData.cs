@@ -1296,6 +1296,7 @@ namespace PeachBrackets.Html
             if (indexed.Sharing.UsesInteractionState)
             {
                 if (node is CssBox statefulCandidate) statefulCandidate.NoteStatefulCandidate(indexed.Sharing.StateOnSubjectOnly);
+                else if (node is PeachBrackets.Dom.Element statefulElement) statefulElement.NoteStatefulCandidate(indexed.Sharing.StateOnSubjectOnly);
                 else if (node is PeachBrackets.Svg.SvgCssBoxDomNode svgCandidate) svgCandidate.NoteStatefulCandidate(indexed.Rule.Selector);
             }
             // @container is HTML-only (no query-container concept for SVG) - an SVG node (never a
