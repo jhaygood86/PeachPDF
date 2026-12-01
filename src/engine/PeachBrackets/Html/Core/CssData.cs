@@ -1405,7 +1405,7 @@ namespace PeachBrackets.Html
         /// <c>::part()</c> (the subject is the host).
         /// </summary>
         internal (List<LayeredStyleRule> Normal, List<LayeredStyleRule> Important) GetShadowRulesForCascade(
-            MediaQueryContext media, CssBox subject, ShadowStyleMatching.SubjectKinds kind, ShadowMatchState state, ContainerQuerySizes? containerSizes = null)
+            MediaQueryContext media, ICssDomNode subject, ShadowStyleMatching.SubjectKinds kind, ShadowMatchState state, ContainerQuerySizes? containerSizes = null)
         {
             EnsureIndex();
             var candidates = kind switch
@@ -1427,7 +1427,8 @@ namespace PeachBrackets.Html
                 {
                     if (indexed.IsUserAgent || (indexed.IsStartingStyle && !_startingStylePass)) continue;
                     if (!MediaQueryMatcher.Matches(indexed.EnclosingMedia, media)) continue;
-                    if (indexed.EnclosingContainers is not null && !ContainerQueryMatcher.Matches(indexed.EnclosingContainers, subject, containerSizes)) continue;
+                    // A container query is answered from the boxes (the nearest container is a laid-out ancestor); for an element it waits for that, and the rule does not match.
+                    if (indexed.EnclosingContainers is not null && !(subject is CssBox subjectBox && ContainerQueryMatcher.Matches(indexed.EnclosingContainers, subjectBox, containerSizes))) continue;
                     if (DoesRuleSelectorMatch(indexed.Rule.Selector, subject))
                         matched.Add(indexed);
                 }

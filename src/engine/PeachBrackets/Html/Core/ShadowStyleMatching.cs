@@ -159,10 +159,10 @@ namespace PeachBrackets.Html
         }
 
         /// <summary>The names in an element's <c>part</c> attribute.</summary>
-        internal static HashSet<string> PartNamesOf(CssBox box)
+        internal static HashSet<string> PartNamesOf(ICssDomNode node)
         {
             var names = new HashSet<string>(StringComparer.Ordinal);
-            if (box.HtmlTag?.TryGetAttribute("part") is { Length: > 0 } text)
+            if (node.GetAttribute("part") is { Length: > 0 } text)
             {
                 foreach (var name in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
                     names.Add(name);
@@ -175,10 +175,10 @@ namespace PeachBrackets.Html
         /// The part names a host passes on through its <c>exportparts</c> attribute (<c>inner</c>, <c>inner: outer</c>, <c>inner, other: renamed</c>) for the
         /// names the element inside it has: what the tree the host is in can style it by.
         /// </summary>
-        internal static HashSet<string> ExportedNames(CssBox host, HashSet<string> inner)
+        internal static HashSet<string> ExportedNames(ICssDomNode host, HashSet<string> inner)
         {
             var exported = new HashSet<string>(StringComparer.Ordinal);
-            if (host.HtmlTag?.TryGetAttribute("exportparts") is not { Length: > 0 } mapping)
+            if (host.GetAttribute("exportparts") is not { Length: > 0 } mapping)
                 return exported;
 
             foreach (var entry in mapping.Split(','))

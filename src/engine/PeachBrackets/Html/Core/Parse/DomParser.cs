@@ -1523,7 +1523,7 @@ namespace PeachBrackets.Html.Parse
         // The cross-boundary rules for a box, in the lists the cascade applies in ascending precedence. CSS Scoping 1 / Cascade 5 §6.4.1 order by context, not
         // by specificity: for normal declarations the outer context wins, for !important the inner one does. The shadow tree's own rules (:host, ::slotted()) are
         // the inner context to the tree of the box they style; the rules a ::part() is in are the outer one to the box.
-        private static (List<CssData.LayeredStyleRule> Normal, List<CssData.LayeredStyleRule> Important) AddShadowRules(
+        internal static (List<CssData.LayeredStyleRule> Normal, List<CssData.LayeredStyleRule> Important) AddShadowRules(
             MediaQueryContext media, CssBox box, CssData documentData, ContainerQuerySizes? containerSizes,
             List<CssData.LayeredStyleRule> normal, List<CssData.LayeredStyleRule> important)
         {
@@ -1554,6 +1554,47 @@ namespace PeachBrackets.Html.Parse
                     if (partImportant.Count > 0) important = [.. partImportant, .. important];
 
                     // A host in a shadow tree passes some of the names on through exportparts, for the tree it is in to style by.
+                    names = ShadowStyleMatching.ExportedNames(host, names);
+                    scope = outer;
+                }
+            }
+
+            return (normal, important);
+        }
+
+        /// <summary>
+        /// The rules that cross a shadow tree's boundary (see the box overload) for an element: the rules that reach across a shadow tree's boundary to it, found from the DOM's own shadow roots and slot assignment - its
+        /// host's <c>:host</c> rules, the <c>::slotted()</c> rules of the slot it is assigned to, and the <c>::part()</c> rules of the trees outside the one it is in.
+        /// </summary>
+        internal static (List<CssData.LayeredStyleRule> Normal, List<CssData.LayeredStyleRule> Important) AddShadowRulesOfElement(
+            MediaQueryContext media, PeachBrackets.Dom.Element element, CssData documentData, ContainerQuerySizes? containerSizes,
+            List<CssData.LayeredStyleRule> normal, List<CssData.LayeredStyleRule> important)
+        {
+            if (element.AttachedShadowRoot?.LayoutScope is { StyleData: { } hostData } shadow)
+            {
+                var (hostNormal, hostImportant) = hostData.GetShadowRulesForCascade(media, element, ShadowStyleMatching.SubjectKinds.Host, new ShadowMatchState { RuleScope = shadow }, containerSizes);
+                if (hostNormal.Count > 0) normal = [.. hostNormal, .. normal];
+                if (hostImportant.Count > 0) important = [.. important, .. hostImportant];
+            }
+
+            if (element.AssignedSlot is { } slot && ShadowStyleMatching.TreeScopeOf(slot) is { StyleData: { } slotData } slotScope)
+            {
+                var (slottedNormal, slottedImportant) = slotData.GetShadowRulesForCascade(media, slot, ShadowStyleMatching.SubjectKinds.Slotted, new ShadowMatchState { RuleScope = slotScope, Slotted = element }, containerSizes);
+                if (slottedNormal.Count > 0) normal = [.. slottedNormal, .. normal];
+                if (slottedImportant.Count > 0) important = [.. important, .. slottedImportant];
+            }
+
+            if (ShadowStyleMatching.TreeScopeOf(element) is { } scope && element.HasAttribute("part"))
+            {
+                var names = ShadowStyleMatching.PartNamesOf(element);
+                while (scope is not null && names.Count > 0 && scope.DomRoot?.Host is { } host)
+                {
+                    var outer = ShadowStyleMatching.TreeScopeOf(host);
+                    var outerData = outer?.StyleData ?? documentData;
+                    var (partNormal, partImportant) = outerData.GetShadowRulesForCascade(media, host, ShadowStyleMatching.SubjectKinds.Part, new ShadowMatchState { RuleScope = outer, PartTarget = element, PartNames = names }, containerSizes);
+                    if (partNormal.Count > 0) normal = [.. normal, .. partNormal];
+                    if (partImportant.Count > 0) important = [.. partImportant, .. important];
+
                     names = ShadowStyleMatching.ExportedNames(host, names);
                     scope = outer;
                 }

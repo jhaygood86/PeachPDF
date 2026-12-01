@@ -140,5 +140,34 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
             Assert.Null(ShadowStyleMatching.TreeScopeOf(Find(root, "plain").HtmlTag!.Node!));
             Assert.Null(ShadowStyleMatching.TreeScopeOf(Find(root, "plain")));
         }
+        [Fact]
+        public async Task TheRulesThatCrossAShadowBoundary_AreTheSameForAnElementAsForItsBox()
+        {
+            var (root, container) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                "<style>x-card::part(label) { color: red } x-card::part(outer) { color: blue }</style>" +
+                "<x-card id=h class=k><template shadowrootmode=open><style>:host { display: block } :host(.k) { margin: 1px } ::slotted(i) { color: green } ::slotted(b) { color: teal }</style>" +
+                "<span id=lab part='label'>l</span><slot id=sl></slot><x-inner id=nested><template shadowrootmode=open><em id=deep part='inner'>d</em></template></x-inner></template>" +
+                "<i id=a>a</i><b id=b>b</b><u id=c>c</u></x-card>"));
+            var media = MediaQueryContext.FromContainer(container, container.Media);
+            var documentData = container.CssData;
+            var elements = LayoutHarness.Descendants(root).Where(box => box.HtmlTag?.Node is not null).ToList();
+            elements.AddRange(LayoutHarness.Descendants(Find(root, "h").ShadowRoot!.Root).Where(box => box.HtmlTag?.Node is not null));
+            var compared = 0;
+            var withRules = 0;
+
+            foreach (var box in elements.DistinctBy(b => b.HtmlTag!.Node))
+            {
+                var element = box.HtmlTag!.Node!;
+                var onBox = DomParser.AddShadowRules(media, box, documentData!, null, [], []);
+                var onElement = DomParser.AddShadowRulesOfElement(media, element, documentData!, null, [], []);
+                string Texts(List<CssData.LayeredStyleRule> rules) => string.Join("|", rules.Select(rule => rule.Rule.SelectorText));
+                Assert.True(Texts(onBox.Normal) == Texts(onElement.Normal) && Texts(onBox.Important) == Texts(onElement.Important),
+                    $"<{box.HtmlTag.Name} id={box.HtmlTag.TryGetAttribute("id")}>: boxes [{Texts(onBox.Normal)}] elements [{Texts(onElement.Normal)}]");
+                compared++;
+                if (onBox.Normal.Count + onBox.Important.Count > 0) withRules++;
+            }
+
+            Assert.True(compared > 5 && withRules >= 3, $"{compared} elements compared, {withRules} had rules from across a boundary");
+        }
     }
 }

@@ -195,3 +195,12 @@ step 1 (also with `PEACH_STYLE_VERIFY`). Showcase PDF hashes not compared (Debug
 - Trap: the nearest-ancestor rule has to skip boxes that are no element's (the root box, text, anonymous boxes); an element whose parent element was not checked is skipped, not compared.
 - Not done: matching (`GetUserAgentStyleRules`/`GetAuthorStyleRulesForCascade`) still takes the box, the caches and pseudo-element handling are box-side, and boxes do not read the
   builder's style yet. Next: selector services on elements, then flip the walk, then delete the box paths.
+
+## Selector services on elements (step 6, first part)
+
+- What a selector asks of the page that is not in the markup is answered for an `Element` as for its box: the interaction pseudo-classes (through `Document.LayoutContainer`, the layout container
+  a retained or scripted document is linked to), the quirks-mode `:hover`/`:active` exception, the three quirks sibling pseudo-classes, the shadow slot, `:host`, `:host-context`, `::slotted()` and `::part()`
+  (`ShadowStyleMatching`, with `ShadowRootInfo.DomRoot` and `ShadowRoot.LayoutScope` linking a tree both ways), and the tree a rule is scoped to (`TreeScopeOf`). `DomParser.AddShadowRulesOfElement` finds the
+  rules that cross a boundary for an element; `SelectorServicesOnElementsTests` compares each answer with the box's.
+- Trap: a `@container` rule is answered from the boxes (the nearest container is a laid-out ancestor), so for an element it does not match until container queries are answered for elements
+  (`GetShadowRulesForCascade` says so in a comment). Stateful-candidate noting and pseudo-element subjects are still box-only.
