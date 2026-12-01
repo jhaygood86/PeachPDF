@@ -13,6 +13,6 @@ namespace PeachBrackets.Css
             _conditions = conditions;
         }
 
-        public bool Check(CssBox container) => _conditions.Any(condition => condition.Check(container));
+        public bool Check(StyleCarrier container) => _conditions.Any(condition => condition.Check(container));
     }
 }

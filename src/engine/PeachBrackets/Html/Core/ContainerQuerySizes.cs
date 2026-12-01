@@ -30,6 +30,9 @@ namespace PeachBrackets.Html
 
         internal bool TryGet(Dom.CssBox box, out ContainerQueryContext context) => _byId.TryGetValue(KeyOf(box), out context);
 
+        /// <summary>The size of the container that is <paramref name="element"/>, as the box made for it was recorded.</summary>
+        internal bool TryGet(PeachBrackets.Dom.Element element, out ContainerQueryContext context) => _byId.TryGetValue(new ContainerKey(element, 0), out context);
+
         /// <summary>
         /// Whether this and <paramref name="other"/> record the same set of size containers with the
         /// same sizes, within a small epsilon - the convergence test <see cref="HtmlContainerInt.PerformLayout"/>'s

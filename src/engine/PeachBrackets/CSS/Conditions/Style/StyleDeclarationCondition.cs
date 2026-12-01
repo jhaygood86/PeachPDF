@@ -34,7 +34,7 @@ namespace PeachBrackets.Css
             _value = value.Trim();
         }
 
-        public bool Check(CssBox container)
+        public bool Check(StyleCarrier container)
         {
             var actual = _propertyName.StartsWith("--", StringComparison.Ordinal)
                 ? container.CustomProperties?.GetValueOrDefault(_propertyName)

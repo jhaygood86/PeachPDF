@@ -11,6 +11,6 @@ namespace PeachBrackets.Css
             _content = content;
         }
 
-        public bool Check(CssBox container) => !_content.Check(container);
+        public bool Check(StyleCarrier container) => !_content.Check(container);
     }
 }

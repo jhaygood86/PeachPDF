@@ -19,6 +19,6 @@ namespace PeachBrackets.Css
     /// </summary>
     internal interface IStyleQueryCondition
     {
-        bool Check(CssBox container);
+        bool Check(StyleCarrier container);
     }
 }

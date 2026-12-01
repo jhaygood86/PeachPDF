@@ -15,30 +15,30 @@ namespace PeachBrackets.Css
     /// </summary>
     internal interface IContainerQueryTerm
     {
-        bool? Evaluate(CssBox node, string? containerName, ContainerQuerySizes? sizes);
+        bool? Evaluate(ICssDomNode node, string? containerName, ContainerQuerySizes? sizes);
     }
 
     internal sealed class ContainerStyleTerm(IStyleQueryCondition condition) : IContainerQueryTerm
     {
-        public bool? Evaluate(CssBox node, string? containerName, ContainerQuerySizes? sizes) =>
+        public bool? Evaluate(ICssDomNode node, string? containerName, ContainerQuerySizes? sizes) =>
             ContainerQueryMatcher.EvaluateStyle(condition, node, containerName);
     }
 
     internal sealed class ContainerSizeTerm(MediaList condition) : IContainerQueryTerm
     {
-        public bool? Evaluate(CssBox node, string? containerName, ContainerQuerySizes? sizes) =>
+        public bool? Evaluate(ICssDomNode node, string? containerName, ContainerQuerySizes? sizes) =>
             ContainerQueryMatcher.EvaluateSize(condition, node, containerName, sizes);
     }
 
     internal sealed class ContainerNotTerm(IContainerQueryTerm content) : IContainerQueryTerm
     {
-        public bool? Evaluate(CssBox node, string? containerName, ContainerQuerySizes? sizes) =>
+        public bool? Evaluate(ICssDomNode node, string? containerName, ContainerQuerySizes? sizes) =>
             !content.Evaluate(node, containerName, sizes);
     }
 
     internal sealed class ContainerAndTerm(List<IContainerQueryTerm> terms) : IContainerQueryTerm
     {
-        public bool? Evaluate(CssBox node, string? containerName, ContainerQuerySizes? sizes)
+        public bool? Evaluate(ICssDomNode node, string? containerName, ContainerQuerySizes? sizes)
         {
             bool? result = true;
             foreach (var term in terms)
@@ -54,7 +54,7 @@ namespace PeachBrackets.Css
 
     internal sealed class ContainerOrTerm(List<IContainerQueryTerm> terms) : IContainerQueryTerm
     {
-        public bool? Evaluate(CssBox node, string? containerName, ContainerQuerySizes? sizes)
+        public bool? Evaluate(ICssDomNode node, string? containerName, ContainerQuerySizes? sizes)
         {
             bool? result = false;
             foreach (var term in terms)

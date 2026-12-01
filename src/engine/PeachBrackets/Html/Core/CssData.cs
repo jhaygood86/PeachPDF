@@ -1301,8 +1301,8 @@ namespace PeachBrackets.Html
             // @container is HTML-only (no query-container concept for SVG) - an SVG node (never a
             // CssBox) permissively skips the check the same way a rule with no @container nesting
             // does, since ContainerQueryMatcher.Matches needs a CssBox to walk ParentBox from.
-            if (indexed.EnclosingContainers is not null && node is CssBox containerCandidate
-                && !ContainerQueryMatcher.Matches(indexed.EnclosingContainers, containerCandidate, containerSizes))
+            if (indexed.EnclosingContainers is not null && ContainerQueryMatcher.AppliesTo(node)
+                && !ContainerQueryMatcher.Matches(indexed.EnclosingContainers, node, containerSizes))
                 return false;
 
             return true;
@@ -1427,8 +1427,7 @@ namespace PeachBrackets.Html
                 {
                     if (indexed.IsUserAgent || (indexed.IsStartingStyle && !_startingStylePass)) continue;
                     if (!MediaQueryMatcher.Matches(indexed.EnclosingMedia, media)) continue;
-                    // A container query is answered from the boxes (the nearest container is a laid-out ancestor); for an element it waits for that, and the rule does not match.
-                    if (indexed.EnclosingContainers is not null && !(subject is CssBox subjectBox && ContainerQueryMatcher.Matches(indexed.EnclosingContainers, subjectBox, containerSizes))) continue;
+                    if (indexed.EnclosingContainers is not null && !ContainerQueryMatcher.Matches(indexed.EnclosingContainers, subject, containerSizes)) continue;
                     if (DoesRuleSelectorMatch(indexed.Rule.Selector, subject))
                         matched.Add(indexed);
                 }
@@ -1624,8 +1623,8 @@ namespace PeachBrackets.Html
             {
                 var indexed = rule.Indexed;
                 if (!MediaQueryMatcher.Matches(indexed.EnclosingMedia, media)) return false;
-                if (indexed.EnclosingContainers is not null && node is CssBox container
-                    && !ContainerQueryMatcher.Matches(indexed.EnclosingContainers, container, containerSizes))
+                if (indexed.EnclosingContainers is not null && ContainerQueryMatcher.AppliesTo(node)
+                    && !ContainerQueryMatcher.Matches(indexed.EnclosingContainers, node, containerSizes))
                     return false;
 
                 if (rule.GeneratesOnAnyElement) return true;

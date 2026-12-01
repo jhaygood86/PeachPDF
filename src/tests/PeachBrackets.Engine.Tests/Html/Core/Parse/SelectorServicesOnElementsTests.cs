@@ -169,5 +169,32 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
 
             Assert.True(compared > 5 && withRules >= 3, $"{compared} elements compared, {withRules} had rules from across a boundary");
         }
+        [Fact]
+        public async Task TheContainerQueriesOfARule_AreAnsweredForAnElementAsForItsBox()
+        {
+            var (root, container) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                "<style>#c { container-type: inline-size; width: 300px } .m { container: side / inline-size; width: 100px } .n { container-type: normal }" +
+                " @container (min-width: 200px) { .q { color: red } } @container (min-width: 400px) { .q { color: blue } } @container side (max-width: 150px) { .r { color: green } }" +
+                " @container style(--theme: dark) { .s { color: teal } } @container (min-width: 200px) and style(--theme: dark) { .t { color: navy } } @container nothing (min-width: 1px) { .u { color: gray } }</style>" +
+                "<div id=c style='--theme: dark'><span id=q class=q>q</span><div class=m><p id=r class=r>r</p><p id=n class=n><b id=nb class='q r'>x</b></p></div><i id=s class=s>s</i><u id=t class=t>t</u><s id=u class=u>u</s></div>"));
+            var media = MediaQueryContext.FromContainer(container, container.Media);
+            var sizes = container.PreviousPassContainerSizes;
+            Assert.NotNull(sizes);
+            var compared = 0;
+            var matched = 0;
+
+            foreach (var box in LayoutHarness.Descendants(root).Where(b => b.HtmlTag?.Node is not null))
+            {
+                var element = box.HtmlTag!.Node!;
+                string Texts(IEnumerable<CssData.LayeredStyleRule> rules) => string.Join("|", rules.Select(rule => rule.Rule.SelectorText));
+                var onBox = container.CssData!.GetAuthorStyleRulesForCascade(media, box, sizes);
+                var onElement = container.CssData.GetAuthorStyleRulesForCascade(media, element, sizes);
+                Assert.True(Texts(onBox.Normal) == Texts(onElement.Normal), $"<{box.HtmlTag.Name} id={box.HtmlTag.TryGetAttribute("id")}>: boxes [{Texts(onBox.Normal)}] elements [{Texts(onElement.Normal)}]");
+                compared++;
+                if (onBox.Normal.Count > 0) matched++;
+            }
+
+            Assert.True(compared > 8 && matched >= 4, $"{compared} elements compared, {matched} had rules");
+        }
     }
 }
