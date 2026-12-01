@@ -18,6 +18,14 @@ namespace PeachBrackets.Html.Parse
         internal static void FinishStyle(CssValueParser valueParser, CssBox box, List<CssBox>? displayContentsShells)
         {
             BoxAdjust(box, displayContentsShells);
+            FinishInheritedStyle(valueParser, box);
+        }
+
+        /// <summary>
+        /// What <see cref="FinishStyle"/> does that a box's children inherit: the current color, a relative font weight and the declared line-height. None of it depends on the box tree.
+        /// </summary>
+        internal static void FinishInheritedStyle(CssValueParser valueParser, StyleCarrier box)
+        {
             CssUtils.ApplyCurrentColor(box, valueParser);
             ResolveRelativeFontWeight(valueParser, box);
             box.ResolveDeclaredLineHeight();

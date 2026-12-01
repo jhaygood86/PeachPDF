@@ -9,7 +9,7 @@ namespace PeachBrackets.Css
     /// A single <c>style(&lt;property&gt;: &lt;value&gt;)</c> leaf (CSS Containment 3 SS7.3): true when
     /// the candidate query container's own resolved value for the queried property equals the queried
     /// value. A custom property (<c>--foo</c>) is looked up in the container's own
-    /// <see cref="CssBox.CustomProperties"/> dictionary (the same one <c>var()</c> resolution reads); a
+    /// <see cref="StyleCarrier.CustomProperties"/> dictionary (the same one <c>var()</c> resolution reads); a
     /// standard property goes through <see cref="CssUtils.GetPropertyValue"/> - the same registry-backed
     /// dispatch the cascade itself uses - to read the container's already-cascaded value.
     /// </summary>

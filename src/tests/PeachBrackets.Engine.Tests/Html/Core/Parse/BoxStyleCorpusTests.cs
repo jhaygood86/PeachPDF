@@ -279,7 +279,7 @@ public class BoxStyleCorpusTests
         }
 
         times.Sort();
-        await File.WriteAllTextAsync(output, "median " + times[times.Count / 2].ToString("0.0", CultureInfo.InvariantCulture) + " ms, best " + times[0].ToString("0.0", CultureInfo.InvariantCulture) + " ms");
+        await File.WriteAllTextAsync(output, "median " + times[times.Count / 2].ToString("0.0", CultureInfo.InvariantCulture) + " ms, best " + times[0].ToString("0.0", CultureInfo.InvariantCulture) + " ms", TestContext.Current.CancellationToken);
     }
 
     private static void Collect(CssBox box, List<CssBox> into)

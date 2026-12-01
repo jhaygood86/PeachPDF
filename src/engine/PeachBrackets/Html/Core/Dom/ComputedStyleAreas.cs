@@ -33,7 +33,7 @@ namespace PeachBrackets.Html.Dom
         /// call that produced it was itself a no-op) or a freshly-forked, therefore-necessarily-different
         /// object (when it changed a field) - so a structural comparison here would always agree with a
         /// reference comparison anyway, at the cost of scanning every field of the area for nothing.
-        /// Second, in <see cref="CssBox.InheritStyle"/>'s whole-area adoption, <paramref name="currentArea"/>
+        /// Second, in <see cref="StyleCarrier.InheritStyle"/>'s whole-area adoption, <paramref name="currentArea"/>
         /// and <paramref name="newArea"/> come from two unrelated boxes - using reference equality there
         /// means two boxes whose areas happen to be equal in content but are separate objects still get
         /// unified onto the same shared instance, which is what makes the "every box in a subtree that

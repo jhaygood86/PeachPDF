@@ -1256,7 +1256,7 @@ namespace PeachBrackets.Html
         /// to the CSS initial <see cref="WritingMode.HorizontalTb"/> when there is no document yet. Set
         /// once per document parse (<c>DomParser.GenerateCssTree</c>, alongside <see cref="DocumentLanguage"/>)
         /// rather than looked up on demand, since <c>vi</c>/<c>vb</c> unit resolution
-        /// (<see cref="Dom.CssBox.GetViewportUnitBasis"/>) reads this on effectively every CSS length
+        /// (<see cref="Dom.StyleCarrier.GetViewportUnitBasis"/>) reads this on effectively every CSS length
         /// parsed in the document - re-walking the DOM for it each time would be a real perf regression.
         /// </summary>
         internal WritingMode RootWritingMode { get; set; } = WritingMode.HorizontalTb;
@@ -1321,7 +1321,7 @@ namespace PeachBrackets.Html
         /// <summary>
         /// The set of custom properties an element ended up with, or the one an earlier element had when it is the same. A page that declares dozens of variables on every
         /// element (a utility framework's reset does) would otherwise hold a dictionary of its own on each: they are made once and read-only after this, and a box that
-        /// changes its set copies it first (<see cref="CssBox.CustomPropertiesForWrite"/>).
+        /// changes its set copies it first (<see cref="StyleCarrier.CustomPropertiesForWrite"/>).
         /// </summary>
         internal Dictionary<string, string> InternCustomProperties(Dictionary<string, string> set)
         {
@@ -2135,7 +2135,7 @@ namespace PeachBrackets.Html
         /// <param name="root">
         /// The already-built tree, rooted at a block-level <see cref="CssBox"/> constructed via
         /// <see cref="CssBox.CreateBlock()"/>/<see cref="CssBox.CreateBox(CssBox,HtmlTag?,CssBox?)"/> with
-        /// every box's own <see cref="CssBox.InheritStyle"/> already called in tree order. Text boxes must
+        /// every box's own <see cref="StyleCarrier.InheritStyle"/> already called in tree order. Text boxes must
         /// have their <see cref="CssBox.Text"/> set but must NOT have had <see cref="CssBox.ParseToWords"/>
         /// called yet - this method calls it, after bidi levels are assigned across the whole tree, so
         /// word-splitting sees the correct per-box level array (mirrors <c>DomParser.GenerateCssTree</c>'s

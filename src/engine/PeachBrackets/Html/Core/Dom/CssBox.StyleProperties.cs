@@ -35,12 +35,12 @@ namespace PeachBrackets.Html.Dom
 
         /// <summary>
         /// Adopts <paramref name="source"/>'s entire Border and Background style areas by reference -
-        /// safe because each area is copy-on-write (see <see cref="InheritStyle"/>'s own remarks). Used
+        /// safe because each area is copy-on-write (see <see cref="StyleCarrier.InheritStyle"/>'s own remarks). Used
         /// to give a table's grid-only decoration box (<see cref="CssLayoutEngineTable"/>,
         /// <see cref="TableGridDecorationBox"/>) the same border/background CSS 2.1 §17.4 says paints
         /// around the row grid rather than the table+caption assembly - issue #721. A whole-area copy
         /// rather than a property-by-property one so it also carries <c>box-shadow</c>/
-        /// <c>background-size</c>, which <see cref="InheritStyle"/>'s own enumerated copy (used for an
+        /// <c>background-size</c>, which <see cref="StyleCarrier.InheritStyle"/>'s own enumerated copy (used for an
         /// unrelated purpose - see its remarks) deliberately does not.
         /// </summary>
         internal void AdoptBorderAndBackgroundFrom(CssBox source)
@@ -103,7 +103,7 @@ namespace PeachBrackets.Html.Dom
         /// named-page element correctly reverts to its ancestors' used page rather than inheriting the
         /// named page in document flow order. Computed top-down in <c>CssBox.PerformLayoutImp</c>
         /// and recomputed every layout pass - not a cascaded property, so it is intentionally absent
-        /// from <see cref="InheritStyle"/>.
+        /// from <see cref="StyleCarrier.InheritStyle"/>.
         /// </summary>
         internal string UsedPageName { get; set; } = string.Empty;
 

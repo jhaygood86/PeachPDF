@@ -461,7 +461,7 @@ namespace PeachBrackets.Html.Parse
         /// Matches and applies a document-level stylesheet's ordinary style rules (<c>IDocumentBuilder.Stylesheet</c>) against an already-built, already-styled declarative
         /// <see cref="CssBox"/> tree (<see cref="HtmlContainerInt.SetDeclarativeRoot"/>) - the declarative
         /// counterpart of <see cref="CascadeApplyStyles"/>, but far narrower: it does no defaulting/reset, no
-        /// <see cref="CssBox.InheritStyle"/> re-run, no user-agent-rule matching, no presentational-attribute
+        /// <see cref="StyleCarrier.InheritStyle"/> re-run, no user-agent-rule matching, no presentational-attribute
         /// translation, no inline-<c>style=""</c> phase (a declarative box never has one), no
         /// display-normalization (beyond settling <c>display: contents</c>, which needs the box tree
         /// <see cref="FlattenDisplayContents"/> splices), and no placeholder/first-line/first-letter/footnote/<c>@page</c> handling -
@@ -1337,6 +1337,50 @@ namespace PeachBrackets.Html.Parse
         /// </summary>
         internal static readonly System.Threading.AsyncLocal<SharedStyleCheck?> VerifySharedStyles = new();
 
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CssBox, StyleBuilder> VerifiedBuilders = new();
+
+        /// <summary>
+        /// For tests: makes the style of an element again on a <see cref="StyleBuilder"/> that has no box - the starting style and every declaration, run on the builder - and throws when it
+        /// differs from the one the box got, property by property. The builder inherits from the builder of the nearest ancestor box that had one, as the box does from its parent.
+        /// </summary>
+        private static void VerifyBuilderCascade(SharedStyleCheck check, CssValueParser valueParser, CssBox box, CssData cssData, List<IStyleRule> uaRules,
+            List<CssData.LayeredStyleRule> authorNormal, List<CssData.LayeredStyleRule> authorImportant)
+        {
+            // A box that is no element's (the root, a run of text, an anonymous box) has no builder: the nearest ancestor that is one stands for it.
+            StyleBuilder? parent = null;
+            var ancestorElementUnchecked = false;
+            for (var ancestor = box.ParentBox; ancestor is not null && parent is null; ancestor = ancestor.ParentBox)
+            {
+                if (VerifiedBuilders.TryGetValue(ancestor, out parent)) break;
+                if (ancestor.HtmlTag is not null) ancestorElementUnchecked = true;
+            }
+
+            if (parent is null && ancestorElementUnchecked)
+            {
+                check.SkippedBuilders++;
+                return;
+            }
+
+            var builder = new StyleBuilder(box.HtmlContainer, parent, box, box.HtmlTag, box.IsWithinForeignContent);
+            StartStyle(valueParser, builder);
+            ApplyDeclarations(valueParser, builder, cssData, uaRules, authorNormal, authorImportant, new PendingVarMap());
+
+            var onBox = CssUtils.SnapshotProperties(box);
+            var onBuilder = CssUtils.SnapshotProperties(builder);
+            var differing = onBox.Where(entry => onBuilder.TryGetValue(entry.Key, out var other) ? other != entry.Value : true).Select(entry => $"{entry.Key}: box '{entry.Value}' builder '{(onBuilder.TryGetValue(entry.Key, out var v) ? v : null)}'").ToList();
+            var customOnBox = CssUtils.SnapshotCustomProperties(box);
+            var customOnBuilder = CssUtils.SnapshotCustomProperties(builder);
+            if ((customOnBox?.Count ?? 0) != (customOnBuilder?.Count ?? 0) || (customOnBox is not null && customOnBox.Any(entry => customOnBuilder is null || !customOnBuilder.TryGetValue(entry.Key, out var other) || other != entry.Value)))
+                differing.Add("custom properties");
+
+            if (differing.Count > 0)
+                throw new InvalidOperationException($"The style a builder made for <{box.HtmlTag!.Name}> differs from the box's: " + string.Join("; ", differing.Take(8)));
+
+            check.VerifiedBuilders++;
+            FinishInheritedStyle(valueParser, builder);
+            VerifiedBuilders.AddOrUpdate(box, builder);
+        }
+
         /// <summary>
         /// Whether <paramref name="shared"/> and the style the cascade just made for <paramref name="box"/> read the same, property by
         /// property. Their own equality is not the question: the cascade makes a fresh list or gradient for each box that declares
@@ -1374,6 +1418,12 @@ namespace PeachBrackets.Html.Parse
 
             /// <summary>How many of them an element took from the matched-properties cache (<see cref="MatchedPropertiesCache"/>).</summary>
             internal int VerifiedMatched;
+
+            /// <summary>How many elements had their style made again on a <see cref="StyleBuilder"/>, with no box, and found the same.</summary>
+            internal int VerifiedBuilders;
+
+            /// <summary>How many elements could not be checked that way because no ancestor of theirs had been.</summary>
+            internal int SkippedBuilders;
 
             /// <summary>The names of the tags whose elements took a style from the matched-properties cache.</summary>
             internal HashSet<string> MatchedTags { get; } = [with(StringComparer.OrdinalIgnoreCase)];
@@ -1974,6 +2024,8 @@ namespace PeachBrackets.Html.Parse
             }
 
             ApplyDeclarations(valueParser, box, cssData, uaRules, authorNormal, authorImportant, pendingVarProperties);
+            if (VerifySharedStyles.Value is { } builderCheck && box.HtmlTag is not null && !box.IsPseudoElement)
+                VerifyBuilderCascade(builderCheck, valueParser, box, cssData, uaRules, authorNormal, authorImportant);
             elementStyle = box.ComputedStyle;
             RecordElementStyle(box, elementStyle);
 
@@ -2101,12 +2153,12 @@ namespace PeachBrackets.Html.Parse
         /// Resolving it here, once, on the box that declared it, keeps a text box (or any descendant)
         /// from inheriting the keyword and stepping it a second time.
         /// </summary>
-        private static void ResolveRelativeFontWeight(CssValueParser valueParser, CssBox box)
+        private static void ResolveRelativeFontWeight(CssValueParser valueParser, StyleCarrier box)
         {
             var weight = box.FontWeight.Value;
             if (weight.Keyword is not (FontWeightKeyword.Bolder or FontWeightKeyword.Lighter)) return;
 
-            var parentWeight = box.ParentBox?.ActualNumericWeight ?? 400;
+            var parentWeight = box.ParentCarrier?.DerivedStyle.ActualNumericWeight ?? 400;
             var resolved = FontWeightResolver.Resolve(weight, parentWeight);
             CssUtils.SetPropertyValue(valueParser, box, PropertyNames.FontWeight, resolved.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
@@ -2141,7 +2193,7 @@ namespace PeachBrackets.Html.Parse
         /// applies just those declarations, in the same UA-normal / author-normal / author-important /
         /// UA-important order <see cref="CascadeApplyStyles"/> itself uses, to a throwaway shadow
         /// <see cref="CssBox"/> seeded from <paramref name="box"/>'s own already-resolved style via
-        /// <see cref="CssBox.InheritStyle(CssBox?, bool)"/>. Unlike the real cascade, <c>revert</c>/
+        /// <see cref="StyleCarrier.InheritStyle(StyleCarrier?, bool)"/>. Unlike the real cascade, <c>revert</c>/
         /// <c>revert-layer</c> targets aren't tracked here (accepted as an unlikely-to-matter
         /// simplification for what's already a narrow combination); everything else reuses the exact
         /// same declaration-application machinery as the real cascade. No inline-style handling either -
@@ -3165,7 +3217,7 @@ namespace PeachBrackets.Html.Parse
         /// to <paramref name="originatingBox"/> (<c>E</c>, the element the <c>::first-letter</c>
         /// selector actually matched) purely for selector re-matching. Gives the new box a full,
         /// independent <see cref="CascadeApplyStyles"/> pass of its own - not just
-        /// <see cref="CssBox.InheritStyle(CssBox?, bool)"/> - so author <c>E::first-letter</c>
+        /// <see cref="StyleCarrier.InheritStyle(StyleCarrier?, bool)"/> - so author <c>E::first-letter</c>
         /// declarations actually apply on top of that inherited baseline, the same as
         /// <see cref="EnsureListItemMarkers"/> does for its own synthesized marker box.
         /// </summary>

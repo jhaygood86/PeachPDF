@@ -389,7 +389,7 @@ namespace PeachBrackets.Html.Parse
         /// length must be scaled by to land correctly in <paramref name="box"/>'s internal layout
         /// coordinate space - see <see cref="ParseLength(Length, double, StyleCarrier)"/>. <c>1.0</c> (a no-op)
         /// when there is no container/adapter in scope, matching every other existing call site of this
-        /// same idiom (e.g. <see cref="Dom.DerivedStyle.ActualFont"/>, <see cref="Dom.CssBox.NoEms"/>).
+        /// same idiom (e.g. <see cref="Dom.DerivedStyle.ActualFont"/>, <see cref="Dom.StyleCarrier.NoEms"/>).
         /// </summary>
         private static double PixelsPerPointOf(StyleCarrier box) =>
             box.HtmlContainer?.RenderContext?.LayoutUnitsPerPoint ?? 1.0;

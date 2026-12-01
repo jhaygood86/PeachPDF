@@ -407,7 +407,7 @@ namespace PeachBrackets.Css
         /// falls back to <paramref name="viewportBlockSizePt"/> for that axis.</param>
         /// <param name="viewportWidthPt">The page box's own width in points, for <c>vw</c> and its
         /// <c>sv*</c>/<c>lv*</c>/<c>dv*</c> variants, and as the <c>cqw</c> fallback - <c>null</c> when no
-        /// page context is available (see <see cref="Html.Dom.CssBox.GetViewportUnitBasis"/>), which
+        /// page context is available (see <see cref="Html.Dom.StyleCarrier.GetViewportUnitBasis"/>), which
         /// resolves those units to 0. Always the page's physical width, regardless of anyone's
         /// <c>writing-mode</c> (CSS Values and Units 4 §6.2) - unlike <paramref name="viewportInlineSizePt"/>.</param>
         /// <param name="viewportHeightPt">The page box's own height in points, for <c>vh</c> and its

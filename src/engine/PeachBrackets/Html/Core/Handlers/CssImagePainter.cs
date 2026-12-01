@@ -424,7 +424,7 @@ namespace PeachBrackets.Html.Handlers
         /// <para>
         /// Viewport/container-query-relative units resolve correctly via
         /// <see cref="CssValueParser.ParseLength(Length,double,StyleCarrier)"/> as-is: their basis
-        /// (<see cref="CssBox.GetViewportUnitBasis"/>/<see cref="CssBox.GetContainerRelativeUnitBasis"/>)
+        /// (<see cref="StyleCarrier.GetViewportUnitBasis"/>/<see cref="CssBox.GetContainerRelativeUnitBasis"/>)
         /// already reports real box geometry (<c>ClientRight</c>/<c>PageSize</c>, etc.) in that same
         /// inflated space, confirmed by rendering an explicit <c>10vw</c> radius at two different
         /// <c>PixelsPerInch</c> values and observing an identical resolved radius either way.
