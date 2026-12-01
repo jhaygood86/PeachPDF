@@ -271,3 +271,15 @@ step 1 (also with `PEACH_STYLE_VERIFY`). Showcase PDF hashes not compared (Debug
   while the element cascade matches the DOM, which already holds the new ones; `JintScriptHostTests.StyleWrites_*` caught it).
 - Left for the next stage, and the reason the stored baseline and the delta loops are still there: those restyles need the state they match under to be the element's, not the tag's - the host's edits as `Element.MatchingOverrides`
   for the old state, the DOM for the new - and then the comparison is of two element styles. Until then a document with the switch on mixes the two cascades, which agree (every suite passes both ways).
+
+## The state restyles on the element cascade (third stage of the flip)
+
+- `DomParser.RecascadeForState(container, box, onElements, attributes)`: a restyle for a state change runs the *new* state on the element cascade (the box cascade stays for the old-state baseline runs and for the callers that
+  have not opted in: the animation clock, the starting-style run, the text editor). The interaction restyle (`InteractionRestyler`), the attribute edits of `ProbeUpdate` and the style-sheet reload opt in. The element cascade matches
+  the DOM, the host's attribute changes (`Element.MatchingOverrides`) and the document's interaction state (through `Document.LayoutContainer`), which is the state those restyles want; the edits a restyle is about to write to
+  the tags are passed as `attributes` (merged over the host's by `MatchingOverridesOf`), since the DOM may not have them yet when a host, not a script, made the change.
+- The old-state run stays on the box cascade because it needs the state the *tags* had, which only the tags still say. It is only run for a box with no stored cascade result (`CssBox.CascadeResult`: the anonymous wrappers, the
+  table repeats), so for an element's box the baseline is the style it kept, and the comparison the delta loops make is of that and the element cascade's new result.
+- What is not replaced: `StateDelta` and `AdoptStyleDelta` still reconcile the two final styles area by area. They are what keeps the box's own adjustments (a blockified flex item, a wrapped absolute image) when only another
+  area changed, and an element-level comparison would have to re-run `BoxAdjust` for every area it touches. With the element cascade the reconcile could become "equal element style: skip the box", which is an optimization of
+  what is there and not a replacement of it, and is not done.

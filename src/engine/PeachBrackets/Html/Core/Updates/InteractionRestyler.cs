@@ -254,7 +254,7 @@ namespace PeachBrackets.Html.Updates
             });
 
             foreach (var box in roots)
-                DomParser.RecascadeForState(container, box);
+                DomParser.RecascadeForState(container, box, onElements: true);
 
             var deltaParser = new CssValueParser(container.RenderContext);
             foreach (var box in boxes)

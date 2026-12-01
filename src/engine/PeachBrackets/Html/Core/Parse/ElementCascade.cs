@@ -107,7 +107,7 @@ namespace PeachBrackets.Html.Parse
                 attributes["height"] = size.Height.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
             }
 
-            if (container.AttributeOverrides is { } overrides && overrides.TryGetValue(element, out var changes))
+            if (DomElement.MatchingOverrides is { } overrides && overrides.TryGetValue(element, out var changes))
             {
                 attributes ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var (name, value) in changes)

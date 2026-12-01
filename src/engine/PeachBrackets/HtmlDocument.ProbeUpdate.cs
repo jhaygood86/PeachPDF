@@ -153,8 +153,18 @@ public sealed partial class HtmlDocument
                 tag.SetAttribute(name, value);
         }
 
+        // The new state: the elements are matched under the edits, which are about to be written to the tags (the DOM has them already when a script made them, but not when a host did).
+        var editsByElement = new Dictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>>();
+        foreach (var (tag, name, value) in edits)
+        {
+            if (!editsByElement.TryGetValue(tag.Node!, out var forElement))
+                editsByElement[tag.Node!] = forElement = [];
+
+            forElement[name] = value;
+        }
+
         foreach (var scope in scopes)
-            PeachBrackets.Html.Parse.DomParser.RecascadeForState(_container, scope);
+            PeachBrackets.Html.Parse.DomParser.RecascadeForState(_container, scope, onElements: true, attributes: editsByElement);
 
         return AdoptStyleDelta(kept, baseline);
     }
@@ -247,7 +257,7 @@ public sealed partial class HtmlDocument
         var baseline = PeachBrackets.Html.Updates.InteractionRestyler.BaselineOf(kept.Keys, () => PeachBrackets.Html.Parse.DomParser.RecascadeForState(_container, root));
 
         _container.ReplaceCssData(newData);
-        PeachBrackets.Html.Parse.DomParser.RecascadeForState(_container, root);
+        PeachBrackets.Html.Parse.DomParser.RecascadeForState(_container, root, onElements: true);
         return AdoptStyleDelta(kept, baseline);
     }
 

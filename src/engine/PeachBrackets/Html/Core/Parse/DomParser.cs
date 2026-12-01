@@ -1361,6 +1361,36 @@ namespace PeachBrackets.Html.Parse
         internal static readonly System.Threading.AsyncLocal<bool?> UseElementCascade = new();
 
         /// <summary>The default of <see cref="UseElementCascade"/>: off unless the environment says <c>PEACH_ELEMENT_CASCADE=1</c>.</summary>
+        /// <summary>Attribute changes the elements are matched under besides the host's, for the cascade in progress (see <c>RecascadeForState</c>).</summary>
+        private static readonly System.Threading.AsyncLocal<IReadOnlyDictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>>?> ExtraMatchingOverrides = new();
+
+        // The host's attribute changes with the ones a cascade in progress is run under, as the one map matching and the tags read.
+        private static IReadOnlyDictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>>? MatchingOverridesOf(HtmlContainerInt container)
+        {
+            var host = container.AttributeOverrides;
+            var extra = ExtraMatchingOverrides.Value;
+            if (extra is not { Count: > 0 })
+                return host;
+
+            var merged = new Dictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>>();
+            if (host is not null)
+            {
+                foreach (var (element, changes) in host)
+                    merged[element] = new Dictionary<string, string?>(changes);
+            }
+
+            foreach (var (element, changes) in extra)
+            {
+                if (!merged.TryGetValue(element, out var into))
+                    merged[element] = into = [];
+
+                foreach (var (name, value) in changes)
+                    into[name] = value;
+            }
+
+            return merged;
+        }
+
         internal static readonly bool ElementCascadeByDefault = Environment.GetEnvironmentVariable("PEACH_ELEMENT_CASCADE") == "1";
 
         /// <summary>The element cascade the walk of the box cascade in progress takes styles from; null when it makes them itself.</summary>
@@ -1716,7 +1746,7 @@ namespace PeachBrackets.Html.Parse
                     cascade.SeedAncestorsOf(box);
                     ActiveElementCascade.Value = cascade;
                     PeachBrackets.Dom.Element.ResolveDirectionForMatching = true;
-                    PeachBrackets.Dom.Element.MatchingOverrides = container.AttributeOverrides;
+                    PeachBrackets.Dom.Element.MatchingOverrides = MatchingOverridesOf(container);
                     started = true;
                 }
             }
@@ -2823,7 +2853,12 @@ namespace PeachBrackets.Html.Parse
         /// pass left the size containers at. Matching adds no pseudo-element box and marks no element: the caller has already checked that the
         /// change does not call for one (see <see cref="CssData.CompareStatefulMatches"/>).
         /// </summary>
-        internal static void RecascadeForState(HtmlContainerInt container, CssBox box)
+        /// <param name="container">the document</param>
+        /// <param name="box">the box to cascade again, with everything under it</param>
+        /// <param name="onElements">whether the boxes of elements take their style from the element cascade (when the switch is on), which matches the DOM, the host's attribute changes and the interaction state of the
+        /// document: the cascade for the state the document is in. False cascades the boxes, which match the tags as they are: for a cascade run under a state the tags were set to.</param>
+        /// <param name="attributes">attribute changes to match the elements under, over the host's: what an edit about to be written to the tags will say</param>
+        internal static void RecascadeForState(HtmlContainerInt container, CssBox box, bool onElements = false, IReadOnlyDictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>>? attributes = null)
         {
             var cssData = container.CssData!;
             var media = MediaQueryContext.FromContainer(container, container.Media);
@@ -2847,7 +2882,11 @@ namespace PeachBrackets.Html.Parse
             // The caller runs this under the state it wants matched (the attributes of the tags as they were, then as they are; the interaction state), which is the boxes' own: the element cascade matches
             // the DOM, so these restyles stay on the box cascade until the stored baseline is replaced by a comparison of element styles.
             var savedUse = UseElementCascade.Value;
-            UseElementCascade.Value = false;
+            var savedExtra = ExtraMatchingOverrides.Value;
+            if (!onElements)
+                UseElementCascade.Value = false;
+
+            ExtraMatchingOverrides.Value = attributes;
             try
             {
                 CascadeApplyStyles(valueParser, box, cssData, media, sizes);
@@ -2855,6 +2894,7 @@ namespace PeachBrackets.Html.Parse
             finally
             {
                 UseElementCascade.Value = savedUse;
+                ExtraMatchingOverrides.Value = savedExtra;
                 foreach (var each in told)
                     each.PseudoMatch = null;
             }
