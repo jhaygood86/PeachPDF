@@ -15,9 +15,17 @@ namespace PeachBrackets;
 public sealed partial class HtmlDocument
 {
     // The document again with other <details> open or closed: what the page would look like if a reader changed one, for a format that can show
-    // that when the reader does. Made on the first request after a layout, and dropped when the document is laid out again.
-    private readonly List<HtmlDocument> _disclosureTwins = [];
+    // that when the reader does. Only one is alive at a time (the slot), the one the last request needed; asking for another replaces it. It is
+    // dropped when the document is laid out again or disposed.
+    private HtmlDocument? _twin;
+    private int _twinKey = NoTwin;
+    private int _liveTwins;
+    private List<int> _closedOrdinals = [];
     private IReadOnlyList<PageDisclosure>? _disclosures;
+
+    // What a twin is made for: every closed details opened at once, or one open leaf (named by its place in the source) closed.
+    private const int NoTwin = -2;
+    private const int AllClosedOpened = -1;
 
     // Each open details offered for collapsing costs a layout of the document of its own.
     private const int MaxCollapsibleDetails = 16;
@@ -53,20 +61,14 @@ public sealed partial class HtmlDocument
         if (closed.Count == 0 && open.Count == 0)
             return _disclosures = [];
 
-        foreach (var old in _disclosureTwins)
-            old.Dispose();
-
-        _disclosureTwins.Clear();
+        ReleaseTwin();
         var found = new List<PageDisclosure>();
         var here = PlaceBoxes(this);
 
         if (closed.Count > 0)
         {
-            var overrides = new Dictionary<int, Dictionary<string, string?>>();
-            foreach (var box in closed)
-                overrides[box.HtmlTag!.SourceOrdinal] = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { ["open"] = string.Empty };
-
-            var twin = await LoadTwinAsync(overrides, measuringCanvas);
+            _closedOrdinals = [.. closed.Select(box => box.HtmlTag!.SourceOrdinal)];
+            var twin = await TwinAsync(AllClosedOpened, measuringCanvas);
             var there = PlaceBoxes(twin);
             foreach (var box in closed)
             {
@@ -88,7 +90,7 @@ public sealed partial class HtmlDocument
                     ToggleBounds = toggle,
                     ContentBounds = new Rect(toggle.X, toggle.Y, toggle.Width, height),
                     AccessibleName = NameOf(box),
-                    Twin = twin,
+                    TwinKey = AllClosedOpened,
                     TwinPageIndex = openOn.PageIndex,
                     Source = new Rect(openOn.Bounds.X, openOn.Bounds.Y, toggle.Width, height),
                 });
@@ -96,14 +98,15 @@ public sealed partial class HtmlDocument
         }
 
         // An open details collapses to what the page is with it closed: its heading, and the rest of the page as the closed layout has it.
-        foreach (var box in open.Take(MaxCollapsibleDetails))
+        // The last twin made stays for painting, and the first thing painted is the first open one, so they are made from the last to the first.
+        var collapsible = new List<PageDisclosure>();
+        foreach (var box in open.Take(MaxCollapsibleDetails).Reverse())
         {
             var ordinal = box.HtmlTag!.SourceOrdinal;
             if (!here.TryGetValue(ordinal, out var openOn) || !openOn.OnePage || _container.FragmentTree?.Fragmentainers is not { } fragmentainers)
                 continue;
 
-            var twin = await LoadTwinAsync(
-                new Dictionary<int, Dictionary<string, string?>> { [ordinal] = new(StringComparer.OrdinalIgnoreCase) { ["open"] = null } }, measuringCanvas);
+            var twin = await TwinAsync(ordinal, measuringCanvas);
             if (!PlaceBoxes(twin).TryGetValue(ordinal, out var closedOn) || closedOn.PageIndex != openOn.PageIndex)
                 continue;
 
@@ -116,14 +119,14 @@ public sealed partial class HtmlDocument
             if (toggle.Width <= 0 || toggle.Height <= 0 || bodyHeight <= 1 || right <= left)
                 continue;
 
-            found.Add(new PageDisclosure
+            collapsible.Add(new PageDisclosure
             {
                 PageIndex = openOn.PageIndex,
                 InitiallyOpen = true,
                 ToggleBounds = toggle,
                 ContentBounds = new Rect(left, toggle.Bottom, right - left, bodyHeight),
                 AccessibleName = NameOf(box),
-                Twin = twin,
+                TwinKey = ordinal,
                 TwinPageIndex = closedOn.PageIndex,
                 Source = new Rect(left, closedOn.Bounds.Bottom, right - left, bodyHeight),
                 HeadingSource = closedOn.Bounds,
@@ -132,8 +135,14 @@ public sealed partial class HtmlDocument
 
         // Widgets later in the list are drawn over the earlier ones and the content a reader opens must cover the page the collapsed ones show, so the
         // collapsible open ones come first.
-        return _disclosures = [.. found.OrderByDescending(d => d.InitiallyOpen)];
+        collapsible.Reverse();
+        return _disclosures = [.. collapsible, .. found];
     }
+
+    // How many documents made for the disclosures are alive now, and the most there were at once: what the tests of the twins' lifetime read.
+    internal int LiveDisclosureTwins => _liveTwins;
+
+    internal int DisclosureTwinPeak { get; private set; }
 
     private string? NameOf(CssBox box) => GetAccessibilityTree().NodeFor(box)?.Name is { Length: > 0 } name ? name : null;
 
@@ -174,8 +183,11 @@ public sealed partial class HtmlDocument
     private async ValueTask PaintFromTwinAsync(PageDisclosure disclosure, Rect source, Canvas canvas)
     {
         ArgumentNullException.ThrowIfNull(canvas);
-        if (disclosure.Twin is not { } twin || _disclosures is null || !_disclosures.Contains(disclosure))
+        if (_disclosures is null || !_disclosures.Contains(disclosure))
             throw new InvalidOperationException("The disclosure is not one of this document's.");
+
+        // The canvas measures the text of a twin made again for it (nothing is drawn on it by that), as the one GetDisclosuresAsync was given does.
+        var twin = await TwinAsync(disclosure.TwinKey, canvas);
 
         var ppp = _unitsPerPoint;
 
@@ -192,10 +204,29 @@ public sealed partial class HtmlDocument
         }
     }
 
-    // The document again with the given attribute changes, laid out; kept to be painted from and disposed with this document.
-    private async ValueTask<HtmlDocument> LoadTwinAsync(IReadOnlyDictionary<int, Dictionary<string, string?>> overrides, Canvas measuringCanvas)
+    // The twin for a key: the one in the slot, or else the document made again with that change, laid out; it takes the slot, and the one that was there goes.
+    private async ValueTask<HtmlDocument> TwinAsync(int key, Canvas measuringCanvas)
     {
+        if (_twin is { } held && _twinKey == key)
+            return held;
+
+        ReleaseTwin();
+
+        // What the host changed in the page (attributes, form state, the details it opened or closed) is in the twin, so it differs from the page by the one change.
+        var overrides = HostOverridesByOrdinal();
+        if (key == AllClosedOpened)
+        {
+            foreach (var ordinal in _closedOrdinals)
+                OverrideOpen(overrides, ordinal, string.Empty);
+        }
+        else
+        {
+            OverrideOpen(overrides, key, null);
+        }
+
         var twin = await LoadWithOverridesAsync(_source!, _renderContext, _options, overrides);
+        _liveTwins++;
+        DisclosureTwinPeak = Math.Max(DisclosureTwinPeak, _liveTwins);
         try
         {
             await twin.LayoutAsync(measuringCanvas);
@@ -203,11 +234,53 @@ public sealed partial class HtmlDocument
         catch
         {
             twin.Dispose();
+            _liveTwins--;
             throw;
         }
 
-        _disclosureTwins.Add(twin);
+        _twin = twin;
+        _twinKey = key;
         return twin;
+    }
+
+    private static void OverrideOpen(Dictionary<int, Dictionary<string, string?>> overrides, int ordinal, string? value)
+    {
+        if (!overrides.TryGetValue(ordinal, out var changes))
+            overrides[ordinal] = changes = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+
+        changes["open"] = value;
+    }
+
+    // The host's changes since the source was loaded, by the place of each element in the source (a twin parses the source again, so its elements are others).
+    private Dictionary<int, Dictionary<string, string?>> HostOverridesByOrdinal()
+    {
+        var byOrdinal = new Dictionary<int, Dictionary<string, string?>>();
+        var host = AttributeOverridesForReload();
+        if (host.Count == 0 || _container.Root is not { } root)
+            return byOrdinal;
+
+        void Walk(CssBox box)
+        {
+            if (box.HtmlTag is { Node: { } node, SourceOrdinal: >= 0 and var ordinal } && host.TryGetValue(node, out var changes) && !byOrdinal.ContainsKey(ordinal))
+                byOrdinal[ordinal] = new Dictionary<string, string?>(changes, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var child in box.Boxes)
+                Walk(child);
+        }
+
+        Walk(root);
+        return byOrdinal;
+    }
+
+    private void ReleaseTwin()
+    {
+        if (_twin is not { } twin)
+            return;
+
+        _twin = null;
+        _twinKey = NoTwin;
+        twin.Dispose();
+        _liveTwins--;
     }
 
     // The closed details that are on a page: not inside the content of another closed one, which is not laid out.
@@ -320,7 +393,7 @@ public sealed class PageDisclosure
     /// </summary>
     public bool InitiallyOpen { get; init; }
 
-    internal HtmlDocument? Twin { get; init; }
+    internal int TwinKey { get; init; }
 
     internal int TwinPageIndex { get; init; }
 
