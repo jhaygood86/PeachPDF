@@ -1735,6 +1735,7 @@ namespace PeachBrackets.Html
         {
             ReleaseDocumentSource();
             _documentSource = source;
+            source.LayoutContainer = this;
             _placeholderSizeOf = placeholderSizeOf;
             _lastHtmlSource = null;
             return LoadTreeAsync(baseCssData, containerSizes);
@@ -1829,6 +1830,7 @@ namespace PeachBrackets.Html
         internal void RetainMarkupDocument(string markup, PeachBrackets.Dom.Document document)
         {
             _markupDocument = document;
+            document.LayoutContainer = this;
             _markupDocumentSource = markup;
         }
 
@@ -1923,6 +1925,7 @@ namespace PeachBrackets.Html
 
             ReleaseDocumentSource();
             _documentSource = live;
+            live.LayoutContainer = this;
             _placeholderSizeOf = placeholderSizeOf;
             _lastHtmlSource = null;
         }

@@ -444,6 +444,9 @@ public sealed partial class Document
     /// <summary>What the document asks of its host about style: the validity of a declaration and the computed values. Null for a document with no host.</summary>
     public IDocumentStyleHost? StyleHost { get; set; }
 
+    /// <summary>The layout container whose boxes are made from this document, or null when none is: what the selector services that depend on the page's state (an interaction, a container's size, the document mode) ask.</summary>
+    internal PeachBrackets.Html.HtmlContainerInt? LayoutContainer { get; set; }
+
     /// <summary>The computed style of an element (the standard's <c>getComputedStyle</c>): read only, and it reads what the host's cascade says each time it is asked.</summary>
     /// <param name="element">the element</param>
     /// <returns>the style</returns>

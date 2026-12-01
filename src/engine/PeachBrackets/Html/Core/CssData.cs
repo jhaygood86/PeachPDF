@@ -2557,7 +2557,10 @@ namespace PeachBrackets.Html
             {
                 return node is CssBox { HtmlTag: { } tag } stateBox
                     && stateBox.HtmlContainer?.Interaction is { } state
-                    && state.Matches(name, tag.Node);
+                    && state.Matches(name, tag.Node)
+                    || node is PeachBrackets.Dom.Element stateElement
+                    && stateElement.OwnerDocument?.LayoutContainer?.Interaction is { } elementState
+                    && elementState.Matches(name, stateElement);
             }
 
             // :checked, :disabled, :enabled, :required, :optional, :read-only and :read-write follow the attributes the document has now.
