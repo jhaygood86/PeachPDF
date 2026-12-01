@@ -576,6 +576,7 @@ public sealed partial class HtmlDocument : IDisposable
         _container.MaxSize = Utils.ToPixels(new Size(pageSize.Width, 0), _unitsPerPoint);
 
         _disclosures = null;
+        ReleaseTwin();
         int? resumedSlot = null;
         if (changed is not null)
             resumedSlot = await _container.TryResumeLayoutAt(changed, measuringCanvas);
@@ -2172,6 +2173,7 @@ public sealed partial class HtmlDocument : IDisposable
         _painter?.Dispose();
         _painter = null;
         _disclosures = null;
+        ReleaseTwin();
         _container.ClipReport.Words.Clear();
         _container.SelectionModel = null;
         _container.HighlightLayers = [];
@@ -2888,8 +2890,7 @@ public sealed partial class HtmlDocument : IDisposable
 
         _disposed = true;
         _painter?.Dispose();
-        foreach (var twin in _disclosureTwins)
-            twin.Dispose();
+        ReleaseTwin();
         _container.Dispose();
     }
 

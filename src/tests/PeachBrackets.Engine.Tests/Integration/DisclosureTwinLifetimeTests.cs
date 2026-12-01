@@ -22,18 +22,43 @@ public class DisclosureTwinLifetimeTests
     }
 
     [Fact]
-    public async Task TodayEveryDisclosureKeepsADocumentAliveUntilTheNextRequestOrDispose()
+    public async Task AtMostOneExtraDocumentIsAliveWhateverTheNumberOfDisclosures()
     {
-        var (_, document, measuring) = await LoadAsync();
+        var (context, document, measuring) = await LoadAsync();
         Assert.Equal(0, document.LiveDisclosureTwins);
 
-        Assert.Equal(3, (await document.GetDisclosuresAsync(measuring)).Count);
+        var found = await document.GetDisclosuresAsync(measuring);
+        Assert.Equal(3, found.Count);
 
-        // One document for the closed ones opened and one for each open leaf closed.
-        Assert.Equal(3, document.LiveDisclosureTwins);
-        Assert.Equal(3, document.DisclosureTwinPeak);
+        // One document for the closed ones opened and one for each open leaf closed, one at a time: the one that painted last stays for the next paint.
+        Assert.Equal(1, document.LiveDisclosureTwins);
+        Assert.Equal(1, document.DisclosureTwinPeak);
+
+        foreach (var disclosure in found)
+        {
+            await document.PaintDisclosureAsync(disclosure, context.CreateCanvas(200, 100));
+            Assert.Equal(1, document.LiveDisclosureTwins);
+        }
+
+        Assert.Equal(1, document.DisclosureTwinPeak);
 
         document.Dispose();
         Assert.Equal(0, document.LiveDisclosureTwins);
+    }
+
+    [Fact]
+    public async Task ARelayoutDropsTheTwinAndItsDisclosures()
+    {
+        var (context, document, measuring) = await LoadAsync();
+        var first = (await document.GetDisclosuresAsync(measuring))[0];
+        Assert.Equal(1, document.LiveDisclosureTwins);
+
+        await document.SetAttributeAsync(document.GetElement("x")!, "class", "y", measuring);
+
+        Assert.Equal(0, document.LiveDisclosureTwins);
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await document.PaintDisclosureAsync(first, context.CreateCanvas(10, 10)));
+        Assert.Equal(3, (await document.GetDisclosuresAsync(measuring)).Count);
+        Assert.Equal(1, document.LiveDisclosureTwins);
+        Assert.Equal(1, document.DisclosureTwinPeak);
     }
 }
