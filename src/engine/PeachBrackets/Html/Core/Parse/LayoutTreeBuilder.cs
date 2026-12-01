@@ -210,6 +210,8 @@ namespace PeachBrackets.Html.Parse
                 {
                     var info = box.AttachShadowRoot(shadow.Mode == DomShadowRootMode.Open ? HtmlShadowRootMode.Open : HtmlShadowRootMode.Closed);
                     info.Declarative = true;
+                    info.DomRoot = shadow;
+                    shadow.LayoutScope = info;
                     info.DelegatesFocus = shadow.DelegatesFocus;
                     info.Clonable = shadow.Clonable;
                     info.Serializable = shadow.Serializable;

@@ -85,5 +85,60 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
                 Assert.Equal(expected, CssData.RuleSelectorMatches(selector, box.HtmlTag!.Node!));
             }
         }
+        [Fact]
+        public async Task TheHostSelectorsOfAShadowTree_MatchAnElementAsTheyMatchItsBox()
+        {
+            var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                "<section id=outer class=x><div id=h class='a b'><template shadowrootmode=open><div id=in><span id=s>t</span></div><slot id=sl></slot></template><i id=light>l</i></div></section>"));
+            var hostBox = Find(root, "h");
+            var scope = hostBox.ShadowRoot!;
+            Assert.NotNull(scope.DomRoot);
+            var host = hostBox.HtmlTag!.Node!;
+            var inner = scope.DomRoot!.GetElementById("in")!;
+            var span = scope.DomRoot.GetElementById("s")!;
+            var light = host.OwnerDocument!.GetElementById("light")!;
+
+            var saved = ShadowStyleMatching.State;
+            ShadowStyleMatching.State = new ShadowMatchState { RuleScope = scope };
+            try
+            {
+                foreach (var (selector, onHost, onInner) in new[] { (":host", true, false), (":host(.a)", true, false), (":host(.zzz)", false, false), (":host-context(.x)", true, false),
+                    (":host-context(section)", true, false), (":host-context(.nope)", false, false), (":host > div", false, true), (":host .a", false, false) })
+                {
+                    var parsed = new StylesheetParser().ParseSelector(selector)!;
+                    Assert.Equal(onHost, CssData.SelectorMatches(parsed, host));
+                    Assert.Equal(onHost, CssData.SelectorMatches(parsed, hostBox));
+                    Assert.Equal(onInner, CssData.SelectorMatches(parsed, inner));
+                    Assert.Equal(onInner, CssData.SelectorMatches(parsed, Find(root, "h").ShadowRoot!.Root.Boxes.First(b => b.HtmlTag?.TryGetAttribute("id") == "in")));
+                    Assert.False(CssData.SelectorMatches(parsed, light));
+                }
+
+                // The slotted node is the one the cascade says is assigned; ::slotted(i) is a match for it and for no other.
+                ShadowStyleMatching.State = new ShadowMatchState { RuleScope = scope, Slotted = light };
+                var slotted = new StylesheetParser().ParseSelector("::slotted(i)")!;
+                Assert.True(CssData.SelectorMatches(slotted, scope.DomRoot.GetElementById("sl")!));
+                ShadowStyleMatching.State = new ShadowMatchState { RuleScope = scope, Slotted = span };
+                Assert.False(CssData.SelectorMatches(slotted, scope.DomRoot.GetElementById("sl")!));
+            }
+            finally
+            {
+                ShadowStyleMatching.State = saved;
+            }
+        }
+        [Fact]
+        public async Task TheTreeAnElementIsMatchedByIsTheOneItsBoxIs()
+        {
+            var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                "<div id=h><template shadowrootmode=open><p id=in>x</p></template><i id=light>l</i></div><b id=plain>b</b>"));
+            var scope = Find(root, "h").ShadowRoot!;
+            var inner = scope.DomRoot!.GetElementById("in")!;
+            var light = scope.DomRoot.Host.OwnerDocument!.GetElementById("light")!;
+
+            Assert.Same(scope, ShadowStyleMatching.TreeScopeOf(inner));
+            Assert.Same(scope, ShadowStyleMatching.TreeScopeOf(Find(root, "h").ShadowRoot!.Root.Boxes.First(box => box.HtmlTag?.TryGetAttribute("id") == "in")));
+            Assert.Null(ShadowStyleMatching.TreeScopeOf(light));
+            Assert.Null(ShadowStyleMatching.TreeScopeOf(Find(root, "plain").HtmlTag!.Node!));
+            Assert.Null(ShadowStyleMatching.TreeScopeOf(Find(root, "plain")));
+        }
     }
 }

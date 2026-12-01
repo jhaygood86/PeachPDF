@@ -42,6 +42,9 @@ namespace PeachBrackets.Html.Dom
         /// <summary>The element the tree is attached to.</summary>
         internal CssBox Host { get; }
 
+        /// <summary>The shadow root of the DOM this tree was made from, which the same tree is for the elements of that DOM; null for a tree no DOM stands behind.</summary>
+        internal PeachBrackets.Dom.ShadowRoot? DomRoot { get; set; }
+
         /// <summary>The box holding the tree's top-level boxes.</summary>
         internal CssBox Root { get; }
 

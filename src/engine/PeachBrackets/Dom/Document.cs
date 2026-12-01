@@ -95,6 +95,9 @@ public partial class DocumentFragment : Node
 /// </summary>
 public sealed partial class ShadowRoot : DocumentFragment
 {
+    /// <summary>The shadow tree the layout made for this root, which its style sheet rules are scoped to; null when no layout has been made of it.</summary>
+    internal PeachBrackets.Html.Dom.ShadowRootInfo? LayoutScope { get; set; }
+
     internal ShadowRoot(Document? ownerDocument, Element host, ShadowRootInit init) : base(ownerDocument)
     {
         Host = host;

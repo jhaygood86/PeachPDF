@@ -526,7 +526,7 @@ namespace PeachBrackets.Html
             var mask = _ancestorMaskSet ? _ancestorMask : ulong.MaxValue;
             // A box in a shadow tree is matched by that tree's rules, which is what :host means in them (the string-keyed gather sets the same state).
             var savedShadow = ShadowStyleMatching.State;
-            if (node is CssBox { TreeScope: { } treeScope })
+            if (ShadowStyleMatching.TreeScopeOf(node) is { } treeScope)
                 ShadowStyleMatching.State = new ShadowMatchState { RuleScope = treeScope };
             List<IndexedRule> indexed;
             try

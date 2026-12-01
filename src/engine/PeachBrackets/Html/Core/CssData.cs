@@ -1381,7 +1381,7 @@ namespace PeachBrackets.Html
         private List<IndexedRule> GatherMatchedRulesScoped(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes, string pseudoName, int statefulMode)
         {
             // A box in a shadow tree is matched by that tree's rules, which is what :host means in them (a rule of this tree can name the host as an ancestor).
-            if (node is CssBox { TreeScope: { } treeScope })
+            if (ShadowStyleMatching.TreeScopeOf(node) is { } treeScope)
             {
                 var saved = ShadowStyleMatching.State;
                 ShadowStyleMatching.State = new ShadowMatchState { RuleScope = treeScope };
