@@ -2530,17 +2530,21 @@ namespace PeachBrackets.Html
             // The three the quirks-mode margin rules of the user-agent sheet are written with (HTML Standard 15.3.9). They are the standard's own
             // "substantial" and "blank" tests, which :first-child and :empty cannot give: text counts as a sibling there.
             if (name == PseudoClassNames.QuirkNoSubstantialPrevious)
-                return node is CssBox { HtmlTag: not null } previousBox && !QuirkSiblings.HasSubstantialSibling(previousBox, following: false);
+                return node is CssBox { HtmlTag: not null } previousBox && !QuirkSiblings.HasSubstantialSibling(previousBox, following: false)
+                    || node is PeachBrackets.Dom.Element previousElement && !QuirkSiblings.HasSubstantialSibling(previousElement, following: false);
 
             if (name == PseudoClassNames.QuirkNoSubstantialFollowing)
-                return node is CssBox { HtmlTag: not null } followingBox && !QuirkSiblings.HasSubstantialSibling(followingBox, following: true);
+                return node is CssBox { HtmlTag: not null } followingBox && !QuirkSiblings.HasSubstantialSibling(followingBox, following: true)
+                    || node is PeachBrackets.Dom.Element followingElement && !QuirkSiblings.HasSubstantialSibling(followingElement, following: true);
 
             if (name == PseudoClassNames.QuirkBlank)
-                return node is CssBox { HtmlTag: not null } blankBox && QuirkSiblings.IsBlank(blankBox);
+                return node is CssBox { HtmlTag: not null } blankBox && QuirkSiblings.IsBlank(blankBox)
+                    || node is PeachBrackets.Dom.Element blankElement && QuirkSiblings.IsBlank(blankElement);
 
             // A slot of a shadow tree that is attached to a host (ShadowTrees.Flatten marks it); one anywhere else is an element like any other.
             if (name == PseudoClassNames.ShadowSlot)
-                return node is CssBox { IsShadowSlot: true };
+                return node is CssBox { IsShadowSlot: true }
+                    || node is PeachBrackets.Dom.Element { LocalName: "slot", IsHtmlElement: true } slot && slot.GetRootNode() is PeachBrackets.Dom.ShadowRoot { Host: not null };
 
             // :placeholder-shown is the one form-control state a generated PDF can answer: it is
             // fixed by the source attributes at generation time. It deliberately does not try to

@@ -37,5 +37,37 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
 
             Assert.False(ElementMatches(":hover", p.HtmlTag!.Node!));
         }
+        [Fact]
+        public async Task TheQuirksModeSiblingPseudoClasses_AreAnsweredForAnElementAsForItsBox()
+        {
+            var (root, _) = await LayoutHarness.LayoutAsync(
+                "<div id=a>  <p id=b>x</p>  <p id=c></p> text <p id=d> </p><!-- c --><span id=e></span></div>");
+
+            foreach (var id in new[] { "a", "b", "c", "d", "e" })
+            {
+                var box = Find(root, id);
+                var element = box.HtmlTag!.Node!;
+                foreach (var name in new[] { PseudoClassNames.QuirkNoSubstantialPrevious, PseudoClassNames.QuirkNoSubstantialFollowing, PseudoClassNames.QuirkBlank })
+                {
+                    var selector = ":" + name;
+                    Assert.True(BoxMatches(selector, box) == ElementMatches(selector, element), $"{selector} on #{id}: box {BoxMatches(selector, box)}, element {ElementMatches(selector, element)}");
+                }
+            }
+        }
+
+        [Fact]
+        public void ASlotOfAShadowTreeThatHasAHost_IsAShadowSlotAndOneAnywhereElseIsNot()
+        {
+            var document = HtmlDomParser.ParseDocument("<div id=host></div><slot id=loose></slot>");
+            var host = document.GetElementById("host")!;
+            var shadow = host.AttachShadow(new PeachBrackets.Dom.ShadowRootInit { Mode = PeachBrackets.Dom.ShadowRootMode.Open });
+            var inner = document.CreateElement("slot");
+            shadow.AppendChild(inner);
+            var selector = ":" + PseudoClassNames.ShadowSlot;
+
+            Assert.True(ElementMatches(selector, inner));
+            Assert.False(ElementMatches(selector, document.GetElementById("loose")!));
+            Assert.False(ElementMatches(selector, host));
+        }
     }
 }

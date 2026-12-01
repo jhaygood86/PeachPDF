@@ -103,6 +103,32 @@ namespace PeachBrackets.Html.Utils
         internal static bool IsSubstantial(CssBox node) =>
             node.HtmlTag is not null || !HtmlUtils.IsNullOrCollapsibleWhitespace(node.Text);
 
+        /// <summary>Whether <paramref name="element"/> has a substantial sibling before it (<paramref name="following"/> false) or after it, in the DOM's own children.</summary>
+        internal static bool HasSubstantialSibling(PeachBrackets.Dom.Element element, bool following)
+        {
+            for (var node = following ? element.NextSibling : element.PreviousSibling; node is not null; node = following ? node.NextSibling : node.PreviousSibling)
+            {
+                if (IsSubstantial(node)) return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>Whether <paramref name="element"/> contains no substantial node (HTML Standard 15.3.9's "blank"), in the DOM's own children.</summary>
+        internal static bool IsBlank(PeachBrackets.Dom.Element element)
+        {
+            for (var node = element.FirstChild; node is not null; node = node.NextSibling)
+            {
+                if (IsSubstantial(node)) return false;
+            }
+
+            return true;
+        }
+
+        // An element, or a text node that is not collapsible whitespace. A comment or a processing instruction is neither.
+        private static bool IsSubstantial(PeachBrackets.Dom.Node node) =>
+            node is PeachBrackets.Dom.Element || node is PeachBrackets.Dom.Text text && !HtmlUtils.IsNullOrCollapsibleWhitespace(text.Data);
+
         /// <summary>Whether <paramref name="box"/> contains no substantial node (HTML Standard 15.3.9's "blank").</summary>
         internal static bool IsBlank(CssBox box) => !ContainsSubstantial(box);
 
