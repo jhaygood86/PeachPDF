@@ -1073,9 +1073,6 @@ namespace PeachBrackets.Html
         /// <summary>Whether the running clock holds values the cascade must apply to the boxes it cascades again (see <c>AnimationClock.ApplyLiveValues</c>).</summary>
         internal bool LiveOverridesActive => AnimationClock is { HasOverrides: true };
 
-        /// <summary>Whether the boxes were edited (a text edit split, joined or wrapped them) without the DOM they were made from being: the DOM is then not what they are matched against, and they cascade on their own.</summary>
-        internal bool BoxTreeEdited { get; set; }
-
         /// <summary>
         /// The document's <c>@keyframes</c> rules, keyed by name (case-sensitive). Only built when
         /// <see cref="AnimationProgress"/> is set; empty otherwise. Rebuilt each parse pass.

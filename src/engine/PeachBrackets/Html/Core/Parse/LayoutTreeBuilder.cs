@@ -1,4 +1,4 @@
-using PeachBrackets.Dom;
+﻿using PeachBrackets.Dom;
 using PeachBrackets.Html.Dom;
 using PeachBrackets.Html.Utils;
 using PeachBrackets.MathML;
@@ -156,6 +156,7 @@ namespace PeachBrackets.Html.Parse
                             if (previousText is not null)
                             {
                                 previousText.Text += text.Data;
+                                if (previousText.TextOrigin is { } textOrigin) textOrigin.Count++;
                                 _boxOf[text] = previousText;
                             }
                             else if (!options.KeepTokenText && parent.TryAbsorbForeignText(text.Data))
@@ -166,6 +167,7 @@ namespace PeachBrackets.Html.Parse
                             {
                                 previousText = CssBox.CreateBox(parent);
                                 previousText.Text = text.Data;
+                                previousText.TextOrigin = new TextOrigin(text);
                                 _boxOf[text] = previousText;
                             }
 
