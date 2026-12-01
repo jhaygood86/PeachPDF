@@ -53,6 +53,25 @@ namespace PeachBrackets.Html.Parse
             _cssParser = cssParser;
         }
 
+        // How many elements the boxes of a subtree stand for, counted as the load numbers them (shadow trees and a formula's source elements included).
+        private static int CountElementBoxes(CssBox box)
+        {
+            var count = box.HtmlTag is not null ? 1 : 0;
+            if (box is CssBoxMath math)
+                count += math.CountSourceElements();
+
+            if (box.ShadowRoot is { } shadow)
+            {
+                foreach (var child in shadow.Root.Boxes)
+                    count += CountElementBoxes(child);
+            }
+
+            foreach (var child in box.Boxes)
+                count += CountElementBoxes(child);
+
+            return count;
+        }
+
         // Numbers the elements in document order, before the cascade adds boxes of its own (generated content, anonymous wrappers).
         private static void NumberElements(CssBox box, int[] next)
         {
@@ -2649,9 +2668,7 @@ namespace PeachBrackets.Html.Parse
         /// </summary>
         /// <param name="container">the document</param>
         /// <param name="owner">the box of the element, whose children are made again</param>
-        /// <param name="firstOrdinal">the source ordinal the first element under it takes</param>
-        /// <returns>how many elements are under it now; the caller renumbers what follows</returns>
-        internal async ValueTask<int> RebuildContentsAsync(HtmlContainerInt container, CssBox owner, int firstOrdinal)
+        internal async ValueTask RebuildContentsAsync(HtmlContainerInt container, CssBox owner)
         {
             var cssData = container.CssData!;
             var media = MediaQueryContext.FromContainer(container, container.Media);
@@ -2661,12 +2678,8 @@ namespace PeachBrackets.Html.Parse
             owner.Boxes.Clear();
             container.BuildContentsFromSource(owner.HtmlTag!.Node!, owner);
 
-            var next = new[] { firstOrdinal };
             foreach (var child in owner.Boxes)
-            {
-                NumberElements(child, next);
                 SeedTextAreaValues(child);
-            }
 
             // A shadow tree in what is made has the style sheets of its own tree, collected as the load collects them, and is flattened before anything is styled.
             var shadowRoots = ShadowTrees.Roots(owner);
@@ -2720,8 +2733,6 @@ namespace PeachBrackets.Html.Parse
             container.PageFloats.Clear();
             if (container.Root is { } documentRoot)
                 CollectPageFloats(documentRoot, container);
-
-            return next[0] - firstOrdinal;
         }
 
         // The passes that make the boxes of the load right, in the order the load runs them, over the children of one box.
@@ -2752,10 +2763,9 @@ namespace PeachBrackets.Html.Parse
         /// <param name="owner">the box of the element, which holds the boxes that are there and, at the end, those just built</param>
         /// <param name="oldCount">how many boxes it held before the new ones</param>
         /// <param name="insertAt">where among those the new ones go</param>
-        /// <param name="firstOrdinal">the source ordinal of the first element in the new boxes</param>
-        /// <param name="expected">how many elements the DOM has in the new boxes, which the numbering must come to</param>
+        /// <param name="expected">how many elements the DOM has in the new boxes, which the boxes made must come to</param>
         /// <returns>how many elements are in the new boxes, or -1 when they are not of a kind that can be put among the others (the owner is then as it was before them)</returns>
-        internal int InsertContents(HtmlContainerInt container, CssBox owner, int oldCount, int insertAt, int firstOrdinal, int expected)
+        internal int InsertContents(HtmlContainerInt container, CssBox owner, int oldCount, int insertAt, int expected)
         {
             var cssData = container.CssData!;
             var media = MediaQueryContext.FromContainer(container, container.Media);
@@ -2796,14 +2806,14 @@ namespace PeachBrackets.Html.Parse
             if (added.Count == 0 || added.Any(box => box.HtmlTag is null || ShadowTrees.Roots(box).Count > 0))
                 return Refuse();
 
-            var next = new[] { firstOrdinal };
+            var made = 0;
             foreach (var box in added)
             {
-                NumberElements(box, next);
+                made += CountElementBoxes(box);
                 SeedTextAreaValues(box);
             }
 
-            if (next[0] - firstOrdinal != expected)
+            if (made != expected)
                 return Refuse();
 
             foreach (var box in added.ToArray())
@@ -2834,7 +2844,7 @@ namespace PeachBrackets.Html.Parse
             if (container.Root is { } documentRoot)
                 CollectPageFloats(documentRoot, container);
 
-            return next[0] - firstOrdinal;
+            return made;
         }
 
         /// <summary>

@@ -320,6 +320,21 @@ namespace PeachBrackets.Html.Dom
                 NumberSource(source, next);
         }
 
+        /// <summary>How many elements the formula holds as source.</summary>
+        internal int CountSourceElements() => _source is { } source ? CountSource(source) : 0;
+
+        private static int CountSource(MathSourceElement parent)
+        {
+            var count = 0;
+            foreach (var child in parent.ChildNodes)
+            {
+                if (child.Tag is not null)
+                    count += 1 + CountSource(child);
+            }
+
+            return count;
+        }
+
         private static void NumberSource(MathSourceElement parent, int[] next)
         {
             foreach (var child in parent.ChildNodes)

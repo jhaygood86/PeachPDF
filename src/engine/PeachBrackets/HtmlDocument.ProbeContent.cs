@@ -171,7 +171,7 @@ public sealed partial class HtmlDocument
             if (ApplyText(box, cssData))
                 continue;
 
-            if (tag.SourceOrdinal >= 0 && await RebuildContentsAsync(tag.SourceOrdinal, box, cssData))
+            if (await RebuildContentsAsync(box, cssData))
             {
                 if (!_rebuildKeptChildren)
                     remade.Add(element);
@@ -187,10 +187,10 @@ public sealed partial class HtmlDocument
             while (block is { IsInline: true } or { HtmlTag: null })
                 block = block.ParentBox;
 
-            if (block is not { HtmlTag: { Node: { } blockElement, SourceOrdinal: >= 0 } blockTag })
+            if (block is not { HtmlTag.Node: { } blockElement })
                 return Refuse("an inline has no block around it");
 
-            if (!await RebuildContentsAsync(blockTag.SourceOrdinal, block, cssData))
+            if (!await RebuildContentsAsync(block, cssData))
                 return false;
 
             if (!_rebuildKeptChildren)
@@ -272,7 +272,7 @@ public sealed partial class HtmlDocument
     // Whether the last block made again kept the boxes it had and had others made among them, so what is under it is not made again with it.
     private bool _rebuildKeptChildren;
 
-    private async ValueTask<bool> RebuildContentsAsync(int ordinal, CssBox owner, PeachBrackets.Html.CssData cssData)
+    private async ValueTask<bool> RebuildContentsAsync(CssBox owner, PeachBrackets.Html.CssData cssData)
     {
         _rebuildKeptChildren = false;
         if (cssData.SharesDocumentState)
@@ -319,8 +319,7 @@ public sealed partial class HtmlDocument
                 return Refuse($"<{tag.Name}> is inside an inline, a shell or a shadow host");
         }
 
-        // What is under it now: only boxes of the kinds the builder makes from the elements above, and the elements numbered after the owner's. What follows it is the first
-        // number in the tree beyond it: an inline graphic's elements are numbered and then not kept as boxes, so they are not counted by what is left.
+        // What is under it now: only boxes of the kinds the builder makes from the elements above.
         var existing = new HashSet<PeachBrackets.Dom.Element>();
         var shells = new HashSet<CssBox>();
         if (CollectContentBoxes(owner, existing, shells) is { } oldReason)
@@ -328,8 +327,6 @@ public sealed partial class HtmlDocument
 
         if (_container.Root is not { } documentRoot)
             return Refuse("the document has no boxes");
-
-        var firstAfter = FirstOrdinalAfter(documentRoot, owner, ordinal);
 
         // What will be: elements of the kinds above in the HTML namespace (a graphic's in the SVG one), a shadow tree made of the same, and an li only in a list.
         var elements = 0;
@@ -340,7 +337,7 @@ public sealed partial class HtmlDocument
             return Refuse("more than 5000 elements are made again");
 
         // What a script adds among the children there are (after the last, most often) is the commonest change of all, and the whole block is not made again for it.
-        if (TryInsert(owner, element, ordinal, firstAfter, existing, cssData, documentRoot) is not null)
+        if (TryInsert(owner, element, existing, cssData) is not null)
         {
             _rebuildKeptChildren = true;
             if (cssData.UsesCounters)
@@ -350,12 +347,8 @@ public sealed partial class HtmlDocument
             return true;
         }
 
-        var oldCount = firstAfter == int.MaxValue ? 0 : firstAfter - (ordinal + 1);
         _container.DisplayContentsShells.RemoveAll(shells.Contains);
-        var newCount = await new PeachBrackets.Html.Parse.DomParser(_container.CssParser).RebuildContentsAsync(_container, owner, ordinal + 1);
-
-        if (firstAfter != int.MaxValue && newCount != oldCount)
-            ShiftOrdinals(documentRoot, owner, firstAfter, newCount - oldCount);
+        await new PeachBrackets.Html.Parse.DomParser(_container.CssParser).RebuildContentsAsync(_container, owner);
 
         // What is numbered or nested by an author's rules has other numbers after what was added or taken out.
         if (cssData.UsesCounters)
@@ -396,7 +389,7 @@ public sealed partial class HtmlDocument
     /// others and leaves the rest alone. Null when it is not that (the caller makes the boxes of the whole element again, which is the answer for anything else), else how many
     /// elements it numbered.
     /// </summary>
-    private int? TryInsert(CssBox owner, PeachBrackets.Dom.Element element, int ordinal, int firstAfter, HashSet<PeachBrackets.Dom.Element> existing, PeachBrackets.Html.CssData cssData, CssBox documentRoot)
+    private int? TryInsert(CssBox owner, PeachBrackets.Dom.Element element, HashSet<PeachBrackets.Dom.Element> existing, PeachBrackets.Html.CssData cssData)
     {
         // The boxes there are: each a block-level one of an element, none a text or an anonymous box, a generated one or a shell. They are the children of the element in order.
         var old = owner.Boxes.ToList();
@@ -480,27 +473,6 @@ public sealed partial class HtmlDocument
         if (cssData.SiblingRulesMayReach(element, elements, atEnd))
             return null;
 
-        // The numbers of the elements there are must be the ones the DOM order gives them, so that what is added takes the ones after those before it.
-        var running = ordinal + 1;
-        var startNew = -1;
-        for (var i = 0; i < oldElementBoxes.Count; i++)
-        {
-            if (i == beforeRun)
-                startNew = running;
-
-            var count = CountElements(elements[i]);
-            if (oldElementBoxes[i].HtmlTag!.SourceOrdinal != running)
-                return null;
-
-            running += count;
-        }
-
-        if (startNew < 0)
-            startNew = running;
-
-        if (firstAfter != int.MaxValue && firstAfter != running)
-            return null;
-
         // What is added is of the kinds the boxes can be made of in place, and has as many elements as the numbering will count.
         var added = 0;
         if (ArePlainContents(element, existing, ref added, from: runStart, to: runEnd) is not null || added == 0 || added > 5000)
@@ -520,7 +492,7 @@ public sealed partial class HtmlDocument
         var oldCount = old.Count;
         using var activity = EngineTelemetry.Source.StartActivity("probe.insert");
         _container.BuildContentsFromSource(element, owner, runStart, runEnd);
-        var number = new PeachBrackets.Html.Parse.DomParser(_container.CssParser).InsertContents(_container, owner, oldCount, insertAt, startNew, expected);
+        var number = new PeachBrackets.Html.Parse.DomParser(_container.CssParser).InsertContents(_container, owner, oldCount, insertAt, expected);
         activity?.SetTag("kept", oldCount);
         activity?.SetTag("added", number);
         if (number < 0)
@@ -529,41 +501,7 @@ public sealed partial class HtmlDocument
             return null;
         }
 
-        // What was numbered after the new elements, in the boxes there were and in the rest of the document, is numbered after them now.
-        if (number > 0)
-        {
-            var placed = owner.Boxes.Count - oldCount;
-            ShiftOrdinalsExcept(documentRoot, [.. owner.Boxes.Skip(insertAt).Take(placed)], startNew, number);
-        }
-
         return number;
-    }
-
-    private static void ShiftOrdinalsExcept(CssBox box, List<CssBox> except, int from, int by)
-    {
-        foreach (var skipped in except)
-        {
-            if (ReferenceEquals(box, skipped))
-                return;
-        }
-
-        if (box.HtmlTag is { } tag && tag.SourceOrdinal >= from)
-            tag.SourceOrdinal += by;
-
-        if (box.ShadowRoot is { } shadow)
-        {
-            foreach (var child in shadow.Root.Boxes)
-                ShiftOrdinalsExcept(child, except, from, by);
-        }
-
-        foreach (var child in box.Boxes)
-            ShiftOrdinalsExcept(child, except, from, by);
-
-        if (box is CssBoxMath math)
-        {
-            foreach (var child in math.ElementBoxes)
-                ShiftOrdinalsExcept(child, except, from, by);
-        }
     }
 
     private bool Refuse(string why)
@@ -595,31 +533,6 @@ public sealed partial class HtmlDocument
         }
 
         return null;
-    }
-
-    // The first number a box outside the owner has that is beyond the owner's own, or int.MaxValue when none is.
-    private static int FirstOrdinalAfter(CssBox box, CssBox except, int ordinal)
-    {
-        if (ReferenceEquals(box, except))
-            return int.MaxValue;
-
-        var first = box.HtmlTag is { } tag && tag.SourceOrdinal > ordinal ? tag.SourceOrdinal : int.MaxValue;
-        if (box.ShadowRoot is { } shadow)
-        {
-            foreach (var child in shadow.Root.Boxes)
-                first = Math.Min(first, FirstOrdinalAfter(child, except, ordinal));
-        }
-
-        foreach (var child in box.Boxes)
-            first = Math.Min(first, FirstOrdinalAfter(child, except, ordinal));
-
-        if (box is CssBoxMath math)
-        {
-            foreach (var child in math.ElementBoxes)
-                first = Math.Min(first, FirstOrdinalAfter(child, except, ordinal));
-        }
-
-        return first;
     }
 
     // Null when every element is one the builder makes the boxes of the same way as the load does.
@@ -668,29 +581,5 @@ public sealed partial class HtmlDocument
         }
 
         return null;
-    }
-
-    private static void ShiftOrdinals(CssBox box, CssBox except, int from, int by)
-    {
-        if (ReferenceEquals(box, except))
-            return;
-
-        if (box.HtmlTag is { } tag && tag.SourceOrdinal >= from)
-            tag.SourceOrdinal += by;
-
-        if (box.ShadowRoot is { } shadow)
-        {
-            foreach (var child in shadow.Root.Boxes)
-                ShiftOrdinals(child, except, from, by);
-        }
-
-        foreach (var child in box.Boxes)
-            ShiftOrdinals(child, except, from, by);
-
-        if (box is CssBoxMath math)
-        {
-            foreach (var child in math.ElementBoxes)
-                ShiftOrdinals(child, except, from, by);
-        }
     }
 }
