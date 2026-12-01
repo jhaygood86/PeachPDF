@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+
 namespace PeachBrackets.Html.Dom
 {
     /// <summary>
@@ -51,7 +54,9 @@ namespace PeachBrackets.Html.Dom
         internal override StyleCarrier? ParentCarrier => _parent;
 
         /// <inheritdoc/>
-        internal override ICssDomNode SelectorNode => _node;
+        internal override ICssDomNode SelectorNode => _view ??= new BuilderNode(this, _node);
+
+        private ICssDomNode? _view;
 
         /// <inheritdoc/>
         internal override HtmlTag? ElementTag => _tag;
@@ -61,6 +66,9 @@ namespace PeachBrackets.Html.Dom
 
         /// <inheritdoc/>
         internal override bool HasElement => _tag is not null;
+
+        /// <inheritdoc/>
+        internal override bool IsFormulaBox => _node is PeachBrackets.Dom.Element { LocalName: "math" } math && math.NamespaceURI == PeachBrackets.Dom.Namespaces.MathMl;
 
         /// <inheritdoc/>
         internal override string? Language
@@ -77,5 +85,43 @@ namespace PeachBrackets.Html.Dom
 
         /// <inheritdoc/>
         internal override (double? WidthPt, double? HeightPt, double? InlineSizePt, double? BlockSizePt) GetContainerRelativeUnitBasis() => (null, null, null, null);
+        /// <summary>
+        /// The element as <c>var()</c> resolution and attribute reads see it: the element itself in everything but its custom properties, which are the ones this style has (the element's own are those of the last
+        /// style the page's boxes gave it, not of the one being made).
+        /// </summary>
+        /// <summary>A node view that stands for another node: what asks for identity (the place among siblings) asks the node behind it.</summary>
+        internal interface IWrappedNode
+        {
+            ICssDomNode Inner { get; }
+        }
+
+        private sealed class BuilderNode(StyleBuilder builder, ICssDomNode inner) : ICssDomNode, IWrappedNode
+        {
+            public string? TagName => inner.TagName;
+
+            public string? GetAttribute(string name) => inner.GetAttribute(name);
+
+            public StringComparison NameComparison => inner.NameComparison;
+
+            public ICssDomNode? Parent => inner.Parent;
+
+            public IReadOnlyList<ICssDomNode> Children => inner.Children;
+
+            public bool IsRoot => inner.IsRoot;
+
+            public bool IsEmpty => inner.IsEmpty;
+
+            public Dictionary<string, string>? CustomProperties
+            {
+                get => builder.CustomProperties;
+                set => builder.CustomProperties = value;
+            }
+
+            public ICssDomNode Inner => inner;
+
+            public override bool Equals(object? obj) => obj is BuilderNode other ? inner.Equals(other.Inner) : inner.Equals(obj);
+
+            public override int GetHashCode() => inner.GetHashCode();
+        }
     }
 }

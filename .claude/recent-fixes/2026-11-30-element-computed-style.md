@@ -229,3 +229,16 @@ step 1 (also with `PEACH_STYLE_VERIFY`). Showcase PDF hashes not compared (Debug
 - `MatchesAsPseudoSubject`/`MatchesAsFirstLineSelector` (`::first-line`, `::selection`, `::highlight()`) take any node, not a box.
 - A `content: none` pseudo-element is named by the match and has no box: whoever makes the boxes decides, as it does for boxes.
 - With this every selector service the cascade asks for is answered for an element as for its box; what is left of step 6 is deleting the box branches once the cascade iterates elements.
+
+## The element cascade beside the box cascade (step 7, first part)
+
+- `ElementCascade` (Html/Core/Parse) runs the cascade over the elements of a DOM with no box: each element's style is made on a `StyleBuilder` that inherits from its flat-tree parent's builder, from the rules `CssData`
+  matches for the *element* (user-agent, author, the shadow-crossing ones of `AddShadowRulesOfElement`), through the same `StartStyle` and `ApplyDeclarations` the box cascade runs. `ElementCascade.Verify` compares each element's
+  step-9 style with the one the box cascade recorded on `Element.CascadedStyle`; `ElementCascadeTests` does it for seven hand-written pages (inheritance and `var()`, legacy attributes, structural/state selectors, shadow trees,
+  container queries, pseudo-elements, quirks mode) and, with `PEACH_STYLE_CORPUS` (the harness's `--html-only` export) and `PEACH_STYLE_ELEMENTS=<file>`, for every showcase. Nothing reads the element cascade's result yet.
+- Result over the 256 showcases: 254 pages agree on every element. Compared with the logical longhands left out (the box clears them into the physical ones after the cascade; the physical ones are compared).
+- Found by running it, and fixed: a `var()` read the element's custom properties, not the builder's (`StyleBuilder.BuilderNode` is the node view that reads the builder's); sibling position through that view
+  (`IWrappedNode`); an SVG `a` with `href` is `:link` for an element as it was for its box; a `math` element's builder is a formula box (so `mspace width="4ch"` is a MathML length, not an HTML width).
+- Known gaps, both in the pages above (`bidi_text`, `grid_replaced_items`): (1) the *auto directionality* pre-pass (`DomParser.ResolveAutoDirectionality`) writes the first strong direction onto the box's tag as a `dir`
+  attribute that the user-agent sheet's `[dir]` rules then match; the DOM has no such attribute, so a `bdi` or `dir=auto` element is `ltr` here. It needs the resolved directionality as state the matcher can ask of an element
+  (`:dir()` already asks the tag). (2) The box path treats an `iframe` as `:link` (`CssBoxFrame.IsClickable`), so the user-agent underline reaches it; an element is not a link. Decide at the flip whether to keep the quirk.

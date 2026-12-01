@@ -1661,7 +1661,7 @@ namespace PeachBrackets.Html.Parse
         /// the animation origin, the important declarations of each origin, and the <c>var()</c> references once every custom property is final. It reads and writes the style
         /// <paramref name="box"/> carries and the element's tag and attributes, and nothing of the box tree, so a carrier that is no box's can be cascaded the same way.
         /// </summary>
-        private static void ApplyDeclarations(CssValueParser valueParser, StyleCarrier box, CssData cssData, List<IStyleRule> uaRules,
+        internal static void ApplyDeclarations(CssValueParser valueParser, StyleCarrier box, CssData cssData, List<IStyleRule> uaRules,
             List<CssData.LayeredStyleRule> authorNormal, List<CssData.LayeredStyleRule> authorImportant, PendingVarMap pendingVarProperties)
         {
             // Inline style is parsed up front - parsing is pure text -> rule with no cascade side
@@ -1806,7 +1806,7 @@ namespace PeachBrackets.Html.Parse
         /// handed down from the parent, and the two rules of the HTML rendering section and the quirks mode standard that are not declarations (a <c>th</c>'s centered text, a
         /// table's color in quirks mode) are applied. It reads the style and the parent <paramref name="box"/> carries, and nothing of the box tree.
         /// </summary>
-        private static void StartStyle(CssValueParser valueParser, StyleCarrier box)
+        internal static void StartStyle(CssValueParser valueParser, StyleCarrier box)
         {
             if (!ReferenceEquals(box.ComputedStyle, ComputedStyle.Default))
             {

@@ -322,6 +322,7 @@ namespace PeachBrackets.Html.Parse
         /// <summary>The 1-based index of <paramref name="node"/> among its parent's element children, and how many there are.</summary>
         private static (int Index, int Count) SiblingPosition(ICssDomNode node)
         {
+            if (node is PeachBrackets.Html.Dom.StyleBuilder.IWrappedNode wrapped) node = wrapped.Inner;
             if (node.Parent is not { } parent) return (1, 1);
 
             var index = 0;
