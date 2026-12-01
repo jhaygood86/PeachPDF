@@ -1710,6 +1710,100 @@ namespace PeachBrackets.Html.Parse
             ResolveDeferredVarProperties(valueParser, box, pendingVarProperties);
         }
 
+        /// <summary>
+        /// Steps 1 and 2 of the cascade: the style an element starts from, before a declaration is applied. Every property takes its initial value, the inherited ones are
+        /// handed down from the parent, and the two rules of the HTML rendering section and the quirks mode standard that are not declarations (a <c>th</c>'s centered text, a
+        /// table's color in quirks mode) are applied. It reads the style and the parent <paramref name="box"/> carries, and nothing of the box tree.
+        /// </summary>
+        private static void StartStyle(CssValueParser valueParser, StyleCarrier box)
+        {
+            if (!ReferenceEquals(box.ComputedStyle, ComputedStyle.Default))
+            {
+                // Re-pointing at ComputedStyle.Default IS the all-initial state this loop reconstructs,
+                // so for an anonymous box the loop is several hundred property parses to reach a state
+                // one assignment away. Every area is copy-on-write, so restoring the display below forks
+                // it straight back.
+                //
+                // WHY THIS IS SAFE, and it is not "because the only divergence is a structural display
+                // write" - that was the original justification here and it is wrong. Instrumenting the
+                // branch over a 26-document corpus: of 2,031 boxes reaching it, 2,005 still hold the
+                // INITIAL display. They are pseudo-elements (1,971 ::before/::after, 34 ::marker) that
+                // CssData's synthesis forked by calling InheritStyle on them, out of band, before their
+                // own cascade pass ever ran.
+                //
+                // It is safe for a broader reason: this is a full state overwrite, equivalent to the old
+                // loop for ANY prior divergence rather than for one known cause. The loop discarded every
+                // non-display property unconditionally too, and box.InheritStyle() re-runs immediately
+                // below regardless of which branch is taken, so whatever an out-of-band write left behind
+                // is re-derived either way. An element-backed box still takes the loop: it has author
+                // declarations to apply over the top.
+                if (box.ElementTag is null)
+                {
+                    var structuralDisplay = box.Display;
+                    box.ResetComputedStyleToInitial();
+                    box.Display = structuralDisplay;
+                }
+                else
+                {
+                    foreach (var (name, initial) in CssDefaults.InitialValues)
+                    {
+                        if (initial is null) continue;
+                        CssUtils.SetPropertyValue(valueParser, box, name, initial);
+                    }
+                }
+            }
+
+            // The three properties whose Default-singleton state is NOT what re-parsing their initial
+            // value produces (see the audit above) - now needed on the reset path too, which lands a box
+            // in exactly the same state a never-touched one is in.
+            if (ReferenceEquals(box.ComputedStyle, ComputedStyle.Default) || box.ElementTag is null)
+            {
+                CssUtils.SetPropertyValue(valueParser, box, PropertyNames.FontFamily, CssDefaults.GetInitialValue(PropertyNames.FontFamily)!);
+                CssUtils.SetPropertyValue(valueParser, box, PropertyNames.GridTemplateColumns, CssDefaults.GetInitialValue(PropertyNames.GridTemplateColumns)!);
+                CssUtils.SetPropertyValue(valueParser, box, PropertyNames.GridTemplateRows, CssDefaults.GetInitialValue(PropertyNames.GridTemplateRows)!);
+            }
+
+            // 2. Inherit inheritable properties from parent
+            box.InheritStyle();
+
+            // HTML Standard, rendering: "User agents are expected to have a rule in their user agent
+            // style sheet that matches th elements that have a parent node whose computed value for the
+            // 'text-align' property is its initial value, whose declaration block consists of just a
+            // single declaration that sets the 'text-align' property to the value 'center'." This is not
+            // a flat `th { text-align: center }` UA rule - that would override an ancestor's own
+            // text-align (even one that merely re-asserts the initial value) the same way it overrides
+            // an unset one, which is exactly backwards (wpt css-tables/th-text-align). Applied here,
+            // right after inheritance and before any UA/author/inline declaration, at exactly the
+            // CssProperty state inheritance alone would have left the th in - so a real declaration on
+            // the th itself (even `text-align: inherit`) still overrides it normally in the phases below.
+            if (box.ElementTag is { } thTag && thTag.Name.Equals(HtmlConstants.Th, StringComparison.OrdinalIgnoreCase)
+                && box.ComputedStyle.Text.TextAlignAll.Value == HorizontalAlignment.Start
+                && box.ComputedStyle.Text.TextAlignLast.Value == TextAlignLast.Auto)
+            {
+                // "text-align" itself is a shorthand (expanded to these two longhands only by the CSS-OM
+                // parsing layer, PeachBrackets.Css.TextAlignProperty) - CssUtils.SetPropertyValue only
+                // ever reaches a registered longhand, so the shorthand name here would silently no-op.
+                CssUtils.SetPropertyValue(valueParser, box, PropertyNames.TextAlignAll, Keywords.Center);
+                CssUtils.SetPropertyValue(valueParser, box, PropertyNames.TextAlignLast, Keywords.Auto);
+            }
+
+            // Quirks Mode Standard 3.12: in quirks mode a table that nothing gives a color takes the body's color, not its parent's, so a table in a
+            // colored div is not that color. What the rules below declare (the user-agent sheet's too) still replaces it.
+            if (box.ElementTag is { } quirkTag && quirkTag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase)
+                && box.HtmlContainer?.DocumentMode == DocumentMode.Quirks)
+            {
+                for (var ancestor = box.ParentCarrier; ancestor is not null; ancestor = ancestor.ParentCarrier)
+                {
+                    if (ancestor.ElementTag is { } ancestorTag && ancestorTag.Name.Equals("body", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (CssUtils.GetPropertyValue(ancestor, PropertyNames.Color) is { } bodyColor)
+                            CssUtils.SetPropertyValue(valueParser, box, PropertyNames.Color, bodyColor);
+                        break;
+                    }
+                }
+            }
+        }
+
         // CascadeApplyStyles with the path above the box: "ancestors" holds the tag, id and class names of the boxes above it on the way down from the
         // root, kept as the walk enters and leaves a box, so a rule that needs an ancestor the path does not have is dropped without a walk up the tree.
         private static void CascadeApplyStylesAlongPath(CssValueParser valueParser, CssBox box, CssData cssData, MediaQueryContext media, ref AncestorBloomFilter ancestors, ContainerQuerySizes? containerSizes = null, List<CssBox>? displayContentsShells = null, SiblingStyles? siblings = null, CssData? documentData = null)
@@ -1811,91 +1905,7 @@ namespace PeachBrackets.Html.Parse
             //    Display was assigned structurally before this runs, which is exactly what keeps that
             //    exception meaningful. Verified exhaustively against every CssDefaults entry - see
             //    ComputedStyleTests.CascadeDefaultingLoop_OnAFreshBox_OnlyKnownExceptionsAreNotNoOps.
-            if (!ReferenceEquals(box.ComputedStyle, ComputedStyle.Default))
-            {
-                // Re-pointing at ComputedStyle.Default IS the all-initial state this loop reconstructs,
-                // so for an anonymous box the loop is several hundred property parses to reach a state
-                // one assignment away. Every area is copy-on-write, so restoring the display below forks
-                // it straight back.
-                //
-                // WHY THIS IS SAFE, and it is not "because the only divergence is a structural display
-                // write" - that was the original justification here and it is wrong. Instrumenting the
-                // branch over a 26-document corpus: of 2,031 boxes reaching it, 2,005 still hold the
-                // INITIAL display. They are pseudo-elements (1,971 ::before/::after, 34 ::marker) that
-                // CssData's synthesis forked by calling InheritStyle on them, out of band, before their
-                // own cascade pass ever ran.
-                //
-                // It is safe for a broader reason: this is a full state overwrite, equivalent to the old
-                // loop for ANY prior divergence rather than for one known cause. The loop discarded every
-                // non-display property unconditionally too, and box.InheritStyle() re-runs immediately
-                // below regardless of which branch is taken, so whatever an out-of-band write left behind
-                // is re-derived either way. An element-backed box still takes the loop: it has author
-                // declarations to apply over the top.
-                if (box.HtmlTag is null)
-                {
-                    var structuralDisplay = box.Display;
-                    box.ResetComputedStyleToInitial();
-                    box.Display = structuralDisplay;
-                }
-                else
-                {
-                    foreach (var (name, initial) in CssDefaults.InitialValues)
-                    {
-                        if (initial is null) continue;
-                        CssUtils.SetPropertyValue(valueParser, box, name, initial);
-                    }
-                }
-            }
-
-            // The three properties whose Default-singleton state is NOT what re-parsing their initial
-            // value produces (see the audit above) - now needed on the reset path too, which lands a box
-            // in exactly the same state a never-touched one is in.
-            if (ReferenceEquals(box.ComputedStyle, ComputedStyle.Default) || box.HtmlTag is null)
-            {
-                CssUtils.SetPropertyValue(valueParser, box, PropertyNames.FontFamily, CssDefaults.GetInitialValue(PropertyNames.FontFamily)!);
-                CssUtils.SetPropertyValue(valueParser, box, PropertyNames.GridTemplateColumns, CssDefaults.GetInitialValue(PropertyNames.GridTemplateColumns)!);
-                CssUtils.SetPropertyValue(valueParser, box, PropertyNames.GridTemplateRows, CssDefaults.GetInitialValue(PropertyNames.GridTemplateRows)!);
-            }
-
-            // 2. Inherit inheritable properties from parent
-            box.InheritStyle();
-
-            // HTML Standard, rendering: "User agents are expected to have a rule in their user agent
-            // style sheet that matches th elements that have a parent node whose computed value for the
-            // 'text-align' property is its initial value, whose declaration block consists of just a
-            // single declaration that sets the 'text-align' property to the value 'center'." This is not
-            // a flat `th { text-align: center }` UA rule - that would override an ancestor's own
-            // text-align (even one that merely re-asserts the initial value) the same way it overrides
-            // an unset one, which is exactly backwards (wpt css-tables/th-text-align). Applied here,
-            // right after inheritance and before any UA/author/inline declaration, at exactly the
-            // CssProperty state inheritance alone would have left the th in - so a real declaration on
-            // the th itself (even `text-align: inherit`) still overrides it normally in the phases below.
-            if (box.HtmlTag is { } thTag && thTag.Name.Equals(HtmlConstants.Th, StringComparison.OrdinalIgnoreCase)
-                && box.ComputedStyle.Text.TextAlignAll.Value == HorizontalAlignment.Start
-                && box.ComputedStyle.Text.TextAlignLast.Value == TextAlignLast.Auto)
-            {
-                // "text-align" itself is a shorthand (expanded to these two longhands only by the CSS-OM
-                // parsing layer, PeachBrackets.Css.TextAlignProperty) - CssUtils.SetPropertyValue only
-                // ever reaches a registered longhand, so the shorthand name here would silently no-op.
-                CssUtils.SetPropertyValue(valueParser, box, PropertyNames.TextAlignAll, Keywords.Center);
-                CssUtils.SetPropertyValue(valueParser, box, PropertyNames.TextAlignLast, Keywords.Auto);
-            }
-
-            // Quirks Mode Standard 3.12: in quirks mode a table that nothing gives a color takes the body's color, not its parent's, so a table in a
-            // colored div is not that color. What the rules below declare (the user-agent sheet's too) still replaces it.
-            if (box.HtmlTag is { } quirkTag && quirkTag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase)
-                && box.HtmlContainer?.DocumentMode == DocumentMode.Quirks)
-            {
-                for (var ancestor = box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
-                {
-                    if (ancestor.HtmlTag is { } ancestorTag && ancestorTag.Name.Equals("body", StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (CssUtils.GetPropertyValue(ancestor, PropertyNames.Color) is { } bodyColor)
-                            CssUtils.SetPropertyValue(valueParser, box, PropertyNames.Color, bodyColor);
-                        break;
-                    }
-                }
-            }
+            StartStyle(valueParser, box);
 
             // Regular property declarations whose value contains var(...) are deferred here and resolved
             // once, after the whole cascade (all phases below) has finished, so var() sees this box's
