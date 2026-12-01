@@ -34,6 +34,17 @@ namespace PeachBrackets.Html.Dom
         internal void AdoptComputedStyle(ComputedStyle style) => _computedStyle = style;
 
         /// <summary>
+        /// Specified (not var()-resolved) values of this box's CSS custom properties (--foo), keyed by
+        /// their case-sensitive name. Null when no custom property has been declared or inherited.
+        /// </summary>
+        public Dictionary<string, string>? CustomProperties
+        {
+            get => _computedStyle.CustomProperties;
+            set => _computedStyle = _computedStyle.SetPropertyValue(_computedStyle.CustomProperties, value, static (s, v) => s with { CustomProperties = v });
+        }
+
+
+        /// <summary>
         /// Gives a length in <c>em</c> as points, against the font this carrier's element has: what the cascade writes for a property whose value is eagerly resolved, so that what
         /// descendants inherit is not re-resolved against their own font. The one thing the generated accessors need of the resolution of values, and the seam where the resolution context goes.
         /// </summary>

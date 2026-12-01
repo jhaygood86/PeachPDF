@@ -113,16 +113,6 @@ namespace PeachBrackets.Html.Dom
 
         #region Custom properties
 
-        /// <summary>
-        /// Specified (not var()-resolved) values of this box's CSS custom properties (--foo), keyed by
-        /// their case-sensitive name. Null when no custom property has been declared or inherited.
-        /// </summary>
-        public Dictionary<string, string>? CustomProperties
-        {
-            get => _computedStyle.CustomProperties;
-            set => _computedStyle = _computedStyle.SetPropertyValue(_computedStyle.CustomProperties, value, static (s, v) => s with { CustomProperties = v });
-        }
-
         #endregion
 
         #region Border widths, styles, colors, radii
