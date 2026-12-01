@@ -175,8 +175,11 @@ namespace PeachBrackets.Html.Parse
                     }
                     else if (htmlContainer.ScriptHost is not null)
                     {
-                        root = HtmlParser.ParseDocument(html, out mode, document: true, scripting: true);
-                        htmlContainer.BindParsedElements(html, root);
+                        // The page the scripts left as it was: its boxes are made from the DOM they ran over, so an element a script holds is the one the layout has.
+                        var document = htmlContainer.MarkupDocumentFor(html) ?? HtmlDomParser.ParseDocument(html, scripting: true);
+                        htmlContainer.RetainMarkupDocument(html, document);
+                        mode = document.Mode;
+                        root = LayoutTreeBuilder.Build(document, new LayoutTreeOptions { KeepTokenText = true, CanvasSubtrees = htmlContainer.LayoutCanvasSubtrees, Scripted = true });
                     }
                     else
                     {

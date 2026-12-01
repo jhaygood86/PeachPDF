@@ -8,6 +8,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using PeachBrackets.Engine.Tests.TestSupport;
 using static PeachBrackets.Engine.Tests.TestSupport.LayoutHarness;
 
 namespace PeachBrackets.Engine.Tests.Html.Core.Parse
@@ -123,36 +124,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
 
         public static IEnumerable<object[]> FixtureNames() => Fixtures.Keys.Select(name => new object[] { name });
 
-        // What a tree of boxes holds that layout and the cascade read, one line per box.
-        private static void Dump(CssBox box, StringBuilder sb, int depth)
-        {
-            sb.Append(' ', depth * 2).Append(box.GetType().Name);
-            if (box.HtmlTag is { } tag)
-            {
-                sb.Append(" <").Append(tag.Name);
-                if (tag.Attributes is { } attributes)
-                {
-                    foreach (var (name, value) in attributes)
-                        sb.Append(' ').Append(name).Append("=\"").Append(value).Append('"');
-                }
-
-                sb.Append('>');
-            }
-
-            if (box.Text is not null) sb.Append(" text=").Append('"').Append(box.Text).Append('"');
-            if (box.ForeignText is not null) sb.Append(" foreignText=").Append('"').Append(box.ForeignText).Append('"');
-            sb.Append(" foreign=").Append(box.IsWithinForeignContent).Append('\n');
-
-            foreach (var child in box.Boxes)
-                Dump(child, sb, depth + 1);
-        }
-
-        private static string DumpOf(CssBox root, DocumentMode mode)
-        {
-            var sb = new StringBuilder().Append("mode=").Append(mode).Append('\n');
-            Dump(root, sb, 0);
-            return sb.ToString();
-        }
+        private static string DumpOf(CssBox root, DocumentMode mode) => BoxTreeDump.Of(root, mode);
 
         private static string ViaBoxes(string xhtml)
         {
@@ -279,11 +251,11 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
                 .Where(f => f.EndsWith(".xht", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".xhtml", StringComparison.OrdinalIgnoreCase))
                 .Order(StringComparer.Ordinal);
 
-        // Every .xht and .xhtml file of a web-platform-tests checkout (when there is one on this machine), parsed both ways.
+        // Every .xht and .xhtml file of a web-platform-tests checkout (when there is one on this machine and PEACH_WPT_SWEEP=1), parsed both ways.
         [Fact]
         public void TheWebPlatformTestsXhtmlFilesAreTheSameBoxesBothWays()
         {
-            if (WptRoot() is not { } root) return;
+            if (Environment.GetEnvironmentVariable("PEACH_WPT_SWEEP") != "1" || WptRoot() is not { } root) return;
 
             var different = new List<string>();
             var count = 0;

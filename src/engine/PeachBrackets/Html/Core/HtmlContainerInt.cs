@@ -2010,8 +2010,7 @@ namespace PeachBrackets.Html
                 else
                 {
                     _scriptedDocument = dom;
-                    if (DocumentSyntax == DocumentSyntax.Xml)
-                        RetainMarkupDocument(htmlSource, dom);
+                    RetainMarkupDocument(htmlSource, dom);
                     if (hostTree || Root is not null)
                     {
                         // Boxes the reads made of a page the scripts left as it was: it is made from its own markup, as one that was never read is.
