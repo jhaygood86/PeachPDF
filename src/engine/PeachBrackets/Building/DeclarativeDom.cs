@@ -39,6 +39,12 @@ namespace PeachBrackets.Building
         /// <summary>The binding of the page's root block.</summary>
         public DomBinding Root { get; }
 
+        /// <summary>The boxes of the hosts of HTML fragments, once the page is loaded.</summary>
+        public List<CssBox> FragmentBoxes { get; set; } = [];
+
+        /// <summary>The nodes that host an HTML fragment (see <see cref="DocumentNode.AppendHtmlFragment"/>): their shadow trees are made into boxes when the page is loaded.</summary>
+        public List<DomBinding> FragmentHosts { get; } = [];
+
         /// <summary>
         /// Whether <paramref name="value"/> is one value of <paramref name="property"/> and so can be written into the <c>style</c> text as one declaration. The style text is
         /// joined, so a value that is more than one (<c>red; background-color: blue</c>) would be two declarations, where a value the property does not take is dropped. A
@@ -140,6 +146,9 @@ namespace PeachBrackets.Building
 
         /// <summary>The box the builders made for the node.</summary>
         public CssBox? Built { get; set; }
+
+        /// <summary>For the host of an HTML fragment: the style sheets its shadow tree starts from (the sheet it was given, or the defaults), which its own <c>style</c> elements are added to.</summary>
+        public PeachBrackets.Html.CssData? FragmentData { get; set; }
 
         /// <summary>Whether the node's direction is left to the first strong character of its content.</summary>
         public bool PendingAutoDirection { get; set; }

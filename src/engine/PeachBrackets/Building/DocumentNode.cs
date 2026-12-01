@@ -373,6 +373,94 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     {
         ArgumentNullException.ThrowIfNull(html);
 
+        if ((HtmlDocument.DeclarativeFromDom.Value ?? HtmlDocument.DeclarativeFromDomByDefault) && Binding is { Node: PeachBrackets.Dom.Element })
+            return AppendHtmlFragmentAsShadowTree(html, styleSheet, fillSlot);
+
+        return AppendHtmlFragmentOnBoxes(html, styleSheet, fillSlot);
+    }
+
+    // The fragment is the shadow tree of a block that hosts it (the node returned): its markup is parsed into the shadow root, a <slot> is a hole the caller fills with a
+    // child of the host (assigned to that slot alone), and the style sheets of the shadow tree (the one given and the fragment's own style elements) do not mix with the page's.
+    // The page's elements are the light tree; once the page is loaded the flat tree is what is styled and laid out.
+    private DocumentNode AppendHtmlFragmentAsShadowTree(string html, StyleSheet? styleSheet, Func<HtmlFragmentSlot, DocumentNode, bool>? fillSlot)
+    {
+        var wrapper = AppendBlock();
+        wrapper.SetStyle("display", "block");
+
+        var binding = wrapper.Binding!;
+        var host = (PeachBrackets.Dom.Element)binding.Node;
+
+        // Cloned so the fragment's own style elements never change a sheet the caller shares, or the cached built-in defaults.
+        binding.FragmentData = (styleSheet?.Data ?? DefaultCssDataCache.GetAsync(Context.RenderContext).GetAwaiter().GetResult()).Clone();
+        binding.Dom.FragmentHosts.Add(binding);
+
+        var shadow = host.AttachShadow(new PeachBrackets.Dom.ShadowRootInit(PeachBrackets.Dom.ShadowRootMode.Open) { SlotAssignment = PeachBrackets.Dom.SlotAssignmentMode.Manual });
+        shadow.SetHtmlUnsafe(html);
+
+        if (fillSlot is null)
+            return wrapper;
+
+        var slots = new List<PeachBrackets.Dom.Element>();
+        CollectSlots(shadow, slots);
+
+        var filled = new List<PeachBrackets.Dom.Element>();
+        foreach (var slot in slots)
+        {
+            // A slot in the fallback of one that was filled is not in the tree any more: its callback would run for content that is never shown.
+            if (HasAncestorIn(slot, filled))
+                continue;
+
+            var attributes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var attribute in slot.Attributes)
+                attributes.TryAdd(attribute.Name, attribute.Value);
+
+            var holder = wrapper.AppendBlock();
+            // What fills a slot has no element of its own in the document (the boxes the builders made for a slot's content were an anonymous box in the fragment's tree), so it is none of the structure either.
+            holder.SetStyle("-peachpdf-pdf-tag-type", "none");
+            var holderElement = (PeachBrackets.Dom.Element)holder.Binding!.Node;
+            if (fillSlot(new HtmlFragmentSlot(slot.GetAttribute("name") ?? "", attributes), holder))
+            {
+                slot.Assign(holderElement);
+                filled.Add(slot);
+            }
+            else
+            {
+                holder.Box.ParentBox = null;
+                holderElement.ParentNode?.RemoveChild(holderElement);
+            }
+        }
+
+        return wrapper;
+    }
+
+    // The <slot> elements of the shadow tree itself, in tree order: those of a shadow tree inside it take their own host's children.
+    private static void CollectSlots(PeachBrackets.Dom.Node node, List<PeachBrackets.Dom.Element> slots)
+    {
+        foreach (var child in node.ChildNodes)
+        {
+            if (child is not PeachBrackets.Dom.Element element)
+                continue;
+
+            if (element.IsHtmlElement && element.LocalName == "slot")
+                slots.Add(element);
+
+            CollectSlots(element, slots);
+        }
+    }
+
+    private static bool HasAncestorIn(PeachBrackets.Dom.Node node, List<PeachBrackets.Dom.Element> ancestors)
+    {
+        for (var parent = node.ParentNode; parent is not null; parent = parent.ParentNode)
+        {
+            if (parent is PeachBrackets.Dom.Element element && ancestors.Contains(element))
+                return true;
+        }
+
+        return false;
+    }
+
+    private DocumentNode AppendHtmlFragmentOnBoxes(string html, StyleSheet? styleSheet, Func<HtmlFragmentSlot, DocumentNode, bool>? fillSlot)
+    {
         var wrapper = AppendBlock();
         wrapper.SetStyle("display", "block");
 

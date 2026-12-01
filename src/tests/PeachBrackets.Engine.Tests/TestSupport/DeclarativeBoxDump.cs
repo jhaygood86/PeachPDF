@@ -41,7 +41,8 @@ namespace PeachBrackets.Engine.Tests.TestSupport
 
         private static void WalkStyle(CssBox box, int depth, StringBuilder text, StringBuilder all, bool comparable)
         {
-            var head = new StringBuilder().Append(' ', depth).Append(box.GetType().Name).Append(' ').Append(box.HtmlTag?.Name ?? "-");
+            // The content a slot is filled with is in a div of the page's DOM, where the builders' boxes had an anonymous box.
+            var head = new StringBuilder().Append(' ', depth).Append(box.GetType().Name).Append(' ').Append(box.HtmlTag?.Name ?? (comparable && box.GetType() == typeof(CssBox) && box.Text is null ? "div" : "-"));
             if (box.HtmlTag?.Attributes is { Count: > 0 } attributes)
             {
                 // The style attribute is the builder's own record in the DOM, not something both builds have.
@@ -76,6 +77,10 @@ namespace PeachBrackets.Engine.Tests.TestSupport
                 // The table-layout of a table reaches every box below it (its style area is inherited whole), but only the boxes made after it was set: a leak of the
                 // engine that depends on when a box inherits, and one that no box but a table reads.
                 if (comparable && name == "table-layout" && box.Display.Value is not (DisplayMode.Table or DisplayMode.InlineTable))
+                    continue;
+
+                // The box a slot is filled with is marked as no structure element; the builders' anonymous box needed no mark.
+                if (comparable && name == "-peachpdf-pdf-tag-type" && value == "none")
                     continue;
 
                 // A marker takes its list style from its item when the page is loaded; the builders' marker took it when it was made, before the list set it on the item.

@@ -640,11 +640,11 @@ namespace PeachBrackets.Engine.Tests.Integration
         }
 
         [Fact]
-        public async Task Html_FragmentBoxes_AreFlaggedIsFragmentStyled_AndSkippedByTheWholeTreeStylesheetPass()
+        public async Task Html_ADocumentStylesheetRuleDoesNotReachTheFragmentsOwnElements()
         {
             // A document-level stylesheet rule that would otherwise match the fragment's own div must NOT
-            // override what the fragment's own (higher-specificity) rule already resolved - proves
-            // IsFragmentStyled actually protects fragment content from the whole-tree pass.
+            // override what the fragment's own (higher-specificity) rule already resolved: the fragment is a
+            // shadow tree, which the page's author sheet does not reach into.
             var documentStylesheet = await new PdfGenerator().ParseStyleSheet("div { color: rgb(255, 0, 0); }");
             ContainerBuilder? cb = null;
 
@@ -658,16 +658,15 @@ namespace PeachBrackets.Engine.Tests.Integration
             }, documentStylesheet);
 
             var wrapper = Assert.Single(cb!.Node.Box.Boxes);
-            // The wrapper itself is the declarative Html() call's own anonymous box, built directly - only
-            // the fragment's own parsed content (its descendants) are flagged.
-            Assert.False(wrapper.IsFragmentStyled);
             var div = wrapper.Boxes.Single(b => b.HtmlTag?.Name.Equals("div", StringComparison.OrdinalIgnoreCase) == true);
-            Assert.True(div.IsFragmentStyled);
             Assert.Equal("rgb(0, 255, 0)", div.Color);
+
+            // The wrapper is the page's own div, which the page's rule does reach.
+            Assert.Equal("rgb(255, 0, 0)", wrapper.Color);
         }
 
         [Fact]
-        public async Task Html_Bytes_And_Stream_OverloadsProduceTheSameStructureAsString()
+        public void Html_Bytes_And_Stream_OverloadsProduceTheSameStructureAsString()
         {
             var renderContext = new HtmlRenderContext { PixelsPerPoint = 1.0 };
             var properties = new DocumentBuildContext(renderContext);
@@ -678,8 +677,15 @@ namespace PeachBrackets.Engine.Tests.Integration
             var byStream = DocumentBuilder.BuildPage(
                 page => page.Content(c => c.Html(new System.IO.MemoryStream(System.Text.Encoding.UTF8.GetBytes(html)))), properties);
 
-            Assert.Single(Assert.Single(byBytes.Page.Root.Box.Boxes).Boxes);
-            Assert.Single(Assert.Single(byStream.Page.Root.Box.Boxes).Boxes);
+            // The fragment is the shadow tree of the page's block that hosts it.
+            Assert.Equal(html, ShadowOfTheOnlyHost(byBytes).InnerHtml);
+            Assert.Equal(html, ShadowOfTheOnlyHost(byStream).InnerHtml);
+        }
+
+        private static PeachBrackets.Dom.ShadowRoot ShadowOfTheOnlyHost(PageDescriptorBuilder descriptor)
+        {
+            var host = Assert.IsAssignableFrom<PeachBrackets.Dom.Element>(Assert.Single(descriptor.Page.Dom.Document.DocumentElement!.ChildNodes));
+            return Assert.IsAssignableFrom<PeachBrackets.Dom.ShadowRoot>(host.AttachedShadowRoot);
         }
 
         [Fact]
@@ -765,11 +771,10 @@ namespace PeachBrackets.Engine.Tests.Integration
                 });
             });
 
+            // The slot is display: contents, so its fallback text is the div's own.
             var wrapper = Assert.Single(cb!.Node.Box.Boxes);
             var div = Assert.Single(wrapper.Boxes);
-            var slotBox = Assert.Single(div.Boxes);
-            Assert.Equal("slot", slotBox.HtmlTag!.Name, ignoreCase: true);
-            Assert.Equal("Fallback text", slotBox.Boxes.Single().Text);
+            Assert.Equal("Fallback text", div.Boxes.Single().Text);
         }
 
         [Fact]
@@ -794,8 +799,7 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.True(callbackInvoked);
             var wrapper = Assert.Single(cb!.Node.Box.Boxes);
             var div = Assert.Single(wrapper.Boxes);
-            var slotBox = Assert.Single(div.Boxes);
-            Assert.Equal("Fallback text", slotBox.Boxes.Single().Text);
+            Assert.Equal("Fallback text", div.Boxes.Single().Text);
         }
 
         [Fact]

@@ -95,14 +95,13 @@ namespace PeachBrackets.Engine.Tests.Declarative
             var context = new DocumentBuildContext(new HtmlRenderContext());
             var page = context.CreatePage();
 
-            // The boxes of an HTML fragment are made by the fragment's own parser and have no node here; a call on one still reaches its box.
-            var fragment = page.Root.AppendHtmlFragment("<p>one <b>two</b></p>");
-            var inner = fragment.Children.Single().Children[0];
-            inner.SetStyle("color", "red");
-            inner.Text = "changed";
+            // The boxes of a node made outside the page's DOM have no node here; a call on one still reaches its box.
+            var outside = new DocumentNode(PeachBrackets.Html.Dom.CssBox.CreateBlock(), context);
+            outside.SetStyle("color", "red");
+            outside.Text = "changed";
 
-            Assert.Equal("changed", inner.Text);
-            Assert.Single(page.Dom.Document.DocumentElement!.ChildNodes);
+            Assert.Equal("changed", outside.Text);
+            Assert.Empty(page.Dom.Document.DocumentElement!.ChildNodes);
         }
 
         [Theory]

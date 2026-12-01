@@ -1470,6 +1470,9 @@ namespace PeachBrackets.Html
         /// </summary>
         internal bool Continuous => MediaType == MediaType.Screen;
 
+        /// <summary>Whether the document is a declarative page (made by the builders in <c>PeachBrackets.Building</c>, not parsed from markup).</summary>
+        internal bool IsDeclarativePage { get; private set; }
+
         /// <summary>Whether a <c>content-visibility: auto</c> element's contents are skipped while it is not relevant to the user (<see cref="HtmlDocumentOptions.SkipOffscreenContent"/>).</summary>
         internal bool SkipOffscreenContent { get; set; }
 
@@ -2220,6 +2223,7 @@ namespace PeachBrackets.Html
             root.IsRoot = true;
             root.HtmlContainer = this;
             Root = root;
+            IsDeclarativePage = true;
 
             // v1 scope: no vertical writing modes for the declarative API (a separate, much larger
             // feature than bidi/RTL, and orthogonal to it) - always the initial value, exactly as
@@ -2247,7 +2251,7 @@ namespace PeachBrackets.Html
 
             var media = MediaQueryContext.FromContainer(this, Media);
             if (dom is not null)
-                DomParser.ApplyDeclarativeDom(this, root, dom, CssData, media, DisplayContentsShells, hasStylesheet: stylesheet is not null);
+                await DomParser.ApplyDeclarativeDom(this, root, dom, CssData, media, DisplayContentsShells);
             else if (stylesheet is not null)
                 DomParser.ApplyDeclarativeStylesheet(root, CssData, media, RenderContext, DisplayContentsShells);
 
@@ -2264,6 +2268,10 @@ namespace PeachBrackets.Html
             // once the passes that read the as-authored tree are done. A fragment's own shells were
             // already spliced when it was built, and are skipped.
             DomParser.FlattenDisplayContents(DisplayContentsShells, new CssValueParser(RenderContext));
+
+            // What an HTML fragment's boxes need once the page's passes are done: the load's own box corrections.
+            if (dom is not null)
+                DomParser.CorrectDeclarativeFragments(dom);
 
             ParseToWordsRecursive(root);
         }

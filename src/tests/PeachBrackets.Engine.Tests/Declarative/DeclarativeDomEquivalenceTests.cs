@@ -70,7 +70,7 @@ namespace PeachBrackets.Engine.Tests.Declarative
             }
 
             for (var page = 0; page < directContent.Count; page++)
-                differences.AddRange(Differences("pdf content", page, Rounded(directContent[page]).Replace(' ', '\n'), Rounded(domContent[page]).Replace(' ', '\n')));
+                differences.AddRange(Differences(page == directContent.Count - 1 ? "structure tree" : "pdf content", page, Rounded(directContent[page]).Replace(' ', '\n'), Rounded(domContent[page]).Replace(' ', '\n')));
 
             for (var page = 0; page < direct.Count; page++)
                 differences.AddRange(Differences("style", page, Rounded(direct[page].Style), Rounded(fromDom[page].Style)));

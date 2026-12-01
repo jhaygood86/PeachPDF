@@ -576,19 +576,25 @@ namespace PeachBrackets.Html.Utils
             if (box == null || string.IsNullOrEmpty(id)) return null;
 
             // An id is looked up in one tree: the elements of a shadow tree are not found by the document's id, nor the document's by a shadow tree's.
-            return FindBoxById(box, id, box.TreeScope) ?? FindDisplayContentsShellById(box, id, box.TreeScope);
+            var found = FindBoxById(box, id, box.TreeScope, anyScope: false) ?? FindDisplayContentsShellById(box, id, box.TreeScope, anyScope: false);
+
+            // A declarative page's HTML fragments are shadow trees only so that their styles are their own: a link of the page leads to an id in one, as it always did.
+            if (found is null && box.HtmlContainer is { IsDeclarativePage: true })
+                found = FindBoxById(box, id, scope: null, anyScope: true) ?? FindDisplayContentsShellById(box, id, scope: null, anyScope: true);
+
+            return found;
         }
 
-        private static CssBox? FindBoxById(CssBox box, string id, ShadowRootInfo? scope)
+        private static CssBox? FindBoxById(CssBox box, string id, ShadowRootInfo? scope, bool anyScope)
         {
-            if (box.HtmlTag != null && ReferenceEquals(box.TreeScope, scope) && id.Equals(box.HtmlTag.TryGetAttribute("id"), StringComparison.OrdinalIgnoreCase))
+            if (box.HtmlTag != null && (anyScope || ReferenceEquals(box.TreeScope, scope)) && id.Equals(box.HtmlTag.TryGetAttribute("id"), StringComparison.OrdinalIgnoreCase))
             {
                 return box;
             }
 
             foreach (var childBox in box.Boxes)
             {
-                var foundBox = FindBoxById(childBox, id, scope);
+                var foundBox = FindBoxById(childBox, id, scope, anyScope);
                 if (foundBox != null)
                     return foundBox;
             }
@@ -601,13 +607,13 @@ namespace PeachBrackets.Html.Utils
         /// find it; the document's flat shell list (<see cref="HtmlContainerInt.DisplayContentsShells"/>)
         /// can. Only asked after the walk found nothing, so a duplicate id resolves to the real box.
         /// </summary>
-        private static CssBox? FindDisplayContentsShellById(CssBox box, string id, ShadowRootInfo? scope)
+        private static CssBox? FindDisplayContentsShellById(CssBox box, string id, ShadowRootInfo? scope, bool anyScope)
         {
             if (box.HtmlContainer is not { DisplayContentsShells.Count: > 0 } container) return null;
 
             foreach (var shell in container.DisplayContentsShells)
             {
-                if (ReferenceEquals(shell.TreeScope, scope) && id.Equals(shell.HtmlTag?.TryGetAttribute("id"), StringComparison.OrdinalIgnoreCase))
+                if ((anyScope || ReferenceEquals(shell.TreeScope, scope)) && id.Equals(shell.HtmlTag?.TryGetAttribute("id"), StringComparison.OrdinalIgnoreCase))
                     return shell;
             }
 

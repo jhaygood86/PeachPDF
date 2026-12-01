@@ -102,6 +102,33 @@ namespace PeachBrackets.Html.Parse
             }
         }
 
+        /// <summary>
+        /// Makes the boxes of the shadow tree an element was given after its own box was made, and attaches them to <paramref name="hostBox"/>, which keeps the boxes it has: the
+        /// light children, which the flattening puts in the slots they are assigned to. A declarative page's HTML fragment is a host made this way.
+        /// </summary>
+        /// <param name="host">the host element</param>
+        /// <param name="hostBox">its box, whose children are the boxes made of its light children (by <see cref="Element.PrimaryBox"/>)</param>
+        /// <param name="options">what the tree is for</param>
+        public static void BuildShadow(Element host, CssBox hostBox, LayoutTreeOptions options)
+        {
+            CssBox.CanvasSubtreesWanted = options.CanvasSubtrees;
+            try
+            {
+                var builder = new Builder(options);
+                foreach (var child in host.ChildNodes)
+                {
+                    if (child is Element { PrimaryBox: { } lightBox })
+                        builder.NoteBox(child, lightBox);
+                }
+
+                builder.AttachShadow(host, hostBox);
+            }
+            finally
+            {
+                CssBox.CanvasSubtreesWanted = false;
+            }
+        }
+
         /// <summary>Makes the boxes of an element's children and puts them in <paramref name="box"/>, the box that was made of the element.</summary>
         /// <param name="element">the element, as the DOM has it now</param>
         /// <param name="box">its box, which holds no child</param>
@@ -144,6 +171,8 @@ namespace PeachBrackets.Html.Parse
         {
             // The boxes made for the nodes a manual slot assignment names.
             private readonly Dictionary<Node, CssBox> _boxOf = new(ReferenceEqualityComparer.Instance);
+
+            public void NoteBox(Node node, CssBox box) => _boxOf[node] = box;
 
             public void AppendChildren(Node source, CssBox parent, int from = 0, int to = -1)
             {
@@ -229,6 +258,12 @@ namespace PeachBrackets.Html.Parse
                 if (!(options.Scripted && element.Content is not null))
                     AppendChildren(element.Content ?? (Node)element, box);
 
+                AttachShadow(element, box);
+            }
+
+            // The shadow tree of a host: its boxes go to a root of their own, kept apart from the host's until the tree is flattened.
+            public void AttachShadow(Element element, CssBox box)
+            {
                 if (element.AttachedShadowRoot is { } shadow)
                 {
                     var info = box.AttachShadowRoot(shadow.Mode == DomShadowRootMode.Open ? HtmlShadowRootMode.Open : HtmlShadowRootMode.Closed);

@@ -1,5 +1,5 @@
 ## page 1
-full-sha256: D71C851CF5E5D8C70DD3D87662D3B427
+full-sha256: DDF86798B6E749A8C369015B661A11D2
 CssBox -
  column-rule-color: black
  outline-color: black
@@ -163,12 +163,17 @@ CssBox -
       display: inline
       font-weight: 700
       outline-color: black
-      CssBox -
+      CssBox div
+       -peachpdf-pdf-tag-type: none
+       column-rule-color: black
        display: inline
        font-weight: 700
+       outline-color: black
        CssBox div text="Example Retail Co."
+        column-rule-color: black
         display: inline
         font-weight: 700
+        outline-color: black
      CssBox - text="\nuntil the invoice is settled in full."
       column-rule-color: black
       display: inline
