@@ -261,3 +261,13 @@ step 1 (also with `PEACH_STYLE_VERIFY`). Showcase PDF hashes not compared (Debug
   - HTML attribute names are ASCII case-insensitive and only ASCII (`data-Ø` is not `data-ø`): `Element.SelectorAttribute` compares so;
   - a canvas standing in for an OffscreenCanvas is laid out at its bitmap's size whatever its attributes say.
 - Not yet: the caches (matched properties, siblings, inherited-only) are bypassed for elements on this path; the in-place restyle paths still run the box cascade; nothing is deleted.
+
+## The in-place restyle paths on the element cascade (second stage of the flip)
+
+- `CascadeApplyStyles` (the entry for one box cascaded on its own) starts an element cascade when the switch is on and the box is an element's: `ElementCascade.SeedAncestorsOf` gives the elements of the boxes above it the styles those
+  boxes have (a cascade that starts mid-tree did not make them, and the box cascade inherits from the parent box as it stands). That puts `RebuildContentsAsync` (a part of the tree made again from the DOM) on the element cascade.
+- Two in-place paths stay on the box cascade, on purpose, and say so where they turn the switch off: `RecascadeSubtree` (a text edit splits and joins boxes and does not change the DOM, so the DOM is not what the boxes are matched
+  against - `TextEditTests` caught it) and `RecascadeForState` (the interaction restyle and the attribute-edit restyle of `ProbeUpdate` run it under a state they set on the *tags* - the attributes as they were, then as they are -
+  while the element cascade matches the DOM, which already holds the new ones; `JintScriptHostTests.StyleWrites_*` caught it).
+- Left for the next stage, and the reason the stored baseline and the delta loops are still there: those restyles need the state they match under to be the element's, not the tag's - the host's edits as `Element.MatchingOverrides`
+  for the old state, the DOM for the new - and then the comparison is of two element styles. Until then a document with the switch on mixes the two cascades, which agree (every suite passes both ways).

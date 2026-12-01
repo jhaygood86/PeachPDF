@@ -1702,7 +1702,38 @@ namespace PeachBrackets.Html.Parse
         {
             // A box cascaded on its own does not know the path above it, so the filter it passes down says nothing and rules out no rule.
             var unknownPath = default(AncestorBloomFilter);
-            CascadeApplyStylesAlongPath(valueParser, box, cssData, media, ref unknownPath, containerSizes, displayContentsShells, siblings, documentData);
+
+            // An element's box cascaded on its own (a restyle in place, a part of the tree made again) takes its style from the element cascade too, which starts from the styles of the boxes above it.
+            var savedElementCascade = ActiveElementCascade.Value;
+            var savedDirection = PeachBrackets.Dom.Element.ResolveDirectionForMatching;
+            var savedOverrides = PeachBrackets.Dom.Element.MatchingOverrides;
+            var started = false;
+            if (savedElementCascade is null && (UseElementCascade.Value ?? ElementCascadeByDefault) && box.HtmlContainer is { } container && box.HtmlTag?.Node is not null && !box.IsPseudoElement)
+            {
+                var cascade = new ElementCascade(container, valueParser, cssData, media, containerSizes);
+                if (cascade.CanStyle(box))
+                {
+                    cascade.SeedAncestorsOf(box);
+                    ActiveElementCascade.Value = cascade;
+                    PeachBrackets.Dom.Element.ResolveDirectionForMatching = true;
+                    PeachBrackets.Dom.Element.MatchingOverrides = container.AttributeOverrides;
+                    started = true;
+                }
+            }
+
+            try
+            {
+                CascadeApplyStylesAlongPath(valueParser, box, cssData, media, ref unknownPath, containerSizes, displayContentsShells, siblings, documentData);
+            }
+            finally
+            {
+                if (started)
+                {
+                    ActiveElementCascade.Value = savedElementCascade;
+                    PeachBrackets.Dom.Element.ResolveDirectionForMatching = savedDirection;
+                    PeachBrackets.Dom.Element.MatchingOverrides = savedOverrides;
+                }
+            }
         }
 
         /// <summary>
@@ -2578,7 +2609,18 @@ namespace PeachBrackets.Html.Parse
 
             var media = MediaQueryContext.FromContainer(container, container.Media);
             var valueParser = new CssValueParser(container.RenderContext);
-            CascadeApplyStyles(valueParser, box, cssData, media);
+            // The boxes are what is edited here (a text edit splits and joins them, and the DOM is not changed with them), so the box tree is what they are matched against.
+            var savedUse = UseElementCascade.Value;
+            UseElementCascade.Value = false;
+            try
+            {
+                CascadeApplyStyles(valueParser, box, cssData, media);
+            }
+            finally
+            {
+                UseElementCascade.Value = savedUse;
+            }
+
             return true;
         }
 
@@ -2802,12 +2844,17 @@ namespace PeachBrackets.Html.Parse
             }
 
             Tell(box);
+            // The caller runs this under the state it wants matched (the attributes of the tags as they were, then as they are; the interaction state), which is the boxes' own: the element cascade matches
+            // the DOM, so these restyles stay on the box cascade until the stored baseline is replaced by a comparison of element styles.
+            var savedUse = UseElementCascade.Value;
+            UseElementCascade.Value = false;
             try
             {
                 CascadeApplyStyles(valueParser, box, cssData, media, sizes);
             }
             finally
             {
+                UseElementCascade.Value = savedUse;
                 foreach (var each in told)
                     each.PseudoMatch = null;
             }

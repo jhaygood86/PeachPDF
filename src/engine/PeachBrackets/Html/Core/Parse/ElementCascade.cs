@@ -134,6 +134,39 @@ namespace PeachBrackets.Html.Parse
             return _root;
         }
 
+        /// <summary>
+        /// Gives the elements of the boxes above <paramref name="box"/> the styles those boxes have, as what the element inherits from: a cascade that starts at one box (a restyle in place) did not make them,
+        /// and the box cascade inherits from the parent box as it stands.
+        /// </summary>
+        internal void SeedAncestorsOf(CssBox box)
+        {
+            var ancestors = new List<CssBox>();
+            for (var ancestor = box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
+            {
+                if (ancestor.HtmlTag?.Node is not null)
+                    ancestors.Add(ancestor);
+            }
+
+            StyleBuilder? parent = null;
+            for (var i = ancestors.Count - 1; i >= 0; i--)
+            {
+                var element = ancestors[i].HtmlTag!.Node!;
+                if (_built.TryGetValue(element, out var known))
+                {
+                    parent = known;
+                    continue;
+                }
+
+                if (element.OwnerDocument is { } document && _prepared.Add(document))
+                    ResolveAutoDirectionality(document);
+
+                var seeded = new StyleBuilder(_container, parent ?? RootOf(element.OwnerDocument!), element, TagOf(_container, element), !element.IsHtmlElement);
+                seeded.AdoptComputedStyle(ancestors[i].ComputedStyle);
+                _built[element] = seeded;
+                parent = seeded;
+            }
+        }
+
         /// <summary>The style the element computes to, made on first ask: its parent's first, as the cascade goes top-down.</summary>
         internal StyleBuilder StyleOf(DomElement element)
         {
