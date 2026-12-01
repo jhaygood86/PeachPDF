@@ -74,6 +74,16 @@ namespace PeachBrackets.Html.Dom
         /// <summary>The carrier whose style this one inherits from, or null for the root.</summary>
         internal abstract StyleCarrier? ParentCarrier { get; }
 
+        /// <summary>The element this style is of, as the selector and <c>var()</c> code see an element: its attributes, its place among its siblings, its custom properties.</summary>
+        internal abstract ICssDomNode SelectorNode { get; }
+
+        /// <summary>
+        /// Whether a declaration of this element used <c>sibling-index()</c> or <c>sibling-count()</c>. Its style
+        /// then depends on its place among its siblings, so a sibling with the same tag and attributes must not
+        /// adopt it (see <c>DomParser</c>'s sibling style sharing).
+        /// </summary>
+        internal bool UsesSiblingPosition { get; set; }
+
         /// <summary>Whether this carrier is the style of an element (a box with no element, an anonymous or text box, has none).</summary>
         internal abstract bool HasElement { get; }
 

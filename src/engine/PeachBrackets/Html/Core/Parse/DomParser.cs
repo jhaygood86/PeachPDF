@@ -3641,7 +3641,7 @@ namespace PeachBrackets.Html.Parse
         /// and for one registered via <c>@property</c> with <c>inherits: true</c>; false only when registered
         /// with <c>inherits: false</c>.
         /// </summary>
-        private static bool CustomPropertyInherits(CssBox box, string name)
+        private static bool CustomPropertyInherits(StyleCarrier box, string name)
         {
             return box.HtmlContainer?.RegisteredProperties is not { } registered
                    || !registered.TryGetValue(name, out var reg)
@@ -3662,7 +3662,7 @@ namespace PeachBrackets.Html.Parse
         /// <param name="only">When given, resolves just the entries whose property name it accepts and removes them
         /// from <paramref name="pendingVarProperties"/>; the animation step uses this to settle the properties it is
         /// about to animate, so their underlying value is real and nothing resolves over the animated value later.</param>
-        internal static void ResolveDeferredVarProperties(CssValueParser valueParser, CssBox box, PendingVarMap pendingVarProperties, Func<string, bool>? only = null)
+        internal static void ResolveDeferredVarProperties(CssValueParser valueParser, StyleCarrier box, PendingVarMap pendingVarProperties, Func<string, bool>? only = null)
         {
             if (pendingVarProperties.Count == 0) return;
 
@@ -3686,7 +3686,7 @@ namespace PeachBrackets.Html.Parse
             {
                 var position = pendingVarProperties.OrderOf(name);
                 if (CssVarResolver.UsesSiblingPosition(rawValue)) box.UsesSiblingPosition = true;
-                var result = CssVarResolver.Substitute(box, rawValue, resolvedCache, resolving, cyclic, context);
+                var result = CssVarResolver.Substitute(box.SelectorNode, rawValue, resolvedCache, resolving, cyclic, context);
                 var finalValue = result.Success ? result.Value : GetGuaranteedInvalidFallback(box, name);
 
                 if (finalValue is not null)
@@ -3712,7 +3712,7 @@ namespace PeachBrackets.Html.Parse
         /// because they can't be split into per-longhand slices until their var() references are resolved,
         /// which has only just happened here.
         /// </summary>
-        private static void ApplyResolvedPropertyValue(CssValueParser valueParser, CssBox box, string name, string value, PendingVarMap pending, int position)
+        private static void ApplyResolvedPropertyValue(CssValueParser valueParser, StyleCarrier box, string name, string value, PendingVarMap pending, int position)
         {
             // Re-parse through the real Layer A converter for every var()-resolved declaration, not just
             // shorthands, so calc()-family (and any other) expressions are validated and canonicalized the
@@ -3763,10 +3763,10 @@ namespace PeachBrackets.Html.Parse
         /// The value a property falls back to when a var() reference in it is guaranteed-invalid — reuses
         /// the exact same expression as the `unset` keyword arm in <see cref="AssignCssBlock"/>, for consistency.
         /// </summary>
-        private static string? GetGuaranteedInvalidFallback(CssBox box, string propName)
+        private static string? GetGuaranteedInvalidFallback(StyleCarrier box, string propName)
         {
-            return CssDefaults.InheritedProperties.Contains(propName) && box.ParentBox != null
-                ? CssUtils.GetPropertyValue(box.ParentBox, propName)
+            return CssDefaults.InheritedProperties.Contains(propName) && box.ParentCarrier is { } parentCarrier
+                ? CssUtils.GetPropertyValue(parentCarrier, propName)
                 : CssDefaults.GetInitialValue(propName);
         }
 
