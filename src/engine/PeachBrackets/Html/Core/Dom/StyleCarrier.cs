@@ -1,6 +1,7 @@
 using PeachBrackets.Css;
 using PeachDrawing.Core;
 using PeachDrawing.Text.Unicode;
+using PeachBrackets.Html.Utils;
 using System;
 using System.Collections.Generic;
 using PeachBrackets.Html.Parse;
@@ -80,14 +81,7 @@ namespace PeachBrackets.Html.Dom
         }
 
 
-        /// <summary>
-        /// Gives a length in <c>em</c> as points, against the font this carrier's element has: what the cascade writes for a property whose value is eagerly resolved, so that what
-        /// descendants inherit is not re-resolved against their own font. The one thing the generated accessors need of the resolution of values, and the seam where the resolution context goes.
-        /// </summary>
-        internal abstract string NoEms(string length);
 
-        /// <summary>Like <see cref="NoEms"/>, for <c>text-indent</c>'s compound value.</summary>
-        internal abstract string NoEmsTextIndent(string value);
 
         /// <summary>The container the document is in (its resource loading, its color scheme), or null when the carrier is in none.</summary>
         public abstract HtmlContainerInt? HtmlContainer { get; set; }
@@ -95,8 +89,6 @@ namespace PeachBrackets.Html.Dom
         /// <summary>Whether the carrier is styled for a dark color scheme now (what <c>light-dark()</c> and the images of a property answer to).</summary>
         internal abstract bool UsesDarkColorSchemeNow { get; }
 
-        /// <summary>Resolves the relative forms of a <c>font-size</c> value to points against the parent's font (see <see cref="NoEms"/>).</summary>
-        internal abstract string ResolveFontSizeValueComputation(string value);
 
         /// <summary>Resolves a <c>line-height</c> value against the font (see <see cref="NoEms"/>).</summary>
         internal abstract string ResolveLineHeightValueComputation(string value);
@@ -435,6 +427,168 @@ namespace PeachBrackets.Html.Dom
                 .SetPropertyValueShared(cache, generatedContent.PdfAnnotationPath, parentStyle.GeneratedContent.PdfAnnotationPath, static (a, v) => a with { PdfAnnotationPath = v });
             _computedStyle = _computedStyle.AdoptAreaShared(cache, generatedContent, newGeneratedContent, static (s, a) => s with { GeneratedContent = a });
         }
+
+        /// <summary>Ensures that the specified length is converted to pixels if necessary.</summary>
+        /// <remarks>
+        /// Internal, not protected: for a <c>keyword-or-value</c>-shaped property (<c>word-spacing</c>/
+        /// <c>letter-spacing</c>), <c>RegistryEmitter.BuildHtmlAssignment</c> calls this on the raw
+        /// authored text *before* <c>CssKeywordOrValueParser.FromCssText</c> parses it, from the
+        /// generated <c>CssPropertyRegistry</c> class (a same-assembly, but unrelated, type) - see the
+        /// source generator's <c>StylePropertiesEmitter</c> doc comment for why the resolution has to
+        /// happen there rather than in this box's own generated property setter once the setter's
+        /// parameter is a typed union instead of a string.
+        /// </remarks>
+        internal string NoEms(string length)
+        {
+            var len = new CssLength(length);
+            if (len.Unit == CssUnit.Ems)
+            {
+                // GetEmHeight() is in true CSS points. The result is later re-parsed through ParseLength - so
+                // serialize as "pt" (identity), not "px" (which now resolves at the spec-correct 0.75pt and would
+                // shrink the value on re-parse).
+                length = len.ConvertEmToPoints(GetEmHeight()).ToString();
+            }
+            return length;
+        }
+
+        /// <summary>Like <see cref="NoEms"/>, but for <c>text-indent</c>'s compound
+        /// <c>&lt;length-percentage&gt; &amp;&amp; hanging? &amp;&amp; each-line?</c> grammar - <see cref="CssLength"/>
+        /// only understands a bare length, so it must be isolated from any trailing keyword before eager
+        /// em-to-pt conversion can run, then the keywords reattached.</summary>
+        internal string NoEmsTextIndent(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return value;
+
+            using var pooledTokens = CssValueParser.GetCssTokensPooled(value);
+            List<Token> tokens = pooledTokens;
+            if (!TextIndentGrammar.TryParse(tokens, out var length, out var hasHanging, out var hasEachLine))
+                return value; // a global keyword (initial/inherit/...) or an already-invalid value - left untouched, as NoEms does
+
+            List<string> parts = [NoEms(length.Text)];
+            if (hasHanging) parts.Add(Keywords.Hanging);
+            if (hasEachLine) parts.Add(Keywords.EachLine);
+
+            return string.Join(' ', parts);
+        }
+
+        /// <summary>
+        /// <c>font-size</c>'s eager em/ex/ch/percent/smaller/larger-to-absolute-points resolution, run by
+        /// <c>RegistryEmitter.BuildHtmlAssignment</c> (the generated <c>CssPropertyRegistry</c>, a
+        /// same-assembly but unrelated class - see <see cref="NoEms"/>'s own doc comment for why) against
+        /// the raw authored text before <c>CssKeywordOrValueParser.FromCssText</c> parses it into
+        /// <see cref="FontSize"/>'s typed union. <c>calc()</c>, <c>rem</c>, and viewport units
+        /// (<c>vw</c>/etc.) stay lazy, resolved later by <see cref="DerivedStyle.ActualFont"/> via
+        /// <see cref="FontSizeResolver"/>: <c>calc()</c> needs real layout-time container-query information
+        /// not available at cascade time (the same reason every other <c>calc()</c>-accepting
+        /// keyword-or-value property defers through <see cref="PeachBrackets.Css.LengthOrCalc"/>), <c>rem</c>
+        /// resolves against a single, non-chained reference so it can't compound across generations
+        /// regardless of when it resolves, and a viewport unit isn't parent-relative at all (it resolves
+        /// against the page box, not the parent's font), so it has no compounding-across-generations risk
+        /// to eagerly guard against either. Every other parent-relative form needs eager conversion here
+        /// because <c>InheritStyle</c> adopts the whole <c>Font</c> area from parent to child *by
+        /// reference* - a value left as raw relative text would be re-resolved by every non-overriding
+        /// descendant against its own immediate parent, compounding the multiplier once per generation
+        /// (the bug fixed by making this eager - see PR #632's own notes for the original investigation).
+        /// <c>ch</c>/<c>cap</c>/<c>ic</c>/<c>lh</c> are measured from the PARENT's font just like <c>ex</c> (see
+        /// <see cref="Length.ToPixels"/>) and so need the exact same eager treatment for the exact same reason;
+        /// the root-element variants (<c>rex</c>/<c>rch</c>/...) are single-reference like <c>rem</c> and stay lazy.
+        /// </summary>
+        internal string ResolveFontSizeValueComputation(string value)
+        {
+            FontSizeDeclared = true;
+            var screen = IsScreenMedia;
+            var trimmed = value.Trim();
+            if (CssValueParser.IsCalcFunction(value))
+            {
+                // Computed value is an absolute length that descendants inherit (CSS Fonts 4 §2.5); left as
+                // text, every inheriting descendant would apply the calc() again against its own parent.
+                var calcParent = ParentCarrier;
+                var parentSizePt = calcParent is null
+                    ? DefaultFontResolver.Medium(screen)
+                    : calcParent.GetEmHeight();
+
+                if (IsParentRelativeOnlyCalc(value))
+                {
+                    var points = FontSizeResolver.Resolve(trimmed, parentSizePt, parentSizePt, fonts: calcParent?.DerivedStyle, screen: screen);
+                    return $"{points.ToString(System.Globalization.NumberFormatInfo.InvariantInfo)}pt";
+                }
+
+                // rem, a root-element unit, a viewport unit or a container unit still needs a layout-time basis, so the
+                // calc() stays lazy - but its parent-relative terms are known now and are made absolute, so a descendant
+                // that inherits the text has nothing left to measure against its own parent.
+                return ParentRelativeTerm().Replace(trimmed, match =>
+                {
+                    var points = FontSizeResolver.Resolve(match.Value, parentSizePt, parentSizePt, fonts: calcParent?.DerivedStyle, screen: screen);
+                    return $"{points.ToString(System.Globalization.NumberFormatInfo.InvariantInfo)}pt";
+                });
+            }
+
+            if (!CssValueParser.IsCalcFunction(value) && ParentCarrier is { } parent)
+            {
+                bool matches;
+                using (var pooledTokens = CssValueParser.GetCssTokensPooled(value))
+                {
+                    List<Token> tokens = pooledTokens;
+                    matches = (tokens is [{ Type: TokenType.Dimension or TokenType.Percentage } unitToken] &&
+                        Length.GetUnit(unitToken.Unit) is Length.Unit.Em or Length.Unit.Ex or Length.Unit.Ch or Length.Unit.Cap or Length.Unit.Ic or Length.Unit.Lh or Length.Unit.Percent
+                     || trimmed.Equals(Keywords.Smaller, StringComparison.OrdinalIgnoreCase)
+                     || trimmed.Equals(Keywords.Larger, StringComparison.OrdinalIgnoreCase));
+                }
+
+                if (matches)
+                {
+                    var parentSizePt = parent.GetEmHeight();
+
+                    var points = FontSizeResolver.Resolve(trimmed, parentSizePt, parentSizePt, fonts: parent.DerivedStyle, screen: screen);
+                    return $"{points.ToString(System.Globalization.NumberFormatInfo.InvariantInfo)}pt";
+                }
+            }
+
+            return value;
+        }
+
+        /// <summary>A number with a parent-relative unit (or a percentage) inside a <c>font-size</c> <c>calc()</c>.</summary>
+        [System.Text.RegularExpressions.GeneratedRegex(@"(?<![\w.])[-+]?(?:\d+\.?\d*|\.\d+)(?:em|ex|ch|cap|ic|lh|%)(?![\w%])", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+        private static partial System.Text.RegularExpressions.Regex ParentRelativeTerm();
+
+        /// <summary>
+        /// Whether a <c>font-size</c> <c>calc()</c> uses only absolute units and the parent-relative ones
+        /// (<c>em</c>/<c>ex</c>/<c>ch</c>/<c>cap</c>/<c>ic</c>/<c>lh</c>/<c>%</c>), so it can be computed at cascade
+        /// time. One using <c>rem</c>, a root-element unit, a viewport unit or a container unit needs
+        /// layout-time information and stays lazy.
+        /// </summary>
+        private static bool IsParentRelativeOnlyCalc(string value)
+        {
+            using var pooledTokens = CssValueParser.GetCssTokensPooled(value);
+            List<Token> tokens = pooledTokens;
+            return OnlyParentRelativeUnits(tokens);
+        }
+
+        private static bool OnlyParentRelativeUnits(IReadOnlyList<Token> tokens)
+        {
+            foreach (var token in tokens)
+            {
+                if (token.Type == TokenType.Function)
+                {
+                    // calc()/min()/max()/clamp() nest their operands inside the function token.
+                    if (!OnlyParentRelativeUnits(token.ArgumentTokens)) return false;
+                    continue;
+                }
+
+                if (token.Type != TokenType.Dimension) continue;
+
+                var allowed = Length.GetUnit(token.Unit) is Length.Unit.None or Length.Unit.Px or Length.Unit.Cm
+                    or Length.Unit.Mm or Length.Unit.In or Length.Unit.Pt or Length.Unit.Pc or Length.Unit.Q
+                    or Length.Unit.Em or Length.Unit.Ex or Length.Unit.Ch or Length.Unit.Cap or Length.Unit.Ic
+                    or Length.Unit.Lh;
+                if (!allowed) return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>Whether a <c>font-size</c> declaration (a rule, a <c>style</c> attribute or a presentational hint) was applied to this very box, as opposed to the size being inherited.</summary>
+        internal bool FontSizeDeclared { get; set; }
 
         internal abstract ICssDomNode SelectorNode { get; }
 
