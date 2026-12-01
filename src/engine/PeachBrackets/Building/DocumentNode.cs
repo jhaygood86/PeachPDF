@@ -204,7 +204,7 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     {
         ArgumentException.ThrowIfNullOrEmpty(tagName);
 
-        var tag = new HtmlTag(tagName, false, attributes is null ? null : new Dictionary<string, string>(attributes, StringComparer.OrdinalIgnoreCase));
+        var tag = new HtmlTag(tagName, attributes is null ? null : new Dictionary<string, string>(attributes, StringComparer.OrdinalIgnoreCase));
         return new DocumentNode(CssBox.CreateBox(Box, tag), Context);
     }
 
@@ -228,7 +228,7 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     /// <returns>the new image node</returns>
     public DocumentNode AppendImage(IReadOnlyDictionary<string, string>? attributes = null)
     {
-        var tag = new HtmlTag("img", true, attributes is null ? null : new Dictionary<string, string>(attributes, StringComparer.OrdinalIgnoreCase));
+        var tag = new HtmlTag("img", attributes is null ? null : new Dictionary<string, string>(attributes, StringComparer.OrdinalIgnoreCase));
         var image = (CssBoxImage)CssBox.CreateBox(tag, Box);
         image.InheritStyle();
         return new DocumentNode(image, Context);

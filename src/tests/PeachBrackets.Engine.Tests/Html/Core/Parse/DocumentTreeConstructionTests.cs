@@ -32,7 +32,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
             }
 
             sb.Append('<').Append(tag.Name.ToLowerInvariant()).Append('>');
-            if (tag.IsSingle) return;
+            if (PeachBrackets.Html.Utils.HtmlUtils.IsSingleTag(tag.Name.ToLowerInvariant()) && box.Boxes.Count == 0) return;
 
             foreach (var child in box.Boxes)
                 Serialize(child, sb);

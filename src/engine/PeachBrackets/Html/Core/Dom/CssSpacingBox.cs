@@ -15,7 +15,7 @@ namespace PeachBrackets.Html.Dom
         // CssLayoutEngineTable.GetEffectiveEndRowIndex is the one place that mapping is done - see its
         // remarks for why (issue #665).
         public CssSpacingBox(CssBox tableBox, ref CssBox extendedBox, int startRow, int endRow)
-            : base(tableBox, new HtmlTag("none", false, new Dictionary<string, string> { { "colspan", "1" } }))
+            : base(tableBox, new HtmlTag("none", new Dictionary<string, string> { { "colspan", "1" } }))
         {
             ExtendedBox = extendedBox;
             extendedBox.IsRowSpanningCell = true;

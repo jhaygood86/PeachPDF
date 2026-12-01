@@ -13,7 +13,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Handlers
             // A CssProxyBox delegates its own paint to its source box's own Paint() call, which
             // independently reaches Classify for the same underlying element - the proxy itself
             // must be transparent, or the source's struct element would get double-wrapped.
-            var source = new CssBox(null, new HtmlTag("thead", false)) { PdfTagType = "thead" };
+            var source = new CssBox(null, new HtmlTag("thead")) { PdfTagType = "thead" };
             var proxy = new CssProxyBox(null, source);
 
             var classification = StructureTagMapper.Classify(proxy);
@@ -26,7 +26,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Handlers
         {
             // Shouldn't be reachable via real CSS (the property's Converter only accepts the fixed
             // keyword set), but Classify defends against it anyway rather than emitting a bogus /S.
-            var box = new CssBox(null, new HtmlTag("div", false)) { PdfTagType = "not-a-real-value", Display = CssProperty<DisplayMode>.FromValue(Keywords.Block, DisplayMode.Block) };
+            var box = new CssBox(null, new HtmlTag("div")) { PdfTagType = "not-a-real-value", Display = CssProperty<DisplayMode>.FromValue(Keywords.Block, DisplayMode.Block) };
 
             var classification = StructureTagMapper.Classify(box);
 
@@ -37,7 +37,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Handlers
         [Fact]
         public void Classify_ArtifactTagType_ReturnsArtifact()
         {
-            var box = new CssBox(null, new HtmlTag("hr", true)) { PdfTagType = "artifact" };
+            var box = new CssBox(null, new HtmlTag("hr")) { PdfTagType = "artifact" };
 
             var classification = StructureTagMapper.Classify(box);
 
@@ -87,7 +87,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Handlers
         [InlineData("link", "Link")]
         public void Classify_ExplicitTagTypeValue_ResolvesToCanonicalStructureType(string cssValue, string expectedStructureType)
         {
-            var box = new CssBox(null, new HtmlTag("div", false)) { PdfTagType = cssValue };
+            var box = new CssBox(null, new HtmlTag("div")) { PdfTagType = cssValue };
 
             var classification = StructureTagMapper.Classify(box);
 
@@ -102,7 +102,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Handlers
             // PdfTagType "auto", and CssBox.IsClickable (which requires an href per WHATWG - an
             // element without one isn't a hyperlink regardless of id/name) is false for it too, so
             // it falls through to the plain display-based fallback like any other inline element.
-            var box = new CssBox(null, new HtmlTag("a", false)) { PdfTagType = Keywords.Auto };
+            var box = new CssBox(null, new HtmlTag("a")) { PdfTagType = Keywords.Auto };
 
             var classification = StructureTagMapper.Classify(box);
 
@@ -117,7 +117,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Handlers
         {
             // <cite> has no default-stylesheet -peachpdf-pdf-tag-type rule, so it stays "auto" and
             // falls through to the plain block/inline fallback.
-            var box = new CssBox(null, new HtmlTag("cite", false)) { PdfTagType = Keywords.Auto, Display = CssProperty<DisplayMode>.FromCssText(display, Map.DisplayModes, DisplayMode.Inline) };
+            var box = new CssBox(null, new HtmlTag("cite")) { PdfTagType = Keywords.Auto, Display = CssProperty<DisplayMode>.FromCssText(display, Map.DisplayModes, DisplayMode.Inline) };
 
             var classification = StructureTagMapper.Classify(box);
 

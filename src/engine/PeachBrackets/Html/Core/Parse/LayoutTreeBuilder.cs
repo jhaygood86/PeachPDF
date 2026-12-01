@@ -193,8 +193,7 @@ namespace PeachBrackets.Html.Parse
                     attributes["height"] = size.Height.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
                 }
 
-                var isSingle = !parent.IsWithinForeignContent && HtmlUtils.IsSingleTag(element.LocalName.ToLowerInvariant());
-                var box = CssBox.CreateBox(new HtmlTag(element.LocalName, isSingle, attributes) { Node = element }, parent);
+                var box = CssBox.CreateBox(new HtmlTag(element.LocalName, attributes) { Node = element }, parent);
                 element.PrimaryBox = box;
                 _boxOf[element] = box;
 
@@ -296,7 +295,7 @@ namespace PeachBrackets.Html.Parse
                     foreach (var attribute in element.Attributes)
                         attributes!.TryAdd(attribute.Name, attribute.Value);
 
-                    Fill(current.AddElement(new HtmlTag(element.LocalName, false, attributes) { Node = element }), element);
+                    Fill(current.AddElement(new HtmlTag(element.LocalName, attributes) { Node = element }), element);
                 }
                 else if (child is DomText { NodeType: NodeType.Text } text)
                 {

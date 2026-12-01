@@ -117,7 +117,7 @@ namespace PeachBrackets.Html.Parse
                 }
             }
 
-            return new HtmlTag(element.LocalName, element.IsHtmlElement && HtmlUtils.IsSingleTag(element.LocalName.ToLowerInvariant()), attributes) { Node = element };
+            return new HtmlTag(element.LocalName, attributes) { Node = element };
         }
 
         private StyleBuilder? _root;

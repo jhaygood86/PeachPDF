@@ -128,7 +128,7 @@ namespace PeachBrackets.Html.Parse
                             }
                         }
 
-                        var tag = new HtmlTag(NameOf(reader, ns, lowercase), isEmpty, AttributesOf(reader, lowercase));
+                        var tag = new HtmlTag(NameOf(reader, ns, lowercase), AttributesOf(reader, lowercase));
                         var box = IsBoxFactoryName(ns, isHtml, reader.LocalName) ? CssBox.CreateBox(tag, current) : new CssBox(current, tag);
                         HtmlParser.EnsureWithinMaxDepth(box);
 

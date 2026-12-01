@@ -81,6 +81,6 @@ namespace PeachBrackets.Html.Utils
         /// default <c>CssData</c>, so no tag-name-keyed default style applies to it.
         /// </summary>
         public static CssBox CreateAnonymousBox(CssBox parent) =>
-            CssBox.CreateBox(parent, new HtmlTag("div", false));
+            CssBox.CreateBox(parent, new HtmlTag("div"));
     }
 }

@@ -383,7 +383,7 @@ namespace PeachBrackets.Html.Parse
                 if (Current.Tag is { Name: "mi" or "mo" or "mn" or "ms" or "mtext" } && name is not ("mglyph" or "malignmark")) return MathStep.Abandon;
 
                 var isSingle = token.IsEmptyElement;
-                var element = Current.AddElement(new HtmlTag(name, isSingle, attributes));
+                var element = Current.AddElement(new HtmlTag(name, attributes));
                 if (!isSingle) Current = element;
 
                 return MathStep.Continue;

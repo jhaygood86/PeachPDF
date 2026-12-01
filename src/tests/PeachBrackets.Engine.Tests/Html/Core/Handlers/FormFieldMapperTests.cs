@@ -11,7 +11,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Handlers
         {
             var attrs = attributes ?? [];
             if (type != null) attrs["type"] = type;
-            var box = new CssBoxFormField(null, new HtmlTag("input", true, attrs));
+            var box = new CssBoxFormField(null, new HtmlTag("input", attrs));
             if (pdfFormField != null) box.PdfFormField = pdfFormField;
             return box;
         }
@@ -19,7 +19,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Handlers
         [Fact]
         public void Classify_NonFormFieldBox_ReturnsNone()
         {
-            var box = new CssBox(null, new HtmlTag("div", false)) { PdfFormField = "text" };
+            var box = new CssBox(null, new HtmlTag("div")) { PdfFormField = "text" };
 
             var classification = FormFieldMapper.Classify(box);
 
@@ -62,7 +62,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Handlers
         [Fact]
         public void Classify_Select_ReturnsSelectRegardlessOfDeclaration()
         {
-            var box = new CssBoxFormField(null, new HtmlTag("select", false));
+            var box = new CssBoxFormField(null, new HtmlTag("select"));
 
             var classification = FormFieldMapper.Classify(box);
 
@@ -127,10 +127,10 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Handlers
         [Fact]
         public void Classify_Select_ReadsOptionsAndDefaultSelection()
         {
-            var select = new CssBoxFormField(null, new HtmlTag("select", false, new Dictionary<string, string> { { "name", "color" } }));
-            var option1 = new CssBox(select, new HtmlTag("option", false, new Dictionary<string, string> { { "value", "r" } }));
+            var select = new CssBoxFormField(null, new HtmlTag("select", new Dictionary<string, string> { { "name", "color" } }));
+            var option1 = new CssBox(select, new HtmlTag("option", new Dictionary<string, string> { { "value", "r" } }));
             _ = new CssBox(option1, null) { Text = "Red" };
-            var option2 = new CssBox(select, new HtmlTag("option", false, new Dictionary<string, string> { { "value", "g" }, { "selected", "selected" } }));
+            var option2 = new CssBox(select, new HtmlTag("option", new Dictionary<string, string> { { "value", "g" }, { "selected", "selected" } }));
             _ = new CssBox(option2, null) { Text = "Green" };
 
             var classification = FormFieldMapper.Classify(select);
