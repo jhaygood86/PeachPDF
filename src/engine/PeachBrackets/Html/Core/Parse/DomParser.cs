@@ -1360,7 +1360,7 @@ namespace PeachBrackets.Html.Parse
         /// <summary>Whether the cascade of a document takes the style of its elements' boxes from the element cascade (see <see cref="ElementCascade"/>); null for the default, <see cref="ElementCascadeByDefault"/>. For tests.</summary>
         internal static readonly System.Threading.AsyncLocal<bool?> UseElementCascade = new();
 
-        /// <summary>The default of <see cref="UseElementCascade"/>: off unless the environment says <c>PEACH_ELEMENT_CASCADE=1</c>.</summary>
+        /// <summary>The default of <see cref="UseElementCascade"/>: on, unless the environment says <c>PEACH_ELEMENT_CASCADE=0</c> (to compare with the box cascade).</summary>
         /// <summary>Attribute changes the elements are matched under besides the host's, for the cascade in progress (see <c>RecascadeForState</c>).</summary>
         private static readonly System.Threading.AsyncLocal<IReadOnlyDictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>>?> ExtraMatchingOverrides = new();
 
@@ -1391,7 +1391,7 @@ namespace PeachBrackets.Html.Parse
             return merged;
         }
 
-        internal static readonly bool ElementCascadeByDefault = Environment.GetEnvironmentVariable("PEACH_ELEMENT_CASCADE") == "1";
+        internal static readonly bool ElementCascadeByDefault = Environment.GetEnvironmentVariable("PEACH_ELEMENT_CASCADE") != "0";
 
         /// <summary>The element cascade the walk of the box cascade in progress takes styles from; null when it makes them itself.</summary>
         private static readonly System.Threading.AsyncLocal<ElementCascade?> ActiveElementCascade = new();

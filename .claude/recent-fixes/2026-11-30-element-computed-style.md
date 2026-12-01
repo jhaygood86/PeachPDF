@@ -293,3 +293,10 @@ step 1 (also with `PEACH_STYLE_VERIFY`). Showcase PDF hashes not compared (Debug
   restyle) sets it, and `ElementCascade.CanStyle` answers false for the document from then on. Without it an interaction or attribute restyle of an edited document matched `:nth-child` and the sibling combinators against the
   unedited DOM. Editing the DOM with the boxes would need the editor to track which DOM text node a text box is (it does not), so that is not done.
 - Run 11 (the first full run with the switch on: reftest, scripting and testharness gates, Release showcase hash) had no floor regression and a hash identical to the run before with it off.
+
+## The element cascade is the default
+
+- `DomParser.ElementCascadeByDefault` is on unless the environment says `PEACH_ELEMENT_CASCADE=0`; `DomParser.UseElementCascade` (an `AsyncLocal<bool?>`) still overrides it per call, which the paths that match boxes (the text editor's `RecascadeSubtree`) use.
+  Run 12 (the gates and the Release showcase hash with the switch on, on the commit that moved the old-state runs) had no floor regression and a hash identical to the run with it off; all four suites pass with it on and with it off.
+- Still on the box cascade: pseudo-element, text and anonymous boxes (they have no element), a document with a running animation, a document whose boxes a text edit changed, an element not of the container's own document, and the
+  box paths' caches (matched properties, siblings, inherited-only), which only the box cascade uses. Nothing is deleted: that comes when the caches are measured against the element cascade and the text editor edits the DOM.
