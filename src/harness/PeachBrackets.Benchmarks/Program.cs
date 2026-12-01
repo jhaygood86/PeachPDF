@@ -20,20 +20,16 @@ if (args.Length >= 1 && (args[0] == "--quick" || args[0] == "--check"))
     await using (var font = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "SourceSans3-Regular.ttf")))
         await context.AddFont(font, "Bench");
 
-    var variants = new (string Name, bool Indexed, bool Cache)[]
+    var variants = new (string Name, bool Indexed)[]
     {
-        ("string-keyed index (before)", false, false),
-        ("indexed rule set + ancestor filter", true, false),
-        ("indexed rule set + matched-properties cache", true, true),
+        ("string-keyed index (before)", false),
+        ("indexed rule set", true),
     };
 
     // The cascade has a span of its own (css.cascade), which holds no await, so what one thread allocates between its start and its stop is the cascade's.
     var cascadeMilliseconds = 0.0;
     var cascadeAllocated = 0L;
     var cascadeStartAllocated = 0L;
-    var matchedHits = 0L;
-    var matchedMisses = 0L;
-    var matchedEntries = 0L;
     using var listener = new System.Diagnostics.ActivityListener
     {
         ShouldListenTo = source => source.Name == "PeachBrackets",
@@ -47,9 +43,6 @@ if (args.Length >= 1 && (args[0] == "--quick" || args[0] == "--check"))
             if (activity.OperationName != "css.cascade") return;
             cascadeMilliseconds = activity.Duration.TotalMilliseconds;
             cascadeAllocated = GC.GetAllocatedBytesForCurrentThread() - cascadeStartAllocated;
-            matchedHits = Convert.ToInt64(activity.GetTagItem("matched.hits") ?? 0);
-            matchedMisses = Convert.ToInt64(activity.GetTagItem("matched.misses") ?? 0);
-            matchedEntries = Convert.ToInt64(activity.GetTagItem("matched.entries") ?? 0);
         },
     };
     System.Diagnostics.ActivitySource.AddActivityListener(listener);
@@ -70,7 +63,6 @@ if (args.Length >= 1 && (args[0] == "--quick" || args[0] == "--check"))
         var cascadeBytes = new long[variants.Length];
         var loadBytes = new long[variants.Length];
         var fingerprints = new string[variants.Length];
-        var matched = new (long Hits, long Misses, long Entries)[variants.Length];
 
         // Rounds, each running every variant in turn, so what drifts over a run (the machine, the heap) drifts for all of them alike.
         var runs = args[0] == "--check" ? 1 : 9;
@@ -79,7 +71,6 @@ if (args.Length >= 1 && (args[0] == "--quick" || args[0] == "--check"))
             for (var v = 0; v < variants.Length; v++)
             {
                 CssData.UseIndexedRuleSet = variants[v].Indexed;
-                DomParser.DisableMatchedPropertiesCache.Value = !variants[v].Cache;
 
                 GC.Collect();
                 var before = GC.GetAllocatedBytesForCurrentThread();
@@ -88,7 +79,6 @@ if (args.Length >= 1 && (args[0] == "--quick" || args[0] == "--check"))
                 var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                 loadBytes[v] = GC.GetAllocatedBytesForCurrentThread() - before;
                 cascadeBytes[v] = cascadeAllocated;
-                matched[v] = (matchedHits, matchedMisses, matchedEntries);
 
                 // The first rounds are the JIT's.
                 if (run >= 2 || runs == 1)
@@ -111,7 +101,7 @@ if (args.Length >= 1 && (args[0] == "--quick" || args[0] == "--check"))
         {
             cascade[v].Sort();
             load[v].Sort();
-            Console.WriteLine($"  {variants[v].Name,-46} cascade least {cascade[v][0],7:F1} median {cascade[v][cascade[v].Count / 2],7:F1} ms {cascadeBytes[v] / 1048576.0,7:F1} MB | load least {load[v][0],7:F1} median {load[v][load[v].Count / 2],7:F1} ms {loadBytes[v] / 1048576.0,7:F1} MB   [{fingerprints[v]}]{(variants[v].Cache ? $" matched-properties: {matched[v].Hits} hits, {matched[v].Misses} misses, {matched[v].Entries} entries" : "")}");
+            Console.WriteLine($"  {variants[v].Name,-46} cascade least {cascade[v][0],7:F1} median {cascade[v][cascade[v].Count / 2],7:F1} ms {cascadeBytes[v] / 1048576.0,7:F1} MB | load least {load[v][0],7:F1} median {load[v][load[v].Count / 2],7:F1} ms {loadBytes[v] / 1048576.0,7:F1} MB   [{fingerprints[v]}]");
 
             if (fingerprints[v] != fingerprints[0])
             {
@@ -123,7 +113,6 @@ if (args.Length >= 1 && (args[0] == "--quick" || args[0] == "--check"))
 
     // querySelectorAll over a loaded document: what the scripting host did before (ask the tree matcher about every element) against ElementQuery.
     CssData.UseIndexedRuleSet = true;
-    DomParser.DisableMatchedPropertiesCache.Value = false;
     var queryHtml = StyleDocument.Build(700, 300);
     using var queryDocument = await HtmlDocument.LoadAsync(queryHtml, context);
     var queryRoot = queryDocument.Container.Root!;

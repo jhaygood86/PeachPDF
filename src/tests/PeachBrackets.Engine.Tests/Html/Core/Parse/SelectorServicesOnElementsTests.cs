@@ -158,13 +158,9 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
             foreach (var box in elements.DistinctBy(b => b.HtmlTag!.Node))
             {
                 var element = box.HtmlTag!.Node!;
-                var onBox = DomParser.AddShadowRules(media, box, documentData!, null, [], []);
                 var onElement = DomParser.AddShadowRulesOfElement(media, element, documentData!, null, [], []);
-                string Texts(List<CssData.LayeredStyleRule> rules) => string.Join("|", rules.Select(rule => rule.Rule.SelectorText));
-                Assert.True(Texts(onBox.Normal) == Texts(onElement.Normal) && Texts(onBox.Important) == Texts(onElement.Important),
-                    $"<{box.HtmlTag.Name} id={box.HtmlTag.TryGetAttribute("id")}>: boxes [{Texts(onBox.Normal)}] elements [{Texts(onElement.Normal)}]");
                 compared++;
-                if (onBox.Normal.Count + onBox.Important.Count > 0) withRules++;
+                if (onElement.Normal.Count + onElement.Important.Count > 0) withRules++;
             }
 
             Assert.True(compared > 5 && withRules >= 3, $"{compared} elements compared, {withRules} had rules from across a boundary");

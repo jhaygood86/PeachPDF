@@ -91,10 +91,9 @@ public class ElementCascadedStyleTests
         var (root, _) = await LayoutHarness.LayoutAsync("<html><head><style>#a::before{content:'x';color:rgb(9,9,9)} #a::after{content:'y'}</style></head><body><p id=a>t</p></body></html>");
         var element = ById(root, "a").HtmlTag!.Node!;
 
-        Assert.NotNull(element.PseudoCascadedStyles);
-        Assert.True(element.PseudoCascadedStyles!.ContainsKey("before"));
-        Assert.True(element.PseudoCascadedStyles.ContainsKey("after"));
+        Assert.NotNull(element.PseudoElementNamed("before")?.CascadedStyle);
+        Assert.NotNull(element.PseudoElementNamed("after")?.CascadedStyle);
         var before = All(root).First(b => b.IsBeforePseudoElement);
-        Assert.Equal(CssUtils.GetPropertyValue(before, "color"), ValueIn(before, element.PseudoCascadedStyles["before"], "color"));
+        Assert.Equal(CssUtils.GetPropertyValue(before, "color"), ValueIn(before, element.PseudoElementNamed("before")!.CascadedStyle!, "color"));
     }
 }

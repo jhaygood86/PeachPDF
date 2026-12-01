@@ -899,7 +899,7 @@ namespace PeachBrackets.Html.Animation
                         for (var ancestor = box.ParentBox; ancestor is not null && !covered; ancestor = ancestor.ParentBox) covered = roots.Contains(ancestor);
                         if (covered) continue;
 
-                        DomParser.RecascadeForState(_container, box, onElements: true);
+                        DomParser.RecascadeForState(_container, box);
                         Collect(box);
                     }
                 }

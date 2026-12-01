@@ -10,7 +10,6 @@ namespace PeachBrackets.Html.Parse
     // The pseudo-elements of the elements: virtual children of their originating element, whose style is made here on a StyleBuilder as the element's own is (see PeachBrackets.Dom.PseudoElement).
     internal sealed partial class ElementCascade
     {
-        private readonly Dictionary<DomPseudoElement, (Dictionary<string, string?> Properties, Dictionary<string, string>? Custom)> _pseudoStepNine = [];
         private readonly Dictionary<DomPseudoElement, (bool LineHeight, bool FontSize, bool MathDepth)> _pseudoDeclared = [];
 
         /// <summary>Which of the properties the cascade settles after the declarations a declaration of the pseudo-element itself set, as step 9 left them (see <see cref="DeclaredOf"/>).</summary>
@@ -61,7 +60,6 @@ namespace PeachBrackets.Html.Parse
             pseudo.CascadedStyle = builder.ComputedStyle;
             pseudo.Builder = builder;
             _pseudoDeclared[pseudo] = (builder.LineHeightDeclared, builder.FontSizeDeclared, builder.MathDepthDeclared);
-            _pseudoStepNine[pseudo] = RecordSnapshots ? (CssUtils.SnapshotProperties(builder), CssUtils.SnapshotCustomProperties(builder)) : ([], null);
 
             // What a child of the pseudo-element inherits (none has one, but a nested pseudo-element's style would).
             DomParser.FinishInheritedStyle(_valueParser, builder);
@@ -102,40 +100,5 @@ namespace PeachBrackets.Html.Parse
             pseudo.Builder = builder;
             return builder;
         }
-
-        /// <summary>
-        /// Makes the style of every pseudo-element the box cascade made a box for (and kept the style of, <see cref="DomElement.PseudoCascadedStyles"/>) and says where it differs from the one the box
-        /// cascade gave it. Each difference is one line.
-        /// </summary>
-        private void VerifyPseudoElements(DomElement element, List<string> differences, ref int compared)
-        {
-            if (element.PseudoCascadedStyles is not { Count: > 0 } onBoxes)
-                return;
-
-            foreach (var (name, style) in onBoxes)
-            {
-                var builder = StyleOfPseudo(element, name, InheritFromOf(element, name));
-                var pseudo = element.PseudoElementNamed(name)!;
-                var (properties, custom) = _pseudoStepNine[pseudo];
-
-                var carrier = new StyleBuilder(_container, null, element, null, false);
-                carrier.AdoptComputedStyle(style);
-                var expected = CssUtils.SnapshotProperties(carrier);
-                var expectedCustom = CssUtils.SnapshotCustomProperties(carrier);
-
-                var differing = expected.Where(entry => !IsLogical(entry.Key) && (!properties.TryGetValue(entry.Key, out var other) || other != entry.Value))
-                    .Select(entry => $"{entry.Key}: box '{entry.Value}' pseudo '{(properties.TryGetValue(entry.Key, out var v) ? v : null)}'").ToList();
-                if ((expectedCustom?.Count ?? 0) != (custom?.Count ?? 0) || (expectedCustom is not null && expectedCustom.Any(entry => custom is null || !custom.TryGetValue(entry.Key, out var other) || other != entry.Value)))
-                    differing.Add("custom properties");
-
-                compared++;
-                if (differing.Count > 0)
-                    differences.Add($"<{element.LocalName}{(element.Id.Length > 0 ? "#" + element.Id : string.Empty)}>::{name}: {string.Join("; ", differing.Take(6))}");
-            }
-        }
-
-        // Which builder a pseudo-element inherits from: its element's, except where the pseudo-element is not a child of it in the box tree.
-        private StyleBuilder? InheritFromOf(DomElement element, string name) =>
-            element.PseudoInheritFrom is { } from && from.TryGetValue(name, out var parent) ? StyleOf(parent) : null;
     }
 }

@@ -152,7 +152,7 @@ public sealed partial class HtmlDocument
         var baseline = PeachBrackets.Html.Updates.InteractionRestyler.BaselineOf(kept.Keys, () =>
         {
             foreach (var scope in scopes)
-                PeachBrackets.Html.Parse.DomParser.RecascadeForState(_container, scope, onElements: true, attributes: oldByElement);
+                PeachBrackets.Html.Parse.DomParser.RecascadeForState(_container, scope, attributes: oldByElement);
         });
 
         foreach (var (tag, name, value) in edits)
@@ -174,7 +174,7 @@ public sealed partial class HtmlDocument
         }
 
         foreach (var scope in scopes)
-            PeachBrackets.Html.Parse.DomParser.RecascadeForState(_container, scope, onElements: true, attributes: editsByElement);
+            PeachBrackets.Html.Parse.DomParser.RecascadeForState(_container, scope, attributes: editsByElement);
 
         return AdoptStyleDelta(kept, baseline);
     }
@@ -264,10 +264,10 @@ public sealed partial class HtmlDocument
         if (!string.Equals(oldData.PseudoElementRulesFingerprint(), newData.PseudoElementRulesFingerprint(), StringComparison.Ordinal))
             return Refuse("the style sheets changed the rules on pseudo-elements");
 
-        var baseline = PeachBrackets.Html.Updates.InteractionRestyler.BaselineOf(kept.Keys, () => PeachBrackets.Html.Parse.DomParser.RecascadeForState(_container, root, onElements: true));
+        var baseline = PeachBrackets.Html.Updates.InteractionRestyler.BaselineOf(kept.Keys, () => PeachBrackets.Html.Parse.DomParser.RecascadeForState(_container, root));
 
         _container.ReplaceCssData(newData);
-        PeachBrackets.Html.Parse.DomParser.RecascadeForState(_container, root, onElements: true);
+        PeachBrackets.Html.Parse.DomParser.RecascadeForState(_container, root);
         return AdoptStyleDelta(kept, baseline);
     }
 

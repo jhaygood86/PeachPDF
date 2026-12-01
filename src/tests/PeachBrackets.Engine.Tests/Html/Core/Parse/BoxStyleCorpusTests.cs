@@ -119,9 +119,6 @@ public class BoxStyleCorpusTests
             string line;
             try
             {
-                // With PEACH_STYLE_VERIFY set every style the cascade shares is compared with the one it would have made (a difference throws).
-                var check = Environment.GetEnvironmentVariable("PEACH_STYLE_VERIFY") is { Length: > 0 } ? new PeachBrackets.Html.Parse.DomParser.SharedStyleCheck() : null;
-                PeachBrackets.Html.Parse.DomParser.VerifySharedStyles.Value = check;
                 var (root, _) = await LayoutHarness.LayoutAsync(await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
                 line = HashOf(Dump(root));
             }
@@ -130,7 +127,6 @@ public class BoxStyleCorpusTests
                 line = "error " + exception.GetType().Name;
             }
 
-            PeachBrackets.Html.Parse.DomParser.VerifySharedStyles.Value = null;
             lines.Add(Path.GetFileName(file) + "\t" + line);
         }
 

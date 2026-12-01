@@ -2096,6 +2096,9 @@ namespace PeachBrackets.Html.Dom
         /// <summary>Gets the size of 1em, per spec: an element's own computed font-size.</summary>
         public double GetEmHeight()
         {
+            // A font that is not made yet asks its parent's, which asks its own: the chain is as long as the document is deep.
+            PeachBrackets.Utilities.StackGuard.Ensure();
+
             var font = ActualFont;
             return font.Size * _emScale;
         }

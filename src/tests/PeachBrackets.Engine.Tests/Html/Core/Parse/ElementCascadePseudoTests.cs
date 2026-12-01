@@ -4,8 +4,8 @@ using PeachBrackets.Html.Parse;
 namespace PeachBrackets.Engine.Tests.Html.Core.Parse
 {
     /// <summary>
-    /// The pseudo-elements of an element are virtual children whose style the element cascade makes (<see cref="ElementCascade.StyleOfPseudo"/>). Each page is laid out as a document is, and the style the
-    /// box cascade gave every pseudo-element box is compared with the style its virtual child computes to: any difference fails the test.
+    /// The pseudo-elements of an element are virtual children whose style the element cascade makes (<see cref="ElementCascade.StyleOfPseudo"/>). Each page is laid out as a document is, and every
+    /// pseudo-element box it makes takes the style of its virtual child.
     /// </summary>
     public class ElementCascadePseudoTests
     {
@@ -43,15 +43,17 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
 
         [Theory]
         [MemberData(nameof(Pages))]
-        public async Task EveryPseudoElementComputesToTheStyleItsBoxHas(string name, string body)
+        public async Task EveryPseudoElementBoxTakesTheStyleOfItsVirtualChild(string name, string body)
         {
-            var (root, container) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(body));
-            var document = LayoutHarness.Descendants(root).First(box => box.HtmlTag?.Node is not null).HtmlTag!.Node!.OwnerDocument!;
+            var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(body));
+            var generated = LayoutHarness.Descendants(root).Where(box => box.IsPseudoElement).ToList();
 
-            var (differences, compared) = ElementCascade.Verify(container, document);
-
-            Assert.True(differences.Count == 0, name + ": " + string.Join(Environment.NewLine, differences.Take(12)));
-            Assert.True(compared >= 4, $"{name}: {compared} were compared");
+            Assert.True(generated.Count >= 1 || name.StartsWith("placeholder", StringComparison.Ordinal), $"{name}: {generated.Count} pseudo-element boxes");
+            foreach (var box in generated)
+            {
+                Assert.NotNull(box.PseudoSource);
+                Assert.NotNull(box.PseudoSource!.CascadedStyle);
+            }
         }
 
         public static TheoryData<string, string> BoxlessPages => new()
@@ -69,47 +71,20 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
 
         [Theory]
         [MemberData(nameof(BoxlessPages))]
-        public async Task TheStylesOfPseudoElementsWithNoBoxAreTheSameWhateverCascadeMadeThem(string name, string body)
+        public async Task ThePseudoElementsWithNoBoxHaveTheirStyleOnTheirVirtualChild(string name, string body)
         {
-            var html = LayoutHarness.Wrap(body);
-            PeachBrackets.Html.Parse.DomParser.UseElementCascade.Value = false;
-            string onBoxes;
-            try
-            {
-                var (root, _) = await LayoutHarness.LayoutAsync(html);
-                onBoxes = BoxStyleCorpusTests.Dump(root);
-            }
-            finally
-            {
-                PeachBrackets.Html.Parse.DomParser.UseElementCascade.Value = null;
-            }
+            var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(body));
+            var dump = BoxStyleCorpusTests.Dump(root);
 
-            PeachBrackets.Html.Parse.DomParser.UseElementCascade.Value = true;
-            string onElements;
-            try
-            {
-                var (root, _) = await LayoutHarness.LayoutAsync(html);
-                onElements = BoxStyleCorpusTests.Dump(root);
-
-                // The virtual children made the styles.
-                var pseudoName = name == "first-line" ? "first-line" : name == "placeholder" ? "placeholder" : "selection";
-                Assert.Contains(LayoutHarness.Descendants(root), box => box.HtmlTag?.Node?.PseudoElementNamed(pseudoName) is { Builder: not null });
-            }
-            finally
-            {
-                PeachBrackets.Html.Parse.DomParser.UseElementCascade.Value = null;
-            }
-
-            Assert.Contains(name == "first-line" ? "::first-line of" : name == "placeholder" ? "::placeholder of" : "::selection of", onBoxes);
-            Assert.Equal(onBoxes, onElements);
+            // The virtual children made the styles.
+            var pseudoName = name == "first-line" ? "first-line" : name == "placeholder" ? "placeholder" : "selection";
+            Assert.Contains(LayoutHarness.Descendants(root), box => box.HtmlTag?.Node?.PseudoElementNamed(pseudoName) is { Builder: not null });
+            Assert.Contains(name == "first-line" ? "::first-line of" : name == "placeholder" ? "::placeholder of" : "::selection of", dump);
         }
 
         [Fact]
         public async Task ThePseudoElementBoxesTakeTheirStyleFromTheirVirtualChildAndTheVirtualChildIsNotInTheTree()
         {
-            if (!PeachBrackets.Html.Parse.DomParser.ElementCascadeByDefault)
-                return;
-
             var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
                 "<style>p::before { content: 'a' } p::after { content: 'b' } p::first-letter { color: red } .d { display: list-item } input::placeholder { color: gray }</style>" +
                 "<p id=p>text</p><ul><li id=l>x</ul><div class=d id=d>y</div><input id=i placeholder=ph>"));
@@ -132,41 +107,6 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
             Assert.Empty(paragraph.Children);
             Assert.Empty(paragraph.OwnerDocument!.QuerySelectorAll("p::before, p::after, ::marker"));
             Assert.Contains(paragraph.PseudoElements!, pseudo => pseudo.Name == "before");
-        }
-
-        /// <summary>With <c>PEACH_STYLE_CORPUS=&lt;dir&gt;</c> and <c>PEACH_STYLE_PSEUDO=&lt;file&gt;</c>: the same comparison for every showcase, one line a page and the first differences.</summary>
-        [Fact]
-        public async Task CompareTheCorpus()
-        {
-            var directory = Environment.GetEnvironmentVariable("PEACH_STYLE_CORPUS");
-            var output = Environment.GetEnvironmentVariable("PEACH_STYLE_PSEUDO");
-            if (string.IsNullOrEmpty(directory) || string.IsNullOrEmpty(output))
-                return;
-
-            var lines = new List<string>();
-            foreach (var file in Directory.GetFiles(directory, "*.html").OrderBy(f => f, StringComparer.Ordinal))
-            {
-                try
-                {
-                    var (root, container) = await LayoutHarness.LayoutAsync(await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
-                    var first = LayoutHarness.Descendants(root).FirstOrDefault(box => box.HtmlTag?.Node is not null);
-                    if (first is null)
-                        continue;
-
-                    var document = first.HtmlTag!.Node!.OwnerDocument!;
-                    var pseudo = LayoutHarness.Descendants(root).Count(box => box.IsPseudoElement);
-                    var (differences, compared) = ElementCascade.Verify(container, document);
-                    lines.Add($"{Path.GetFileName(file)}  {pseudo} pseudo boxes, {compared} compared, {differences.Count} differ");
-                    foreach (var difference in differences.Take(4))
-                        lines.Add("    " + difference);
-                }
-                catch (Exception exception)
-                {
-                    lines.Add(Path.GetFileName(file) + "  error " + exception.GetType().Name + ": " + exception.Message.Split((char)10)[0]);
-                }
-            }
-
-            await File.WriteAllLinesAsync(output, lines, TestContext.Current.CancellationToken);
         }
     }
 }

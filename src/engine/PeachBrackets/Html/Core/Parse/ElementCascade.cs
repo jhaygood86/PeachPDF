@@ -10,8 +10,8 @@ namespace PeachBrackets.Html.Parse
 {
     /// <summary>
     /// The cascade run over the elements of a DOM, with no box: each element's style is made on a <see cref="StyleBuilder"/> that inherits from the builder of its parent in the flattened tree, from the rules that
-    /// match the element itself (<see cref="CssData"/> matches elements as it matches boxes), the way <c>DomParser</c> makes the style of a box. It is the cascade the box tree is being moved onto: nothing
-    /// reads its result yet, and <see cref="Verify"/> compares it, element by element, with the style the box cascade gave the element before box generation adjusted it.
+    /// match the element itself. The boxes of the elements (and of their pseudo-elements) adopt these styles and add to them only what box generation makes of a box (<c>DomParser.FinishStyle</c>); a text or
+    /// anonymous box has no element and inherits from its parent box.
     /// </summary>
     internal sealed partial class ElementCascade
     {
@@ -21,7 +21,6 @@ namespace PeachBrackets.Html.Parse
         private readonly ContainerQuerySizes? _sizes;
         private readonly HtmlContainerInt _container;
         private readonly Dictionary<DomElement, StyleBuilder> _built = [];
-        private readonly Dictionary<DomElement, (Dictionary<string, string?> Properties, Dictionary<string, string>? Custom)> _stepNine = [];
 
         /// <summary>
         /// Whether the cascade is that of a declarative page (a document built in code, see <c>DeclarativeDom</c>): no user-agent rules, no presentational hints, and none of the
@@ -29,9 +28,6 @@ namespace PeachBrackets.Html.Parse
         /// tree; the elements of a shadow tree in it (an HTML fragment) are styled as in an HTML document.
         /// </summary>
         internal bool Declarative { get; init; }
-
-        /// <summary>Whether the property snapshots <see cref="Verify"/> compares are taken: only a verification asks for them.</summary>
-        internal bool RecordSnapshots { get; set; }
 
         private readonly Dictionary<DomElement, ComputedStyle> _cascaded = [];
         private readonly Dictionary<DomElement, (bool LineHeight, bool FontSize, bool MathDepth)> _declared = [];
@@ -200,86 +196,11 @@ namespace PeachBrackets.Html.Parse
 
             _cascaded[element] = builder.ComputedStyle;
             _declared[element] = (builder.LineHeightDeclared, builder.FontSizeDeclared, builder.MathDepthDeclared);
-            if (RecordSnapshots)
-                _stepNine[element] = (CssUtils.SnapshotProperties(builder), CssUtils.SnapshotCustomProperties(builder));
 
             // What a child inherits is what is left once the current color, a relative font weight and the declared line-height are settled.
             DomParser.FinishInheritedStyle(_valueParser, builder);
             _built[element] = builder;
             return builder;
-        }
-
-        /// <summary>
-        /// Makes the style of every element of <paramref name="document"/> that a box was made for, and says where it differs from the style the box cascade gave it.
-        /// Each difference is one line; an empty list means the two cascades agree on every element.
-        /// </summary>
-        internal static (List<string> Differences, int Compared) Verify(HtmlContainerInt container, PeachBrackets.Dom.Document document)
-        {
-            var cascade = new ElementCascade(container, container.CssData!, container.PreviousPassContainerSizes) { RecordSnapshots = true };
-            var differences = new List<string>();
-            var compared = 0;
-            var saved = DomElement.ResolveDirectionForMatching;
-            var savedOverrides = DomElement.MatchingOverrides;
-            DomElement.ResolveDirectionForMatching = true;
-            DomElement.MatchingOverrides = container.AttributeOverrides;
-            try
-            {
-
-            foreach (var element in ElementsOf(document))
-            {
-                if (element.CascadedStyle is null || ContainerQueryMatcher.StyleOf(element) is not { } onBox)
-                    continue;
-
-                cascade.StyleOf(element);
-                var (properties, custom) = cascade._stepNine[element];
-                var expected = CssUtils.SnapshotProperties(onBox);
-                var expectedCustom = CssUtils.SnapshotCustomProperties(onBox);
-                // A logical longhand is kept on the box and turned into the physical one after the cascade (ResolveLogicalProperties), so the box's record of it is empty and the element's is not: the physical ones are the comparison.
-                var differing = expected.Where(entry => !IsLogical(entry.Key) && (!properties.TryGetValue(entry.Key, out var other) || other != entry.Value))
-                    .Select(entry => $"{entry.Key}: box '{entry.Value}' element '{(properties.TryGetValue(entry.Key, out var v) ? v : null)}'").ToList();
-                if ((expectedCustom?.Count ?? 0) != (custom?.Count ?? 0) || (expectedCustom is not null && expectedCustom.Any(entry => custom is null || !custom.TryGetValue(entry.Key, out var other) || other != entry.Value)))
-                    differing.Add("custom properties");
-
-                compared++;
-                if (differing.Count > 0)
-                    differences.Add($"<{element.LocalName}{(element.Id.Length > 0 ? "#" + element.Id : string.Empty)}>: {string.Join("; ", differing.Take(6))}");
-
-                cascade.VerifyPseudoElements(element, differences, ref compared);
-            }
-
-            }
-            finally
-            {
-                DomElement.ResolveDirectionForMatching = saved;
-                DomElement.MatchingOverrides = savedOverrides;
-            }
-
-            return (differences, compared);
-        }
-
-        private static readonly System.Text.RegularExpressions.Regex LogicalName = new(@"(^|-)(inline|block)(-|$)|(^|-)(start|end)-(start|end)(-|$)", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-
-        private static bool IsLogical(string name) => LogicalName.IsMatch(name);
-
-        // Every element of a document, in tree order, shadow trees included, template contents not (no box is made of them).
-        private static IEnumerable<DomElement> ElementsOf(PeachBrackets.Dom.Node root)
-        {
-            foreach (var child in root.ChildNodes)
-            {
-                if (child is not DomElement element)
-                    continue;
-
-                yield return element;
-
-                if (element.AttachedShadowRoot is { } shadow)
-                {
-                    foreach (var inner in ElementsOf(shadow))
-                        yield return inner;
-                }
-
-                foreach (var inner in ElementsOf(element))
-                    yield return inner;
-            }
         }
     }
 }

@@ -120,7 +120,7 @@ namespace PeachBrackets.Html.Parse
                         // The boxes of the flat tree under a host are the shadow tree's and the light children in its slots: styled as an HTML document's boxes are, by the sheets
                         // of the tree each is in (a light child is the page's own, and the cascade takes it from the page's DOM).
                         foreach (var inner in child.Boxes.ToArray())
-                            CascadeApplyStyles(valueParser, inner, inner.TreeScope?.StyleData ?? cssData, media, null, displayContentsShells, null, cssData);
+                            CascadeApplyStyles(valueParser, inner, inner.TreeScope?.StyleData ?? cssData, media, null, displayContentsShells, cssData);
                     }
                     else
                     {

@@ -262,22 +262,17 @@ namespace PeachBrackets.Html.Parse
             using (var cascadeActivity = EngineTelemetry.Source.StartActivity("css.cascade"))
             {
                 // From the root, so the filter holds the whole path above every box the walk reaches.
-                Span<byte> ancestorCounters = stackalloc byte[AncestorBloomFilter.CounterCount];
-                var ancestors = new AncestorBloomFilter(ancestorCounters);
                 // With the element cascade on, the boxes of the elements of the DOM they were made from take their style from it (see ElementCascade) instead of cascading themselves.
                 var savedElementCascade = ActiveElementCascade.Value;
                 var savedDirection = PeachBrackets.Dom.Element.ResolveDirectionForMatching;
                 var savedOverrides = PeachBrackets.Dom.Element.MatchingOverrides;
-                if (UseElementCascade.Value ?? ElementCascadeByDefault)
-                {
-                    ActiveElementCascade.Value = new ElementCascade(htmlContainer, cssValueParser, cssData, media, containerSizes);
-                    PeachBrackets.Dom.Element.ResolveDirectionForMatching = true;
-                    PeachBrackets.Dom.Element.MatchingOverrides = htmlContainer.AttributeOverrides;
-                }
+                ActiveElementCascade.Value = new ElementCascade(htmlContainer, cssValueParser, cssData, media, containerSizes);
+                PeachBrackets.Dom.Element.ResolveDirectionForMatching = true;
+                PeachBrackets.Dom.Element.MatchingOverrides = htmlContainer.AttributeOverrides;
 
                 try
                 {
-                    CascadeApplyStylesAlongPath(cssValueParser, root, cssData, media, ref ancestors, containerSizes, htmlContainer.DisplayContentsShells);
+                    CascadeApplyStylesAlongPath(cssValueParser, root, cssData, media, containerSizes, htmlContainer.DisplayContentsShells);
                 }
                 finally
                 {
@@ -286,10 +281,6 @@ namespace PeachBrackets.Html.Parse
                     PeachBrackets.Dom.Element.MatchingOverrides = savedOverrides;
                 }
 
-                // How often an element took its style from the matched-properties cache, for a host that wants to know whether it is paying off.
-                cascadeActivity?.SetTag("matched.hits", cssValueParser.MatchedProperties.Hits);
-                cascadeActivity?.SetTag("matched.misses", cssValueParser.MatchedProperties.Misses);
-                cascadeActivity?.SetTag("matched.entries", cssValueParser.MatchedProperties.Count);
             }
 
             ResetFloatsInFormulas(root, inFormula: false, inBoxLayout: false);
@@ -1193,16 +1184,6 @@ namespace PeachBrackets.Html.Parse
                 : length.ToPixels(context.EmPt, context.RemPt, context.HundredPercentPt);
         }
 
-        /// <summary>
-        /// Self-check for the inherited-only style cache, for tests: while a counter is set, a cache hit runs the cascade anyway,
-        /// throws if the style it makes is not the cached one, and counts the hit.
-        /// </summary>
-        internal static readonly System.Threading.AsyncLocal<SharedStyleCheck?> VerifySharedStyles = new();
-
-        /// <summary>Whether the cascade of a document takes the style of its elements' boxes from the element cascade (see <see cref="ElementCascade"/>); null for the default, <see cref="ElementCascadeByDefault"/>. For tests.</summary>
-        internal static readonly System.Threading.AsyncLocal<bool?> UseElementCascade = new();
-
-        /// <summary>The default of <see cref="UseElementCascade"/>: on, unless the environment says <c>PEACH_ELEMENT_CASCADE=0</c> (to compare with the box cascade).</summary>
         /// <summary>Attribute changes the elements are matched under besides the host's, for the cascade in progress (see <c>RecascadeForState</c>).</summary>
         private static readonly System.Threading.AsyncLocal<IReadOnlyDictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>>?> ExtraMatchingOverrides = new();
 
@@ -1232,8 +1213,6 @@ namespace PeachBrackets.Html.Parse
 
             return merged;
         }
-
-        internal static readonly bool ElementCascadeByDefault = Environment.GetEnvironmentVariable("PEACH_ELEMENT_CASCADE") != "0";
 
         /// <summary>The element cascade the walk of the box cascade in progress takes styles from; null when it makes them itself.</summary>
         private static readonly System.Threading.AsyncLocal<ElementCascade?> ActiveElementCascade = new();
@@ -1300,239 +1279,13 @@ namespace PeachBrackets.Html.Parse
             box.AdoptComputedStyle(style);
             box.AdoptLogicalState(builder);
             (box.LineHeightDeclared, box.FontSizeDeclared, box.MathDepthDeclared) = cascade.DeclaredOfPseudo(pseudo);
-            RecordElementStyle(box, style);
             box.UsesSiblingPosition = builder.UsesSiblingPosition;
             if (pseudo.HasStatefulCandidates)
                 box.CopyStatefulCandidatesFrom(true, pseudo.HasRelationalStatefulCandidates);
         }
 
-        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CssBox, StyleBuilder> VerifiedBuilders = new();
-
         /// <summary>
-        /// For tests: makes the style of an element again on a <see cref="StyleBuilder"/> that has no box - the starting style and every declaration, run on the builder - and throws when it
-        /// differs from the one the box got, property by property. The builder inherits from the builder of the nearest ancestor box that had one, as the box does from its parent.
-        /// </summary>
-        private static void VerifyBuilderCascade(SharedStyleCheck check, CssValueParser valueParser, CssBox box, CssData cssData, List<IStyleRule> uaRules,
-            List<CssData.LayeredStyleRule> authorNormal, List<CssData.LayeredStyleRule> authorImportant)
-        {
-            // A box that is no element's (the root, a run of text, an anonymous box) has no builder: the nearest ancestor that is one stands for it.
-            StyleBuilder? parent = null;
-            var ancestorElementUnchecked = false;
-            for (var ancestor = box.ParentBox; ancestor is not null && parent is null; ancestor = ancestor.ParentBox)
-            {
-                if (VerifiedBuilders.TryGetValue(ancestor, out parent)) break;
-                if (ancestor.HtmlTag is not null) ancestorElementUnchecked = true;
-            }
-
-            if (parent is null && ancestorElementUnchecked)
-            {
-                check.SkippedBuilders++;
-                return;
-            }
-
-            var builder = new StyleBuilder(box.HtmlContainer, parent, box, box.HtmlTag, box.IsWithinForeignContent);
-            StartStyle(valueParser, builder);
-            ApplyDeclarations(valueParser, builder, cssData, uaRules, authorNormal, authorImportant, new PendingVarMap());
-
-            var onBox = CssUtils.SnapshotProperties(box);
-            var onBuilder = CssUtils.SnapshotProperties(builder);
-            var differing = onBox.Where(entry => onBuilder.TryGetValue(entry.Key, out var other) ? other != entry.Value : true).Select(entry => $"{entry.Key}: box '{entry.Value}' builder '{(onBuilder.TryGetValue(entry.Key, out var v) ? v : null)}'").ToList();
-            var customOnBox = CssUtils.SnapshotCustomProperties(box);
-            var customOnBuilder = CssUtils.SnapshotCustomProperties(builder);
-            if ((customOnBox?.Count ?? 0) != (customOnBuilder?.Count ?? 0) || (customOnBox is not null && customOnBox.Any(entry => customOnBuilder is null || !customOnBuilder.TryGetValue(entry.Key, out var other) || other != entry.Value)))
-                differing.Add("custom properties");
-
-            if (differing.Count > 0)
-                throw new InvalidOperationException($"The style a builder made for <{box.HtmlTag!.Name}> differs from the box's: " + string.Join("; ", differing.Take(8)));
-
-            check.VerifiedBuilders++;
-            FinishInheritedStyle(valueParser, builder);
-            VerifiedBuilders.AddOrUpdate(box, builder);
-        }
-
-        /// <summary>
-        /// Whether <paramref name="shared"/> and the style the cascade just made for <paramref name="box"/> read the same, property by
-        /// property. Their own equality is not the question: the cascade makes a fresh list or gradient for each box that declares
-        /// one, which that compares by reference, and the shared style holds the first box's.
-        /// </summary>
-        private static bool StylesEquivalent(ComputedStyle? shared, CssBox box)
-        {
-            if (shared is null) return false;
-
-            var made = box.ComputedStyle;
-            if (Equals(shared, made)) return true;
-
-            var madeProperties = CssUtils.SnapshotProperties(box);
-            var madeCustom = CssUtils.SnapshotCustomProperties(box);
-
-            box.AdoptComputedStyle(shared);
-            var sharedProperties = CssUtils.SnapshotProperties(box);
-            var sharedCustom = CssUtils.SnapshotCustomProperties(box);
-            box.AdoptComputedStyle(made);
-
-            return madeProperties.Count == sharedProperties.Count
-                && madeProperties.All(pair => sharedProperties.TryGetValue(pair.Key, out var value) && value == pair.Value)
-                && (madeCustom?.Count ?? 0) == (sharedCustom?.Count ?? 0)
-                && (madeCustom is null || madeCustom.All(pair => sharedCustom!.TryGetValue(pair.Key, out var value) && value == pair.Value));
-        }
-
-
-        /// <summary>What a verifying cascade found: how many cached styles it compared.</summary>
-        internal sealed class SharedStyleCheck
-        {
-            internal int Verified;
-
-            /// <summary>How many of them were an element's, shared with a sibling (<see cref="Verified"/> counts the text and anonymous boxes').</summary>
-            internal int VerifiedElements;
-
-            /// <summary>How many of them an element took from the matched-properties cache (<see cref="MatchedPropertiesCache"/>).</summary>
-            internal int VerifiedMatched;
-
-            /// <summary>How many elements had their style made again on a <see cref="StyleBuilder"/>, with no box, and found the same.</summary>
-            internal int VerifiedBuilders;
-
-            /// <summary>How many elements could not be checked that way because no ancestor of theirs had been.</summary>
-            internal int SkippedBuilders;
-
-            /// <summary>The names of the tags whose elements took a style from the matched-properties cache.</summary>
-            internal HashSet<string> MatchedTags { get; } = [with(StringComparer.OrdinalIgnoreCase)];
-        }
-
-        /// <summary>Makes every element apply its own declarations, as before a style could be taken from the matched-properties cache. For tests that check the two agree.</summary>
-        internal static readonly System.Threading.AsyncLocal<bool> DisableMatchedPropertiesCache = new();
-
-        /// <summary>
-        /// Whether the style <paramref name="box"/> ends up with is a function of what <see cref="MatchedPropertiesCache"/> keys on. Not when it has an inline
-        /// style (parsed per element), custom properties above or on it (each box takes its own copy), is animated, is foreign content (case-sensitive attribute
-        /// names), is generated, or is a <c>table</c>, <c>td</c> or <c>th</c> (presentational hints read the table's attributes and legacy <c>center</c> ancestors).
-        /// </summary>
-        /// <summary>
-        /// Whether the style <paramref name="box"/> ended up with holds the custom properties its parent has, as that very dictionary: it declared none and none was left out of
-        /// the inherited copy (an <c>@property</c> with <c>inherits: false</c>). A style kept for another element to take must be one it has no more to say of than that, as
-        /// the keys it is found by hold the dictionary as the box came into the cascade with it.
-        /// </summary>
-        private static bool DeclaresNoCustomProperties(CssBox box) => ReferenceEquals(box.CustomProperties, box.ParentBox?.CustomProperties);
-
-        private static bool CanUseMatchedProperties(CssBox box, HtmlTag tag, CssBox parent)
-        {
-            if (DisableMatchedPropertiesCache.Value || box.IsPseudoElement || IsInsideFormula(box)) return false;
-            if (tag.HasAttribute("style")) return false;
-
-            var container = box.HtmlContainer;
-            if (container?.AnimationProgress is not null || container?.AnimationClock is not null) return false;
-
-            return !(tag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase)
-                || tag.Name.Equals(HtmlConstants.Td, StringComparison.OrdinalIgnoreCase)
-                || tag.Name.Equals(HtmlConstants.Th, StringComparison.OrdinalIgnoreCase));
-        }
-
-        /// <summary>Makes every element take its own cascade, as before siblings could share a style. For tests that check the two agree.</summary>
-        internal static readonly System.Threading.AsyncLocal<bool> DisableSiblingStyleSharing = new();
-
-        /// <summary>
-        /// The styles the children of one box have been given so far, by what they were given them for: tag, attributes, box type and
-        /// the style the box came into the cascade with. Lives for the loop over that box's children and no longer.
-        /// </summary>
-        private sealed class SiblingStyles
-        {
-            // A parent with this many different kinds of child is not a table row or a list; stop looking rather than scan.
-            private const int Limit = 8;
-
-            private List<SiblingStyle>? _entries;
-
-            internal SiblingStyle? Find(HtmlTag tag, Type boxType, ComputedStyle before)
-            {
-                if (_entries is null) return null;
-
-                foreach (var entry in _entries)
-                {
-                    if (ReferenceEquals(entry.Before, before) && entry.BoxType == boxType && entry.Tag.HasSameSignature(tag)) return entry;
-                }
-
-                return null;
-            }
-
-            internal SiblingStyle? Add(HtmlTag tag, Type boxType, ComputedStyle before, bool eligible)
-            {
-                _entries ??= [];
-                if (_entries.Count >= Limit) return null;
-
-                var entry = new SiblingStyle(tag, boxType, before, eligible);
-                _entries.Add(entry);
-                return entry;
-            }
-        }
-
-        private sealed class SiblingStyle(HtmlTag tag, Type boxType, ComputedStyle before, bool eligible)
-        {
-            /// <summary>The style the first of them had before box generation adjusted it (<see cref="PeachBrackets.Dom.Element.CascadedStyle"/>).</summary>
-            internal ComputedStyle? ElementStyle { get; set; }
-
-            internal HtmlTag Tag { get; } = tag;
-
-            internal Type BoxType { get; } = boxType;
-
-            internal ComputedStyle Before { get; } = before;
-
-            /// <summary>Whether siblings like it may share its style at all; decided once, for the first.</summary>
-            internal bool Eligible { get; } = eligible;
-
-            /// <summary>Whether a rule that reads the interaction state is among the candidates of siblings like it (see <see cref="CssBox.HasStatefulCandidates"/>).</summary>
-            internal bool Stateful { get; set; }
-
-            internal bool StatefulRelational { get; set; }
-
-            /// <summary>The style the first of them ended up with, once it has one worth sharing.</summary>
-            internal ComputedStyle? Style { get; set; }
-
-            /// <summary>What blockification found out about the first of them (<see cref="CssBox.WasBlockLevelBeforeBlockification"/>), which is not in the style it shares.</summary>
-            internal bool? WasBlockLevel { get; set; }
-        }
-
-        // The cross-boundary rules for a box, in the lists the cascade applies in ascending precedence. CSS Scoping 1 / Cascade 5 §6.4.1 order by context, not
-        // by specificity: for normal declarations the outer context wins, for !important the inner one does. The shadow tree's own rules (:host, ::slotted()) are
-        // the inner context to the tree of the box they style; the rules a ::part() is in are the outer one to the box.
-        internal static (List<CssData.LayeredStyleRule> Normal, List<CssData.LayeredStyleRule> Important) AddShadowRules(
-            MediaQueryContext media, CssBox box, CssData documentData, ContainerQuerySizes? containerSizes,
-            List<CssData.LayeredStyleRule> normal, List<CssData.LayeredStyleRule> important)
-        {
-            if (box.ShadowRoot is { StyleData: { } hostData } shadow)
-            {
-                var (hostNormal, hostImportant) = hostData.GetShadowRulesForCascade(media, box, ShadowStyleMatching.SubjectKinds.Host, new ShadowMatchState { RuleScope = shadow }, containerSizes);
-                if (hostNormal.Count > 0) normal = [.. hostNormal, .. normal];
-                if (hostImportant.Count > 0) important = [.. important, .. hostImportant];
-            }
-
-            if (box.AssignedSlot is { TreeScope: { StyleData: { } slotData } slotScope } slot)
-            {
-                var (slottedNormal, slottedImportant) = slotData.GetShadowRulesForCascade(media, slot, ShadowStyleMatching.SubjectKinds.Slotted, new ShadowMatchState { RuleScope = slotScope, Slotted = box }, containerSizes);
-                if (slottedNormal.Count > 0) normal = [.. slottedNormal, .. normal];
-                if (slottedImportant.Count > 0) important = [.. important, .. slottedImportant];
-            }
-
-            if (box.TreeScope is { } scope && box.HtmlTag?.HasAttribute("part") == true)
-            {
-                var names = ShadowStyleMatching.PartNamesOf(box);
-                while (scope is not null && names.Count > 0)
-                {
-                    var host = scope.Host;
-                    var outer = host.TreeScope;
-                    var outerData = outer?.StyleData ?? documentData;
-                    var (partNormal, partImportant) = outerData.GetShadowRulesForCascade(media, host, ShadowStyleMatching.SubjectKinds.Part, new ShadowMatchState { RuleScope = outer, PartTarget = box, PartNames = names }, containerSizes);
-                    if (partNormal.Count > 0) normal = [.. normal, .. partNormal];
-                    if (partImportant.Count > 0) important = [.. partImportant, .. important];
-
-                    // A host in a shadow tree passes some of the names on through exportparts, for the tree it is in to style by.
-                    names = ShadowStyleMatching.ExportedNames(host, names);
-                    scope = outer;
-                }
-            }
-
-            return (normal, important);
-        }
-
-        /// <summary>
-        /// The rules that cross a shadow tree's boundary (see the box overload) for an element: the rules that reach across a shadow tree's boundary to it, found from the DOM's own shadow roots and slot assignment - its
+        /// The rules that cross a shadow tree's boundary for an element: the rules that reach across a shadow tree's boundary to it, found from the DOM's own shadow roots and slot assignment - its
         /// host's <c>:host</c> rules, the <c>::slotted()</c> rules of the slot it is assigned to, and the <c>::part()</c> rules of the trees outside the one it is in.
         /// </summary>
         internal static (List<CssData.LayeredStyleRule> Normal, List<CssData.LayeredStyleRule> Important) AddShadowRulesOfElement(
@@ -1572,40 +1325,11 @@ namespace PeachBrackets.Html.Parse
             return (normal, important);
         }
 
-        // Keeps what an element computes to (before box generation adjusts it) on the element, or on its pseudo-element's name when the box is one.
+        // Keeps what an element computes to (before box generation adjusts it) on the element.
         private static void RecordElementStyle(CssBox box, ComputedStyle? style)
         {
-            if (style is null)
-                return;
-
-            if (!box.IsPseudoElement)
-            {
-                if (box.HtmlTag?.Node is { } element)
-                    element.CascadedStyle = style;
-
-                return;
-            }
-
-            var name = box.IsBeforePseudoElement ? "before" : box.IsAfterPseudoElement ? "after" : box.IsMarkerPseudoElement ? "marker"
-                : box.IsFirstLetterPseudoElement ? "first-letter" : box.IsPlaceholderPseudoElement ? "placeholder"
-                : box.IsFootnoteCallPseudoElement ? PseudoElementNames.FootnoteCall : box.IsFootnoteMarkerPseudoElement ? PseudoElementNames.FootnoteMarker : null;
-            if (name is null)
-                return;
-
-            var origin = box.ParentBox;
-            while (origin is not null && origin.HtmlTag?.Node is null)
-                origin = origin.ParentBox;
-
-            // A first-letter box is a child of the element its text sits in, which is not always the element the rule matched (div::first-letter splits the letter off a span inside it):
-            // the pseudo-element belongs to the one the rule matched, and inherits from the one its box is the child of.
-            var owner = box.IsFirstLetterPseudoElement && box.FirstLetterOriginatingBox?.HtmlTag?.Node is { } originating ? originating
-                : (box.IsFootnoteCallPseudoElement || box.IsFootnoteMarkerPseudoElement) && box.PseudoSource is { } source ? source.Originating : origin?.HtmlTag?.Node;
-            if (owner is not null)
-            {
-                (owner.PseudoCascadedStyles ??= [])[name] = style;
-                if (origin?.HtmlTag?.Node is { } structuralParent && !ReferenceEquals(structuralParent, owner))
-                    (owner.PseudoInheritFrom ??= [])[name] = structuralParent;
-            }
+            if (style is not null && !box.IsPseudoElement && box.HtmlTag?.Node is { } element)
+                element.CascadedStyle = style;
         }
 
         /// <summary>
@@ -1623,21 +1347,16 @@ namespace PeachBrackets.Html.Parse
         /// order (this walk is pre-order), for <see cref="FlattenDisplayContents"/>. Null for a cascade of one
         /// synthesized box (a marker, a footnote call, a placeholder, a first-letter box), none of which can be
         /// spliced - <see cref="ResolveDisplayContents"/> computes such a box's <c>contents</c> to <c>inline</c>.</param>
-        /// <param name="siblings">The styles the box's earlier siblings were given, which it may share when it is the same element as
-        /// one of them (see <see cref="SiblingStyles"/>); null for a box cascaded on its own.</param>
         /// <param name="documentData">The style sheets of the document's own tree, which a box not in a shadow tree is styled by when it is under one that is;
         /// null on the call from the root, where <paramref name="cssData"/> is them.</param>
-        private static void CascadeApplyStyles(CssValueParser valueParser, CssBox box, CssData cssData, MediaQueryContext media, ContainerQuerySizes? containerSizes = null, List<CssBox>? displayContentsShells = null, SiblingStyles? siblings = null, CssData? documentData = null)
+        private static void CascadeApplyStyles(CssValueParser valueParser, CssBox box, CssData cssData, MediaQueryContext media, ContainerQuerySizes? containerSizes = null, List<CssBox>? displayContentsShells = null, CssData? documentData = null)
         {
-            // A box cascaded on its own does not know the path above it, so the filter it passes down says nothing and rules out no rule.
-            var unknownPath = default(AncestorBloomFilter);
-
             // An element's box cascaded on its own (a restyle in place, a part of the tree made again) takes its style from the element cascade too, which starts from the styles of the boxes above it.
             var savedElementCascade = ActiveElementCascade.Value;
             var savedDirection = PeachBrackets.Dom.Element.ResolveDirectionForMatching;
             var savedOverrides = PeachBrackets.Dom.Element.MatchingOverrides;
             var started = false;
-            if (savedElementCascade is null && (UseElementCascade.Value ?? ElementCascadeByDefault) && box.HtmlContainer is { } container)
+            if (savedElementCascade is null && box.HtmlContainer is { } container)
             {
                 var cascade = new ElementCascade(container, valueParser, cssData, media, containerSizes);
 
@@ -1655,7 +1374,7 @@ namespace PeachBrackets.Html.Parse
 
             try
             {
-                CascadeApplyStylesAlongPath(valueParser, box, cssData, media, ref unknownPath, containerSizes, displayContentsShells, siblings, documentData);
+                CascadeApplyStylesAlongPath(valueParser, box, cssData, media, containerSizes, displayContentsShells, documentData);
             }
             finally
             {
@@ -1910,18 +1629,22 @@ namespace PeachBrackets.Html.Parse
 
         // CascadeApplyStyles with the path above the box: "ancestors" holds the tag, id and class names of the boxes above it on the way down from the
         // root, kept as the walk enters and leaves a box, so a rule that needs an ancestor the path does not have is dropped without a walk up the tree.
-        private static void CascadeApplyStylesAlongPath(CssValueParser valueParser, CssBox box, CssData cssData, MediaQueryContext media, ref AncestorBloomFilter ancestors, ContainerQuerySizes? containerSizes = null, List<CssBox>? displayContentsShells = null, SiblingStyles? siblings = null, CssData? documentData = null)
+        private static void CascadeApplyStylesAlongPath(CssValueParser valueParser, CssBox box, CssData cssData, MediaQueryContext media, ContainerQuerySizes? containerSizes = null, List<CssBox>? displayContentsShells = null, CssData? documentData = null)
         {
             PeachBrackets.Utilities.StackGuard.Ensure();
 
-            // What the element computes to before box generation adjusts it, taken after step 9 below (or from the style it shares).
-            ComputedStyle? elementStyle = null;
-
-            // A text or anonymous box is not an element: no rule or attribute reaches it (CSS Cascade 4 §1.1/§7.2: it only inherits), so its style is
-            // what it inherits from its parent box plus what box generation makes of it (FinishStyle). That is a function of the style it comes in
-            // with and its parent's, so every text box under a parent of one style gets the same result, which is made once.
-            if (box.HtmlTag is null && !box.IsPseudoElement)
+            if (ActiveElementCascade.Value is { } elementCascade && elementCascade.CanStyle(box))
             {
+                // The box of an element (or of a pseudo-element of one) has the style its element (or virtual child) computed to, plus what box generation makes of it.
+                if (box.IsPseudoElement) AdoptPseudoElementStyle(box, elementCascade);
+                else AdoptElementStyle(valueParser, box, elementCascade, box.HtmlTag!.Node!);
+                FinishStyle(valueParser, box, displayContentsShells);
+            }
+            else
+            {
+                // A text or anonymous box is not an element: no rule or attribute reaches it (CSS Cascade 4 §1.1/§7.2: it only inherits), so its style is
+                // what it inherits from its parent box plus what box generation makes of it (FinishStyle). That is a function of the style it comes in
+                // with and its parent's, so every text box under a parent of one style gets the same result, which is made once.
                 var inheritedOnly = box.ParentBox is not null;
                 var inheritedOnlyKey = inheritedOnly ? (box.ComputedStyle, box.ParentBox!.ComputedStyle) : default;
                 if (inheritedOnly && valueParser.InheritedOnlyStyles.TryGetValue(inheritedOnlyKey, out var inheritedStyle))
@@ -1934,213 +1657,8 @@ namespace PeachBrackets.Html.Parse
                     FinishStyle(valueParser, box, displayContentsShells);
                     if (inheritedOnly) valueParser.InheritedOnlyStyles[inheritedOnlyKey] = box.ComputedStyle;
                 }
-
-                goto styleSettled;
             }
 
-            if (ActiveElementCascade.Value is { } elementCascade && VerifySharedStyles.Value is null && elementCascade.CanStyle(box))
-            {
-                if (box.IsPseudoElement) AdoptPseudoElementStyle(box, elementCascade);
-                else AdoptElementStyle(valueParser, box, elementCascade, box.HtmlTag!.Node!);
-                FinishStyle(valueParser, box, displayContentsShells);
-                goto styleSettled;
-            }
-
-            // An element is cascaded once per box, but the next element under the same parent with the same tag and attributes - the
-            // next cell of a row, the next row of a body - is usually given the same style by the same rules. When no rule that could
-            // reach it depends on anything else about it (CssData.CanShareStyleAmongSiblings: its position among its siblings, what it
-            // contains, a box or mark that matching it would add), it adopts the one the first of them ended up with and skips the
-            // matching and applying. The same things as for a text box are left out; so is foreign content, whose attribute names are
-            // case-sensitive. The check is made for the first of them, once.
-            ComputedStyle? sharedStyle = null;
-            SiblingStyle? sibling = null;
-            var verifyingSibling = false;
-            var boxesBefore = 0;
-            var shellsBefore = 0;
-            var firstLetterBefore = false;
-            if (siblings is not null && box.HtmlTag is { } elementTag && !IsInsideFormula(box)
-                && box.ShadowRoot is null && box.AssignedSlot is null && !box.IsShadowSlot && !elementTag.HasAttribute("part")
-                && !DisableSiblingStyleSharing.Value
-                && box.ParentBox is not null
-                && box.HtmlContainer?.AnimationProgress is null && box.HtmlContainer?.LiveOverridesActive != true)
-            {
-                sibling = siblings.Find(elementTag, box.GetType(), box.ComputedStyle);
-                if (sibling is null)
-                {
-                    sibling = siblings.Add(elementTag, box.GetType(), box.ComputedStyle, cssData.CanShareStyleAmongSiblings(box));
-
-                    // The siblings that adopt its style see the same candidate rules, so they have the same stateful ones.
-                    if (sibling is not null) (sibling.Stateful, sibling.StatefulRelational) = (box.HasStatefulCandidates, box.HasRelationalStatefulCandidates);
-                }
-                else if (sibling.Style is { } siblingStyle)
-                {
-                    if (VerifySharedStyles.Value is not null)
-                    {
-                        verifyingSibling = true;
-                        sharedStyle = siblingStyle;
-                    }
-                    else
-                    {
-                        box.AdoptComputedStyle(siblingStyle);
-                        RecordElementStyle(box, sibling.ElementStyle);
-                        box.WasBlockLevelBeforeBlockification = sibling.WasBlockLevel;
-                        box.CopyStatefulCandidatesFrom(sibling.Stateful, sibling.StatefulRelational);
-                        goto styleSettled;
-                    }
-                }
-
-                boxesBefore = box.Boxes.Count;
-                shellsBefore = displayContentsShells?.Count ?? 0;
-                firstLetterBefore = box.MatchesFirstLetterSelector;
-            }
-
-            // 1. Defaulting (CSS Cascade & Inheritance 4 §2.1): every property starts at its initial value,
-            //    drawn from the single initial-value store. The cascade phases below then override, and the
-            //    inherited properties are overwritten from the parent in step 2 — matching the spec's
-            //    "specified value = cascaded value, else inherited (if inherited) else initial".
-            //
-            //    Exception — an anonymous box (no source element) is not laid out from the element tree: its
-            //    display is assigned structurally by box generation (CSS Display 3 §1.1 "the box tree";
-            //    CSS2 §9.2.1.1 anonymous block boxes; §17.2.1 anonymous table objects; CSS Flexbox §4 anonymous
-            //    flex items), NOT by cascading display's initial value. So don't overwrite an element-less
-            //    box's structural display with the 'inline' initial.
-            //
-            //    Fast path: a box whose ComputedStyle is still the shared Default singleton hasn't had
-            //    ANY property touched yet - and every area's own Default is itself sourced from this same
-            //    CssDefaults store (see ComputedStyleAreas.cs), so re-asserting a property's initial value
-            //    on such a box is a guaranteed no-op for every property except the ones audited below:
-            //    FontFamily (kept null as a "not yet resolved" sentinel - see FontArea); GridTemplateColumns/
-            //    Rows (the parsed GridTemplate half of "none" isn't the literal null ComputedStyle.Default's
-            //    own initializer uses - see GridArea); and Direction/UnicodeBidi/WritingMode (each a
-            //    CssProperty<T>-typed reference value with no equality override, so re-parsing the same
-            //    initial-value string always produces a new, reference-distinct instance - see TextArea).
-            //    This also correctly still runs the full loop (with its Display-for-anonymous-box exception
-            //    above) for any box that HAS already diverged from Default - e.g. an anonymous box whose
-            //    Display was assigned structurally before this runs, which is exactly what keeps that
-            //    exception meaningful. Verified exhaustively against every CssDefaults entry - see
-            //    ComputedStyleTests.CascadeDefaultingLoop_OnAFreshBox_OnlyKnownExceptionsAreNotNoOps.
-            StartStyle(valueParser, box);
-
-            // Regular property declarations whose value contains var(...) are deferred here and resolved
-            // once, after the whole cascade (all phases below) has finished, so var() sees this box's
-            // FINAL custom property values regardless of which phase declared them.
-            var pendingVarProperties = new PendingVarMap();
-
-            // Matched rules are already sorted by CssData (specificity ascending, then true source
-            // order) - materialize each origin once so both the normal and important passes below
-            // reuse the same matched/sorted list instead of re-querying CssData twice per origin.
-            List<IStyleRule> uaRules;
-            (List<CssData.LayeredStyleRule> Normal, List<CssData.LayeredStyleRule> Important) authorRules;
-            using (CssData.BeginAncestorMask(ancestors.MaskForMatching))
-            {
-                uaRules = cssData.GetUserAgentStyleRules(media, box, containerSizes);
-                // Author rules come in BOTH the normal-declaration order and the reversed !important layer
-                // order (CSS Cascade 5 §6.4.2), matched once; each rule carries its @layer rank so the
-                // author passes below can band rules by layer for revert-layer.
-                authorRules = cssData.GetAuthorStyleRulesForCascade(media, box, containerSizes);
-            }
-
-            var (authorNormal, authorImportant) = authorRules;
-
-            // The rules that reach across a shadow tree's boundary: its host's :host rules, the ::slotted() rules of the slot it is assigned to, and the
-            // ::part() rules of the trees outside the one it is in.
-            if (box.HtmlTag is not null && (box.ShadowRoot is not null || box.AssignedSlot is not null || box.TreeScope is not null))
-                (authorNormal, authorImportant) = AddShadowRules(media, box, documentData ?? cssData, containerSizes, authorNormal, authorImportant);
-
-            // The style an element gets is made from the rules that matched it, its tag and attributes, the style it came in with and whether its parent lays out items: when
-            // an element anywhere in the document had the same of each, it ended up with the style that one got, and applying the declarations again
-            // would only make it again (MatchedPropertiesCache). What the apply steps below read of other boxes - a table's attributes for a cell, a
-            // legacy <center> for a table - is the reason those tags are left out; CanUseMatchedProperties lists the rest.
-            MatchedPropertiesCache.Entry? matchedEntry = null;
-            ComputedStyle? matchedBefore = null;
-            var matchedParentIsItemContainer = false;
-            var matchedHash = 0;
-            var matchedEligible = false;
-            var verifyingMatched = false;
-            var matchedBoxes = 0;
-            var matchedShells = 0;
-            var matchedFirstLetter = false;
-            if (box.HtmlTag is { } matchedTag && box.ParentBox is { } matchedParent && box.ShadowRoot is null && box.AssignedSlot is null && box.TreeScope is null && CanUseMatchedProperties(box, matchedTag, matchedParent))
-            {
-                matchedEligible = true;
-                matchedBefore = box.ComputedStyle;
-                matchedParentIsItemContainer = IsFlexOrGridContainer(matchedParent);
-                matchedHash = MatchedPropertiesCache.HashOf(matchedTag, box.GetType(), matchedBefore, matchedParentIsItemContainer, uaRules, authorNormal);
-                matchedEntry = valueParser.MatchedProperties.Find(matchedHash, matchedTag, box.GetType(), matchedBefore, matchedParentIsItemContainer, uaRules, authorNormal);
-                if (matchedEntry is not null)
-                {
-                    if (VerifySharedStyles.Value is not null || CssData.VerifyIndexedRuleSet)
-                    {
-                        verifyingMatched = true;
-                    }
-                    else
-                    {
-                        box.AdoptComputedStyle(matchedEntry.Style);
-                        RecordElementStyle(box, matchedEntry.ElementStyle);
-                        box.WasBlockLevelBeforeBlockification = matchedEntry.WasBlockLevel;
-                        goto styleSettled;
-                    }
-                }
-
-                matchedBoxes = box.Boxes.Count;
-                matchedShells = displayContentsShells?.Count ?? 0;
-                matchedFirstLetter = box.MatchesFirstLetterSelector;
-            }
-
-            ApplyDeclarations(valueParser, box, cssData, uaRules, authorNormal, authorImportant, pendingVarProperties);
-            if (VerifySharedStyles.Value is { } builderCheck && box.HtmlTag is not null && !box.IsPseudoElement)
-                VerifyBuilderCascade(builderCheck, valueParser, box, cssData, uaRules, authorNormal, authorImportant);
-            elementStyle = box.ComputedStyle;
-            RecordElementStyle(box, elementStyle);
-
-            // 10 onward: what is made of the style the element computed to before the box is laid out (see FinishStyle).
-            FinishStyle(valueParser, box, displayContentsShells);
-
-            if (verifyingMatched)
-            {
-                if (!StylesEquivalent(matchedEntry!.Style, box) || box.Boxes.Count != matchedBoxes
-                    || (displayContentsShells?.Count ?? 0) != matchedShells || box.MatchesFirstLetterSelector != matchedFirstLetter
-                    || box.WasBlockLevelBeforeBlockification != matchedEntry.WasBlockLevel)
-                    throw new InvalidOperationException($"A style taken from the matched-properties cache differs from the one the cascade made: tag {box.HtmlTag?.Name} boxes {matchedBoxes}->{box.Boxes.Count} shells {matchedShells}->{displayContentsShells?.Count ?? 0}");
-                if (VerifySharedStyles.Value is { } matchedCheck)
-                {
-                    matchedCheck.VerifiedMatched++;
-                    matchedCheck.MatchedTags.Add(box.HtmlTag!.Name);
-                }
-            }
-            else if (matchedEligible && matchedEntry is null && box.Boxes.Count == matchedBoxes
-                && (displayContentsShells?.Count ?? 0) == matchedShells && box.MatchesFirstLetterSelector == matchedFirstLetter
-                && DeclaresNoCustomProperties(box) && !box.HasLogicalProperties && box.Position.Value != PositionMode.Fixed
-                && !box.UsesSiblingPosition)
-            {
-                // Not kept for a box whose result is not all in its style: custom properties it declared itself (a copy of the dictionary of its own), a logical longhand
-                // (turned physical after the cascade), a fixed box (whose containing block is an ancestor's containment, NormalizeFixedInContainment),
-                // or a declaration that read the element's place among its siblings (sibling-index(), sibling-count()): the rules that matched say
-                // nothing of that, so two elements the same rules matched get different values from the same declarations.
-                valueParser.MatchedProperties.Add(matchedHash, box.HtmlTag!, box.GetType(), matchedBefore!, matchedParentIsItemContainer, uaRules, authorNormal, box.ComputedStyle, box.WasBlockLevelBeforeBlockification, elementStyle);
-            }
-
-            if (verifyingSibling)
-            {
-                if (!StylesEquivalent(sharedStyle, box) || box.Boxes.Count != boxesBefore
-                    || (displayContentsShells?.Count ?? 0) != shellsBefore || box.MatchesFirstLetterSelector != firstLetterBefore)
-                    throw new InvalidOperationException("A style shared between siblings differs from the one the cascade made: " + $" boxes {boxesBefore}->{box.Boxes.Count} shells {shellsBefore}->{displayContentsShells?.Count ?? 0} firstLetter {firstLetterBefore}->{box.MatchesFirstLetterSelector} tag {box.HtmlTag?.Name}");
-                VerifySharedStyles.Value!.VerifiedElements++;
-            }
-            else if (sibling is { Eligible: true, Style: null } && box.Boxes.Count == boxesBefore
-                && (displayContentsShells?.Count ?? 0) == shellsBefore && box.MatchesFirstLetterSelector == firstLetterBefore
-                && DeclaresNoCustomProperties(box) && !box.UsesSiblingPosition
-                && !box.HasLogicalProperties)
-            {
-                // A logical longhand (`inline-size`, `margin-inline-start`...) is kept on the box and turned into its physical property after the cascade, once the writing
-                // mode is known (ResolveLogicalProperties), so what the style this box ends with holds is not all it was given: a sibling that adopted it would have
-                // the physical result of the first one's cascade only where that resolution had run, and never the logical values themselves.
-                sibling.Style = box.ComputedStyle;
-                sibling.ElementStyle = elementStyle;
-                sibling.WasBlockLevel = box.WasBlockLevelBeforeBlockification;
-            }
-
-        styleSettled:
             // What the children inherit is the one set every box with these values shares, not a copy of it.
             if (!ReferenceEquals(box.CustomProperties, box.ParentBox?.CustomProperties))
                 box.ShareCustomProperties();
@@ -2179,25 +1697,12 @@ namespace PeachBrackets.Html.Parse
                 mathBox.SettleSource(cssData, media, containerSizes);
             }
 
-            var childSiblings = box.Boxes.Count > 1 ? new SiblingStyles() : null;
-
-            // The box is an ancestor of everything below it. The same captured identifiers are counted in and out, so the filter stays balanced
-            // whatever happens to the tag in between.
-            var idents = box.HtmlTag?.Idents;
-            if (idents is not null) ancestors.Enter(idents.TagHash, idents.IdHash, idents.ClassHashes);
-            try
+            // A box is styled by the sheets of the tree it is in: the document's, or those of the shadow tree (see ShadowRootInfo.StyleData). The
+            // document's are the ones this was called with from the root.
+            documentData ??= cssData;
+            foreach (var childBox in box.Boxes)
             {
-                // A box is styled by the sheets of the tree it is in: the document's, or those of the shadow tree (see ShadowRootInfo.StyleData). The
-                // document's are the ones this was called with from the root.
-                documentData ??= cssData;
-                foreach (var childBox in box.Boxes)
-                {
-                    CascadeApplyStylesAlongPath(valueParser, childBox, childBox.TreeScope?.StyleData ?? documentData, media, ref ancestors, containerSizes, childShells, childSiblings, documentData);
-                }
-            }
-            finally
-            {
-                if (idents is not null) ancestors.Leave(idents.TagHash, idents.IdHash, idents.ClassHashes);
+                CascadeApplyStylesAlongPath(valueParser, childBox, childBox.TreeScope?.StyleData ?? documentData, media, containerSizes, childShells, documentData);
             }
         }
 
@@ -2262,7 +1767,7 @@ namespace PeachBrackets.Html.Parse
             if (!cssData.HasFirstLineRules) return;
 
             // An element's box takes the style of the ::first-line of its element, the virtual child of the element cascade; a box with no element (an anonymous block) keeps the box cascade.
-            if (ActiveElementCascade.Value is { } elementCascade && VerifySharedStyles.Value is null && box.HtmlTag?.Node is { } owner && elementCascade.CanStyle(box))
+            if (ActiveElementCascade.Value is { } elementCascade && box.HtmlTag?.Node is { } owner && elementCascade.CanStyle(box))
             {
                 box.ResolvedFirstLineStyle = PseudoSubjectCarrier(elementCascade, box, owner, PseudoElementNames.FirstLine, seedVerticalAlign: true, documentSheets: false);
                 return;
@@ -2631,7 +2136,7 @@ namespace PeachBrackets.Html.Parse
             // The shells of what was here are the caller's to have taken out of the list; the ones recorded from here are lifted as the load lifts them.
             var shellsBefore = container.DisplayContentsShells.Count;
             foreach (var child in owner.Boxes.ToArray())
-                CascadeApplyStyles(valueParser, child, cssData, media, sizes, container.DisplayContentsShells, null, cssData);
+                CascadeApplyStyles(valueParser, child, cssData, media, sizes, container.DisplayContentsShells, cssData);
 
             EnsureListItemMarkers(valueParser, owner, cssData, media, sizes);
             CssBidiParagraphResolver.AssignBidiLevels(owner);
@@ -2731,7 +2236,7 @@ namespace PeachBrackets.Html.Parse
             Place(added);
             var shellsBefore = container.DisplayContentsShells.Count;
             foreach (var box in added)
-                CascadeApplyStyles(valueParser, box, cssData, media, sizes, container.DisplayContentsShells, null, cssData);
+                CascadeApplyStyles(valueParser, box, cssData, media, sizes, container.DisplayContentsShells, cssData);
 
             // Among the others as a block-level box, the way they stand: an inline-level one would run into the text around it or need a block made around it, and a shell is lifted
             // into the owner's own children.
@@ -2759,41 +2264,19 @@ namespace PeachBrackets.Html.Parse
         /// <summary>
         /// Cascades <paramref name="box"/> and everything under it again for a change of the interaction state, against the sizes the last layout
         /// pass left the size containers at. Matching adds no pseudo-element box and marks no element: the caller has already checked that the
-        /// change does not call for one (see <see cref="CssData.CompareStatefulMatches"/>).
+        /// change does not call for one (see <see cref="CssData.CompareStatefulMatches"/>). The boxes of elements take their style from the element cascade, which matches the DOM, the host's attribute
+        /// changes and the interaction state of the document: the cascade for the state the document is in.
         /// </summary>
         /// <param name="container">the document</param>
         /// <param name="box">the box to cascade again, with everything under it</param>
-        /// <param name="onElements">whether the boxes of elements take their style from the element cascade (when the switch is on), which matches the DOM, the host's attribute changes and the interaction state of the
-        /// document: the cascade for the state the document is in. False cascades the boxes, which match the tags as they are: for a cascade run under a state the tags were set to.</param>
         /// <param name="attributes">attribute changes to match the elements under, over the host's: what an edit about to be written to the tags will say</param>
-        internal static void RecascadeForState(HtmlContainerInt container, CssBox box, bool onElements = false, IReadOnlyDictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>>? attributes = null)
+        internal static void RecascadeForState(HtmlContainerInt container, CssBox box, IReadOnlyDictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>>? attributes = null)
         {
             var cssData = container.CssData!;
             var media = MediaQueryContext.FromContainer(container, container.Media);
             var valueParser = new CssValueParser(container.RenderContext);
             var sizes = container.PreviousPassContainerSizes;
-            // Matching finds the pseudo-elements the boxes have but makes no box of them: the load made them. The cascade of a box goes on to its children, so each is told.
-            var told = new List<CssBox>();
-            void Tell(CssBox each)
-            {
-                if (each.PseudoMatch is null)
-                {
-                    each.PseudoMatch = new PseudoMatchSink { CreateBoxes = false };
-                    told.Add(each);
-                }
-
-                foreach (var child in each.Boxes)
-                    Tell(child);
-            }
-
-            Tell(box);
-            // The caller runs this under the state it wants matched (the attributes of the tags as they were, then as they are; the interaction state), which is the boxes' own: the element cascade matches
-            // the DOM, so these restyles stay on the box cascade until the stored baseline is replaced by a comparison of element styles.
-            var savedUse = UseElementCascade.Value;
             var savedExtra = ExtraMatchingOverrides.Value;
-            if (!onElements)
-                UseElementCascade.Value = false;
-
             ExtraMatchingOverrides.Value = attributes;
             try
             {
@@ -2801,10 +2284,7 @@ namespace PeachBrackets.Html.Parse
             }
             finally
             {
-                UseElementCascade.Value = savedUse;
                 ExtraMatchingOverrides.Value = savedExtra;
-                foreach (var each in told)
-                    each.PseudoMatch = null;
             }
         }
 
@@ -2952,7 +2432,7 @@ namespace PeachBrackets.Html.Parse
         private static bool HighlightOnElement(HtmlContainerInt container, CssBox elementBox, string pseudoName, MediaQueryContext media, out CssBox? carrier)
         {
             carrier = null;
-            if (!(UseElementCascade.Value ?? ElementCascadeByDefault) || VerifySharedStyles.Value is not null || elementBox.HtmlTag?.Node is not { } element)
+            if (elementBox.HtmlTag?.Node is not { } element)
                 return false;
 
             var cascade = new ElementCascade(container, new CssValueParser(container.RenderContext), container.CssData!, media, null);
@@ -4097,7 +3577,6 @@ namespace PeachBrackets.Html.Parse
         /// an element is the same for them (the rules that matched are part of what a shared style is found by, and the signature compares names exactly), and what
         /// is read of an SVG box's style afterwards is read from the style itself. A formula's elements are laid out from attributes (and text) the style does not hold.
         /// </summary>
-        private static bool IsInsideFormula(CssBox box) => box.IsWithinForeignContent && IsInsideMath(box);
 
         private static bool IsInsideMath(StyleCarrier box)
         {
@@ -4648,6 +4127,8 @@ namespace PeachBrackets.Html.Parse
         /// <param name="box">the current box to correct its sub-tree</param>
         private static void CorrectTextBoxes(CssBox box)
         {
+            PeachBrackets.Utilities.StackGuard.Ensure();
+
             var children = box.Boxes;
 
             // Boxes this pass drops are only marked: List.RemoveAt shifts the whole tail each time, which for a parent with

@@ -54,9 +54,6 @@ namespace PeachBrackets.Html.Parse
         internal Dictionary<(ComputedStyle Before, ComputedStyle Parent), ComputedStyle> InheritedOnlyStyles { get; } =
             [with(StylePairReferenceComparer.Instance)];
 
-        /// <summary>The style an element ended up with, by the rules that matched it and what it came into the cascade as (see <see cref="MatchedPropertiesCache"/>).</summary>
-        internal MatchedPropertiesCache MatchedProperties { get; } = new();
-
         private sealed class StylePairReferenceComparer : IEqualityComparer<(ComputedStyle Before, ComputedStyle Parent)>
         {
             internal static readonly StylePairReferenceComparer Instance = new();

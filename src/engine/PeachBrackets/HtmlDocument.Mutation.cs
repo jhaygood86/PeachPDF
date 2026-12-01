@@ -307,7 +307,7 @@ public sealed partial class HtmlDocument
         var starting = new Dictionary<PeachBrackets.Dom.Element, ComputedStyle>();
         try
         {
-            PeachBrackets.Html.CssData.WithStartingStyle(() => DomParser.RecascadeForState(_container, root, onElements: true));
+            PeachBrackets.Html.CssData.WithStartingStyle(() => DomParser.RecascadeForState(_container, root));
 
             void Take(CssBox box)
             {

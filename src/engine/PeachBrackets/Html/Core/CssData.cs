@@ -102,18 +102,14 @@ namespace PeachBrackets.Html
         }
 
         /// <summary>
-        /// What the cascade needs to know of a rule to let siblings share a computed style (see <see cref="CanShareStyleAmongSiblings"/>),
-        /// worked out once when the rule is indexed.
+        /// What the cascade needs to know of a rule about the interaction state it reads, worked out once when the rule is indexed.
         /// </summary>
         internal sealed class RuleSharing
         {
-            internal static readonly RuleSharing Plain = new(stable: true, null, usesInteractionState: false, stateOnSubjectOnly: false, mathScoped: false);
+            internal static readonly RuleSharing Plain = new(usesInteractionState: false, stateOnSubjectOnly: false);
 
-            private RuleSharing(bool stable, CompoundSelector[]? boxCreatingSubjects, bool usesInteractionState, bool stateOnSubjectOnly, bool mathScoped)
+            private RuleSharing(bool usesInteractionState, bool stateOnSubjectOnly)
             {
-                MathScoped = mathScoped;
-                Stable = stable;
-                BoxCreatingSubjects = boxCreatingSubjects;
                 UsesInteractionState = usesInteractionState;
                 StateOnSubjectOnly = stateOnSubjectOnly;
             }
@@ -126,39 +122,19 @@ namespace PeachBrackets.Html
 
             /// <summary>
             /// Whether its selector reads the document's interaction state (<c>:hover</c>, <c>:active</c>, <c>:focus</c>, <c>:focus-within</c>,
-            /// <c>:focus-visible</c>). Which element is hovered is a fact about one element, not about its tag and attributes, so while a
-            /// document has such state two otherwise identical siblings do not take the same style from such a rule.
+            /// <c>:focus-visible</c>). Which element is hovered is a fact about one element, not about its tag and attributes.
             /// </summary>
             internal bool UsesInteractionState { get; }
 
-            /// <summary>
-            /// Whether its selector can match only inside a formula: it starts with the <c>math</c> element and a descendant combinator (the user-agent sheet's rules for
-            /// <c>semantics</c> and <c>maction</c>). An element that is not in a formula is not a candidate for it, so it does not keep that element from sharing a style.
-            /// </summary>
-            internal bool MathScoped { get; }
-
-            /// <summary>Whether its selector matches every sibling of the same tag and attributes alike (<see cref="SelectorSiblingStability"/>).</summary>
-            internal bool Stable { get; }
-
-            /// <summary>The compound selectors of it that add a box to, or mark, the element they match (see <see cref="SelectorSiblingStability.CollectBoxCreatingSubjects"/>).</summary>
-            internal CompoundSelector[]? BoxCreatingSubjects { get; }
-
             internal static RuleSharing Of(ISelector selector)
             {
-                var stable = SelectorSiblingStability.IsStable(selector);
-
-                var subjects = new List<CompoundSelector>();
-                SelectorSiblingStability.CollectBoxCreatingSubjects(selector, subjects);
-
                 var text = selector.Text;
                 var stateful = text.Contains(":hover", StringComparison.OrdinalIgnoreCase) || text.Contains(":active", StringComparison.OrdinalIgnoreCase)
                     || text.Contains(":focus", StringComparison.OrdinalIgnoreCase);
 
                 var subjectOnly = stateful && text.AsSpan().IndexOfAny(" \t\r\n>+~()&[],") < 0;
 
-                var mathScoped = text.StartsWith("math ", StringComparison.OrdinalIgnoreCase);
-
-                return stable && subjects.Count == 0 && !stateful ? Plain : new RuleSharing(stable, subjects.Count > 0 ? [.. subjects] : null, stateful, subjectOnly, mathScoped);
+                return stateful ? new RuleSharing(stateful, subjectOnly) : Plain;
             }
         }
 
@@ -1517,94 +1493,6 @@ namespace PeachBrackets.Html
             }
 
             return matched;
-        }
-
-        /// <summary>
-        /// Whether an element with the same parent, tag and attributes as <paramref name="box"/> takes the same computed style from
-        /// the cascade as <paramref name="box"/> does, so that one can adopt the other's instead of matching and applying the rules
-        /// again. It does when no rule that could reach the element depends on anything else about it: its place among its siblings
-        /// or what it contains (<see cref="SelectorSiblingStability"/>), whether matching it adds a box to the element or marks it, or
-        /// an <c>@container</c> query, which looks at the element's surroundings in a way this does not follow.
-        /// </summary>
-        /// <remarks>
-        /// The rules asked are the candidates the index offers for the element (the universal ones and those under its tag, classes
-        /// and id), whatever their media: a superset of the rules that match, which can only answer no where yes was possible.
-        /// </remarks>
-        internal bool CanShareStyleAmongSiblings(CssBox box)
-        {
-            EnsureIndex();
-
-            var universal = _universalRules!;
-            for (var i = 0; i < universal.Count; i++)
-            {
-                if (!AllowsSharedStyle(universal[i], box)) return false;
-            }
-
-            ICssDomNode node = box;
-            if (node.TagName is not { } tagName) return false;
-
-            if (_tagIndex!.TryGetValue(tagName, out var tagRules))
-            {
-                for (var i = 0; i < tagRules.Count; i++)
-                {
-                    if (!AllowsSharedStyle(tagRules[i], box)) return false;
-                }
-            }
-
-            var classAttr = node.GetAttribute("class");
-            if (!string.IsNullOrEmpty(classAttr))
-            {
-                foreach (var className in new SpaceSeparatedTokens(classAttr))
-                {
-                    if (!TryGetByToken(_classIndex!, className, out var classRules)) continue;
-
-                    for (var i = 0; i < classRules.Count; i++)
-                    {
-                        if (!AllowsSharedStyle(classRules[i], box)) return false;
-                    }
-                }
-            }
-
-            var idAttr = node.GetAttribute("id");
-            if (!string.IsNullOrEmpty(idAttr) && _idIndex!.TryGetValue(idAttr, out var idRules))
-            {
-                for (var i = 0; i < idRules.Count; i++)
-                {
-                    if (!AllowsSharedStyle(idRules[i], box)) return false;
-                }
-            }
-
-            return true;
-        }
-
-        private static bool AllowsSharedStyle(in IndexedRule indexed, CssBox box)
-        {
-            if (indexed.EnclosingContainers is not null) return false;
-
-            // A rule that applies to quirks mode alone (the user-agent sheet's block for it) is no rule at all in another mode, however
-            // unstable its selector is: without this, its structural selectors would keep every paragraph in every document from sharing a style.
-            if (indexed.QuirksOnly && box.HtmlContainer?.DocumentMode != DocumentMode.Quirks) return true;
-
-            var sharing = indexed.Sharing;
-
-            // A rule that is for formulas alone is no rule at all for an element that is not in one.
-            if (sharing.MathScoped && !box.IsWithinForeignContent) return true;
-
-            if (sharing.UsesInteractionState) box.NoteStatefulCandidate(sharing.StateOnSubjectOnly);
-            if (!sharing.Stable) return false;
-
-            // A document whose interaction state is live (a host tracking the pointer and focus) has one hovered element among identical siblings.
-            if (sharing.UsesInteractionState && box.HtmlContainer?.Interaction is not null) return false;
-
-            if (sharing.BoxCreatingSubjects is { } subjects)
-            {
-                for (var i = 0; i < subjects.Length; i++)
-                {
-                    if (SubjectWithoutPseudoElementMatches(subjects[i], box)) return false;
-                }
-            }
-
-            return true;
         }
 
         /// <summary>

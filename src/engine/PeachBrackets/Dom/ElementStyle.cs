@@ -8,15 +8,9 @@ public partial class Element
     /// <summary>
     /// The style the cascade gave the element before box generation adjusted it (a positioned box is blockified, an item of a flex or grid container is, a fixed box in
     /// containment becomes absolute, <c>display: contents</c> is resolved): what the element computes to, not what the box laid out is. Set by the cascade of the page's boxes
-    /// each time they are made; read by nothing yet.
+    /// each time they are made.
     /// </summary>
     internal ComputedStyle? CascadedStyle { get; set; }
-
-    /// <summary>The same for the pseudo-elements the element has boxes for, by name (<c>before</c>, <c>after</c>, <c>marker</c>, <c>first-letter</c>, <c>placeholder</c>), as the box cascade made them: what the element cascade's pseudo-element styles are checked against, until the box cascade is gone.</summary>
-    internal Dictionary<string, ComputedStyle>? PseudoCascadedStyles { get; set; }
-
-    /// <summary>For a pseudo-element of this element whose box is the child of another element's box (a <c>::first-letter</c> split off a descendant's text), that element, by name: what the pseudo-element inherits from.</summary>
-    internal Dictionary<string, Element>? PseudoInheritFrom { get; set; }
 
     /// <summary>
     /// Whether a rule that reads the interaction state (<c>:hover</c>, <c>:active</c>, <c>:focus</c> and the like) was among the candidates matching offered the element, whether or not it
