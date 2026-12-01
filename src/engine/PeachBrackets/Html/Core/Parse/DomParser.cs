@@ -1565,6 +1565,151 @@ namespace PeachBrackets.Html.Parse
             CascadeApplyStylesAlongPath(valueParser, box, cssData, media, ref unknownPath, containerSizes, displayContentsShells, siblings, documentData);
         }
 
+        /// <summary>
+        /// Steps 3 to 9 of the cascade, which write the style an element computes to: the user-agent rules, the presentational hints, the author rules, the <c>style</c> attribute,
+        /// the animation origin, the important declarations of each origin, and the <c>var()</c> references once every custom property is final. It reads and writes the style
+        /// <paramref name="box"/> carries and the element's tag and attributes, and nothing of the box tree, so a carrier that is no box's can be cascaded the same way.
+        /// </summary>
+        private static void ApplyDeclarations(CssValueParser valueParser, StyleCarrier box, CssData cssData, List<IStyleRule> uaRules,
+            List<CssData.LayeredStyleRule> authorNormal, List<CssData.LayeredStyleRule> authorImportant, PendingVarMap pendingVarProperties)
+        {
+            // Inline style is parsed up front - parsing is pure text -> rule with no cascade side
+            // effects, so hoisting it here (ahead of TranslateAttributes, which still runs at its
+            // original point below) doesn't change behavior, and lets RulesUseRevertKeyword below
+            // see it too.
+            //
+            // A style="..." attribute's text is always a flat declaration list - never a full rule (no
+            // selector, no braces) - so this parses it directly into a bare StyleRule's StyleDeclaration
+            // (StylesheetParser.AppendDeclarations, the same primitive AssignCustomPropertyDeclaration's
+            // var()-reparse already uses via StylesheetParser.Default below) rather than wrapping it as
+            // "* { ... }" and running the full stylesheet pipeline - tokenizing an unused "*" selector,
+            // rule/brace handling, a whole Stylesheet/StylesheetText wrapper - just to reach the same
+            // declarations. AssignCssBlock only ever reads stylesheetRule.Style; nothing downstream reads
+            // this rule's Selector/SelectorText, so the constructor's default "match everything" selector
+            // is simply unused, not incorrect.
+            IStyleRule? inlineRule = null;
+            if (box.ElementTag != null && box.ElementTag.HasAttribute("style") && (box.HtmlContainer?.StylePolicy is not { } stylePolicy || stylePolicy.AllowsStyleAttribute(box.ElementTag.TryGetAttribute("style")!)))
+            {
+                var styleAttributeText = box.ElementTag.TryGetAttribute("style")!;
+                // Machine-generated markup often repeats the same style="..." text across many
+                // elements (e.g. every cell in a table), so the parsed rule is cached by its raw
+                // attribute text on valueParser rather than re-tokenized per box.
+                inlineRule = valueParser.GetOrParseInlineStyleRule(styleAttributeText, box.HtmlContainer?.DocumentMode == DocumentMode.Quirks);
+            }
+
+            // The relatively expensive property/custom-property snapshots below are only ever read
+            // back when a later phase's declaration is literally revert/revert-layer (see
+            // AssignCssBlock/AssignCustomPropertyDeclaration), which is rare - so each is only
+            // captured when something that will actually consult it uses one of those keywords.
+            var authorUsesRevert = RulesUseRevertKeyword(authorNormal);
+            var uaUsesRevert = RulesUseRevertKeyword(uaRules);
+            var inlineUsesRevert = inlineRule is not null && RulesUseRevertKeyword([inlineRule]);
+
+            // revert-layer only needs the per-layer banding (and its snapshots) when the document
+            // actually declares cascade layers and an author rule uses the keyword.
+            var captureLayerBands = cssData.HasCascadeLayers && RulesUseRevertLayerKeyword(authorNormal);
+
+            // Cascade precedence (lowest to highest, i.e. applied in this order so "last write wins"
+            // naturally produces the correct winner): UA-normal, Author-normal (inline-normal wins
+            // ties within this tier), Author-!important (inline-!important wins ties within this
+            // tier), UA-!important (per spec, origin order REVERSES for !important, so it's applied -
+            // and wins - last). Each phase's revert/revert-layer target is a snapshot of the box's
+            // state immediately before that phase ran - generalizing the pre-existing (and already
+            // tested) "revert = state right before this phase" model uniformly across all six phases,
+            // rather than a stricter, more formally origin-pure model.
+
+            // 3. UA normal (no cascade layers in the UA sheet, so revert-layer target == revert target)
+            AssignCssBlocks(valueParser, box, uaRules, importantPass: false, null, null, null, null, pendingVarProperties);
+            // A keyframe's `revert` rolls back to this same UA-level state (the animation origin counts as author
+            // origin for revert, CSS Cascade 5 §7.3.4), so it asks for the snapshot too.
+            var needsUaSnapshot = authorUsesRevert || box.HtmlContainer?.KeyframesUseRevert == true;
+            var uaSnapshot = needsUaSnapshot ? CssUtils.SnapshotProperties(box) : null;
+            var uaCustomSnapshot = needsUaSnapshot ? CssUtils.SnapshotCustomProperties(box) : null;
+
+            // Presentational hints (width="", bgcolor="", align="", ...) are applied HERE, between the
+            // UA sheet and the author sheets: HTML maps them to declarations that sit at the very start
+            // of the author origin with zero specificity, so ANY author rule beats them. Applying them
+            // after the author rules instead let <svg width="500"> override a `.logo { width: 365px }`
+            // rule - only an inline style could win - which is exactly backwards. Captured after
+            // uaSnapshot deliberately: `revert` in an author rule rolls back past the hints, since the
+            // hints are themselves author-origin.
+            if (box.ElementTag != null)
+            {
+                TranslateAttributes(box.ElementTag, box, valueParser);
+                TranslateTableCellAttributes(box);
+            }
+
+            // 4. Author normal — applied in ascending layer-rank bands so revert-layer can roll back to
+            // the state before each layer (= all lower-priority layers + prior origins).
+            ApplyAuthorRulesInLayerBands(valueParser, box, authorNormal, importantPass: false, uaSnapshot, uaCustomSnapshot, captureLayerBands, pendingVarProperties);
+            var needsAuthorNormalSnapshot = inlineUsesRevert || authorUsesRevert;
+            var authorNormalSnapshot = needsAuthorNormalSnapshot ? CssUtils.SnapshotProperties(box) : null;
+            var authorNormalCustomSnapshot = needsAuthorNormalSnapshot ? CssUtils.SnapshotCustomProperties(box) : null;
+
+            // 5. Inline normal; revert target is the author-normal-applied state (unchanged from
+            // before this restructure)
+            var inlineNormalSnapshot = authorNormalSnapshot;
+            var inlineNormalCustomSnapshot = authorNormalCustomSnapshot;
+            if (inlineRule is not null)
+            {
+                AssignCssBlock(valueParser, box, inlineRule, importantPass: false, authorNormalSnapshot, authorNormalSnapshot, authorNormalCustomSnapshot, authorNormalCustomSnapshot, pendingVarProperties);
+                var needsInlineNormalSnapshot = authorUsesRevert;
+                inlineNormalSnapshot = needsInlineNormalSnapshot ? CssUtils.SnapshotProperties(box) : null;
+                inlineNormalCustomSnapshot = needsInlineNormalSnapshot ? CssUtils.SnapshotCustomProperties(box) : null;
+            }
+
+            // 5b. Animations. The animation origin sits between normal and important declarations (CSS Cascade
+            // 4 §6.1), so this is its place: it overrides everything above and is overridden by the
+            // !important phases below. Skipped outright, and at no cost, unless a snapshot was asked for.
+            if (box.HtmlContainer?.AnimationProgress is { } animationProgress)
+            {
+                var colorIsImportant = false;
+                HashSet<string>? importantCustomProperties = null;
+                if (box.HtmlContainer.Keyframes.Count > 0)
+                    colorIsImportant = PreApplyImportantForAnimation(valueParser, box, authorImportant, inlineRule, pendingVarProperties, importantCustomProperties ??= [with(StringComparer.Ordinal)]);
+
+                AnimationApplier.Apply(valueParser, box, animationProgress, pendingVarProperties, uaSnapshot, colorIsImportant, importantCustomProperties);
+            }
+            else if (box.HtmlContainer?.AnimationClock is { HasOverrides: true } liveClock)
+            {
+                // A running animation: the values the clock last gave this box stand in the animation origin, so a box cascaded again (one a
+                // font-size animation inherits through) keeps them and what inherits from it sees them.
+                liveClock.ApplyLiveValues(valueParser, box);
+            }
+
+            // 6. Author !important. Note: this means an author-!important "revert" can roll back to
+            // a value inline *normal* style just set, not all the way back to the UA snapshot - a
+            // deliberate choice for mechanical consistency with the rest of this "snapshot = state
+            // right before this phase" model, rather than a stricter per-origin reading of the spec.
+            // The built-in UA stylesheet has no !important rules, so this combination (revert inside
+            // an author-!important declaration, interacting with a preceding inline-normal value) is
+            // untested territory in real usage; documenting it here rather than resolving it silently.
+            // Applied in DESCENDING layer-rank bands (unlayered first/loses, earliest layer last/wins),
+            // so revert-layer in an !important declaration reveals the lower-priority !important layers.
+            ApplyAuthorRulesInLayerBands(valueParser, box, authorImportant, importantPass: true, inlineNormalSnapshot, inlineNormalCustomSnapshot, captureLayerBands, pendingVarProperties);
+            var needsAuthorImportantSnapshot = inlineUsesRevert || uaUsesRevert;
+            var authorImportantSnapshot = needsAuthorImportantSnapshot ? CssUtils.SnapshotProperties(box) : null;
+            var authorImportantCustomSnapshot = needsAuthorImportantSnapshot ? CssUtils.SnapshotCustomProperties(box) : null;
+
+            // 7. Inline !important
+            var afterInlineImportantSnapshot = authorImportantSnapshot;
+            var afterInlineImportantCustomSnapshot = authorImportantCustomSnapshot;
+            if (inlineRule is not null)
+            {
+                AssignCssBlock(valueParser, box, inlineRule, importantPass: true, authorImportantSnapshot, authorImportantSnapshot, authorImportantCustomSnapshot, authorImportantCustomSnapshot, pendingVarProperties);
+                var needsAfterInlineImportantSnapshot = uaUsesRevert;
+                afterInlineImportantSnapshot = needsAfterInlineImportantSnapshot ? CssUtils.SnapshotProperties(box) : null;
+                afterInlineImportantCustomSnapshot = needsAfterInlineImportantSnapshot ? CssUtils.SnapshotCustomProperties(box) : null;
+            }
+
+            // 8. UA !important - applied globally last so it wins over everything else, per spec's
+            // origin reversal for the !important tier.
+            AssignCssBlocks(valueParser, box, uaRules, importantPass: true, afterInlineImportantSnapshot, afterInlineImportantSnapshot, afterInlineImportantCustomSnapshot, afterInlineImportantCustomSnapshot, pendingVarProperties);
+
+            // 9. Resolve var() references now that every custom property's final cascaded value is known
+            ResolveDeferredVarProperties(valueParser, box, pendingVarProperties);
+        }
+
         // CascadeApplyStyles with the path above the box: "ancestors" holds the tag, id and class names of the boxes above it on the way down from the
         // root, kept as the walk enters and leaves a box, so a rule that needs an ancestor the path does not have is dropped without a walk up the tree.
         private static void CascadeApplyStylesAlongPath(CssValueParser valueParser, CssBox box, CssData cssData, MediaQueryContext media, ref AncestorBloomFilter ancestors, ContainerQuerySizes? containerSizes = null, List<CssBox>? displayContentsShells = null, SiblingStyles? siblings = null, CssData? documentData = null)
@@ -1818,141 +1963,7 @@ namespace PeachBrackets.Html.Parse
                 matchedFirstLetter = box.MatchesFirstLetterSelector;
             }
 
-            // Inline style is parsed up front - parsing is pure text -> rule with no cascade side
-            // effects, so hoisting it here (ahead of TranslateAttributes, which still runs at its
-            // original point below) doesn't change behavior, and lets RulesUseRevertKeyword below
-            // see it too.
-            //
-            // A style="..." attribute's text is always a flat declaration list - never a full rule (no
-            // selector, no braces) - so this parses it directly into a bare StyleRule's StyleDeclaration
-            // (StylesheetParser.AppendDeclarations, the same primitive AssignCustomPropertyDeclaration's
-            // var()-reparse already uses via StylesheetParser.Default below) rather than wrapping it as
-            // "* { ... }" and running the full stylesheet pipeline - tokenizing an unused "*" selector,
-            // rule/brace handling, a whole Stylesheet/StylesheetText wrapper - just to reach the same
-            // declarations. AssignCssBlock only ever reads stylesheetRule.Style; nothing downstream reads
-            // this rule's Selector/SelectorText, so the constructor's default "match everything" selector
-            // is simply unused, not incorrect.
-            IStyleRule? inlineRule = null;
-            if (box.HtmlTag != null && box.HtmlTag.HasAttribute("style") && (box.HtmlContainer?.StylePolicy is not { } stylePolicy || stylePolicy.AllowsStyleAttribute(box.HtmlTag.TryGetAttribute("style")!)))
-            {
-                var styleAttributeText = box.HtmlTag.TryGetAttribute("style")!;
-                // Machine-generated markup often repeats the same style="..." text across many
-                // elements (e.g. every cell in a table), so the parsed rule is cached by its raw
-                // attribute text on valueParser rather than re-tokenized per box.
-                inlineRule = valueParser.GetOrParseInlineStyleRule(styleAttributeText, box.HtmlContainer?.DocumentMode == DocumentMode.Quirks);
-            }
-
-            // The relatively expensive property/custom-property snapshots below are only ever read
-            // back when a later phase's declaration is literally revert/revert-layer (see
-            // AssignCssBlock/AssignCustomPropertyDeclaration), which is rare - so each is only
-            // captured when something that will actually consult it uses one of those keywords.
-            var authorUsesRevert = RulesUseRevertKeyword(authorNormal);
-            var uaUsesRevert = RulesUseRevertKeyword(uaRules);
-            var inlineUsesRevert = inlineRule is not null && RulesUseRevertKeyword([inlineRule]);
-
-            // revert-layer only needs the per-layer banding (and its snapshots) when the document
-            // actually declares cascade layers and an author rule uses the keyword.
-            var captureLayerBands = cssData.HasCascadeLayers && RulesUseRevertLayerKeyword(authorNormal);
-
-            // Cascade precedence (lowest to highest, i.e. applied in this order so "last write wins"
-            // naturally produces the correct winner): UA-normal, Author-normal (inline-normal wins
-            // ties within this tier), Author-!important (inline-!important wins ties within this
-            // tier), UA-!important (per spec, origin order REVERSES for !important, so it's applied -
-            // and wins - last). Each phase's revert/revert-layer target is a snapshot of the box's
-            // state immediately before that phase ran - generalizing the pre-existing (and already
-            // tested) "revert = state right before this phase" model uniformly across all six phases,
-            // rather than a stricter, more formally origin-pure model.
-
-            // 3. UA normal (no cascade layers in the UA sheet, so revert-layer target == revert target)
-            AssignCssBlocks(valueParser, box, uaRules, importantPass: false, null, null, null, null, pendingVarProperties);
-            // A keyframe's `revert` rolls back to this same UA-level state (the animation origin counts as author
-            // origin for revert, CSS Cascade 5 §7.3.4), so it asks for the snapshot too.
-            var needsUaSnapshot = authorUsesRevert || box.HtmlContainer?.KeyframesUseRevert == true;
-            var uaSnapshot = needsUaSnapshot ? CssUtils.SnapshotProperties(box) : null;
-            var uaCustomSnapshot = needsUaSnapshot ? CssUtils.SnapshotCustomProperties(box) : null;
-
-            // Presentational hints (width="", bgcolor="", align="", ...) are applied HERE, between the
-            // UA sheet and the author sheets: HTML maps them to declarations that sit at the very start
-            // of the author origin with zero specificity, so ANY author rule beats them. Applying them
-            // after the author rules instead let <svg width="500"> override a `.logo { width: 365px }`
-            // rule - only an inline style could win - which is exactly backwards. Captured after
-            // uaSnapshot deliberately: `revert` in an author rule rolls back past the hints, since the
-            // hints are themselves author-origin.
-            if (box.HtmlTag != null)
-            {
-                TranslateAttributes(box.HtmlTag, box, valueParser);
-                TranslateTableCellAttributes(box);
-            }
-
-            // 4. Author normal — applied in ascending layer-rank bands so revert-layer can roll back to
-            // the state before each layer (= all lower-priority layers + prior origins).
-            ApplyAuthorRulesInLayerBands(valueParser, box, authorNormal, importantPass: false, uaSnapshot, uaCustomSnapshot, captureLayerBands, pendingVarProperties);
-            var needsAuthorNormalSnapshot = inlineUsesRevert || authorUsesRevert;
-            var authorNormalSnapshot = needsAuthorNormalSnapshot ? CssUtils.SnapshotProperties(box) : null;
-            var authorNormalCustomSnapshot = needsAuthorNormalSnapshot ? CssUtils.SnapshotCustomProperties(box) : null;
-
-            // 5. Inline normal; revert target is the author-normal-applied state (unchanged from
-            // before this restructure)
-            var inlineNormalSnapshot = authorNormalSnapshot;
-            var inlineNormalCustomSnapshot = authorNormalCustomSnapshot;
-            if (inlineRule is not null)
-            {
-                AssignCssBlock(valueParser, box, inlineRule, importantPass: false, authorNormalSnapshot, authorNormalSnapshot, authorNormalCustomSnapshot, authorNormalCustomSnapshot, pendingVarProperties);
-                var needsInlineNormalSnapshot = authorUsesRevert;
-                inlineNormalSnapshot = needsInlineNormalSnapshot ? CssUtils.SnapshotProperties(box) : null;
-                inlineNormalCustomSnapshot = needsInlineNormalSnapshot ? CssUtils.SnapshotCustomProperties(box) : null;
-            }
-
-            // 5b. Animations. The animation origin sits between normal and important declarations (CSS Cascade
-            // 4 §6.1), so this is its place: it overrides everything above and is overridden by the
-            // !important phases below. Skipped outright, and at no cost, unless a snapshot was asked for.
-            if (box.HtmlContainer?.AnimationProgress is { } animationProgress)
-            {
-                var colorIsImportant = false;
-                HashSet<string>? importantCustomProperties = null;
-                if (box.HtmlContainer.Keyframes.Count > 0)
-                    colorIsImportant = PreApplyImportantForAnimation(valueParser, box, authorImportant, inlineRule, pendingVarProperties, importantCustomProperties ??= [with(StringComparer.Ordinal)]);
-
-                AnimationApplier.Apply(valueParser, box, animationProgress, pendingVarProperties, uaSnapshot, colorIsImportant, importantCustomProperties);
-            }
-            else if (box.HtmlContainer?.AnimationClock is { HasOverrides: true } liveClock)
-            {
-                // A running animation: the values the clock last gave this box stand in the animation origin, so a box cascaded again (one a
-                // font-size animation inherits through) keeps them and what inherits from it sees them.
-                liveClock.ApplyLiveValues(valueParser, box);
-            }
-
-            // 6. Author !important. Note: this means an author-!important "revert" can roll back to
-            // a value inline *normal* style just set, not all the way back to the UA snapshot - a
-            // deliberate choice for mechanical consistency with the rest of this "snapshot = state
-            // right before this phase" model, rather than a stricter per-origin reading of the spec.
-            // The built-in UA stylesheet has no !important rules, so this combination (revert inside
-            // an author-!important declaration, interacting with a preceding inline-normal value) is
-            // untested territory in real usage; documenting it here rather than resolving it silently.
-            // Applied in DESCENDING layer-rank bands (unlayered first/loses, earliest layer last/wins),
-            // so revert-layer in an !important declaration reveals the lower-priority !important layers.
-            ApplyAuthorRulesInLayerBands(valueParser, box, authorImportant, importantPass: true, inlineNormalSnapshot, inlineNormalCustomSnapshot, captureLayerBands, pendingVarProperties);
-            var needsAuthorImportantSnapshot = inlineUsesRevert || uaUsesRevert;
-            var authorImportantSnapshot = needsAuthorImportantSnapshot ? CssUtils.SnapshotProperties(box) : null;
-            var authorImportantCustomSnapshot = needsAuthorImportantSnapshot ? CssUtils.SnapshotCustomProperties(box) : null;
-
-            // 7. Inline !important
-            var afterInlineImportantSnapshot = authorImportantSnapshot;
-            var afterInlineImportantCustomSnapshot = authorImportantCustomSnapshot;
-            if (inlineRule is not null)
-            {
-                AssignCssBlock(valueParser, box, inlineRule, importantPass: true, authorImportantSnapshot, authorImportantSnapshot, authorImportantCustomSnapshot, authorImportantCustomSnapshot, pendingVarProperties);
-                var needsAfterInlineImportantSnapshot = uaUsesRevert;
-                afterInlineImportantSnapshot = needsAfterInlineImportantSnapshot ? CssUtils.SnapshotProperties(box) : null;
-                afterInlineImportantCustomSnapshot = needsAfterInlineImportantSnapshot ? CssUtils.SnapshotCustomProperties(box) : null;
-            }
-
-            // 8. UA !important - applied globally last so it wins over everything else, per spec's
-            // origin reversal for the !important tier.
-            AssignCssBlocks(valueParser, box, uaRules, importantPass: true, afterInlineImportantSnapshot, afterInlineImportantSnapshot, afterInlineImportantCustomSnapshot, afterInlineImportantCustomSnapshot, pendingVarProperties);
-
-            // 9. Resolve var() references now that every custom property's final cascaded value is known
-            ResolveDeferredVarProperties(valueParser, box, pendingVarProperties);
+            ApplyDeclarations(valueParser, box, cssData, uaRules, authorNormal, authorImportant, pendingVarProperties);
             elementStyle = box.ComputedStyle;
             RecordElementStyle(box, elementStyle);
 
