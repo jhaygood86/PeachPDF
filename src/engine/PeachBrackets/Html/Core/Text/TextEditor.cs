@@ -610,6 +610,7 @@ namespace PeachBrackets.Html.TextGeometry
             var parent = leaf.ParentBox!;
             var tail = CssBox.CreateBox(parent);
             tail.Text = leaf.Text!.Substring(index);
+            SplitNode(leaf, tail, index);
             leaf.Text = leaf.Text.Substring(0, index);
             parent.Boxes.Remove(tail);
             parent.Boxes.Insert(parent.Boxes.IndexOf(leaf) + 1, tail);
@@ -672,6 +673,33 @@ namespace PeachBrackets.Html.TextGeometry
             if (start.Index > start.Box.Text!.Length || end.Index > end.Box.Text!.Length) { reason = "The position is outside the text it names."; return null; }
             if (first == last && start.Index == end.Index) { reason = "The range is empty."; return null; }
 
+            // The element goes in the DOM as well as in the boxes, so everything the range covers has to be nodes of it.
+            for (var i = first; i <= last; i++)
+            {
+                if (!IsLinkedToDom(leaves[i], out reason)) return null;
+            }
+
+            DomElement? created = null;
+            if (start.Box.TextOrigin is not null)
+            {
+                if (!IsMirrored(CssBidiParagraphResolver.ParagraphRootOf(start.Box), false, out reason)) return null;
+
+                try
+                {
+                    created = start.Box.TextOrigin.Node.OwnerDocument!.CreateElement(tagName.ToLowerInvariant());
+                    if (attributes is not null)
+                    {
+                        foreach (var (name, value) in attributes)
+                            created.SetAttribute(name, value);
+                    }
+                }
+                catch (PeachBrackets.Dom.DomException)
+                {
+                    reason = "The element or one of its attributes cannot be made in the document.";
+                    return null;
+                }
+            }
+
             // Cut the ends: the covered text boxes are then exactly the ones to move.
             var coveredFirst = start.Box;
             var coveredLast = end.Box;
@@ -689,7 +717,34 @@ namespace PeachBrackets.Html.TextGeometry
                 covered.Add(siblings[i]);
 
             var attributesCopy = attributes?.ToDictionary(x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase);
-            var element = CssBox.CreateBox(new HtmlTag(tagName.ToLowerInvariant(), false, attributesCopy), parent);
+            var elementTag = new HtmlTag(tagName.ToLowerInvariant(), false, attributesCopy);
+            if (created is not null)
+            {
+                // The nodes of the covered text, and what lies between them (comments, white space), go into the new element, which takes their place.
+                foreach (var box in covered)
+                    NodeOf(box);
+
+                var firstNode = covered[0].TextOrigin!.Node;
+                var lastNode = covered[^1].TextOrigin!.Node;
+                var domParent = firstNode.ParentNode!;
+                var inside = new List<DomNode>();
+                var reached = false;
+                foreach (var node in domParent.ChildNodes)
+                {
+                    reached |= ReferenceEquals(node, firstNode);
+                    if (reached) inside.Add(node);
+                    if (ReferenceEquals(node, lastNode)) break;
+                }
+
+                domParent.InsertBefore(created, firstNode);
+                foreach (var node in inside)
+                    created.AppendChild(node);
+
+                elementTag.Node = created;
+            }
+
+            var element = CssBox.CreateBox(elementTag, parent);
+            if (created is not null) created.PrimaryBox = element;
             siblings.Remove(element);
             siblings.Insert(siblings.IndexOf(covered[0]), element);
             // New text boxes, not the old ones moved: a box keeps what it derived from its style (its font, for one) and a move changes the style.
@@ -697,6 +752,7 @@ namespace PeachBrackets.Html.TextGeometry
             {
                 var copy = CssBox.CreateBox(element);
                 copy.Text = box.Text;
+                if (box.TextOrigin is { } origin) copy.TextOrigin = new TextOrigin(origin.Node) { Offset = origin.Offset };
                 box.ParentBox = null;
             }
 
@@ -735,6 +791,8 @@ namespace PeachBrackets.Html.TextGeometry
                 }
             }
 
+            if (!IsMirrored(paragraph, false, out reason)) return null;
+
             var index = parent.Boxes.IndexOf(element);
 
             // New text boxes in the element's place (see Wrap); the text next to them may now be one text.
@@ -743,9 +801,19 @@ namespace PeachBrackets.Html.TextGeometry
             {
                 var copy = CssBox.CreateBox(parent);
                 copy.Text = child.Text;
+                if (child.TextOrigin is { } origin) copy.TextOrigin = new TextOrigin(origin.Node) { Offset = origin.Offset, Count = origin.Count };
                 parent.Boxes.Remove(copy);
                 parent.Boxes.Insert(index++, copy);
                 moved.Add(copy);
+            }
+
+            // What was in the element goes where the element was, and the element is gone from the DOM as well.
+            if (element.HtmlTag.Node is { ParentNode: { } domParent } elementNode)
+            {
+                foreach (var node in elementNode.ChildNodes.ToList())
+                    domParent.InsertBefore(node, elementNode);
+
+                domParent.RemoveChild(elementNode);
             }
 
             element.ParentBox = null;
@@ -753,10 +821,7 @@ namespace PeachBrackets.Html.TextGeometry
             for (var i = parent.Boxes.Count - 2; i >= 0; i--)
             {
                 if (IsPlainText(parent.Boxes[i]) && IsPlainText(parent.Boxes[i + 1]))
-                {
-                    parent.Boxes[i].Text += parent.Boxes[i + 1].Text;
-                    parent.Boxes[i + 1].ParentBox = null;
-                }
+                    JoinText(parent.Boxes[i], parent.Boxes[i + 1]);
             }
 
             RedoText([paragraph]);
