@@ -90,7 +90,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Dom
         public void ApplyStringSet_WithAttr_IncludesAttributeValue()
         {
             // Arrange
-            var tag = new HtmlTag("div", false, new Dictionary<string, string>
+            var tag = new HtmlTag("div", new Dictionary<string, string>
      {
           { "title", "Test Title" }
             });
@@ -280,13 +280,13 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Dom
 
         private CssBox CreateBox()
         {
-            var tag = new HtmlTag("div", false, []);
+            var tag = new HtmlTag("div", []);
             return new CssBox(null, tag);
         }
 
         private CssBox CreateBox(HtmlContainerInt container)
         {
-            var tag = new HtmlTag("div", false, []);
+            var tag = new HtmlTag("div", []);
             var box = new CssBox(null, tag);
             box.HtmlContainer = container;
             return box;

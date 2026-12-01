@@ -381,7 +381,7 @@ namespace PeachBrackets.Html.TextGeometry
 
             var attributes = new Dictionary<string, string>(tag.Attributes, StringComparer.OrdinalIgnoreCase);
             attributes.Remove("id");
-            return new HtmlTag(tag.Name, tag.IsSingle, attributes);
+            return new HtmlTag(tag.Name, attributes);
         }
 
         // A box like <paramref name="original"/> (same tag, same style), as the next sibling of it; and, when the original stands for an element, a copy of the element (without its id) as the element's next sibling.
@@ -396,7 +396,7 @@ namespace PeachBrackets.Html.TextGeometry
                 copy = (DomElement)source.CloneNode(false);
                 copy.RemoveAttribute("id");
                 elementParent.InsertBefore(copy, source.NextSibling);
-                tag = new HtmlTag(originalTag.Name, originalTag.IsSingle, AttributesOf(copy)) { Node = copy };
+                tag = new HtmlTag(originalTag.Name, AttributesOf(copy)) { Node = copy };
             }
 
             var clone = CssBox.CreateBox(parent, tag);
@@ -717,7 +717,7 @@ namespace PeachBrackets.Html.TextGeometry
                 covered.Add(siblings[i]);
 
             var attributesCopy = attributes?.ToDictionary(x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase);
-            var elementTag = new HtmlTag(tagName.ToLowerInvariant(), false, attributesCopy);
+            var elementTag = new HtmlTag(tagName.ToLowerInvariant(), attributesCopy);
             if (created is not null)
             {
                 // The nodes of the covered text, and what lies between them (comments, white space), go into the new element, which takes their place.
@@ -939,7 +939,7 @@ namespace PeachBrackets.Html.TextGeometry
         }
 
         // The DOM side of an edit of a text box. The box's text is the data of its node from TextOrigin.Offset on, so replacing the characters [from, to) of the box's text replaces
-        // the same characters of the data, shifted by the offset. A box with no node (a declarative page's text) is changed alone: there is no DOM for it to be out of step with.
+        // the same characters of the data, shifted by the offset. A box with no node (a declarative page's text, an HTML fragment's, the formula a LaTeX source was rewritten to) is changed alone: there is no DOM for it to be out of step with.
 
         /// <summary>Whether the DOM can follow an edit of <paramref name="box"/>'s text: it has a node, or it stands in a document with no DOM.</summary>
         private static bool IsLinkedToDom(CssBox box, out string? reason)

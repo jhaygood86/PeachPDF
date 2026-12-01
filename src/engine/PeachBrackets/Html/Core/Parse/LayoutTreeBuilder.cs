@@ -34,6 +34,13 @@ namespace PeachBrackets.Html.Parse
         /// style sheets and manual slot assignments a script made come along.
         /// </summary>
         public bool Scripted { get; init; }
+
+        /// <summary>
+        /// Whether the document is XHTML read as XML (see <see cref="XhtmlDomParser"/>): an element in a namespace other than HTML, SVG and MathML is named by its
+        /// qualified name, one that is not in the HTML namespace never gets the box class its name asks for (a foreign <c>img</c> is not an image), and the language
+        /// <c>xml:lang</c> gives is the element's <c>lang</c> when it has none.
+        /// </summary>
+        public bool Xml { get; init; }
     }
 
     /// <summary>
@@ -186,6 +193,10 @@ namespace PeachBrackets.Html.Parse
                 foreach (var attribute in element.Attributes)
                     attributes!.TryAdd(attribute.Name, attribute.Value);
 
+                // The language an XHTML document says with xml:lang as well as, or instead of, lang.
+                if (options.Xml && attributes is not null && attributes.TryGetValue("xml:lang", out var xmlLang))
+                    attributes.TryAdd("lang", xmlLang);
+
                 // A canvas that stands in for an OffscreenCanvas is laid out at the size of its bitmap, whatever its attributes say.
                 if (options.PlaceholderSizeOf is { } sizeOf && element is { IsHtmlElement: true, LocalName: "canvas" } && attributes is not null && sizeOf(element) is { } size)
                 {
@@ -193,8 +204,18 @@ namespace PeachBrackets.Html.Parse
                     attributes["height"] = size.Height.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
                 }
 
-                var isSingle = !parent.IsWithinForeignContent && HtmlUtils.IsSingleTag(element.LocalName.ToLowerInvariant());
-                var box = CssBox.CreateBox(new HtmlTag(element.LocalName, isSingle, attributes) { Node = element }, parent);
+                CssBox box;
+                if (options.Xml)
+                {
+                    // The box class a name asks for is for the elements of HTML (and the <svg> and <math> that start foreign content); a name that only looks like <img> in another namespace is a plain box.
+                    var tag = new HtmlTag(XmlNameOf(element), attributes) { Node = element };
+                    box = IsBoxFactoryName(element) ? CssBox.CreateBox(tag, parent) : new CssBox(parent, tag);
+                }
+                else
+                {
+                    box = CssBox.CreateBox(new HtmlTag(element.LocalName, attributes) { Node = element }, parent);
+                }
+
                 element.PrimaryBox = box;
                 _boxOf[element] = box;
 
@@ -249,6 +270,15 @@ namespace PeachBrackets.Html.Parse
             }
         }
 
+        // The tag name a box of an XHTML document carries: the local name for HTML, SVG and MathML, the qualified name for anything else.
+        private static string XmlNameOf(Element element) =>
+            element.NamespaceURI is Namespaces.Html or Namespaces.Svg or Namespaces.MathMl or null ? element.LocalName : element.QualifiedName;
+
+        private static bool IsBoxFactoryName(Element element) =>
+            element.NamespaceURI == Namespaces.Html
+            || (element.NamespaceURI == Namespaces.Svg && element.LocalName == HtmlConstants.Svg)
+            || (element.NamespaceURI == Namespaces.MathMl && element.LocalName == HtmlConstants.Math);
+
         private static bool IsInsideMath(Element element)
         {
             for (var ancestor = element.ParentNode; ancestor is not null; ancestor = ancestor.ParentNode)
@@ -296,7 +326,7 @@ namespace PeachBrackets.Html.Parse
                     foreach (var attribute in element.Attributes)
                         attributes!.TryAdd(attribute.Name, attribute.Value);
 
-                    Fill(current.AddElement(new HtmlTag(element.LocalName, false, attributes) { Node = element }), element);
+                    Fill(current.AddElement(new HtmlTag(element.LocalName, attributes) { Node = element }), element);
                 }
                 else if (child is DomText { NodeType: NodeType.Text } text)
                 {

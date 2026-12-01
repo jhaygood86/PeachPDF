@@ -121,9 +121,9 @@ public class LangPseudoClassSelectorTests
     [Fact]
     public void Matches_AncestorTwoLevelsUp_StillResolvesTheLanguage()
     {
-        var grandparent = new CssBox(null, new HtmlTag("div", false, new Dictionary<string, string> { ["lang"] = "de" }));
-        var parent = new CssBox(grandparent, new HtmlTag("div", false, []));
-        var child = new CssBox(parent, new HtmlTag("span", false, []));
+        var grandparent = new CssBox(null, new HtmlTag("div", new Dictionary<string, string> { ["lang"] = "de" }));
+        var parent = new CssBox(grandparent, new HtmlTag("div", []));
+        var child = new CssBox(parent, new HtmlTag("span", []));
 
         Assert.True(Matches(child, ":lang(de)"));
         Assert.False(Matches(child, ":lang(en)"));

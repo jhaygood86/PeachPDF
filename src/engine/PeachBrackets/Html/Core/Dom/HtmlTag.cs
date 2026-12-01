@@ -24,14 +24,12 @@ namespace PeachBrackets.Html.Dom
         /// Init.
         /// </summary>
         /// <param name="name">the name of the html tag</param>
-        /// <param name="isSingle">if the tag is single placed; in other words it doesn't have a separate closing tag;</param>
         /// <param name="attributes">collection of attributes and their value the html tag has</param>
-        public HtmlTag(string name, bool isSingle, Dictionary<string, string>? attributes = null)
+        public HtmlTag(string name, Dictionary<string, string>? attributes = null)
         {
             ArgChecker.AssertArgNotNullOrEmpty(name, "name");
 
             Name = name;
-            IsSingle = isSingle;
             // The parser hands over a dictionary it built in the form kept here; copy only a caller's own.
             Attributes = attributes is null || ReferenceEquals(attributes.Comparer, StringComparer.OrdinalIgnoreCase)
                 ? attributes
@@ -107,12 +105,6 @@ namespace PeachBrackets.Html.Dom
 
         /// <summary>The element of the DOM this tag stands for, when the box tree was made from one (a box made by anything else has none).</summary>
         internal PeachBrackets.Dom.Element? Node { get; set; }
-
-        /// <summary>
-        /// Gets if the tag is single placed; in other words it doesn't have a separate closing tag; <br/>
-        /// e.g. &lt;br&gt;
-        /// </summary>
-        public bool IsSingle { get; }
 
         /// <summary>
         /// is the html tag has attributes.

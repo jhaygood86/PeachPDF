@@ -400,7 +400,7 @@ namespace PeachBrackets.Html.Parse
         }
 
         private static HtmlTag CopyOf(HtmlTag tag) =>
-            new(tag.Name, false, tag.Attributes is { Count: > 0 } attributes
+            new(tag.Name, tag.Attributes is { Count: > 0 } attributes
                 ? attributes.ToDictionary(a => a.Key, a => a.Value, StringComparer.OrdinalIgnoreCase)
                 : null);
 
@@ -449,7 +449,7 @@ namespace PeachBrackets.Html.Parse
         private static CssBox InsertElement(ParserState state, StartTag tag)
         {
             var place = AppropriatePlace(state);
-            var box = CssBox.CreateBox(new HtmlTag(tag.Name, tag.IsSingle, tag.Attributes), place.Parent);
+            var box = CssBox.CreateBox(new HtmlTag(tag.Name, tag.Attributes), place.Parent);
             if (place.Before is not null) box.SetBeforeBox(place.Before);
 
             if (tag.LowerName == "template" && !box.IsWithinForeignContent && tag.Attributes is { } templateAttributes && templateAttributes.ContainsKey("shadowrootmode"))

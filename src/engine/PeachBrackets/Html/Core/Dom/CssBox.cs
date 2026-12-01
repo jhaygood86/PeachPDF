@@ -1459,7 +1459,7 @@ namespace PeachBrackets.Html.Dom
         /// (<c>Layout.PageDescriptorBuilder</c>'s bare <see cref="CreateBlock()"/> call). No-op once a
         /// tag already exists.
         /// </summary>
-        internal void EnsureHtmlTag() => HtmlTag ??= new HtmlTag("div", false);
+        internal void EnsureHtmlTag() => HtmlTag ??= new HtmlTag("div");
 
         /// <summary>
         /// The set of CSS property names <see cref="Utils.CssPropertyFactory.Set(CssBox, string, string)"/> has directly assigned on

@@ -141,7 +141,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
         public void TheCache_CountsHitsAndMisses_AndMatchesOnEveryPartOfTheKey()
         {
             var cache = new MatchedPropertiesCache();
-            var tag = new HtmlTag("p", false, new Dictionary<string, string> { ["class"] = "a" });
+            var tag = new HtmlTag("p", new Dictionary<string, string> { ["class"] = "a" });
             var before = ComputedStyle.Default;
             var result = ComputedStyle.Default;
             List<IStyleRule> ua = [];
@@ -151,10 +151,10 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
             Assert.Null(cache.Find(hash, tag, typeof(CssBox), before, false, ua, author));
             Assert.NotNull(cache.Add(hash, tag, typeof(CssBox), before, false, ua, author, result, true, null));
 
-            var sameTagAgain = new HtmlTag("p", false, new Dictionary<string, string> { ["class"] = "a" });
+            var sameTagAgain = new HtmlTag("p", new Dictionary<string, string> { ["class"] = "a" });
             Assert.NotNull(cache.Find(hash, sameTagAgain, typeof(CssBox), before, false, ua, author));
 
-            var otherAttributes = new HtmlTag("p", false, new Dictionary<string, string> { ["class"] = "a", ["title"] = "t" });
+            var otherAttributes = new HtmlTag("p", new Dictionary<string, string> { ["class"] = "a", ["title"] = "t" });
             Assert.Null(cache.Find(hash, otherAttributes, typeof(CssBox), before, false, ua, author));
             Assert.Null(cache.Find(hash, tag, typeof(CssBoxImage), before, false, ua, author));
             Assert.Null(cache.Find(hash, tag, typeof(CssBox), before, true, ua, author));
@@ -168,7 +168,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
         public void TheCache_StopsTakingEntriesWhenFull()
         {
             var cache = new MatchedPropertiesCache();
-            var tag = new HtmlTag("p", false);
+            var tag = new HtmlTag("p");
             List<IStyleRule> ua = [];
             List<CssData.LayeredStyleRule> author = [];
 
