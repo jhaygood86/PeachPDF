@@ -1412,8 +1412,41 @@ namespace PeachBrackets.Html.Parse
             if (element.PseudoElements is { } pseudoElements)
             {
                 foreach (var pseudo in pseudoElements)
-                    CssData.CreatePseudoElementBox(box, pseudo.Name);
+                    CssData.CreatePseudoElementBox(box, pseudo.Name, pseudo);
             }
+        }
+
+        // Gives the box of a pseudo-element the style its virtual child computes to (see ElementCascade.StyleOfPseudo) and what making it found out, as AdoptElementStyle does for an element's.
+        private static void AdoptPseudoElementStyle(CssBox box, ElementCascade cascade)
+        {
+            var source = box.PseudoSource!;
+            var element = source.Originating;
+
+            // What it inherits from: the element its box is a child of, which is its originating element but for a ::first-letter split off the text of a descendant.
+            StyleBuilder? inheritFrom = null;
+            for (var ancestor = box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
+            {
+                if (ancestor.HtmlTag?.Node is not { } parentElement)
+                    continue;
+
+                if (!ReferenceEquals(parentElement, element))
+                    inheritFrom = cascade.StyleOf(parentElement);
+
+                break;
+            }
+
+            var builder = cascade.StyleOfPseudo(element, source.Name, inheritFrom);
+            var pseudo = element.PseudoElementNamed(source.Name)!;
+            box.PseudoSource = pseudo;
+
+            var style = pseudo.CascadedStyle!;
+            box.AdoptComputedStyle(style);
+            box.AdoptLogicalState(builder);
+            (box.LineHeightDeclared, box.FontSizeDeclared, box.MathDepthDeclared) = cascade.DeclaredOfPseudo(pseudo);
+            RecordElementStyle(box, style);
+            box.UsesSiblingPosition = builder.UsesSiblingPosition;
+            if (pseudo.HasStatefulCandidates)
+                box.CopyStatefulCandidatesFrom(true, pseudo.HasRelationalStatefulCandidates);
         }
 
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CssBox, StyleBuilder> VerifiedBuilders = new();
@@ -1745,7 +1778,7 @@ namespace PeachBrackets.Html.Parse
             var savedDirection = PeachBrackets.Dom.Element.ResolveDirectionForMatching;
             var savedOverrides = PeachBrackets.Dom.Element.MatchingOverrides;
             var started = false;
-            if (savedElementCascade is null && (UseElementCascade.Value ?? ElementCascadeByDefault) && box.HtmlContainer is { } container && box.HtmlTag?.Node is not null && !box.IsPseudoElement)
+            if (savedElementCascade is null && (UseElementCascade.Value ?? ElementCascadeByDefault) && box.HtmlContainer is { } container && (box.HtmlTag?.Node is not null && !box.IsPseudoElement || box.PseudoSource is not null))
             {
                 var cascade = new ElementCascade(container, valueParser, cssData, media, containerSizes);
                 if (cascade.CanStyle(box))
@@ -2043,7 +2076,8 @@ namespace PeachBrackets.Html.Parse
 
             if (ActiveElementCascade.Value is { } elementCascade && VerifySharedStyles.Value is null && elementCascade.CanStyle(box))
             {
-                AdoptElementStyle(valueParser, box, elementCascade, box.HtmlTag!.Node!);
+                if (box.IsPseudoElement) AdoptPseudoElementStyle(box, elementCascade);
+                else AdoptElementStyle(valueParser, box, elementCascade, box.HtmlTag!.Node!);
                 FinishStyle(valueParser, box, displayContentsShells);
                 goto styleSettled;
             }
@@ -2340,7 +2374,8 @@ namespace PeachBrackets.Html.Parse
 
             var placeholderBox = new CssBox(box, null)
             {
-                IsPlaceholderPseudoElement = true
+                IsPlaceholderPseudoElement = true,
+                PseudoSource = box.HtmlTag?.Node?.AddPseudoElement(PseudoElementNames.Placeholder)
             };
             box.Boxes.Remove(placeholderBox);
 
@@ -3048,7 +3083,7 @@ namespace PeachBrackets.Html.Parse
         {
             if (box.DerivedStyle.ActualDisplay == Keywords.ListItem && !box.Boxes.Any(b => b.IsMarkerPseudoElement))
             {
-                var markerBox = new CssBoxMarker(box);
+                var markerBox = new CssBoxMarker(box) { PseudoSource = box.HtmlTag?.Node?.AddPseudoElement(PseudoElementNames.Marker) };
                 box.Boxes.Remove(markerBox);
                 box.Boxes.Insert(0, markerBox);
                 // No InheritStyle() call here: CascadeApplyStyles below unconditionally re-defaults
@@ -3429,6 +3464,7 @@ namespace PeachBrackets.Html.Parse
             var firstLetterBox = new CssBox(parentBox, null)
             {
                 IsFirstLetterPseudoElement = true,
+                PseudoSource = originatingBox.HtmlTag?.Node?.AddPseudoElement(PseudoElementNames.FirstLetter),
                 FirstLetterOriginatingBox = originatingBox,
                 Text = firstLetterText
             };

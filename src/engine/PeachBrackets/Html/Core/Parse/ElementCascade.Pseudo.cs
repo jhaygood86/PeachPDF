@@ -11,6 +11,10 @@ namespace PeachBrackets.Html.Parse
     internal sealed partial class ElementCascade
     {
         private readonly Dictionary<DomPseudoElement, (Dictionary<string, string?> Properties, Dictionary<string, string>? Custom)> _pseudoStepNine = [];
+        private readonly Dictionary<DomPseudoElement, (bool LineHeight, bool FontSize, bool MathDepth)> _pseudoDeclared = [];
+
+        /// <summary>Which of the properties the cascade settles after the declarations a declaration of the pseudo-element itself set, as step 9 left them (see <see cref="DeclaredOf"/>).</summary>
+        internal (bool LineHeight, bool FontSize, bool MathDepth) DeclaredOfPseudo(DomPseudoElement pseudo) => _pseudoDeclared[pseudo];
 
         /// <summary>
         /// The style the pseudo-element <paramref name="name"/> of <paramref name="element"/> computes to, made on first ask on a builder that inherits from <paramref name="inheritFrom"/> (the element's
@@ -22,7 +26,7 @@ namespace PeachBrackets.Html.Parse
         {
             var owner = StyleOf(element);
             var pseudo = element.AddPseudoElement(name);
-            if (pseudo.Builder is { } known && _pseudoStepNine.ContainsKey(pseudo))
+            if (pseudo.Builder is { } known && _pseudoDeclared.ContainsKey(pseudo))
                 return known;
 
             var builder = new StyleBuilder(_container, inheritFrom ?? owner, pseudo, null, !element.IsHtmlElement);
@@ -37,6 +41,7 @@ namespace PeachBrackets.Html.Parse
 
             pseudo.CascadedStyle = builder.ComputedStyle;
             pseudo.Builder = builder;
+            _pseudoDeclared[pseudo] = (builder.LineHeightDeclared, builder.FontSizeDeclared, builder.MathDepthDeclared);
             _pseudoStepNine[pseudo] = RecordSnapshots ? (CssUtils.SnapshotProperties(builder), CssUtils.SnapshotCustomProperties(builder)) : ([], null);
 
             // What a child of the pseudo-element inherits (none has one, but a nested pseudo-element's style would).

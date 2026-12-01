@@ -1344,14 +1344,14 @@ namespace PeachBrackets.Html
             }
         }
 
-        internal static void CreatePseudoElementBox(CssBox box, string name)
+        internal static void CreatePseudoElementBox(CssBox box, string name, PeachBrackets.Dom.PseudoElement? source = null)
         {
             {
                 switch (name)
                 {
                     case PseudoElementNames.Before when !box.Boxes.Any(b => b.IsBeforePseudoElement):
                         {
-                            var pseudo = new CssBox(box, null) { IsBeforePseudoElement = true };
+                            var pseudo = new CssBox(box, null) { IsBeforePseudoElement = true, PseudoSource = source };
                             pseudo.InheritStyle(box);
                             box.Boxes.Remove(pseudo);
                             box.Boxes.Insert(0, pseudo);
@@ -1359,7 +1359,7 @@ namespace PeachBrackets.Html
                         }
                     case PseudoElementNames.After when !box.Boxes.Any(b => b.IsAfterPseudoElement):
                         {
-                            var pseudo = new CssBox(box, null) { IsAfterPseudoElement = true };
+                            var pseudo = new CssBox(box, null) { IsAfterPseudoElement = true, PseudoSource = source };
                             pseudo.InheritStyle(box);
                             box.Boxes.Remove(pseudo);
                             box.Boxes.Add(pseudo);
@@ -1367,7 +1367,7 @@ namespace PeachBrackets.Html
                         }
                     case PseudoElementNames.Marker when !box.Boxes.Any(b => b.IsMarkerPseudoElement):
                         {
-                            var pseudo = new CssBoxMarker(box);
+                            var pseudo = new CssBoxMarker(box) { PseudoSource = source };
                             pseudo.InheritStyle(box);
                             box.Boxes.Remove(pseudo);
                             box.Boxes.Insert(0, pseudo);

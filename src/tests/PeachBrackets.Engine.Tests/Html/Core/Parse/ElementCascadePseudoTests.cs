@@ -54,6 +54,36 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
             Assert.True(compared >= 4, $"{name}: {compared} were compared");
         }
 
+        [Fact]
+        public async Task ThePseudoElementBoxesTakeTheirStyleFromTheirVirtualChildAndTheVirtualChildIsNotInTheTree()
+        {
+            if (!PeachBrackets.Html.Parse.DomParser.ElementCascadeByDefault)
+                return;
+
+            var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                "<style>p::before { content: 'a' } p::after { content: 'b' } p::first-letter { color: red } .d { display: list-item } input::placeholder { color: gray }</style>" +
+                "<p id=p>text</p><ul><li id=l>x</ul><div class=d id=d>y</div><input id=i placeholder=ph>"));
+            var boxes = LayoutHarness.Descendants(root).ToList();
+            var generated = boxes.Where(b => b.IsBeforePseudoElement || b.IsAfterPseudoElement || b.IsMarkerPseudoElement || b.IsFirstLetterPseudoElement).ToList();
+
+            Assert.True(generated.Count >= 5, $"{generated.Count} generated boxes");
+            foreach (var box in generated)
+            {
+                Assert.NotNull(box.PseudoSource);
+                Assert.NotNull(box.PseudoSource!.CascadedStyle);
+                Assert.Same(box.PseudoSource.Originating, box.IsFirstLetterPseudoElement ? box.FirstLetterOriginatingBox!.HtmlTag!.Node : box.ParentBox!.HtmlTag!.Node);
+            }
+
+            var input = boxes.First(b => b.HtmlTag?.TryGetAttribute("id") == "i");
+            Assert.NotNull(input.ResolvedPlaceholderStyle?.PseudoSource);
+
+            var paragraph = boxes.First(b => b.HtmlTag?.TryGetAttribute("id") == "p").HtmlTag!.Node!;
+            Assert.Single(paragraph.ChildNodes);
+            Assert.Empty(paragraph.Children);
+            Assert.Empty(paragraph.OwnerDocument!.QuerySelectorAll("p::before, p::after, ::marker"));
+            Assert.Contains(paragraph.PseudoElements!, pseudo => pseudo.Name == "before");
+        }
+
         /// <summary>With <c>PEACH_STYLE_CORPUS=&lt;dir&gt;</c> and <c>PEACH_STYLE_PSEUDO=&lt;file&gt;</c>: the same comparison for every showcase, one line a page and the first differences.</summary>
         [Fact]
         public async Task CompareTheCorpus()

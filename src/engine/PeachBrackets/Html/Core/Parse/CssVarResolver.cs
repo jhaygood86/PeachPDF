@@ -214,7 +214,8 @@ namespace PeachBrackets.Html.Parse
             isString = rawString || syntax == "<string>";
 
             // A pseudo-element reads the attribute of the element it belongs to.
-            var attribute = ReadAttribute(node is PeachBrackets.Html.Dom.CssBox box ? box.OriginatingElement : node, name);
+            var origin = node is PeachBrackets.Html.Dom.StyleBuilder.IWrappedNode { Inner: var wrappedNode } ? wrappedNode : node;
+            var attribute = ReadAttribute(node is PeachBrackets.Html.Dom.CssBox box ? box.OriginatingElement : origin is PeachBrackets.Dom.PseudoElement pseudo ? pseudo.Originating : node, name);
             if (attribute is null)
                 return false;
 
