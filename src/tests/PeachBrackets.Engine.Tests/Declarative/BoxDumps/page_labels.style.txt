@@ -1,0 +1,20 @@
+## page 1
+full-sha256: 643DCF58EBCAF4849563D24F9D4FDCA9
+CssBox -
+ CssBox div text="Front matter: the viewer labels this page i."
+  display: inline
+## page 2
+full-sha256: C6BFF1C8E2BDD0074483186328271D7C
+CssBox -
+ CssBox div text="Body: the viewer labels this page 1 and the next 2."
+  display: inline
+## page 3
+full-sha256: 531F42FD5F231E731BB82927DF73E302
+CssBox -
+ CssBox div text="Still the body: label 2."
+  display: inline
+## page 4
+full-sha256: E332D11ED3EC024E2523AD69146F2FD0
+CssBox -
+ CssBox div text="Appendix: the viewer labels this page A-1."
+  display: inline

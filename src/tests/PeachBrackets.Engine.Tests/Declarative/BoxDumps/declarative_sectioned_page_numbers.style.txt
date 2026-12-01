@@ -1,0 +1,274 @@
+## page 1
+full-sha256: 1024947E21059E205D24B29B7FC99476
+CssBox -
+ CssBox div
+  position: running(peachpdf-footer)
+  text-align-all: center
+  CssBox div text="Doc "
+   display: inline
+   text-align-all: center
+  CssBox div
+   content: counter(page)
+   display: inline
+   text-align-all: center
+  CssBox div text="/"
+   display: inline
+   text-align-all: center
+  CssBox div
+   content: counter(pages)
+   display: inline
+   text-align-all: center
+  CssBox div text="  ·  Chapter "
+   display: inline
+   text-align-all: center
+  CssBox div section-counter="chapter1"
+   display: inline
+   text-align-all: center
+  CssBox div text="/"
+   display: inline
+   text-align-all: center
+  CssBox div section-counter="chapter1" section-total
+   display: inline
+   text-align-all: center
+ CssBox div
+  display: flex
+  flex-direction: column
+  row-gap: 12pt
+  CssBox div
+   display: inline
+   CssBox div text="Front matter (outside the section)"
+    display: inline
+    font-size: 16pt
+    font-weight: 700
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Front matter, line 1. Not counted by the chapter's own page numbers."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Front matter, line 2. Not counted by the chapter's own page numbers."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Front matter, line 3. Not counted by the chapter's own page numbers."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Front matter, line 4. Not counted by the chapter's own page numbers."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Front matter, line 5. Not counted by the chapter's own page numbers."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Front matter, line 6. Not counted by the chapter's own page numbers."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Front matter, line 7. Not counted by the chapter's own page numbers."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Front matter, line 8. Not counted by the chapter's own page numbers."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Front matter, line 9. Not counted by the chapter's own page numbers."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Front matter, line 10. Not counted by the chapter's own page numbers."
+    display: inline
+  CssBox div section-begin="chapter1"
+   display: inline
+   CssBox div text="Chapter 1"
+    display: inline
+    font-size: 16pt
+    font-weight: 700
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 1."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 2."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 3."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 4."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 5."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 6."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 7."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 8."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 9."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 10."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 11."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 12."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 13."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 14."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 15."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 16."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 17."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 18."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 19."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 20."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 21."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 22."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 23."
+    display: inline
+  CssBox div section-end="chapter1"
+   display: inline
+   height: 28pt
+   CssBox div text="Chapter 1, paragraph 24."
+    display: inline
+  CssBox div
+   display: inline
+   CssBox div text="Appendix (outside the section)"
+    display: inline
+    font-size: 16pt
+    font-weight: 700
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Appendix, line 1. Also not counted by the chapter's own page numbers."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Appendix, line 2. Also not counted by the chapter's own page numbers."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Appendix, line 3. Also not counted by the chapter's own page numbers."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Appendix, line 4. Also not counted by the chapter's own page numbers."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Appendix, line 5. Also not counted by the chapter's own page numbers."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Appendix, line 6. Also not counted by the chapter's own page numbers."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Appendix, line 7. Also not counted by the chapter's own page numbers."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Appendix, line 8. Also not counted by the chapter's own page numbers."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Appendix, line 9. Also not counted by the chapter's own page numbers."
+    display: inline
+  CssBox div
+   display: inline
+   height: 28pt
+   CssBox div text="Appendix, line 10. Also not counted by the chapter's own page numbers."
+    display: inline

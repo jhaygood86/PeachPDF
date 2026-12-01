@@ -1,0 +1,114 @@
+## page 1
+full-sha256: 99757D102519E5845D82C87AEC0A0E26
+CssBox -
+ CssBox div
+  display: flex
+  flex-direction: column
+  row-gap: 24pt
+  CssBox div
+   display: inline
+   CssBox div
+    column-gap: 40pt
+    display: flex
+    CssBox div
+     background-color: rgb(76, 139, 245)
+     display: inline
+     height: 60pt
+     width: 110pt
+     CssBox div text="Plain"
+      display: inline
+    CssBox div
+     background-color: rgb(76, 139, 245)
+     height: 60pt
+     transform: rotate(15deg)
+     width: 110pt
+     CssBox div text="Rotate(15)"
+      display: inline
+    CssBox div
+     background-color: rgb(76, 139, 245)
+     height: 60pt
+     transform: scaleX(-1)
+     width: 110pt
+     CssBox div text="FlipHorizontal"
+      display: inline
+    CssBox div
+     background-color: rgb(76, 139, 245)
+     display: inline
+     height: 60pt
+     opacity: 0.4
+     width: 110pt
+     CssBox div text="Opacity(0.4)"
+      display: inline
+  CssBox div
+   background-color: rgb(230, 238, 252)
+   display: inline
+   max-width: 300pt
+   padding-bottom: 8pt
+   padding-left: 8pt
+   padding-right: 8pt
+   padding-top: 8pt
+   width: 100%
+   CssBox div text="MaxWidth(300) caps a 100% width"
+    display: inline
+  CssBox div
+   display: inline
+   height: 70pt
+   CssBox div
+    display: flex
+    CssBox div
+     background-color: rgb(244, 177, 131)
+     display: inline
+     height: 60pt
+     position: relative
+     width: 200pt
+     z-index: 2
+     CssBox div text="ZIndex(2)"
+      display: inline
+    CssBox div
+     background-color: rgb(169, 209, 142)
+     height: 60pt
+     transform: translateX(-60pt) translateY(20pt)
+     width: 200pt
+     CssBox div text="TranslateX(-60)"
+      display: inline
+  CssBox div
+   display: inline
+   CssBox div
+    column-count: 3
+    column-gap: 18pt
+    CssBox div
+     CssBox div
+      CssBox div text="Column item 1"
+       display: inline
+     CssBox div
+      margin-top: 6pt
+      CssBox div text="Column item 2"
+       display: inline
+     CssBox div
+      margin-top: 6pt
+      CssBox div text="Column item 3"
+       display: inline
+     CssBox div
+      margin-top: 6pt
+      CssBox div text="Column item 4"
+       display: inline
+     CssBox div
+      margin-top: 6pt
+      CssBox div text="Column item 5"
+       display: inline
+     CssBox div
+      margin-top: 6pt
+      CssBox div text="Column item 6"
+       display: inline
+     CssBox div
+      margin-top: 6pt
+      CssBox div text="Column item 7"
+       display: inline
+     CssBox div
+      margin-top: 6pt
+      CssBox div text="Column item 8"
+       display: inline
+     CssBox div
+      margin-top: 6pt
+      CssBox div text="Column item 9"
+       display: inline

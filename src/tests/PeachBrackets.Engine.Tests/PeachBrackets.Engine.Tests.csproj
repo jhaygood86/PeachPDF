@@ -168,6 +168,11 @@
     <None Include="CSS\CssomLonghandBaseline.txt">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- The declarative showcases of the harness, which the box-dump tests build too (the files are compiled here, not copied). ScottPlot and ZUGFeRD-csharp are what those showcases use. -->
+    <Compile Include="..\..\harness\PeachPDF.TestHarness\Showcases\DeclarativeShowcases.cs" Link="TestSupport\Showcases\DeclarativeShowcases.cs" />
+    <Compile Include="..\..\harness\PeachPDF.TestHarness\Showcases\ZugferdInvoiceShowcase.cs" Link="TestSupport\Showcases\ZugferdInvoiceShowcase.cs" />
+    <PackageReference Include="ScottPlot" />
+    <PackageReference Include="ZUGFeRD-csharp" />
     <ProjectReference Include="..\..\engine\PeachBrackets\PeachBrackets.csproj" />
     <ProjectReference Include="..\..\PeachPDF\PeachPDF.csproj" />
   </ItemGroup>

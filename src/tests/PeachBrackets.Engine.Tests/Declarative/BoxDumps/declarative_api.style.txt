@@ -1,0 +1,281 @@
+## page 1
+full-sha256: EB70127BF217522291AF525D1CEDC0B2
+CssBox -
+ CssBox div
+  position: running(peachpdf-header)
+  text-align-all: center
+  CssBox div text="Quarterly Report"
+   color: rgb(70, 70, 70)
+   display: inline
+   font-weight: 700
+   text-align-all: center
+ CssBox div
+  position: running(peachpdf-footer)
+  text-align-all: center
+  CssBox div text="Page "
+   display: inline
+   text-align-all: center
+  CssBox div
+   content: counter(page)
+   display: inline
+   text-align-all: center
+  CssBox div text=" of "
+   display: inline
+   text-align-all: center
+  CssBox div
+   content: counter(pages)
+   display: inline
+   text-align-all: center
+ CssBox div
+  display: flex
+  flex-direction: column
+  row-gap: 16pt
+  CssBox div
+   background-color: rgb(248, 248, 248)
+   border-bottom-color: rgb(221, 221, 221)
+   border-bottom-left-radius: 8pt
+   border-bottom-right-radius: 8pt
+   border-bottom-style: solid
+   border-bottom-width: 1pt
+   border-left-color: rgb(221, 221, 221)
+   border-left-style: solid
+   border-left-width: 1pt
+   border-right-color: rgb(221, 221, 221)
+   border-right-style: solid
+   border-right-width: 1pt
+   border-top-color: rgb(221, 221, 221)
+   border-top-left-radius: 8pt
+   border-top-right-radius: 8pt
+   border-top-style: solid
+   border-top-width: 1pt
+   box-shadow: 0pt 3pt 6pt 0pt rgba(0, 0, 0, 0.1568627450980392)
+   display: inline
+   padding-bottom: 16pt
+   padding-left: 16pt
+   padding-right: 16pt
+   padding-top: 16pt
+   CssBox div text="Built directly in C# - "
+    display: inline
+    font-size: 14pt
+   CssBox div text="no HTML or CSS strings involved."
+    display: inline
+    font-size: 14pt
+    font-style: italic
+  CssBox div
+   display: inline
+   CssBox div
+    display: table
+    table-layout: fixed
+    width: 100%
+    CssBox div
+     display: table-column-group
+     CssBox div
+      display: table-column
+      width: 50%
+     CssBox div
+      display: table-column
+      width: 25%
+     CssBox div
+      display: table-column
+      width: 25%
+    CssBox div
+     display: table-header-group
+     table-layout: fixed
+     CssBox div
+      display: table-row
+      table-layout: fixed
+      CssBox td
+       display: table-cell
+       padding-bottom: 4pt
+       padding-left: 4pt
+       padding-right: 4pt
+       padding-top: 4pt
+       table-layout: fixed
+       CssBox div text="Region"
+        display: inline
+        font-weight: 700
+        table-layout: fixed
+      CssBox td
+       display: table-cell
+       padding-bottom: 4pt
+       padding-left: 4pt
+       padding-right: 4pt
+       padding-top: 4pt
+       table-layout: fixed
+       CssBox div text="Q1"
+        display: inline
+        font-weight: 700
+        table-layout: fixed
+      CssBox td
+       display: table-cell
+       padding-bottom: 4pt
+       padding-left: 4pt
+       padding-right: 4pt
+       padding-top: 4pt
+       table-layout: fixed
+       CssBox div text="Q2"
+        display: inline
+        font-weight: 700
+        table-layout: fixed
+    CssBox div
+     display: table-row
+     table-layout: fixed
+     CssBox td
+      display: table-cell
+      padding-bottom: 4pt
+      padding-left: 4pt
+      padding-right: 4pt
+      padding-top: 4pt
+      table-layout: fixed
+      CssBox div text="North"
+       display: inline
+       table-layout: fixed
+     CssBox td
+      display: table-cell
+      padding-bottom: 4pt
+      padding-left: 4pt
+      padding-right: 4pt
+      padding-top: 4pt
+      table-layout: fixed
+      CssBox div text="$42k"
+       display: inline
+       table-layout: fixed
+     CssBox td
+      display: table-cell
+      padding-bottom: 4pt
+      padding-left: 4pt
+      padding-right: 4pt
+      padding-top: 4pt
+      table-layout: fixed
+      CssBox div text="$48k"
+       display: inline
+       table-layout: fixed
+    CssBox div
+     display: table-row
+     table-layout: fixed
+     CssBox td
+      display: table-cell
+      padding-bottom: 4pt
+      padding-left: 4pt
+      padding-right: 4pt
+      padding-top: 4pt
+      table-layout: fixed
+      CssBox div text="South"
+       display: inline
+       table-layout: fixed
+     CssBox td
+      display: table-cell
+      padding-bottom: 4pt
+      padding-left: 4pt
+      padding-right: 4pt
+      padding-top: 4pt
+      table-layout: fixed
+      CssBox div text="$31k"
+       display: inline
+       table-layout: fixed
+     CssBox td
+      display: table-cell
+      padding-bottom: 4pt
+      padding-left: 4pt
+      padding-right: 4pt
+      padding-top: 4pt
+      table-layout: fixed
+      CssBox div text="$35k"
+       display: inline
+       table-layout: fixed
+    CssBox div
+     display: table-row
+     table-layout: fixed
+     CssBox td
+      display: table-cell
+      padding-bottom: 4pt
+      padding-left: 4pt
+      padding-right: 4pt
+      padding-top: 4pt
+      table-layout: fixed
+      CssBox div text="West"
+       display: inline
+       table-layout: fixed
+     CssBox td
+      display: table-cell
+      padding-bottom: 4pt
+      padding-left: 4pt
+      padding-right: 4pt
+      padding-top: 4pt
+      table-layout: fixed
+      CssBox div text="$27k"
+       display: inline
+       table-layout: fixed
+     CssBox td
+      display: table-cell
+      padding-bottom: 4pt
+      padding-left: 4pt
+      padding-right: 4pt
+      padding-top: 4pt
+      table-layout: fixed
+      CssBox div text="$30k"
+       display: inline
+       table-layout: fixed
+  CssBox div
+   display: inline
+   CssBox div
+    border-top-color: rgb(187, 187, 187)
+    border-top-style: dashed
+    border-top-width: 1pt
+    height: 0
+  CssBox div
+   display: inline
+   CssBox div
+    padding-left: 40px
+    CssBox div
+     display: list-item
+     CssBoxMarker -
+      display: inline
+      vertical-align: middle
+     CssBox div text="Revenue grew across every region."
+      display: inline
+    CssBox div
+     display: list-item
+     CssBoxMarker -
+      display: inline
+      vertical-align: middle
+     CssBox div text="West opened its first retail location."
+      display: inline
+  CssBox div
+   block-ellipsis: "… [continued]"
+   display: inline
+   line-clamp: 2
+   overflow-x: hidden
+   overflow-y: hidden
+   CssBox div text="A full year in review: every region grew its revenue year over year, led by a particularly strong second half, and the West region opened its first physical retail location - a milestone the team has been working toward since the start of the fiscal year."
+    block-ellipsis: "… [continued]"
+    display: inline
+  CssBox div
+   display: inline
+   CssBox div text="Auto-detected direction, per span: "
+    display: inline
+   CssBox div text="this paragraph resolves left-to-right."
+    display: inline
+  CssBox div
+   display: inline
+   CssBox div
+    column-gap: 12pt
+    display: flex
+    CssBox div
+     display: inline
+     flex-grow: 1
+     CssBoxImage img
+      display: inline
+    CssBox div
+     display: inline
+     flex-grow: 1
+     CssBoxImage img
+      display: inline
+  CssBox div
+   display: inline
+   height: 160pt
+   width: 300pt
+   CssBoxImage img
+    display: inline
+    height: 100%
+    width: 100%
