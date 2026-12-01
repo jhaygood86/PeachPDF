@@ -86,12 +86,8 @@ namespace PeachBrackets.Html.Dom
         /// <summary>The container the document is in (its resource loading, its color scheme), or null when the carrier is in none.</summary>
         public abstract HtmlContainerInt? HtmlContainer { get; set; }
 
-        /// <summary>Whether the carrier is styled for a dark color scheme now (what <c>light-dark()</c> and the images of a property answer to).</summary>
-        internal abstract bool UsesDarkColorSchemeNow { get; }
 
 
-        /// <summary>Resolves a <c>line-height</c> value against the font (see <see cref="NoEms"/>).</summary>
-        internal abstract string ResolveLineHeightValueComputation(string value);
 
         /// <summary>
         /// Set when a <c>line-height</c> declaration was applied to this box during the cascade, so
@@ -125,8 +121,6 @@ namespace PeachBrackets.Html.Dom
                 Map.NormalKeywords, CssValueParser.TryParseLengthOrUnitless, NormalKeyword.Normal);
         }
 
-        /// <summary>Whether <c>math-depth</c> was declared on the element rather than inherited.</summary>
-        internal abstract bool MathDepthDeclared { get; set; }
 
         /// <summary>The values derived from this carrier's style (the actual font, the lengths resolved against it).</summary>
         internal abstract DerivedStyle DerivedStyle { get; }
@@ -590,6 +584,105 @@ namespace PeachBrackets.Html.Dom
         /// <summary>Whether a <c>font-size</c> declaration (a rule, a <c>style</c> attribute or a presentational hint) was applied to this very box, as opposed to the size being inherited.</summary>
         internal bool FontSizeDeclared { get; set; }
 
+        /// <summary>
+        /// Whether the document is laid out for a screen, which is what gives it the browsers' default type size (16 px) and keyword scale
+        /// rather than the paper default.
+        /// </summary>
+        internal bool IsScreenMedia => HtmlContainer?.Continuous == true;
+
+        /// <summary>The document's <c>@font-palette-values</c> registry, or null when none/unavailable.</summary>
+        internal IReadOnlyDictionary<(string Name, string Family), RegisteredFontPalette>? FontPaletteValuesRegistry
+            => HtmlContainer?.FontPaletteValues;
+
+        /// <summary>The document's <c>@font-feature-values</c> registry, or null when none/unavailable.</summary>
+        internal IReadOnlyDictionary<(string Family, FontFeatureValueBlockKind Kind, string Name), RegisteredFontFeatureValues>? FontFeatureValuesRegistry
+            => HtmlContainer?.FontFeatureValues;
+
+        /// <summary>
+        /// The page box's own size, resolved for <c>vw</c>/<c>vh</c>/<c>vi</c>/<c>vb</c>/<c>vmin</c>/
+        /// <c>vmax</c> unit resolution (CSS Values and Units 4 §6.2) and as the small-viewport fallback
+        /// for a <c>cq*</c> unit with no eligible ancestor container (<see cref="GetContainerRelativeUnitBasis"/>).
+        /// There is no scrollbar or dynamic browser chrome in a paged medium, so this is also the basis
+        /// for the <c>sv*</c>/<c>lv*</c>/<c>dv*</c> variants - they are numerically identical here.
+        /// <c>ViewportWidthPt</c>/<c>ViewportHeightPt</c> are always the page's own physical width/height
+        /// (for <c>vw</c>/<c>vh</c>); <c>ViewportInlineSizePt</c>/<c>ViewportBlockSizePt</c> are the
+        /// page's size along the root element's own inline/block axis (for <c>vi</c>/<c>vb</c>), which
+        /// rotates onto the orthogonal physical axis under a <c>vertical-rl</c>/<c>vertical-lr</c> root
+        /// (CSS Writing Modes 4 §7.1) - the two pairs only diverge for a vertical root.
+        /// <para>
+        /// Deliberately the document's single base/configured size, not a per-page one, even for a mixed
+        /// page-size document where a named page's own physical size differs from the base: CSS Values
+        /// and Units 4 §6.2 defines viewport units against one viewport for the whole rendering, with no
+        /// per-fragmentainer concept analogous to css-break-3 §5.1's percentage-resolution carve-out
+        /// (that section is scoped to a percentage resolving against a containing block, which viewport
+        /// units by definition don't do) - the same "pinned to a single reference, not per-page" role the
+        /// true initial containing block plays (<see cref="CssLayoutEngine.GetBoxHeight"/>'s
+        /// <c>box == box.ContainingBlock</c> branch, css-page-3 §3).
+        /// </para>
+        /// </summary>
+        internal (double? ViewportWidthPt, double? ViewportHeightPt, double? ViewportInlineSizePt, double? ViewportBlockSizePt) GetViewportUnitBasis()
+        {
+            var container = HtmlContainer;
+            if (container is null) return (null, null, null, null);
+
+            var size = container.PageSize;
+            // Same double.MaxValue sentinel guard HasRealPageGrid/UseVariableInlineMeasure already use for an
+            // unpaginated/measurement pass with no real page geometry yet.
+            double? width = size.Width is > 0 and < double.MaxValue - 1 ? size.Width : null;
+            double? height = container.Continuous
+                ? container.ViewportHeight
+                : size.Height is > 0 and < double.MaxValue - 1 ? size.Height : null;
+
+            var rootIsVertical = container.RootWritingMode.IsVertical();
+            double? inlineSizePt = rootIsVertical ? height : width;
+            double? blockSizePt = rootIsVertical ? width : height;
+
+            return (width, height, inlineSizePt, blockSizePt);
+        }
+
+        /// <summary>
+        /// Resolves a font for a size in true CSS points. The render context takes a size in layout units (points times
+        /// <c>LayoutUnitsPerPoint</c>) and builds the font at <c>size / LayoutUnitsPerPoint</c> points, so the point size is scaled up
+        /// here; the font's <c>Size</c> then comes back in points whatever the layout scale.
+        /// </summary>
+        internal Font? GetCachedFont(string fontFamily, double fsize, PaintFontStyle st, double? weight = null, double? stretch = null, double? obliqueSkewSinus = null, string? variations = null)
+        {
+            return FontFamilyResolver.Resolve(HtmlContainer!.RenderContext, fontFamily, fsize * HtmlContainer.RenderContext.LayoutUnitsPerPoint, st, weight, stretch, obliqueSkewSinus, variations);
+        }
+
+        internal Font? GetCachedFontForCodepoint(string fontFamily, double fsize, PaintFontStyle st, System.Text.Rune codepoint, double? weight = null, double? stretch = null, double? obliqueSkewSinus = null, EmojiPresentation presentation = EmojiPresentation.NoPreference, string? variations = null)
+        {
+            return FontFamilyResolver.Resolve(HtmlContainer!.RenderContext, fontFamily, fsize * HtmlContainer.RenderContext.LayoutUnitsPerPoint, st, codepoint, weight, stretch, obliqueSkewSinus, presentation, variations);
+        }
+
+        internal PaintColor GetActualColor(string colorStr)
+        {
+            using var colorScheme = ColorSchemeScope.Enter(UsesDarkColorScheme);
+            return HtmlContainer!.CssParser.ParseColor(colorStr);
+        }
+
+        /// <summary>As <see cref="UsesDarkColorScheme"/>, read from the style as it is now, for a cascade still in progress.</summary>
+        internal bool UsesDarkColorSchemeNow => DerivedStyle.ComputeUsesDarkColorScheme();
+
+        /// <summary>
+        /// <c>line-height</c>'s hook, run by <c>RegistryEmitter.BuildHtmlAssignment</c> against the raw authored text
+        /// (the <c>html.valueComputation</c> "line-height" case). It only notes the declaration: the value cannot be made
+        /// absolute yet, because declarations apply in source order and this box's own <c>font-size</c> (what <c>em</c>/
+        /// <c>%</c> are measured against) may be declared after it. <see cref="ResolveDeclaredLineHeight"/> does it
+        /// once the cascade has settled.
+        /// </summary>
+        internal string ResolveLineHeightValueComputation(string value)
+        {
+            LineHeightDeclared = true;
+            return value;
+        }
+
+        /// <summary>Whether a declaration set <c>math-depth</c> on this box (not inherited): an author's value outranks the <c>scriptlevel</c> attribute, even when it is the depth the box would have had.</summary>
+        internal bool MathDepthDeclared { get; set; }
+
+        /// <summary>Whether the used <c>color-scheme</c> is dark: the scheme of <c>light-dark()</c> and the system colours read for this box.</summary>
+        internal bool UsesDarkColorScheme => DerivedStyle.UsesDarkColorScheme;
+
         internal abstract ICssDomNode SelectorNode { get; }
 
         /// <summary>The source tag of the element this style is of, or null for a style that is no element's.</summary>
@@ -611,14 +704,8 @@ namespace PeachBrackets.Html.Dom
         /// <summary>Whether this carrier is the style of an element (a box with no element, an anonymous or text box, has none).</summary>
         internal abstract bool HasElement { get; }
 
-        /// <summary>Whether the document is laid out for a screen, which gives it the browsers' default type size and keyword scale.</summary>
-        internal abstract bool IsScreenMedia { get; }
 
-        /// <summary>The document's <c>@font-palette-values</c> registry, or null when none.</summary>
-        internal abstract IReadOnlyDictionary<(string Name, string Family), RegisteredFontPalette>? FontPaletteValuesRegistry { get; }
 
-        /// <summary>The document's <c>@font-feature-values</c> registry, or null when none.</summary>
-        internal abstract IReadOnlyDictionary<(string Family, FontFeatureValueBlockKind Kind, string Name), RegisteredFontFeatureValues>? FontFeatureValuesRegistry { get; }
 
         /// <summary>The language of the element, from its <c>lang</c> or what it inherits.</summary>
         internal abstract string? Language { get; }
@@ -629,17 +716,9 @@ namespace PeachBrackets.Html.Dom
         /// <summary>The sizes the container-relative units (<c>cqw</c> and the rest) are taken against, where there is a size container.</summary>
         internal abstract (double? WidthPt, double? HeightPt, double? InlineSizePt, double? BlockSizePt) GetContainerRelativeUnitBasis();
 
-        /// <summary>The sizes the viewport units are taken against.</summary>
-        internal abstract (double? ViewportWidthPt, double? ViewportHeightPt, double? ViewportInlineSizePt, double? ViewportBlockSizePt) GetViewportUnitBasis();
 
-        /// <summary>The font of a family at a size, from the container's cache; null when the family cannot be had.</summary>
-        internal abstract Font? GetCachedFont(string fontFamily, double fsize, PaintFontStyle st, double? weight = null, double? stretch = null, double? obliqueSkewSinus = null, string? variations = null);
 
-        /// <summary>The font of a family that has a codepoint, from the container's cache.</summary>
-        internal abstract Font? GetCachedFontForCodepoint(string fontFamily, double fsize, PaintFontStyle st, System.Text.Rune codepoint, double? weight = null, double? stretch = null, double? obliqueSkewSinus = null, EmojiPresentation presentation = EmojiPresentation.NoPreference, string? variations = null);
 
-        /// <summary>A CSS color as a paint color, in the color scheme of this carrier.</summary>
-        internal abstract PaintColor GetActualColor(string colorStr);
 
         /// <summary>Gets the size of 1em, per spec: the element's own computed font-size.</summary>
         public double GetEmHeight() => DerivedStyle.GetEmHeight();

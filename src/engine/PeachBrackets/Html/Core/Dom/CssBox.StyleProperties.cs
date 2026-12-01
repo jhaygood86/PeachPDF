@@ -390,11 +390,7 @@ namespace PeachBrackets.Html.Dom
         /// <summary>The used value of <c>mix-blend-mode</c>.</summary>
         public BlendMode ActualMixBlendMode => DerivedStyle.ActualMixBlendMode;
 
-        /// <summary>Whether the used <c>color-scheme</c> is dark: the scheme of <c>light-dark()</c> and the system colours read for this box.</summary>
-        internal bool UsesDarkColorScheme => DerivedStyle.UsesDarkColorScheme;
 
-        /// <summary>As <see cref="UsesDarkColorScheme"/>, read from the style as it is now, for a cascade still in progress.</summary>
-        internal override bool UsesDarkColorSchemeNow => DerivedStyle.ComputeUsesDarkColorScheme();
 
         /// <summary>Gets the actual color for the text.</summary>
         public PaintColor ActualColor => DerivedStyle.ActualColor;
@@ -601,8 +597,6 @@ namespace PeachBrackets.Html.Dom
         #region Non-cascaded helpers
 
 
-        /// <summary>Whether a declaration set <c>math-depth</c> on this box (not inherited): an author's value outranks the <c>scriptlevel</c> attribute, even when it is the depth the box would have had.</summary>
-        internal override bool MathDepthDeclared { get; set; }
 
         /// <summary>For a MathML token that holds HTML: the content laid out by the box layout, which the formula sets as a box of that size (see <see cref="MathHtmlTokens"/>).</summary>
         internal MathHtmlContent? MathHtml { get; set; }
@@ -610,18 +604,6 @@ namespace PeachBrackets.Html.Dom
         /// <summary>The formula this box is an element of, when it is one the formula laid out and gave a rectangle (so it is painted as a fragment of its own); null for every other box.</summary>
         internal CssBoxMath? FormulaOwner { get; set; }
 
-        /// <summary>
-        /// <c>line-height</c>'s hook, run by <c>RegistryEmitter.BuildHtmlAssignment</c> against the raw authored text
-        /// (the <c>html.valueComputation</c> "line-height" case). It only notes the declaration: the value cannot be made
-        /// absolute yet, because declarations apply in source order and this box's own <c>font-size</c> (what <c>em</c>/
-        /// <c>%</c> are measured against) may be declared after it. <see cref="ResolveDeclaredLineHeight"/> does it
-        /// once the cascade has settled.
-        /// </summary>
-        internal override string ResolveLineHeightValueComputation(string value)
-        {
-            LineHeightDeclared = true;
-            return value;
-        }
 
 
         /// <summary>

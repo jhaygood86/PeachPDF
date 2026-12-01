@@ -214,19 +214,8 @@ namespace PeachBrackets.Html.Dom
             set => _htmlContainer = value;
         }
 
-        /// <summary>
-        /// Whether the document is laid out for a screen, which is what gives it the browsers' default type size (16 px) and keyword scale
-        /// rather than the paper default.
-        /// </summary>
-        internal override bool IsScreenMedia => HtmlContainer?.Continuous == true;
 
-        /// <summary>The document's <c>@font-palette-values</c> registry, or null when none/unavailable.</summary>
-        internal override IReadOnlyDictionary<(string Name, string Family), RegisteredFontPalette>? FontPaletteValuesRegistry
-            => HtmlContainer?.FontPaletteValues;
 
-        /// <summary>The document's <c>@font-feature-values</c> registry, or null when none/unavailable.</summary>
-        internal override IReadOnlyDictionary<(string Family, FontFeatureValueBlockKind Kind, string Name), RegisteredFontFeatureValues>? FontFeatureValuesRegistry
-            => HtmlContainer?.FontFeatureValues;
 
         /// <summary>
         /// Gets or sets the parent box of this box
@@ -1372,47 +1361,6 @@ namespace PeachBrackets.Html.Dom
             return height;
         }
 
-        /// <summary>
-        /// The page box's own size, resolved for <c>vw</c>/<c>vh</c>/<c>vi</c>/<c>vb</c>/<c>vmin</c>/
-        /// <c>vmax</c> unit resolution (CSS Values and Units 4 §6.2) and as the small-viewport fallback
-        /// for a <c>cq*</c> unit with no eligible ancestor container (<see cref="GetContainerRelativeUnitBasis"/>).
-        /// There is no scrollbar or dynamic browser chrome in a paged medium, so this is also the basis
-        /// for the <c>sv*</c>/<c>lv*</c>/<c>dv*</c> variants - they are numerically identical here.
-        /// <c>ViewportWidthPt</c>/<c>ViewportHeightPt</c> are always the page's own physical width/height
-        /// (for <c>vw</c>/<c>vh</c>); <c>ViewportInlineSizePt</c>/<c>ViewportBlockSizePt</c> are the
-        /// page's size along the root element's own inline/block axis (for <c>vi</c>/<c>vb</c>), which
-        /// rotates onto the orthogonal physical axis under a <c>vertical-rl</c>/<c>vertical-lr</c> root
-        /// (CSS Writing Modes 4 §7.1) - the two pairs only diverge for a vertical root.
-        /// <para>
-        /// Deliberately the document's single base/configured size, not a per-page one, even for a mixed
-        /// page-size document where a named page's own physical size differs from the base: CSS Values
-        /// and Units 4 §6.2 defines viewport units against one viewport for the whole rendering, with no
-        /// per-fragmentainer concept analogous to css-break-3 §5.1's percentage-resolution carve-out
-        /// (that section is scoped to a percentage resolving against a containing block, which viewport
-        /// units by definition don't do) - the same "pinned to a single reference, not per-page" role the
-        /// true initial containing block plays (<see cref="CssLayoutEngine.GetBoxHeight"/>'s
-        /// <c>box == box.ContainingBlock</c> branch, css-page-3 §3).
-        /// </para>
-        /// </summary>
-        internal override (double? ViewportWidthPt, double? ViewportHeightPt, double? ViewportInlineSizePt, double? ViewportBlockSizePt) GetViewportUnitBasis()
-        {
-            var container = HtmlContainer;
-            if (container is null) return (null, null, null, null);
-
-            var size = container.PageSize;
-            // Same double.MaxValue sentinel guard HasRealPageGrid/UseVariableInlineMeasure already use for an
-            // unpaginated/measurement pass with no real page geometry yet.
-            double? width = size.Width is > 0 and < double.MaxValue - 1 ? size.Width : null;
-            double? height = container.Continuous
-                ? container.ViewportHeight
-                : size.Height is > 0 and < double.MaxValue - 1 ? size.Height : null;
-
-            var rootIsVertical = container.RootWritingMode.IsVertical();
-            double? inlineSizePt = rootIsVertical ? height : width;
-            double? blockSizePt = rootIsVertical ? width : height;
-
-            return (width, height, inlineSizePt, blockSizePt);
-        }
 
         /// <summary>
         /// The border-box height a flex or grid layout algorithm has already definitely resolved for this
@@ -12151,26 +12099,8 @@ namespace PeachBrackets.Html.Dom
             NotifyGeometryChanged(Math.Min(fromY, toY), 0);
         }
 
-        /// <summary>
-        /// Resolves a font for a size in true CSS points. The render context takes a size in layout units (points times
-        /// <c>LayoutUnitsPerPoint</c>) and builds the font at <c>size / LayoutUnitsPerPoint</c> points, so the point size is scaled up
-        /// here; the font's <c>Size</c> then comes back in points whatever the layout scale.
-        /// </summary>
-        internal override Font? GetCachedFont(string fontFamily, double fsize, PaintFontStyle st, double? weight = null, double? stretch = null, double? obliqueSkewSinus = null, string? variations = null)
-        {
-            return FontFamilyResolver.Resolve(HtmlContainer!.RenderContext, fontFamily, fsize * HtmlContainer.RenderContext.LayoutUnitsPerPoint, st, weight, stretch, obliqueSkewSinus, variations);
-        }
 
-        internal override Font? GetCachedFontForCodepoint(string fontFamily, double fsize, PaintFontStyle st, System.Text.Rune codepoint, double? weight = null, double? stretch = null, double? obliqueSkewSinus = null, EmojiPresentation presentation = EmojiPresentation.NoPreference, string? variations = null)
-        {
-            return FontFamilyResolver.Resolve(HtmlContainer!.RenderContext, fontFamily, fsize * HtmlContainer.RenderContext.LayoutUnitsPerPoint, st, codepoint, weight, stretch, obliqueSkewSinus, presentation, variations);
-        }
 
-        internal override PaintColor GetActualColor(string colorStr)
-        {
-            using var colorScheme = ColorSchemeScope.Enter(UsesDarkColorScheme);
-            return HtmlContainer!.CssParser.ParseColor(colorStr);
-        }
 
 
 
