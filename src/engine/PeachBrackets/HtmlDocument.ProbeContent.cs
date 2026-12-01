@@ -266,7 +266,7 @@ public sealed partial class HtmlDocument
         }
     }
 
-    // The boxes under a block are made again from the DOM and put in its place, the elements after them numbered anew. What is refused is what reaches beyond the block:
+    // The boxes under a block are made again from the DOM and put in its place. What is refused is what reaches beyond the block:
     // a rule that ties an element to the rest of the document, a block that sits in an inline, content the builder does not make the same way, a shadow host that the
     // block is in, or boxes it already holds that something else keeps.
     // Whether the last block made again kept the boxes it had and had others made among them, so what is under it is not made again with it.
@@ -387,7 +387,7 @@ public sealed partial class HtmlDocument
     /// <summary>
     /// When the children of the element are the ones its boxes hold with a run of others among them (after the last, before the first, between two): makes the boxes of the
     /// others and leaves the rest alone. Null when it is not that (the caller makes the boxes of the whole element again, which is the answer for anything else), else how many
-    /// elements it numbered.
+    /// elements the new boxes stand for.
     /// </summary>
     private int? TryInsert(CssBox owner, PeachBrackets.Dom.Element element, HashSet<PeachBrackets.Dom.Element> existing, PeachBrackets.Html.CssData cssData)
     {

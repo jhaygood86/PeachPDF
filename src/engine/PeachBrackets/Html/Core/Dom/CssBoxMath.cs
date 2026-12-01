@@ -313,13 +313,6 @@ namespace PeachBrackets.Html.Dom
                 LayOutOutOfFlow(child, formula, g);
         }
 
-        /// <summary>Gives the elements the formula holds as source the next ordinals, in document order (see <c>DomParser.NumberElements</c>).</summary>
-        internal void NumberSourceElements(int[] next)
-        {
-            if (_source is { } source)
-                NumberSource(source, next);
-        }
-
         /// <summary>How many elements the formula holds as source.</summary>
         internal int CountSourceElements() => _source is { } source ? CountSource(source) : 0;
 
@@ -333,18 +326,6 @@ namespace PeachBrackets.Html.Dom
             }
 
             return count;
-        }
-
-        private static void NumberSource(MathSourceElement parent, int[] next)
-        {
-            foreach (var child in parent.ChildNodes)
-            {
-                if (child.Tag is { } tag)
-                {
-                    tag.SourceOrdinal = next[0]++;
-                    NumberSource(child, next);
-                }
-            }
         }
 
         /// <summary>What one element of the formula draws itself: the layout box that stands for it, where that box's own origin (its left edge on its baseline) is from the corner of the element's border box, and whether it is under a phantom.</summary>

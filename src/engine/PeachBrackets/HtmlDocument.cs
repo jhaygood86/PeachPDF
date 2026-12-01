@@ -859,7 +859,7 @@ public sealed partial class HtmlDocument : IDisposable
         return desired;
     }
 
-    // The ordinals of the elements that contain selected text (the selection, or the document's own selection): the contents of an element that holds
+    // The elements that contain selected text (the selection, or the document's own selection): the contents of an element that holds
     // what the user selected are relevant to them. Empty unless runs are recorded.
     private HashSet<PeachBrackets.Dom.Element> SelectedAncestorElements()
     {

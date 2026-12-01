@@ -1473,10 +1473,10 @@ namespace PeachBrackets.Html
         /// <summary>Whether a <c>content-visibility: auto</c> element's contents are skipped while it is not relevant to the user (<see cref="HtmlDocumentOptions.SkipOffscreenContent"/>).</summary>
         internal bool SkipOffscreenContent { get; set; }
 
-        /// <summary>The source ordinals of the <c>content-visibility: auto</c> elements that are relevant to the user, and so keep their contents. Read when the tree is built.</summary>
+        /// <summary>The <c>content-visibility: auto</c> elements that are relevant to the user, and so keep their contents. Read when the tree is built.</summary>
         internal System.Collections.Generic.HashSet<PeachBrackets.Dom.Element> RelevantAutoElements { get; set; } = [];
 
-        /// <summary>What each such element's content box last measured while its contents were shown, by source ordinal: what <c>contain-intrinsic-size: auto</c> stands for when they are skipped.</summary>
+        /// <summary>What each such element's content box last measured while its contents were shown, by element: what <c>contain-intrinsic-size: auto</c> stands for when they are skipped.</summary>
         internal System.Collections.Generic.Dictionary<PeachBrackets.Dom.Element, (double Width, double Height)> RememberedAutoSizes { get; } = [];
 
         /// <summary>Where a continuous document's viewport is, and how far that displaces the fixed and sticky boxes from where layout put them.</summary>
@@ -1665,7 +1665,7 @@ namespace PeachBrackets.Html
             }
         }
 
-        /// <summary>How far each text area is scrolled up, by the source ordinal of the element, in layout units; the painter keeps the value inside the text.</summary>
+        /// <summary>How far each text area is scrolled up, by element, in layout units; the painter keeps the value inside the text.</summary>
         internal System.Collections.Generic.Dictionary<PeachBrackets.Dom.Element, double> TextAreaScroll { get; } = [];
 
         /// <summary>Where the caret and selection of the text field being edited are.</summary>
@@ -1961,7 +1961,7 @@ namespace PeachBrackets.Html
         /// <summary>The box a picture is being drawn of (see <c>HtmlDocument.ProbeRenderAsync</c>), or null.</summary>
         internal CssBox? ProbeRenderRoot { get; set; }
 
-        /// <summary>What scripts drew on <c>canvas</c> elements, by the element's source ordinal.</summary>
+        /// <summary>What scripts drew on <c>canvas</c> elements, by element.</summary>
         internal System.Collections.Generic.Dictionary<PeachBrackets.Dom.Element, ScriptHosting.ScriptCanvasPainting> CanvasPaintings { get; } = [];
 
         private bool _apisStarted;

@@ -53,7 +53,7 @@ namespace PeachBrackets.Html.Parse
             _cssParser = cssParser;
         }
 
-        // How many elements the boxes of a subtree stand for, counted as the load numbers them (shadow trees and a formula's source elements included).
+        // How many elements the boxes of a subtree stand for, shadow trees and a formula's source elements included, before the cascade adds boxes of its own (generated content, anonymous wrappers).
         private static int CountElementBoxes(CssBox box)
         {
             var count = box.HtmlTag is not null ? 1 : 0;
@@ -70,29 +70,6 @@ namespace PeachBrackets.Html.Parse
                 count += CountElementBoxes(child);
 
             return count;
-        }
-
-        // Numbers the elements in document order, before the cascade adds boxes of its own (generated content, anonymous wrappers).
-        private static void NumberElements(CssBox box, int[] next)
-        {
-            if (box.HtmlTag is { } tag)
-                tag.SourceOrdinal = next[0]++;
-
-            // A formula that holds its elements as source (not as boxes) numbers them too, in document order, so a state that is kept by ordinal reaches them
-            // and the ordinals a script counts are the ones the engine does.
-            if (box is CssBoxMath math)
-                math.NumberSourceElements(next);
-
-            // The order is the DOM's, shadow trees included: an element, then its shadow tree, then its light children. The numbering runs before the
-            // flat tree is made, which leaves the light children no slot takes out of it, so they keep their numbers only by being numbered here.
-            if (box.ShadowRoot is { } shadow)
-            {
-                foreach (var child in shadow.Root.Boxes)
-                    NumberElements(child, next);
-            }
-
-            foreach (var child in box.Boxes)
-                NumberElements(child, next);
         }
 
         // The registry the document built, with the entries of another that it lacks.
@@ -224,7 +201,6 @@ namespace PeachBrackets.Html.Parse
             // Before anything reads it: the style sheets' @media block for quirks mode, selector matching and layout all go by it.
             htmlContainer.DocumentMode = htmlContainer.DocumentModeOverride ?? mode;
 
-            NumberElements(root, new int[1]);
             SeedTextAreaValues(root);
             htmlContainer.ResolveAttributeOverrides(root);
             ApplyAttributeOverrides(root, htmlContainer);
