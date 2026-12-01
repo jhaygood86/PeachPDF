@@ -1403,11 +1403,44 @@ namespace PeachBrackets.Html.Parse
             if (element.HasStatefulCandidates)
                 box.CopyStatefulCandidatesFrom(true, element.HasRelationalStatefulCandidates);
 
-            if (element.MatchedPseudoElements is { } names)
+            if (element.PseudoElements is { } pseudoElements)
             {
-                foreach (var name in names)
-                    CssData.CreatePseudoElementBox(box, name);
+                foreach (var pseudo in pseudoElements)
+                    CssData.CreatePseudoElementBox(box, pseudo.Name, pseudo);
             }
+        }
+
+        // Gives the box of a pseudo-element the style its virtual child computes to (see ElementCascade.StyleOfPseudo) and what making it found out, as AdoptElementStyle does for an element's.
+        private static void AdoptPseudoElementStyle(CssBox box, ElementCascade cascade)
+        {
+            var source = box.PseudoSource!;
+            var element = source.Originating;
+
+            // What it inherits from: the element its box is a child of, which is its originating element but for a ::first-letter split off the text of a descendant.
+            StyleBuilder? inheritFrom = null;
+            for (var ancestor = box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
+            {
+                if (ancestor.HtmlTag?.Node is not { } parentElement)
+                    continue;
+
+                if (!ReferenceEquals(parentElement, element))
+                    inheritFrom = cascade.StyleOf(parentElement);
+
+                break;
+            }
+
+            var builder = cascade.StyleOfPseudo(element, source.Name, inheritFrom);
+            var pseudo = element.PseudoElementNamed(source.Name)!;
+            box.PseudoSource = pseudo;
+
+            var style = pseudo.CascadedStyle!;
+            box.AdoptComputedStyle(style);
+            box.AdoptLogicalState(builder);
+            (box.LineHeightDeclared, box.FontSizeDeclared, box.MathDepthDeclared) = cascade.DeclaredOfPseudo(pseudo);
+            RecordElementStyle(box, style);
+            box.UsesSiblingPosition = builder.UsesSiblingPosition;
+            if (pseudo.HasStatefulCandidates)
+                box.CopyStatefulCandidatesFrom(true, pseudo.HasRelationalStatefulCandidates);
         }
 
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CssBox, StyleBuilder> VerifiedBuilders = new();
@@ -1699,8 +1732,15 @@ namespace PeachBrackets.Html.Parse
             while (origin is not null && origin.HtmlTag?.Node is null)
                 origin = origin.ParentBox;
 
-            if (origin?.HtmlTag?.Node is { } owner)
+            // A first-letter box is a child of the element its text sits in, which is not always the element the rule matched (div::first-letter splits the letter off a span inside it):
+            // the pseudo-element belongs to the one the rule matched, and inherits from the one its box is the child of.
+            var owner = box.IsFirstLetterPseudoElement && box.FirstLetterOriginatingBox?.HtmlTag?.Node is { } originating ? originating : origin?.HtmlTag?.Node;
+            if (owner is not null)
+            {
                 (owner.PseudoCascadedStyles ??= [])[name] = style;
+                if (origin?.HtmlTag?.Node is { } structuralParent && !ReferenceEquals(structuralParent, owner))
+                    (owner.PseudoInheritFrom ??= [])[name] = structuralParent;
+            }
         }
 
         /// <summary>
@@ -1732,7 +1772,7 @@ namespace PeachBrackets.Html.Parse
             var savedDirection = PeachBrackets.Dom.Element.ResolveDirectionForMatching;
             var savedOverrides = PeachBrackets.Dom.Element.MatchingOverrides;
             var started = false;
-            if (savedElementCascade is null && (UseElementCascade.Value ?? ElementCascadeByDefault) && box.HtmlContainer is { } container && box.HtmlTag?.Node is not null && !box.IsPseudoElement)
+            if (savedElementCascade is null && (UseElementCascade.Value ?? ElementCascadeByDefault) && box.HtmlContainer is { } container && (box.HtmlTag?.Node is not null && !box.IsPseudoElement || box.PseudoSource is not null))
             {
                 var cascade = new ElementCascade(container, valueParser, cssData, media, containerSizes);
                 if (cascade.CanStyle(box))
@@ -2030,7 +2070,8 @@ namespace PeachBrackets.Html.Parse
 
             if (ActiveElementCascade.Value is { } elementCascade && VerifySharedStyles.Value is null && elementCascade.CanStyle(box))
             {
-                AdoptElementStyle(valueParser, box, elementCascade, box.HtmlTag!.Node!);
+                if (box.IsPseudoElement) AdoptPseudoElementStyle(box, elementCascade);
+                else AdoptElementStyle(valueParser, box, elementCascade, box.HtmlTag!.Node!);
                 FinishStyle(valueParser, box, displayContentsShells);
                 goto styleSettled;
             }
@@ -2327,7 +2368,8 @@ namespace PeachBrackets.Html.Parse
 
             var placeholderBox = new CssBox(box, null)
             {
-                IsPlaceholderPseudoElement = true
+                IsPlaceholderPseudoElement = true,
+                PseudoSource = box.HtmlTag?.Node?.AddPseudoElement(PseudoElementNames.Placeholder)
             };
             box.Boxes.Remove(placeholderBox);
 
@@ -2358,6 +2400,13 @@ namespace PeachBrackets.Html.Parse
             // instead of paying for two full selector walks just to learn the answer is "no rules".
             if (!cssData.HasFirstLineRules) return;
 
+            // An element's box takes the style of the ::first-line of its element, the virtual child of the element cascade; a box with no element (an anonymous block) keeps the box cascade.
+            if (ActiveElementCascade.Value is { } elementCascade && VerifySharedStyles.Value is null && box.HtmlTag?.Node is { } owner && elementCascade.CanStyle(box))
+            {
+                box.ResolvedFirstLineStyle = PseudoSubjectCarrier(elementCascade, box, owner, PseudoElementNames.FirstLine, seedVerticalAlign: true, documentSheets: false);
+                return;
+            }
+
             var firstLineUaRules = cssData.GetFirstLineStyleRules(media, box, userAgentOnly: true, containerSizes).ToList();
             var firstLineAuthorRules = cssData.GetFirstLineStyleRules(media, box, userAgentOnly: false, containerSizes).ToList();
 
@@ -2376,15 +2425,38 @@ namespace PeachBrackets.Html.Parse
             // defaulted to baseline while box didn't.
             shadowBox.VerticalAlign = box.VerticalAlign;
 
-            var pendingVarProperties = new PendingVarMap();
-            AssignCssBlocks(valueParser, shadowBox, firstLineUaRules, importantPass: false, null, null, null, null, pendingVarProperties);
-            AssignCssBlocks(valueParser, shadowBox, firstLineAuthorRules, importantPass: false, null, null, null, null, pendingVarProperties);
-            AssignCssBlocks(valueParser, shadowBox, firstLineAuthorRules, importantPass: true, null, null, null, null, pendingVarProperties);
-            AssignCssBlocks(valueParser, shadowBox, firstLineUaRules, importantPass: true, null, null, null, null, pendingVarProperties);
-            ResolveDeferredVarProperties(valueParser, shadowBox, pendingVarProperties);
-            CssUtils.ApplyCurrentColor(shadowBox, valueParser);
+            ApplyPseudoSubjectDeclarations(valueParser, shadowBox, firstLineUaRules, firstLineAuthorRules);
 
             box.ResolvedFirstLineStyle = shadowBox;
+        }
+
+        /// <summary>
+        /// The declarations of the rules that name a pseudo-element with no box of its own (<c>::first-line</c>, <c>::selection</c>, <c>::highlight()</c>), applied to its style in the cascade's order -
+        /// user-agent normal, author normal, author important, user-agent important - with the <c>var()</c> references resolved and <c>currentcolor</c> settled. <c>revert</c> reads no earlier origin here.
+        /// </summary>
+        internal static void ApplyPseudoSubjectDeclarations(CssValueParser valueParser, StyleCarrier target, List<IStyleRule> uaRules, List<IStyleRule> authorRules)
+        {
+            var pendingVarProperties = new PendingVarMap();
+            AssignCssBlocks(valueParser, target, uaRules, importantPass: false, null, null, null, null, pendingVarProperties);
+            AssignCssBlocks(valueParser, target, authorRules, importantPass: false, null, null, null, null, pendingVarProperties);
+            AssignCssBlocks(valueParser, target, authorRules, importantPass: true, null, null, null, null, pendingVarProperties);
+            AssignCssBlocks(valueParser, target, uaRules, importantPass: true, null, null, null, null, pendingVarProperties);
+            ResolveDeferredVarProperties(valueParser, target, pendingVarProperties);
+            CssUtils.ApplyCurrentColor(target, valueParser);
+        }
+
+        // The style of a pseudo-element with no box (::first-line, ::selection, ::highlight()) as its virtual child computes it, in a box that is its carrier: the layout and the painter read a style off a box.
+        // Null when no rule names the pseudo-element for the element.
+        private static CssBox? PseudoSubjectCarrier(ElementCascade cascade, CssBox ownerBox, PeachBrackets.Dom.Element element, string name, bool seedVerticalAlign, bool documentSheets)
+        {
+            if (cascade.StyleOfPseudoSubject(element, name, seedVerticalAlign, documentSheets) is not { } made)
+                return null;
+
+            var carrier = new CssBox(ownerBox, null);
+            ownerBox.Boxes.Remove(carrier); // a detached resolution helper, never a real tree member
+            carrier.AdoptComputedStyle(made.ComputedStyle);
+            carrier.AdoptLogicalState(made);
+            return carrier;
         }
 
         /// <summary>
@@ -2973,25 +3045,31 @@ namespace PeachBrackets.Html.Parse
                 return Store(inherited);
 
             var media = MediaQueryContext.FromContainer(container, container.Media);
-            var uaRules = cssData.GetSelectionStyleRules(media, element, userAgentOnly: true, pseudoName).ToList();
-            var authorRules = cssData.GetSelectionStyleRules(media, element, userAgentOnly: false, pseudoName).ToList();
-            if (uaRules.Count == 0 && authorRules.Count == 0)
-                return Store(inherited);
-
             var valueParser = new CssValueParser(container.RenderContext);
-            var shadowBox = new CssBox(element, null);
-            element.Boxes.Remove(shadowBox); // a detached resolution helper, never a real tree member
-            // Seeded from the element's own style: a property the rules do not declare then reads as the element's own (so the text colour
-            // stays the element's unless a rule changes it). The style's ParentBox is the element, which is what the painter compares against.
-            shadowBox.InheritStyle(element);
+            CssBox? shadowBox;
+            if (HighlightOnElement(container, element, pseudoName, media, out var onElement))
+            {
+                // The ::selection (::highlight()) virtual child of the element computed the style.
+                if (onElement is null)
+                    return Store(inherited);
 
-            var pendingVarProperties = new PendingVarMap();
-            AssignCssBlocks(valueParser, shadowBox, uaRules, importantPass: false, null, null, null, null, pendingVarProperties);
-            AssignCssBlocks(valueParser, shadowBox, authorRules, importantPass: false, null, null, null, null, pendingVarProperties);
-            AssignCssBlocks(valueParser, shadowBox, authorRules, importantPass: true, null, null, null, null, pendingVarProperties);
-            AssignCssBlocks(valueParser, shadowBox, uaRules, importantPass: true, null, null, null, null, pendingVarProperties);
-            ResolveDeferredVarProperties(valueParser, shadowBox, pendingVarProperties);
-            CssUtils.ApplyCurrentColor(shadowBox, valueParser);
+                shadowBox = onElement;
+            }
+            else
+            {
+                var uaRules = cssData.GetSelectionStyleRules(media, element, userAgentOnly: true, pseudoName).ToList();
+                var authorRules = cssData.GetSelectionStyleRules(media, element, userAgentOnly: false, pseudoName).ToList();
+                if (uaRules.Count == 0 && authorRules.Count == 0)
+                    return Store(inherited);
+
+                shadowBox = new CssBox(element, null);
+                element.Boxes.Remove(shadowBox); // a detached resolution helper, never a real tree member
+                // Seeded from the element's own style: a property the rules do not declare then reads as the element's own (so the text colour
+                // stays the element's unless a rule changes it). The style's ParentBox is the element, which is what the painter compares against.
+                shadowBox.InheritStyle(element);
+
+                ApplyPseudoSubjectDeclarations(valueParser, shadowBox, uaRules, authorRules);
+            }
 
             // A highlight inherits from its parent's highlight (CSS Pseudo-Elements 4 section 3.2), not only from its own element: an inherited property
             // the ancestor's rules declared, and these rules did not, takes the ancestor's value. "Declared" is read as "differs from the element's own".
@@ -3006,6 +3084,36 @@ namespace PeachBrackets.Html.Parse
             }
 
             return Store(shadowBox);
+        }
+
+        // Resolves a highlight pseudo-element of an element's box through the element cascade: true when it did (the carrier is null when no rule names the pseudo-element for the element), false when the box
+        // has to be cascaded as before (no element behind it, or a document the element cascade does not style).
+        private static bool HighlightOnElement(HtmlContainerInt container, CssBox elementBox, string pseudoName, MediaQueryContext media, out CssBox? carrier)
+        {
+            carrier = null;
+            if (!(UseElementCascade.Value ?? ElementCascadeByDefault) || VerifySharedStyles.Value is not null || elementBox.HtmlTag?.Node is not { } element)
+                return false;
+
+            var cascade = new ElementCascade(container, new CssValueParser(container.RenderContext), container.CssData!, media, null);
+            if (!cascade.CanStyle(elementBox))
+                return false;
+
+            var savedDirection = PeachBrackets.Dom.Element.ResolveDirectionForMatching;
+            var savedOverrides = PeachBrackets.Dom.Element.MatchingOverrides;
+            PeachBrackets.Dom.Element.ResolveDirectionForMatching = true;
+            PeachBrackets.Dom.Element.MatchingOverrides = MatchingOverridesOf(container);
+            try
+            {
+                // The element is inherited from as the box has it now, not as its element computed to.
+                cascade.SeedAncestorsOf(elementBox, includeSelf: true);
+                carrier = PseudoSubjectCarrier(cascade, elementBox, element, pseudoName, seedVerticalAlign: false, documentSheets: true);
+                return true;
+            }
+            finally
+            {
+                PeachBrackets.Dom.Element.ResolveDirectionForMatching = savedDirection;
+                PeachBrackets.Dom.Element.MatchingOverrides = savedOverrides;
+            }
         }
 
         /// <summary>
@@ -3026,7 +3134,7 @@ namespace PeachBrackets.Html.Parse
         {
             if (box.DerivedStyle.ActualDisplay == Keywords.ListItem && !box.Boxes.Any(b => b.IsMarkerPseudoElement))
             {
-                var markerBox = new CssBoxMarker(box);
+                var markerBox = new CssBoxMarker(box) { PseudoSource = box.HtmlTag?.Node?.AddPseudoElement(PseudoElementNames.Marker) };
                 box.Boxes.Remove(markerBox);
                 box.Boxes.Insert(0, markerBox);
                 // No InheritStyle() call here: CascadeApplyStyles below unconditionally re-defaults
@@ -3407,6 +3515,7 @@ namespace PeachBrackets.Html.Parse
             var firstLetterBox = new CssBox(parentBox, null)
             {
                 IsFirstLetterPseudoElement = true,
+                PseudoSource = originatingBox.HtmlTag?.Node?.AddPseudoElement(PseudoElementNames.FirstLetter),
                 FirstLetterOriginatingBox = originatingBox,
                 Text = firstLetterText
             };

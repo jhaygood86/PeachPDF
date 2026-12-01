@@ -27,7 +27,7 @@ namespace PeachBrackets.Html
     internal static class ContainerQueryMatcher
     {
         /// <summary>Whether a container query is asked of <paramref name="node"/> at all: an HTML box or element (an SVG node has no query container, and skips the check as a rule with no <c>@container</c> does).</summary>
-        internal static bool AppliesTo(ICssDomNode node) => node is CssBox || node is PeachBrackets.Dom.Element { IsHtmlElement: true };
+        internal static bool AppliesTo(ICssDomNode node) => node is CssBox || node is PeachBrackets.Dom.Element { IsHtmlElement: true } || node is PeachBrackets.Dom.PseudoElement { Originating.IsHtmlElement: true };
 
         /// <summary>A query container found for a node: the style it has, and what its size was recorded under.</summary>
         internal readonly record struct QueryContainer(StyleCarrier Style, CssBox? Box, PeachBrackets.Dom.Element? Element);
@@ -60,10 +60,13 @@ namespace PeachBrackets.Html
             if (node is CssBox box)
                 return box.FindNearestQueryContainer(name, kind) is { } found ? new QueryContainer(found, found, null) : null;
 
-            if (node is not PeachBrackets.Dom.Element element)
-                return null;
+            // A pseudo-element is a child of its element, which can be the container: the search starts at the element, as it does from a pseudo-element's box at its parent box.
+            PeachBrackets.Dom.Element? start;
+            if (node is PeachBrackets.Dom.PseudoElement virtualPseudo) start = virtualPseudo.Originating;
+            else if (node is PeachBrackets.Dom.Element element) start = FlatParent(element);
+            else return null;
 
-            for (var candidate = FlatParent(element); candidate is not null; candidate = FlatParent(candidate))
+            for (var candidate = start; candidate is not null; candidate = FlatParent(candidate))
             {
                 if (StyleOf(candidate) is not { } style)
                     continue;

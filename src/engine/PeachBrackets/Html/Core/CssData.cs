@@ -1120,17 +1120,17 @@ namespace PeachBrackets.Html
         /// pass to re-match against, so this is the only way its declarations are ever gathered at all.
         /// See <c>DomParser.ResolveFirstLineStyle</c>, its only caller.
         /// </summary>
-        internal IEnumerable<IStyleRule> GetFirstLineStyleRules(MediaQueryContext media, CssBox box, bool userAgentOnly, ContainerQuerySizes? containerSizes = null) =>
-            GetStyleRulesByOrigin(media, box, userAgentOnly, firstLineOnly: true, containerSizes: containerSizes);
+        internal IEnumerable<IStyleRule> GetFirstLineStyleRules(MediaQueryContext media, ICssDomNode node, bool userAgentOnly, ContainerQuerySizes? containerSizes = null) =>
+            GetStyleRulesByOrigin(media, node, userAgentOnly, firstLineOnly: true, containerSizes: containerSizes);
 
         /// <summary>
-        /// The rules that apply to <paramref name="box"/> through a <c>::selection</c> selector, gathered the way
+        /// The rules that apply to <paramref name="node"/> through a <c>::selection</c> selector, gathered the way
         /// <see cref="GetFirstLineStyleRules"/> gathers <c>::first-line</c>'s and for the same reason: the ordinary matcher never
         /// matches a real box against a selector that ends in <c>::selection</c>, which has no box of its own. See
         /// <c>DomParser.ResolveSelectionStyle</c>, its only caller.
         /// </summary>
-        internal IEnumerable<IStyleRule> GetSelectionStyleRules(MediaQueryContext media, CssBox box, bool userAgentOnly, string pseudoName = PseudoElementNames.Selection, ContainerQuerySizes? containerSizes = null) =>
-            GetStyleRulesByOrigin(media, box, userAgentOnly, firstLineOnly: true, containerSizes: containerSizes, pseudoName: pseudoName);
+        internal IEnumerable<IStyleRule> GetSelectionStyleRules(MediaQueryContext media, ICssDomNode node, bool userAgentOnly, string pseudoName = PseudoElementNames.Selection, ContainerQuerySizes? containerSizes = null) =>
+            GetStyleRulesByOrigin(media, node, userAgentOnly, firstLineOnly: true, containerSizes: containerSizes, pseudoName: pseudoName);
 
         /// <summary>
         /// Author style rules for the HTML cascade, in BOTH the normal-declaration order and the
@@ -1297,6 +1297,7 @@ namespace PeachBrackets.Html
             {
                 if (node is CssBox statefulCandidate) statefulCandidate.NoteStatefulCandidate(indexed.Sharing.StateOnSubjectOnly);
                 else if (node is PeachBrackets.Dom.Element statefulElement) statefulElement.NoteStatefulCandidate(indexed.Sharing.StateOnSubjectOnly);
+                else if (node is PeachBrackets.Dom.PseudoElement statefulPseudo) statefulPseudo.NoteStatefulCandidate(indexed.Sharing.StateOnSubjectOnly);
                 else if (node is PeachBrackets.Svg.SvgCssBoxDomNode svgCandidate) svgCandidate.NoteStatefulCandidate(indexed.Rule.Selector);
             }
             // @container is HTML-only (no query-container concept for SVG) - an SVG node (never a
@@ -1343,14 +1344,14 @@ namespace PeachBrackets.Html
             }
         }
 
-        internal static void CreatePseudoElementBox(CssBox box, string name)
+        internal static void CreatePseudoElementBox(CssBox box, string name, PeachBrackets.Dom.PseudoElement? source = null)
         {
             {
                 switch (name)
                 {
                     case PseudoElementNames.Before when !box.Boxes.Any(b => b.IsBeforePseudoElement):
                         {
-                            var pseudo = new CssBox(box, null) { IsBeforePseudoElement = true };
+                            var pseudo = new CssBox(box, null) { IsBeforePseudoElement = true, PseudoSource = source };
                             pseudo.InheritStyle(box);
                             box.Boxes.Remove(pseudo);
                             box.Boxes.Insert(0, pseudo);
@@ -1358,7 +1359,7 @@ namespace PeachBrackets.Html
                         }
                     case PseudoElementNames.After when !box.Boxes.Any(b => b.IsAfterPseudoElement):
                         {
-                            var pseudo = new CssBox(box, null) { IsAfterPseudoElement = true };
+                            var pseudo = new CssBox(box, null) { IsAfterPseudoElement = true, PseudoSource = source };
                             pseudo.InheritStyle(box);
                             box.Boxes.Remove(pseudo);
                             box.Boxes.Add(pseudo);
@@ -1366,7 +1367,7 @@ namespace PeachBrackets.Html
                         }
                     case PseudoElementNames.Marker when !box.Boxes.Any(b => b.IsMarkerPseudoElement):
                         {
-                            var pseudo = new CssBoxMarker(box);
+                            var pseudo = new CssBoxMarker(box) { PseudoSource = source };
                             pseudo.InheritStyle(box);
                             box.Boxes.Remove(pseudo);
                             box.Boxes.Insert(0, pseudo);
@@ -2279,6 +2280,23 @@ namespace PeachBrackets.Html
             // Pseudo-elements (::before/::after/::marker/::first-letter) exist only in the HTML box tree
             // and the synthesis below mutates it; an SVG node never has one, so a pseudo-element compound
             // simply never matches an SVG node.
+            if (node is PeachBrackets.Dom.PseudoElement virtualPseudo)
+            {
+                // A pseudo-element as a virtual child of its element: the rest of the compound is matched against the element it is a child of, and the name against its own.
+                if (lastSelector is not PseudoElementSelector named || named.Name != virtualPseudo.Name)
+                    return false;
+
+                var virtualOrder = compoundSelector.MatchOrder;
+                for (var i = 0; i < virtualOrder.Length; i++)
+                {
+                    var selector = compoundSelector[virtualOrder[i]];
+                    if (selector is PseudoElementSelector) continue;
+                    if (!DoesSelectorMatch(selector, virtualPseudo.Originating)) return false;
+                }
+
+                return true;
+            }
+
             if (node is PeachBrackets.Dom.Element ownerElement)
             {
                 // An element has no box to hang the pseudo-element on: it says which pseudo-elements it has, from the rules whose subject names one, and the
@@ -2625,6 +2643,9 @@ namespace PeachBrackets.Html
 
         private static bool DoesSelectorMatch(PseudoElementSelector pseudoElementSelector, ICssDomNode? node)
         {
+            if (node is PeachBrackets.Dom.PseudoElement virtualPseudo)
+                return pseudoElementSelector.Name == virtualPseudo.Name;
+
             // Pseudo-elements exist only in the HTML box tree; an SVG node never matches one.
             if (node is not CssBox box)
             {
@@ -3120,6 +3141,10 @@ namespace PeachBrackets.Html
                     if (currentRef is CssBox { IsPseudoElement: true } pseudoRef && EndsWithPseudoElement(selector.Selector))
                     {
                         currentRef = pseudoRef.ParentBox;
+                    }
+                    else if (currentRef is PeachBrackets.Dom.PseudoElement virtualRef && EndsWithPseudoElement(selector.Selector))
+                    {
+                        currentRef = virtualRef.Originating;
                     }
 
                     isLowestItem = false;

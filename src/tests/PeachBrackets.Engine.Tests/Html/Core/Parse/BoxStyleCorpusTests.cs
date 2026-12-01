@@ -23,6 +23,17 @@ public class BoxStyleCorpusTests
     internal static string Dump(CssBox root)
     {
         var text = new StringBuilder();
+
+        // Resolving a highlight makes a throwaway box under the element, so every one is resolved before the walk over the boxes begins.
+        foreach (var box in LayoutHarness.Descendants(root).ToList())
+        {
+            if (box.HtmlTag is not null && box.HtmlContainer is { CssData: { HasSelectionRules: true } } container)
+            {
+                PeachBrackets.Html.Parse.DomParser.ResolveHighlightStyle(container, box, "selection");
+                PeachBrackets.Html.Parse.DomParser.ResolveHighlightStyle(container, box, "highlight(mark)");
+            }
+        }
+
         Walk(root, 0, text);
         return text.ToString();
     }
@@ -54,8 +65,31 @@ public class BoxStyleCorpusTests
                 text.Append(' ', depth + 1).Append("--").Append(name).Append(": ").Append(value).AppendLine();
         }
 
+        // The styles of the pseudo-elements that have no box of their own, which the layout and the painter read off a box: what the cascade resolved (first-line, placeholder), and what a painter would ask for (selection, a highlight).
+        AppendStyle(text, depth, "::first-line", box.ResolvedFirstLineStyle);
+        AppendStyle(text, depth, "::first-line (inline)", box.FirstLineInlineStyle);
+        AppendStyle(text, depth, "::placeholder", box.ResolvedPlaceholderStyle);
+        if (box.HtmlTag is not null && box.HtmlContainer is { CssData: { HasSelectionRules: true } } container)
+        {
+            AppendStyle(text, depth, "::selection", PeachBrackets.Html.Parse.DomParser.ResolveHighlightStyle(container, box, "selection"));
+            AppendStyle(text, depth, "::highlight(mark)", PeachBrackets.Html.Parse.DomParser.ResolveHighlightStyle(container, box, "highlight(mark)"));
+        }
+
         foreach (var child in box.Boxes)
             Walk(child, depth + 1, text);
+    }
+
+    private static void AppendStyle(StringBuilder text, int depth, string label, CssBox? style)
+    {
+        if (style is null)
+            return;
+
+        text.Append(' ', depth + 1).Append(label).Append(" of ").Append(style.ParentBox?.HtmlTag?.Name ?? "-").AppendLine();
+        foreach (var (name, value) in CssUtils.SnapshotProperties(style).OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            if (value is not null)
+                text.Append(' ', depth + 2).Append(name).Append(": ").Append(value).AppendLine();
+        }
     }
 
     private static string HashOf(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16];

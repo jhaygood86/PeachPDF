@@ -222,6 +222,8 @@ namespace PeachBrackets.Html
             // See the same step of the tree matcher: once a pseudo-element box has matched, the owner it stands for is the reference node.
             if (currentRef is CssBox { IsPseudoElement: true } pseudoRef && subject.EndsWithPseudoElement)
                 currentRef = pseudoRef.ParentBox;
+            else if (currentRef is PeachBrackets.Dom.PseudoElement virtualRef && subject.EndsWithPseudoElement)
+                currentRef = virtualRef.Originating;
 
             for (var i = 1; i < chain.Length; i++)
             {
@@ -542,10 +544,7 @@ namespace PeachBrackets.Html
                 if (element?.PseudoMatch is { Names.Count: > 0 } elementSink)
                 {
                     foreach (var name in elementSink.Names.Distinct())
-                    {
-                        element.MatchedPseudoElements ??= [];
-                        if (!element.MatchedPseudoElements.Contains(name)) element.MatchedPseudoElements.Add(name);
-                    }
+                        element.AddPseudoElement(name);
 
                     elementSink.Names.Clear();
                 }
@@ -609,7 +608,7 @@ namespace PeachBrackets.Html
                     if (!PassesCandidateFilters(indexed, media, node, userAgentOnly, containerSizes, statefulMode)) continue;
 
                     var isMatch = firstLineOnly
-                        ? MatchesAsPseudoSubject(indexed.Rule.Selector, (CssBox)node, pseudoName)
+                        ? MatchesAsPseudoSubject(indexed.Rule.Selector, node, pseudoName)
                         : data.Matches(node, ancestorMask);
                     if (!isMatch) continue;
 

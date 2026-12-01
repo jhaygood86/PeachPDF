@@ -235,7 +235,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
                 container.CssData!.GetUserAgentStyleRules(media, element, container.PreviousPassContainerSizes);
                 container.CssData.GetAuthorStyleRulesForCascade(media, element, container.PreviousPassContainerSizes);
                 var onBox = box.Boxes.Where(b => b.IsPseudoElement).Select(b => b.IsBeforePseudoElement ? "before" : b.IsAfterPseudoElement ? "after" : b.IsMarkerPseudoElement ? "marker" : "other").OrderBy(n => n).ToList();
-                var onElement = (element.MatchedPseudoElements ?? []).Where(n => n is "before" or "after" or "marker").OrderBy(n => n).ToList();
+                var onElement = (element.PseudoElements ?? []).Select(pseudo => pseudo.Name).Where(n => n is "before" or "after" or "marker").OrderBy(n => n).ToList();
 
                 // A pseudo-element whose content is none has no box, whatever rule named it.
                 if (box.HtmlTag.TryGetAttribute("id") == "none") onElement.Remove("before");
@@ -258,7 +258,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
                 var element = box.HtmlTag!.Node!;
                 container.CssData!.GetUserAgentStyleRules(media, element, container.PreviousPassContainerSizes);
                 container.CssData.GetAuthorStyleRulesForCascade(media, element, container.PreviousPassContainerSizes);
-                foreach (var name in (element.MatchedPseudoElements ?? []).Where(n => n is "before" or "after" or "marker" or "first-letter"))
+                foreach (var name in (element.PseudoElements ?? []).Select(pseudo => pseudo.Name).Where(n => n is "before" or "after" or "marker" or "first-letter"))
                     named.Add($"{box.HtmlTag.Name}::{name}");
             }
 

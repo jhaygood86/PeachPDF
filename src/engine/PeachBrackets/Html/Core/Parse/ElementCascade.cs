@@ -13,7 +13,7 @@ namespace PeachBrackets.Html.Parse
     /// match the element itself (<see cref="CssData"/> matches elements as it matches boxes), the way <c>DomParser</c> makes the style of a box. It is the cascade the box tree is being moved onto: nothing
     /// reads its result yet, and <see cref="Verify"/> compares it, element by element, with the style the box cascade gave the element before box generation adjusted it.
     /// </summary>
-    internal sealed class ElementCascade
+    internal sealed partial class ElementCascade
     {
         private readonly CssValueParser _valueParser;
         private readonly CssData _documentData;
@@ -44,9 +44,9 @@ namespace PeachBrackets.Html.Parse
             _valueParser = valueParser;
         }
 
-        /// <summary>Whether the box cascade may take the style of <paramref name="box"/> from this one: the box is the box of an element of the document the boxes were made from, and no animation is running.</summary>
+        /// <summary>Whether the box cascade may take the style of <paramref name="box"/> from this one: the box is the box of an element of the document the boxes were made from (or of a pseudo-element of one, which has its virtual child), and no animation is running.</summary>
         internal bool CanStyle(CssBox box) =>
-            box.HtmlTag?.Node is { } element && !box.IsPseudoElement && ReferenceEquals(element.OwnerDocument?.LayoutContainer, _container)
+            (box.IsPseudoElement ? box.PseudoSource?.Originating : box.HtmlTag?.Node) is { } element && ReferenceEquals(element.OwnerDocument?.LayoutContainer, _container)
             && _container.AnimationProgress is null && !_container.LiveOverridesActive;
 
         /// <summary>The style the element computes to before box generation adjusts it (what the cascade's step 9 leaves), made on first ask.</summary>
@@ -138,10 +138,10 @@ namespace PeachBrackets.Html.Parse
         /// Gives the elements of the boxes above <paramref name="box"/> the styles those boxes have, as what the element inherits from: a cascade that starts at one box (a restyle in place) did not make them,
         /// and the box cascade inherits from the parent box as it stands.
         /// </summary>
-        internal void SeedAncestorsOf(CssBox box)
+        internal void SeedAncestorsOf(CssBox box, bool includeSelf = false)
         {
             var ancestors = new List<CssBox>();
-            for (var ancestor = box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
+            for (var ancestor = includeSelf ? box : box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
             {
                 if (ancestor.HtmlTag?.Node is not null)
                     ancestors.Add(ancestor);
@@ -176,7 +176,7 @@ namespace PeachBrackets.Html.Parse
             if (element.OwnerDocument is { } document && _prepared.Add(document))
                 ResolveAutoDirectionality(document);
 
-            element.MatchedPseudoElements = null;
+            element.PseudoElements = null;
             var parent = FlatParent(element) is { } flat ? StyleOf(flat) : RootOf(element.OwnerDocument!);
             var builder = new StyleBuilder(_container, parent, element, TagOf(_container, element), !element.IsHtmlElement);
             DomParser.StartStyle(_valueParser, builder);
@@ -235,6 +235,8 @@ namespace PeachBrackets.Html.Parse
                 compared++;
                 if (differing.Count > 0)
                     differences.Add($"<{element.LocalName}{(element.Id.Length > 0 ? "#" + element.Id : string.Empty)}>: {string.Join("; ", differing.Take(6))}");
+
+                cascade.VerifyPseudoElements(element, differences, ref compared);
             }
 
             }

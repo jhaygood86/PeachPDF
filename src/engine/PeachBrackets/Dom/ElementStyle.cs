@@ -12,8 +12,11 @@ public partial class Element
     /// </summary>
     internal ComputedStyle? CascadedStyle { get; set; }
 
-    /// <summary>The same for the pseudo-elements the element has boxes for, by name (<c>before</c>, <c>after</c>, <c>marker</c>, <c>first-letter</c>, <c>placeholder</c>).</summary>
+    /// <summary>The same for the pseudo-elements the element has boxes for, by name (<c>before</c>, <c>after</c>, <c>marker</c>, <c>first-letter</c>, <c>placeholder</c>), as the box cascade made them: what the element cascade's pseudo-element styles are checked against, until the box cascade is gone.</summary>
     internal Dictionary<string, ComputedStyle>? PseudoCascadedStyles { get; set; }
+
+    /// <summary>For a pseudo-element of this element whose box is the child of another element's box (a <c>::first-letter</c> split off a descendant's text), that element, by name: what the pseudo-element inherits from.</summary>
+    internal Dictionary<string, Element>? PseudoInheritFrom { get; set; }
 
     /// <summary>
     /// Whether a rule that reads the interaction state (<c>:hover</c>, <c>:active</c>, <c>:focus</c> and the like) was among the candidates matching offered the element, whether or not it
@@ -27,8 +30,33 @@ public partial class Element
     /// <summary>The pseudo-elements the match of the element's rules is finding, while a match is under way (<c>CssData</c>'s gather installs it); null otherwise.</summary>
     internal PseudoMatchSink? PseudoMatch { get; set; }
 
-    /// <summary>The names of the pseudo-elements (<c>before</c>, <c>after</c>, <c>marker</c>, <c>first-letter</c>...) some rule matched the element for, in the order they were found; null when none was.</summary>
-    internal List<string>? MatchedPseudoElements { get; set; }
+    /// <summary>
+    /// The pseudo-elements (<c>before</c>, <c>after</c>, <c>marker</c>, <c>first-letter</c>...) some rule matched the element for, in the order they were found, each once; null when none was. They are
+    /// virtual children of the element: never in its <see cref="Node.ChildNodes"/>, a query or a serialization. Made by the match of the element's rules, kept until the next match.
+    /// </summary>
+    internal List<PseudoElement>? PseudoElements { get; set; }
+
+    /// <summary>The pseudo-element of this name the element has, or null.</summary>
+    internal PseudoElement? PseudoElementNamed(string name)
+    {
+        if (PseudoElements is { } list)
+        {
+            foreach (var pseudo in list)
+                if (pseudo.Name == name) return pseudo;
+        }
+
+        return null;
+    }
+
+    /// <summary>Adds the pseudo-element of this name the element has, once, in the order they are found.</summary>
+    internal PseudoElement AddPseudoElement(string name)
+    {
+        if (PseudoElementNamed(name) is { } known) return known;
+
+        var made = new PseudoElement(name, this);
+        (PseudoElements ??= []).Add(made);
+        return made;
+    }
 
     internal void NoteStatefulCandidate(bool ownStateOnly)
     {
