@@ -60,6 +60,109 @@
   display-contents shells, first-letter) decided first.
 - `Element.CascadedStyle` stays write-only; the stored result that restyles read is the box's.
 
+## Steps 6-8: audited, not started, and what blocks them
+
+- **What step 6 would have to move.** The `node is CssBox` branches of selector matching (`CssData.cs`, `CssData.RuleSet.cs`, `ContainerQueryMatcher.cs`): noting stateful candidates (1298), `@container` conditions
+  (1304, 1626: need a size container's laid-out size, so a box), shadow rule scope by `TreeScope` (1384, RuleSet 529), pseudo-element subjects (1459, 3067, RuleSet 203, 571), the quirks `:link`/sibling
+  pseudo-classes (1922, 2527-2539, `QuirkSiblings` over boxes), `::slotted`/slot (2543), interaction state (2558: `InteractionState` is reached through `box.HtmlContainer`, which an `Element` does not
+  have), placeholder-shown and form state (2551, 2565: already have an `Element` branch through `ElementStates`), `:empty` (2379). Form state, `:link` and placeholder already match on both; the rest need a
+  document-level home (`Document` knows its mode, but not the container's interaction or size containers) or a box.
+- **What blocks step 7 (the cascade iterating elements and writing an owned style).** Applying a declaration is not a function of an element: `CssPropertyRegistry.TrySet` (generated from the 429
+  `html.propertyPath` entries of `css-properties.json`, validated against `CssBox` by `PPG010`/`PPG011`) writes the longhand through the box's own property (`box.Display`, `box.Width`...), and
+  `CssValueParser` resolves em/ch/%/calc against the box (`ActualFont`, parent box, `ContainingBlock`...). An element-owned computed style therefore needs a style builder that is the target of the generator and the
+  resolver in place of `CssBox` (and the same for `LegacyBox`, `ApplyCurrentColor`, `ResolveDeclaredLineHeight`, logical properties, `AssignCssBlock`'s snapshots for revert/revert-layer): a new target for every
+  one of ~429 setters and the half of `DomParser` that applies declarations, not a re-keying. It is the first thing to decide before a flip, with the one-element-many-boxes cases (split inlines, table
+  wrappers, display-contents shells, first-letter) as its next question. Step 8 (drop `ICssDomNode` from `CssBox`) follows from 6 and 7.
+- **The old-state fallback.** The boxes that have no stored cascade result are mostly anonymous boxes made around others after the cascade (65 of 76 listing lines in the corpus), plus table repeat proxies and
+  spacers (a restyle refuses those anyway). Giving the anonymous ones the style they were made with as their result is not safe: `PEACH_VERIFY_BASELINES=1` over `PeachBrackets.Scripting.Tests` throws
+  (`StyleWrites_AreAppliedToTheLaidOutCopy_AndReadBackAsAFreshLoadWould`: the style such a box is made with is not what cascading it now gives), so the fallback stays.
+- **The two delta loops** (`InteractionRestyler.Restyle` and `HtmlDocument.AdoptStyleDelta`) stay separate: what is shared is `StateDelta` and the changed-text handling; the rest (paint extents and transitions
+  against the pinned flex/grid item sizes) is each one's own.
+
+## Design: the cascade writes an element-owned style (decided, in stages; none past stage A is done)
+
+What the code looks like today, measured: `CssBox.StyleProperties.g.cs` has 329 generated accessors and they touch exactly three things - the box's `_computedStyle`, `HtmlContainer?.StyleTransitions` (the container's
+interning cache for areas) and, for 38 of them, `DerivedStyle.InvalidateX()` (the box's layout-derived values). `CssPropertyRegistry.g.cs` (6904 lines) takes `CssBox box` for every `Set_X`/`Get_X`; the 17 `customSetter`s
+use `{box}`, `{value}` and `{parser}` only. `CssValueParser` (3197 lines, 15 `CssBox box` parameters) resolves em/ch/%/calc/`var()` against the box. `DomParser.CascadeApplyStylesAlongPath` reads from the box, besides the style:
+its tag and attributes (`HtmlTag`), its parent box's style (inheritance, item-container tests), its kind (`GetType()` keys both caches), its container (media, sizes, interaction), and many `box is CssBoxX` tests.
+
+1. **The target: `StyleCarrier`.** A new abstract base of `CssBox` that owns `_computedStyle`, `ComputedStyle`, `AdoptComputedStyle`, `ResetComputedStyleToInitial`, a `Transitions` field (the container's cache, set where `HtmlContainer`
+   is) and a `Derived` field (null on a builder). The generator emits the 329 accessors into `StyleCarrier` (`StylePropertiesEmitter` names the class; `DerivedStyle.InvalidateX()` becomes `Derived?.InvalidateX()`, a null test
+   and no virtual call, so the cascade's hot writes cost what they did) and `CssPropertyRegistry` takes `StyleCarrier` (`SymbolValidator` checks `propertyPath`/`csharpDataType` against `StyleCarrier`, PPG010/PPG011 unchanged in kind).
+   `StyleBuilder : StyleCarrier` is the element's: `Build()` gives the immutable `ComputedStyle`. The hand-written style helpers in `CssBox.StyleProperties.cs` that read only the style move down with it; the ones that read the
+   box (`ActualFont`, `ParentBox`) stay. `customSetter` tokens `{box}` become `{target}` (a `StyleCarrier`); the 17 are checked to touch nothing but carrier members, and a setter that needs more is split or kept on the box path.
+2. **Resolution context.** `CssValueParser` takes a `StyleResolution` (parent `ComputedStyle`/`DerivedStyle` for inheritance, the root and parent font sizes and the font itself for em/rem/ch/ex/lh, viewport and container query units,
+   the container's counters and quirks mode) instead of the box. Lengths that need layout (a percentage of the containing block, `calc()` with one) stay unresolved strings in the style, as they are in `ComputedStyle` today;
+   what is resolved at cascade time is exactly what `CssValueParser` resolves at cascade time now (font-size to pt, line-height, `currentcolor`), so the element style holds no layout value.
+3. **After var().** `LegacyBox.Resolve`, `ApplyCurrentColor`, `ResolveRelativeFontWeight`, `ResolveDeclaredLineHeight` and `ResolveLogicalProperties` are rewritten over `StyleCarrier` + the resolution (the replay over the corpus shows they are
+   functions of the element's style and its parent's), and the revert/revert-layer snapshots (`SnapshotProperties`) read a carrier. `FinishStyle(carrier, parentStyle, parentIsItemContainer, containment)` is then the one
+   re-runnable function; `BoxAdjust` already reads only the style, the parent's display, and `AppliesLayoutOrPaintContainment(ancestor)`, which is an ancestor-style test.
+4. **One element, many boxes.** The cascade runs once per element (and once per pseudo-element it has, named as `PseudoCascadedStyles` is) and stores the carrier's style on the element. Every box made of the element - split inline
+   parts, the table box and its wrapper, a display-contents shell, the first-letter box - starts from the element's style (`AdoptComputedStyle`) and applies `FinishStyle`/`BoxAdjust` for its own place; a wrapper or an anonymous
+   box inherits from its parent's final style as today (`inheritedOnly`). Layout-written values (`width`/`height` used values, `WidthBeforeItemPin`, the display a block-in-inline split sets) are written to the box after the
+   adoption and never to the element style: `CascadedStyle` is taken before them, which is also why a restyle's baseline is a box's own `CascadeResult`.
+5. **Caches.** `MatchedPropertiesCache.Entry` already carries `ElementStyle` and `SiblingStyle` too; the entries key over (tag, box kind, `before` style, item-container flag, rules) and become (tag, element kind, inherited style, item-container flag, rules),
+   which the element has (its tag and kind) without a box. A hit sets the element's style from the entry and the box adopts it through `FinishStyle`.
+
+**Order and the check at every stage.** A: `StyleCarrier` and the generator (CssBox derives; no behavior change; golden tests of the generator updated; benchmark the cascade before and after). B: the resolution context, with `CssValueParser`'s
+box overloads forwarding to it. C: the cascade writes a `StyleBuilder` for each element *beside* the box cascade and asserts the two styles equal (property by property, under `PEACH_STYLE_VERIFY` over the corpus and `PEACH_VERIFY_BASELINES`);
+nothing reads the builder's result. D: boxes read the element's style and apply `FinishStyle`; the old box path stays behind a switch and runs side by side until the assertion has held over the corpus and the suites. E: selector services off
+`CssBox` (interaction state through the `Document`, `@container` through size containers keyed by element, shadow scope, pseudo subjects, quirk siblings on elements, slot/`::slotted`, `:empty`), asserted against the box matchers in the
+same way. F: delete the box paths, then `ICssDomNode` from `CssBox` if nothing else needs it. Each is its own commit; box-style corpus hashes must not move.
+## Stage A of the design is done: `StyleCarrier`
+
+- `CssBox` now derives from `StyleCarrier` (`Html/Core/Dom/StyleCarrier*.cs`), which owns `_computedStyle` (and `_rare`, where the logical longhands live), `ComputedStyle`/`AdoptComputedStyle`/
+  `ResetComputedStyleToInitial`, the 329 generated accessors (`StylePropertiesEmitter` now emits `partial class StyleCarrier`, with `Transitions` and `Derived?.InvalidateX()` where it had
+  `HtmlContainer?.StyleTransitions` and `DerivedStyle.InvalidateX()`), the hand-written `RunningElementName`/`TextUnderlineSide`/`FontFamilyList` and all of the logical-properties code.
+  `CssPropertyRegistry` takes a `StyleCarrier` (`TrySet`, `Get`, every `Set_X`/`Get_X`, the two dictionaries). The generator's symbol validation is unchanged: it reads `CssBox`'s members
+  including its bases, so `propertyPath` and `csharpDataType` are still checked against what the box (now: the carrier) really has.
+- The carrier's abstract surface is the seam the resolution context (stage B) fills: `HtmlContainer`, `UsesDarkColorSchemeNow`, `NoEms`, `NoEmsTextIndent`, `ResolveFontSizeValueComputation`,
+  `ResolveLineHeightValueComputation`, `MathDepthDeclared`, and the two virtuals `Transitions` and `Derived` (null on a carrier with no derived values). A builder is a `StyleCarrier` that implements these
+  against a resolution context instead of a box; none exists yet.
+- No behavior change: the corpus hashes of the 256 showcases are the same, all suites pass (`PeachPDF.SourceGenerators.Tests` 135, goldens updated for the class name, the `Derived?.` form and the carrier
+  parameter). The cascade benchmark (`PEACH_CASCADE_BENCH`, 300 blocks / about 3,000 elements, parse + cascade, Debug, a busy machine) is 211-256 ms median before and 196-224 ms after (best 176-194 and
+  158-177): no regression; the one virtual call per accessor write (`Transitions`, and `Derived` for the 38 that invalidate) did not show.
+- **Stages B-F are not started.** B (a `StyleResolution` that `CssValueParser` and the carrier's `NoEms*`/`Resolve*ValueComputation` take instead of a box) is next; the other stages follow the order above.
+
+## Stage B is done: the derived values and the length parsing run over a `StyleCarrier`
+
+- `DerivedStyle` is `record DerivedStyle(StyleCarrier Owner)`. The carrier gained what the derived values read of their owner - `DerivedStyle`, `ParentCarrier`, `HasElement`, `IsScreenMedia`, `Language`, `IsInlineBoxSplitByBlock`,
+  the two font registries, `GetViewportUnitBasis`, `GetContainerRelativeUnitBasis`, `GetCachedFont`, `GetCachedFontForCodepoint`, `GetActualColor`, and `GetEmHeight`/`GetRemHeight`/`PaddingApplies` as concrete members - each
+  an abstract member `CssBox` overrides. The four `CssValueParser.ParseLength` overloads (`Length`, `LengthOrCalc`, `LengthOrUnitless`, `string`) take a `StyleCarrier`. The root-element search of `rem` and the parent chain of
+  `font-weight`, `text-align` and `line-height` walk `ParentCarrier`. What is layout or paint (`GetActualBorderWidth`, `ForcedColorsAdjuster`, transforms, `Size`, `ContainingBlock`, `ActualBoxSizing*`, `FormulaOwner`) is reached through
+  `DerivedStyle.Box` (`(CssBox)Owner`): a carrier that is not a box has none of it, which is right for a style no layout is made of.
+- Nothing changed in output: the 256 corpus hashes are the same, the suites pass, and the cascade benchmark (`PEACH_CASCADE_BENCH`) reads 205 and 257 ms median (best 171, 178) against 196-224 before: noise on a busy machine.
+
+## What the next retype hits (tried, reverted)
+
+Retyping the apply helpers (`AssignCssBlock(s)`, `ApplyAuthorRulesInLayerBands`, `AssignCustomPropertyDeclaration`, `ResolveDeferredVarProperties`, `TranslateAttributes`, `CssUtils.Get/SetPropertyValue`, `ApplyCurrentColor`,
+`SnapshotProperties`) to take the carrier gives about 45 errors in `DomParser.cs` and `CssUtils.cs`, and they are not one problem: `ParentBox` (to `ParentCarrier`), the custom-property storage
+(`CustomProperties`, `CustomPropertiesForWrite`, `ShareCustomProperties`: these move to the carrier), `UsesSiblingPosition` and the `ICssDomNode` conversions that `var()` resolution makes of its box (`sibling-index()`),
+`IsWithinForeignContent` and `HtmlTag` in `TranslateAttributes`, and a dozen callees typed `CssBox` that each repeat the exercise (`LegacyBox.TryApply`, the presentational-attribute translations by tag, the font and
+url helpers). Each is mechanical and none changes output, but together they are the size of the cascade's apply half, and only after them does a builder have something to be the target of. It was reverted to keep the tree at the
+stage B state, which is green.
+
+## Stages B-F measured, and why they are not started
+
+What stage B (the resolution context) turned out to need, counted on the code after stage A:
+
+- `DerivedStyle` (`record DerivedStyle(CssBox Owner)`, 2437 lines) reads its owner in 56 places through about 20 members: `GetCachedFont`/`GetCachedFontForCodepoint`, `GetActualColor`, `HtmlContainer`, `ParentBox`,
+  `ActualBoxSizingWidth/Height`, `IsScreenMedia`, `Size`, `ContainingBlock`, `PaddingApplies`, `Language`, `IsInlineBoxSplitByBlock`, `GetViewportUnitBasis`, `GetContainerRelativeUnitBasis`, `FormulaOwner`,
+  `FontSize`, `FontFamily`, `FontPaletteValuesRegistry`, `FontFeatureValuesRegistry`, `TabSize`. Typing the owner as `StyleCarrier` gives 35 errors: about a dozen of them are those members (they would become abstract
+  or virtual on the carrier, the layout-time ones - `Size`, `ContainingBlock`, `ActualBoxSizing*` - answering nothing for a carrier with no layout), and the rest are `CssValueParser.ParseLength(.., CssBox)` calls.
+- `CssValueParser`'s box parameter (15 methods, 3197 lines) reaches only `GetEmHeight`, `GetRemHeight`, `DerivedStyle`, `GetViewportUnitBasis`, `GetContainerRelativeUnitBasis` and `HtmlContainer` for lengths, and layout
+  geometry (`Bounds`, rectangles, `Width`) for transforms, which is layout-time and stays on the box. So stage B is a bounded job (the 20 members on the carrier, `ParentBox` as `ParentCarrier`, the length overloads over
+  the carrier) and it is the next thing to do; it changes no output and the corpus is the check.
+- It is not enough for stage C. `CascadeApplyStylesAlongPath` uses 30 distinct box members; 14 are the style (`ComputedStyle`, `AdoptComputedStyle`, `Display`, `Position`, `InheritStyle`, `ResetComputedStyleToInitial`,
+  `ResolveLogicalProperties`, `CustomProperties`, `ShareCustomProperties`, `CascadeResult`, ...) but the rest are the tree and the box's own state: `Boxes` (the pseudo-element and shell effects), `ParentBox`, `HtmlTag` (19 uses:
+  attributes, `style`, the cache keys), `ShadowRoot`, `AssignedSlot`, `TreeScope`, `IsShadowSlot`, `MatchesFirstLetterSelector`, `HasStatefulCandidates`/`HasRelationalStatefulCandidates`, `PlaceholderStyleProcessed`,
+  `FirstLineProcessed`, `WasBlockLevelBeforeBlockification`, `UsesSiblingPosition`, `GetType()` (the key of both caches). Selector matching runs on the box as `ICssDomNode` and notes its candidates on it. A cascade over
+  elements first needs (1) the selector services on elements (step 6: interaction state, `@container`, shadow scope, slots, quirk siblings, `:empty`, pseudo subjects), and (2) the cascade split into the style it
+  computes for an element and the effects it has on the box tree (the pseudo-element names, the shell, the first-letter mark, the stateful-candidate flags, the sibling-position use) reported as output, as the pseudo-elements
+  already are (`PseudoMatchSink`). Only then can a `StyleCarrier` that is not a box take the apply steps.
+- Order that follows from this: B (de-box `DerivedStyle` and the length parsing) -> step 6 on elements with a side-by-side assertion per service -> the effects of the cascade as output -> C (a builder cascade beside the box
+  cascade, equality asserted over the corpus) -> D -> F. Each is its own change; none was started past A because B alone is a day of work with nothing to read it yet, and the rest depends on 6.
+
 ## Risks for the gates
 
 - Output is unchanged for the 256 showcases (box hashes, geometry included). The change a page can see is **when a pseudo-element box is made on the indexed path**: after all the

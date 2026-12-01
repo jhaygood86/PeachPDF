@@ -260,14 +260,14 @@ namespace PeachBrackets.Html
         /// true CSS points for the unit families this call actually feeds a basis for - absolute units and
         /// <c>em</c>/<c>rem</c>/<c>ex</c>/<c>ch</c> (<c>initialFontPt</c> is a fixed true-point constant) -
         /// so those need this multiply to land in the same space as <paramref name="actualPt"/>, mirroring
-        /// <see cref="Parse.CssValueParser.ParseLength(Length,double,Dom.CssBox)"/>'s identical gate. A bare
+        /// <see cref="Parse.CssValueParser.ParseLength(Length,double,Dom.StyleCarrier)"/>'s identical gate. A bare
         /// percentage needs no multiply (its <c>hundredPercent</c> basis, <paramref name="actualPt"/>
         /// itself, is already in the inflated space); container/viewport-relative units currently resolve
         /// to <c>0</c> here regardless (this call passes no container/viewport basis to
         /// <see cref="Length.ToPixels"/>) and are deliberately excluded from the gate too, rather than
         /// multiplying a value that isn't actually in true-point space - if a future change threads a real
         /// basis in for those units, it would already be in the inflated space (see
-        /// <see cref="Parse.CssValueParser.ParseLength(Length,double,Dom.CssBox)"/>'s viewport/container branches),
+        /// <see cref="Parse.CssValueParser.ParseLength(Length,double,Dom.StyleCarrier)"/>'s viewport/container branches),
         /// so it must not gain this multiply either.</param>
         internal static bool CompareLength(MediaFeature feature, double? actualPt, double pixelsPerPoint)
         {

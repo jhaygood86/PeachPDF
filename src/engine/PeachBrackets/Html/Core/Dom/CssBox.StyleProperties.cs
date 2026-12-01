@@ -29,25 +29,9 @@ namespace PeachBrackets.Html.Dom
     /// </summary>
     internal partial class CssBox
     {
-        private ComputedStyle _computedStyle = ComputedStyle.Default;
+        internal override StyleTransitionCache? Transitions => HtmlContainer?.StyleTransitions;
 
-        /// <summary>The CSS properties cascaded onto this box. See <see cref="Dom.ComputedStyle"/>.</summary>
-        internal ComputedStyle ComputedStyle => _computedStyle;
-
-        /// <summary>
-        /// Puts every property back to its initial value by re-pointing at the shared
-        /// <see cref="Dom.ComputedStyle.Default"/>, which <i>is</i> the all-initial state.
-        /// </summary>
-        /// <remarks>
-        /// The cascade's defaulting step (CSS Cascade 4 §2.1) otherwise re-parses the whole
-        /// initial-value table one property at a time for any box that has already been touched. Every
-        /// area is copy-on-write, so sharing the singleton is safe and the first later write forks it —
-        /// the same thing a never-touched box already does.
-        /// </remarks>
-        internal void ResetComputedStyleToInitial() => _computedStyle = ComputedStyle.Default;
-
-        /// <summary>Takes <paramref name="style"/> as this box's whole computed style: it is immutable, so boxes can hold the same instance.</summary>
-        internal void AdoptComputedStyle(ComputedStyle style) => _computedStyle = style;
+        internal override DerivedStyle? Derived => _derivedStyle;
 
         // The dictionary this box made for itself and may change in place; any other (inherited, adopted with a style, assigned) is another box's to read only.
         private Dictionary<string, string>? _ownedCustomProperties;
@@ -102,7 +86,11 @@ namespace PeachBrackets.Html.Dom
         private DerivedStyle _derivedStyle;
 
         /// <summary>Values calculated from <see cref="ComputedStyle"/> for this box. See <see cref="Dom.DerivedStyle"/>.</summary>
-        internal DerivedStyle DerivedStyle => _derivedStyle;
+        internal override DerivedStyle DerivedStyle => _derivedStyle;
+
+        internal override StyleCarrier? ParentCarrier => ParentBox;
+
+        internal override bool HasElement => HtmlTag is not null;
 
         /// <summary>
         /// Forgets everything calculated from the style (fonts, resolved lengths, paint colours) and the text measured with it, so the next layout
@@ -149,9 +137,9 @@ namespace PeachBrackets.Html.Dom
 
         /// <summary>
         /// The <em>used</em> value of the CSS <c>page</c> property for this box (CSS Paged Media
-        /// Level 3 §3): this box's own <see cref="PageName"/> unless it is empty/<c>auto</c>, in which
+        /// Level 3 §3): this box's own <see cref="StyleCarrier.PageName"/> unless it is empty/<c>auto</c>, in which
         /// case the parent box's used value (the root's <c>auto</c> resolves to <see cref="string.Empty"/>).
-        /// Unlike <see cref="PageName"/> this propagates down the box tree, so a later sibling of a
+        /// Unlike <see cref="StyleCarrier.PageName"/> this propagates down the box tree, so a later sibling of a
         /// named-page element correctly reverts to its ancestors' used page rather than inheriting the
         /// named page in document flow order. Computed top-down in <c>CssBox.PerformLayoutImp</c>
         /// and recomputed every layout pass - not a cascaded property, so it is intentionally absent
@@ -202,46 +190,9 @@ namespace PeachBrackets.Html.Dom
         /// box must never enter.</summary>
         public bool IsRunningPositioned => Position.Value == PositionMode.Running;
 
-        /// <summary>
-        /// The <c>&lt;custom-ident&gt;</c> argument of <c>position: running(&lt;custom-ident&gt;)</c>
-        /// (css-gcpm-3), or null when <see cref="IsRunningPositioned"/> is false. A PeachPDF-internal
-        /// companion to <see cref="Position"/> with no <c>css-properties.json</c> propertyPath of its
-        /// own - see <c>DisplayPositioningArea</c> in <c>ComputedStyleAreas.cs</c>.
-        /// </summary>
-        public string? RunningElementName
-        {
-            get => _computedStyle.DisplayPositioning.RunningElementName;
-            set
-            {
-                var area = _computedStyle.DisplayPositioning;
-                var newArea = area.SetPropertyValueShared(HtmlContainer?.StyleTransitions, area.RunningElementName, value, static (a, v) => a with { RunningElementName = v });
-                _computedStyle = _computedStyle.AdoptAreaShared(HtmlContainer?.StyleTransitions, area, newArea, static (s, a) => s with { DisplayPositioning = a });
-            }
-        }
-
         #endregion
 
         #region Line-height, vertical-align, text-*
-
-        /// <summary>
-        /// The <c>left</c>/<c>right</c> half of css-text-decor-4 §2.5's compound
-        /// <c>text-underline-position</c> grammar (issue #1146) - a PeachPDF-internal companion to
-        /// <see cref="TextUnderlinePosition"/> with no <c>css-properties.json</c> propertyPath of its
-        /// own, set together with it by that same property's <c>customSetter</c>
-        /// (<see cref="TextUnderlinePositionGrammar"/>). Meaningful only under a true vertical writing
-        /// mode - see <c>FragmentPainter.Decorations.cs</c>'s <c>ResolveUnderlineCross</c>; inert under
-        /// <c>horizontal-tb</c>.
-        /// </summary>
-        public CssProperty<TextUnderlineSide> TextUnderlineSide
-        {
-            get => _computedStyle.Text.TextUnderlineSide;
-            set
-            {
-                var area = _computedStyle.Text;
-                var newArea = area.SetPropertyValueShared(HtmlContainer?.StyleTransitions, area.TextUnderlineSide, value, static (a, v) => a with { TextUnderlineSide = v });
-                _computedStyle = _computedStyle.AdoptAreaShared(HtmlContainer?.StyleTransitions, area, newArea, static (s, a) => s with { Text = a });
-            }
-        }
 
         /// <summary>Gets the line height. Recomputed fresh every call, not cached.</summary>
         public double ActualLineHeight => DerivedStyle.ActualLineHeight;
@@ -277,22 +228,6 @@ namespace PeachBrackets.Html.Dom
         #endregion
 
         #region Font
-
-        /// <summary>
-        /// The full, unresolved <c>font-family</c> list as authored (e.g. <c>"Latin", "Symbols", serif</c>),
-        /// as opposed to <see cref="FontFamily"/> which the cascade already collapses to the first family
-        /// that exists. Retained so per-codepoint font matching can walk the whole stack. Inherited alongside <see cref="FontFamily"/>.
-        /// </summary>
-        public string? FontFamilyList
-        {
-            get => _computedStyle.Font.FontFamilyList;
-            set
-            {
-                var area = _computedStyle.Font;
-                var newArea = area.SetPropertyValueShared(HtmlContainer?.StyleTransitions, area.FontFamilyList, value, static (a, v) => a with { FontFamilyList = v });
-                _computedStyle = _computedStyle.AdoptAreaShared(HtmlContainer?.StyleTransitions, area, newArea, static (s, a) => s with { Font = a });
-            }
-        }
 
         #endregion
 
@@ -499,7 +434,7 @@ namespace PeachBrackets.Html.Dom
         internal bool UsesDarkColorScheme => DerivedStyle.UsesDarkColorScheme;
 
         /// <summary>As <see cref="UsesDarkColorScheme"/>, read from the style as it is now, for a cascade still in progress.</summary>
-        internal bool UsesDarkColorSchemeNow => DerivedStyle.ComputeUsesDarkColorScheme();
+        internal override bool UsesDarkColorSchemeNow => DerivedStyle.ComputeUsesDarkColorScheme();
 
         /// <summary>Gets the actual color for the text.</summary>
         public PaintColor ActualColor => DerivedStyle.ActualColor;
@@ -631,7 +566,7 @@ namespace PeachBrackets.Html.Dom
         internal double ActualNumericWeight => DerivedStyle.ActualNumericWeight;
 
         /// <summary>
-        /// This box's own <see cref="TextAlignAll"/>, with <c>match-parent</c> fully resolved (css-text-3
+        /// This box's own <see cref="StyleCarrier.TextAlignAll"/>, with <c>match-parent</c> fully resolved (css-text-3
         /// §6.2). See <see cref="DerivedStyle.ActualTextAlignAll"/>.
         /// </summary>
         internal HorizontalAlignment ActualTextAlignAll => DerivedStyle.ActualTextAlignAll;
@@ -701,15 +636,6 @@ namespace PeachBrackets.Html.Dom
         /// <summary>This box's <c>font-variant-emoji</c> keyword - see <see cref="DerivedStyle.ActualFontVariantEmoji"/>.</summary>
         public FontVariantEmojiMode ActualFontVariantEmoji => DerivedStyle.ActualFontVariantEmoji;
 
-        /// <summary>
-        /// Gets the size of 1em in the specified units, per spec: an element's own computed font-size, not
-        /// the font's line-spacing metric.
-        /// </summary>
-        public double GetEmHeight() => DerivedStyle.GetEmHeight();
-
-        /// <summary>Gets the height of the root font in the specified units.</summary>
-        public double GetRemHeight() => DerivedStyle.GetRemHeight();
-
         #endregion
 
         #region Non-cascaded helpers
@@ -724,7 +650,7 @@ namespace PeachBrackets.Html.Dom
         /// happen there rather than in this box's own generated property setter once the setter's
         /// parameter is a typed union instead of a string.
         /// </remarks>
-        internal string NoEms(string length)
+        internal override string NoEms(string length)
         {
             var len = new CssLength(length);
             if (len.Unit == CssUnit.Ems)
@@ -741,7 +667,7 @@ namespace PeachBrackets.Html.Dom
         /// <c>&lt;length-percentage&gt; &amp;&amp; hanging? &amp;&amp; each-line?</c> grammar - <see cref="CssLength"/>
         /// only understands a bare length, so it must be isolated from any trailing keyword before eager
         /// em-to-pt conversion can run, then the keywords reattached.</summary>
-        private string NoEmsTextIndent(string value)
+        internal override string NoEmsTextIndent(string value)
         {
             if (string.IsNullOrEmpty(value)) return value;
 
@@ -779,7 +705,7 @@ namespace PeachBrackets.Html.Dom
         /// <see cref="Length.ToPixels"/>) and so need the exact same eager treatment for the exact same reason;
         /// the root-element variants (<c>rex</c>/<c>rch</c>/...) are single-reference like <c>rem</c> and stay lazy.
         /// </summary>
-        internal string ResolveFontSizeValueComputation(string value)
+        internal override string ResolveFontSizeValueComputation(string value)
         {
             FontSizeDeclared = true;
             var screen = IsScreenMedia;
@@ -884,7 +810,7 @@ namespace PeachBrackets.Html.Dom
         internal bool FontSizeDeclared { get; set; }
 
         /// <summary>Whether a declaration set <c>math-depth</c> on this box (not inherited): an author's value outranks the <c>scriptlevel</c> attribute, even when it is the depth the box would have had.</summary>
-        internal bool MathDepthDeclared { get; set; }
+        internal override bool MathDepthDeclared { get; set; }
 
         /// <summary>For a MathML token that holds HTML: the content laid out by the box layout, which the formula sets as a box of that size (see <see cref="MathHtmlTokens"/>).</summary>
         internal MathHtmlContent? MathHtml { get; set; }
@@ -899,7 +825,7 @@ namespace PeachBrackets.Html.Dom
         /// <c>%</c> are measured against) may be declared after it. <see cref="ResolveDeclaredLineHeight"/> does it
         /// once the cascade has settled.
         /// </summary>
-        internal string ResolveLineHeightValueComputation(string value)
+        internal override string ResolveLineHeightValueComputation(string value)
         {
             LineHeightDeclared = true;
             return value;

@@ -584,9 +584,9 @@ namespace PeachBrackets.Html.Dom
         /// box's own declared font-size when the two differ (issue #827) - <paramref name="emSizePt"/>
         /// (the same <see cref="ResolveFontSizePt(StyleDeclaration,StyleDeclaration?)"/> resolution the
         /// margin box's own text content and its width/height em-basis already use, css-page-3 §8)
-        /// overrides <see cref="CssBox.GetEmHeight"/> for that resolution specifically. <c>rem</c> is
+        /// overrides <see cref="StyleCarrier.GetEmHeight"/> for that resolution specifically. <c>rem</c> is
         /// unaffected - it always resolves against the document root's font-size regardless of context,
-        /// which <paramref name="htmlContainer"/>'s root box's own <see cref="CssBox.GetRemHeight"/>
+        /// which <paramref name="htmlContainer"/>'s root box's own <see cref="StyleCarrier.GetRemHeight"/>
         /// already correctly is.
         /// </summary>
         private static void PaintImage(Canvas canvas, CssImage image, Rect rect, string positionList, RenderContext renderContext,

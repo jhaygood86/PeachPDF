@@ -1,0 +1,115 @@
+using PeachBrackets.Css;
+using PeachDrawing.Core;
+using PeachDrawing.Text.Unicode;
+using System.Collections.Generic;
+
+namespace PeachBrackets.Html.Dom
+{
+    /// <summary>
+    /// What holds the properties the cascade writes: the style an element computes to (<see cref="Dom.ComputedStyle"/>), through the same accessors for every property.
+    /// The accessors are generated from <c>css-properties.json</c> into this class (<c>StylePropertiesEmitter</c>); <see cref="CssBox"/> is a carrier whose style is the one its box
+    /// is laid out by, and a builder that holds the style of an element alone is another, which is what lets the cascade be run for an element without a box.
+    /// </summary>
+    internal abstract partial class StyleCarrier
+    {
+        /// <summary>The state only an unusual carrier has (see <see cref="BoxRareState"/>), null for the rest: the logical longhands among it.</summary>
+        protected BoxRareState? _rare;
+
+        /// <summary>The CSS properties held. Immutable areas, shared with every carrier that has the same value (see <see cref="Dom.ComputedStyle"/>).</summary>
+        protected ComputedStyle _computedStyle = ComputedStyle.Default;
+
+        /// <summary>The CSS properties cascaded onto this carrier. See <see cref="Dom.ComputedStyle"/>.</summary>
+        internal ComputedStyle ComputedStyle => _computedStyle;
+
+        /// <summary>
+        /// Puts every property back to its initial value by re-pointing at the shared <see cref="Dom.ComputedStyle.Default"/>, which <i>is</i> the all-initial state.
+        /// </summary>
+        /// <remarks>
+        /// The cascade's defaulting step (CSS Cascade 4 §2.1) otherwise re-parses the whole initial-value table one property at a time for any carrier that has already been
+        /// touched. Every area is copy-on-write, so sharing the singleton is safe and the first later write forks it - the same thing a never-touched carrier already does.
+        /// </remarks>
+        internal void ResetComputedStyleToInitial() => _computedStyle = ComputedStyle.Default;
+
+        /// <summary>Takes <paramref name="style"/> as this carrier's whole computed style: it is immutable, so carriers can hold the same instance.</summary>
+        internal void AdoptComputedStyle(ComputedStyle style) => _computedStyle = style;
+
+        /// <summary>
+        /// Gives a length in <c>em</c> as points, against the font this carrier's element has: what the cascade writes for a property whose value is eagerly resolved, so that what
+        /// descendants inherit is not re-resolved against their own font. The one thing the generated accessors need of the resolution of values, and the seam where the resolution context goes.
+        /// </summary>
+        internal abstract string NoEms(string length);
+
+        /// <summary>Like <see cref="NoEms"/>, for <c>text-indent</c>'s compound value.</summary>
+        internal abstract string NoEmsTextIndent(string value);
+
+        /// <summary>The container the document is in (its resource loading, its color scheme), or null when the carrier is in none.</summary>
+        public abstract HtmlContainerInt? HtmlContainer { get; set; }
+
+        /// <summary>Whether the carrier is styled for a dark color scheme now (what <c>light-dark()</c> and the images of a property answer to).</summary>
+        internal abstract bool UsesDarkColorSchemeNow { get; }
+
+        /// <summary>Resolves the relative forms of a <c>font-size</c> value to points against the parent's font (see <see cref="NoEms"/>).</summary>
+        internal abstract string ResolveFontSizeValueComputation(string value);
+
+        /// <summary>Resolves a <c>line-height</c> value against the font (see <see cref="NoEms"/>).</summary>
+        internal abstract string ResolveLineHeightValueComputation(string value);
+
+        /// <summary>Whether <c>math-depth</c> was declared on the element rather than inherited.</summary>
+        internal abstract bool MathDepthDeclared { get; set; }
+
+        /// <summary>The values derived from this carrier's style (the actual font, the lengths resolved against it).</summary>
+        internal abstract DerivedStyle DerivedStyle { get; }
+
+        /// <summary>The carrier whose style this one inherits from, or null for the root.</summary>
+        internal abstract StyleCarrier? ParentCarrier { get; }
+
+        /// <summary>Whether this carrier is the style of an element (a box with no element, an anonymous or text box, has none).</summary>
+        internal abstract bool HasElement { get; }
+
+        /// <summary>Whether the document is laid out for a screen, which gives it the browsers' default type size and keyword scale.</summary>
+        internal abstract bool IsScreenMedia { get; }
+
+        /// <summary>The document's <c>@font-palette-values</c> registry, or null when none.</summary>
+        internal abstract IReadOnlyDictionary<(string Name, string Family), RegisteredFontPalette>? FontPaletteValuesRegistry { get; }
+
+        /// <summary>The document's <c>@font-feature-values</c> registry, or null when none.</summary>
+        internal abstract IReadOnlyDictionary<(string Family, FontFeatureValueBlockKind Kind, string Name), RegisteredFontFeatureValues>? FontFeatureValuesRegistry { get; }
+
+        /// <summary>The language of the element, from its <c>lang</c> or what it inherits.</summary>
+        internal abstract string? Language { get; }
+
+        /// <summary>Whether this is a part of an inline box a block split in two.</summary>
+        internal abstract bool IsInlineBoxSplitByBlock { get; set; }
+
+        /// <summary>The sizes the container-relative units (<c>cqw</c> and the rest) are taken against, where there is a size container.</summary>
+        internal abstract (double? WidthPt, double? HeightPt, double? InlineSizePt, double? BlockSizePt) GetContainerRelativeUnitBasis();
+
+        /// <summary>The sizes the viewport units are taken against.</summary>
+        internal abstract (double? ViewportWidthPt, double? ViewportHeightPt, double? ViewportInlineSizePt, double? ViewportBlockSizePt) GetViewportUnitBasis();
+
+        /// <summary>The font of a family at a size, from the container's cache; null when the family cannot be had.</summary>
+        internal abstract Font? GetCachedFont(string fontFamily, double fsize, PaintFontStyle st, double? weight = null, double? stretch = null, double? obliqueSkewSinus = null, string? variations = null);
+
+        /// <summary>The font of a family that has a codepoint, from the container's cache.</summary>
+        internal abstract Font? GetCachedFontForCodepoint(string fontFamily, double fsize, PaintFontStyle st, System.Text.Rune codepoint, double? weight = null, double? stretch = null, double? obliqueSkewSinus = null, EmojiPresentation presentation = EmojiPresentation.NoPreference, string? variations = null);
+
+        /// <summary>A CSS color as a paint color, in the color scheme of this carrier.</summary>
+        internal abstract PaintColor GetActualColor(string colorStr);
+
+        /// <summary>Gets the size of 1em, per spec: the element's own computed font-size.</summary>
+        public double GetEmHeight() => DerivedStyle.GetEmHeight();
+
+        /// <summary>Gets the height of the root font.</summary>
+        public double GetRemHeight() => DerivedStyle.GetRemHeight();
+
+        /// <summary>Whether padding applies to the element: not to table row groups, rows and columns (CSS 2.1 section 8.4); a cell does take padding.</summary>
+        internal bool PaddingApplies => DerivedStyle.ActualDisplay is not (Keywords.TableRowGroup or Keywords.TableHeaderGroup or Keywords.TableFooterGroup
+            or Keywords.TableRow or Keywords.TableColumnGroup or Keywords.TableColumn);
+
+        /// <summary>The container's cache that equal areas are interned in, or null when the carrier is in none.</summary>
+        internal virtual StyleTransitionCache? Transitions => null;
+
+        /// <summary>The values derived from the style that a write to a property makes stale, or null when the carrier derives none.</summary>
+        internal virtual DerivedStyle? Derived => null;
+    }
+}

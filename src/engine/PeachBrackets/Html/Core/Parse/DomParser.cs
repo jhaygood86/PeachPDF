@@ -4242,7 +4242,7 @@ namespace PeachBrackets.Html.Parse
 
         /// <summary>
         /// Translates the legacy <c>face</c> attribute (e.g. <c>&lt;font face="Arial, sans-serif"&gt;</c>)
-        /// into the same <see cref="CssBox.FontFamily"/>/<see cref="CssBox.FontFamilyList"/> multi-field
+        /// into the same <see cref="StyleCarrier.FontFamily"/>/<see cref="StyleCarrier.FontFamilyList"/> multi-field
         /// write the CSS <c>font-family</c> property's own custom setter performs, resolving against
         /// installed fonts via <see cref="CssValueParser.GetFontFamilyByName"/>.
         /// </summary>
