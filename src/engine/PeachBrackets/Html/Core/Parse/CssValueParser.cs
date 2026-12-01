@@ -344,13 +344,13 @@ namespace PeachBrackets.Html.Parse
         /// Resolves an already-parsed <see cref="Length"/> (e.g. a keyword-or-value cascade property's
         /// <c>CssKeywordOrValue{TEnum,Length}.Value</c>) to pixels against <paramref name="box"/>'s own
         /// em/rem/container-relative-unit context — the same box-context extraction the string-based
-        /// <see cref="ParseLength(string,double,CssBox)"/> overload uses, without re-serializing the
+        /// <see cref="ParseLength(string,double,StyleCarrier)"/> overload uses, without re-serializing the
         /// already-typed length back to text just to re-parse it.
         /// </summary>
         /// <param name="length">The already-parsed length</param>
         /// <param name="hundredPercent">Equivalent to 100 percent when length is a percentage</param>
         /// <param name="box"></param>
-        public static double ParseLength(Length length, double hundredPercent, CssBox box)
+        public static double ParseLength(Length length, double hundredPercent, StyleCarrier box)
         {
             // GetContainerRelativeUnitBasis walks every ancestor looking for the nearest eligible
             // @container query container - real, non-trivial work worth skipping for the overwhelming
@@ -387,11 +387,11 @@ namespace PeachBrackets.Html.Parse
         /// <summary>
         /// The ambient <c>PixelsPerPoint</c> (<c>PdfGenerateConfig.PixelsPerInch / 72</c>) an absolute CSS
         /// length must be scaled by to land correctly in <paramref name="box"/>'s internal layout
-        /// coordinate space - see <see cref="ParseLength(Length, double, CssBox)"/>. <c>1.0</c> (a no-op)
+        /// coordinate space - see <see cref="ParseLength(Length, double, StyleCarrier)"/>. <c>1.0</c> (a no-op)
         /// when there is no container/adapter in scope, matching every other existing call site of this
         /// same idiom (e.g. <see cref="Dom.DerivedStyle.ActualFont"/>, <see cref="Dom.CssBox.NoEms"/>).
         /// </summary>
-        private static double PixelsPerPointOf(CssBox box) =>
+        private static double PixelsPerPointOf(StyleCarrier box) =>
             box.HtmlContainer?.RenderContext?.LayoutUnitsPerPoint ?? 1.0;
 
         /// <summary>
@@ -402,7 +402,7 @@ namespace PeachBrackets.Html.Parse
         /// <c>calc()</c> that couldn't fold at cascade time. See <see cref="LengthOrCalc"/>'s own doc
         /// comment for why this deferred-text case exists.
         /// </summary>
-        public static double ParseLength(LengthOrCalc value, double hundredPercent, CssBox box) =>
+        public static double ParseLength(LengthOrCalc value, double hundredPercent, StyleCarrier box) =>
             value.IsCalc
                 ? ParseLength(value.CalcText!, hundredPercent, box)
                 : ParseLength(value.Length!.Value, hundredPercent, box);
@@ -445,7 +445,7 @@ namespace PeachBrackets.Html.Parse
         /// multiplier and recomputing per box, rather than resolving once at cascade time, the correct
         /// inheritance behavior here).
         /// </summary>
-        public static double ParseLength(LengthOrUnitless value, double hundredPercent, CssBox box) =>
+        public static double ParseLength(LengthOrUnitless value, double hundredPercent, StyleCarrier box) =>
             value.IsUnitless
                 // GetEmHeight() is the font size in true points; the result is in layout units.
                 ? value.Unitless!.Value * box.GetEmHeight() * PixelsPerPointOf(box)
@@ -562,7 +562,7 @@ namespace PeachBrackets.Html.Parse
         /// <param name="hundredPercent">Equivalent to 100 percent when length is percentage</param>
         /// <param name="box"></param>
         /// <returns>the parsed length value with adjustments</returns>
-        public static double ParseLength(string length, double hundredPercent, CssBox box)
+        public static double ParseLength(string length, double hundredPercent, StyleCarrier box)
         {
             // Cheap, conservative pre-filter: every cq* unit's own suffix contains "cq" (cqw/cqh/cqi/cqb/
             // cqmin/cqmax), so a length string that doesn't contain "cq" anywhere cannot possibly resolve

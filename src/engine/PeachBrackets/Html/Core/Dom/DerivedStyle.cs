@@ -30,8 +30,11 @@ namespace PeachBrackets.Html.Dom
     /// so they remain plain members on <see cref="CssBox"/>.
     /// </para>
     /// </summary>
-    internal sealed record DerivedStyle(CssBox Owner) : IFontMetricSource
+    internal sealed record DerivedStyle(StyleCarrier Owner) : IFontMetricSource
     {
+        // The layout and paint helpers below are written over a box; the values derived for a carrier that has none are the ones that need no layout.
+        private CssBox Box => (CssBox)Owner;
+
         private ComputedStyle Style => Owner.ComputedStyle;
 
         private PaintExtras? _paint;
@@ -119,7 +122,7 @@ namespace PeachBrackets.Html.Dom
             {
                 if (!double.IsNaN(_actualBorderTopWidth)) return _actualBorderTopWidth;
 
-                _actualBorderTopWidth = CssValueParser.GetActualBorderWidth(Style.Border.BorderTopWidth, Owner);
+                _actualBorderTopWidth = CssValueParser.GetActualBorderWidth(Style.Border.BorderTopWidth, Box);
                 if (Style.Border.BorderTopStyle.Value is LineStyle.None or LineStyle.Hidden)
                     _actualBorderTopWidth = 0f;
 
@@ -133,7 +136,7 @@ namespace PeachBrackets.Html.Dom
             {
                 if (!double.IsNaN(_actualBorderRightWidth)) return _actualBorderRightWidth;
 
-                _actualBorderRightWidth = CssValueParser.GetActualBorderWidth(Style.Border.BorderRightWidth, Owner);
+                _actualBorderRightWidth = CssValueParser.GetActualBorderWidth(Style.Border.BorderRightWidth, Box);
                 if (Style.Border.BorderRightStyle.Value is LineStyle.None or LineStyle.Hidden)
                     _actualBorderRightWidth = 0f;
 
@@ -147,7 +150,7 @@ namespace PeachBrackets.Html.Dom
             {
                 if (!double.IsNaN(_actualBorderBottomWidth)) return _actualBorderBottomWidth;
 
-                _actualBorderBottomWidth = CssValueParser.GetActualBorderWidth(Style.Border.BorderBottomWidth, Owner);
+                _actualBorderBottomWidth = CssValueParser.GetActualBorderWidth(Style.Border.BorderBottomWidth, Box);
                 if (Style.Border.BorderBottomStyle.Value is LineStyle.None or LineStyle.Hidden)
                     _actualBorderBottomWidth = 0f;
 
@@ -161,7 +164,7 @@ namespace PeachBrackets.Html.Dom
             {
                 if (!double.IsNaN(_actualBorderLeftWidth)) return _actualBorderLeftWidth;
 
-                _actualBorderLeftWidth = CssValueParser.GetActualBorderWidth(Style.Border.BorderLeftWidth, Owner);
+                _actualBorderLeftWidth = CssValueParser.GetActualBorderWidth(Style.Border.BorderLeftWidth, Box);
                 if (Style.Border.BorderLeftStyle.Value is LineStyle.None or LineStyle.Hidden)
                     _actualBorderLeftWidth = 0f;
 
@@ -176,7 +179,7 @@ namespace PeachBrackets.Html.Dom
             {
                 if (!double.IsNaN(Paint._actualColumnRuleWidth)) return Paint._actualColumnRuleWidth;
 
-                Paint._actualColumnRuleWidth = CssValueParser.GetActualBorderWidth(Style.MultiColumn.ColumnRuleWidth, Owner);
+                Paint._actualColumnRuleWidth = CssValueParser.GetActualBorderWidth(Style.MultiColumn.ColumnRuleWidth, Box);
                 if (Style.MultiColumn.ColumnRuleStyle.Value is LineStyle.None or LineStyle.Hidden)
                     Paint._actualColumnRuleWidth = 0f;
 
@@ -196,19 +199,19 @@ namespace PeachBrackets.Html.Dom
         /// </summary>
         internal double NaturalBorderTopWidth =>
             Style.Border.BorderTopStyle.Value is LineStyle.None or LineStyle.Hidden
-                ? 0d : CssValueParser.GetActualBorderWidth(Style.Border.BorderTopWidth, Owner);
+                ? 0d : CssValueParser.GetActualBorderWidth(Style.Border.BorderTopWidth, Box);
 
         internal double NaturalBorderRightWidth =>
             Style.Border.BorderRightStyle.Value is LineStyle.None or LineStyle.Hidden
-                ? 0d : CssValueParser.GetActualBorderWidth(Style.Border.BorderRightWidth, Owner);
+                ? 0d : CssValueParser.GetActualBorderWidth(Style.Border.BorderRightWidth, Box);
 
         internal double NaturalBorderBottomWidth =>
             Style.Border.BorderBottomStyle.Value is LineStyle.None or LineStyle.Hidden
-                ? 0d : CssValueParser.GetActualBorderWidth(Style.Border.BorderBottomWidth, Owner);
+                ? 0d : CssValueParser.GetActualBorderWidth(Style.Border.BorderBottomWidth, Box);
 
         internal double NaturalBorderLeftWidth =>
             Style.Border.BorderLeftStyle.Value is LineStyle.None or LineStyle.Hidden
-                ? 0d : CssValueParser.GetActualBorderWidth(Style.Border.BorderLeftWidth, Owner);
+                ? 0d : CssValueParser.GetActualBorderWidth(Style.Border.BorderLeftWidth, Box);
 
         internal void InvalidateBorderTopWidth() { if (!_hasCollapsedUsedBorderWidths) _actualBorderTopWidth = double.NaN; }
         internal void InvalidateBorderRightWidth() { if (!_hasCollapsedUsedBorderWidths) _actualBorderRightWidth = double.NaN; }
@@ -259,7 +262,7 @@ namespace PeachBrackets.Html.Dom
             {
                 if (BorderColors._top.IsEmpty)
                     BorderColors._top = ResolveBorderSideColor(Style.Border.BorderTopColor, Style.Border.BorderTopStyle.Value);
-                return ForcedColorsAdjuster.Border(Owner, BorderColors._top);
+                return ForcedColorsAdjuster.Border(Box, BorderColors._top);
             }
         }
 
@@ -269,7 +272,7 @@ namespace PeachBrackets.Html.Dom
             {
                 if (BorderColors._right.IsEmpty)
                     BorderColors._right = ResolveBorderSideColor(Style.Border.BorderRightColor, Style.Border.BorderRightStyle.Value);
-                return ForcedColorsAdjuster.Border(Owner, BorderColors._right);
+                return ForcedColorsAdjuster.Border(Box, BorderColors._right);
             }
         }
 
@@ -279,7 +282,7 @@ namespace PeachBrackets.Html.Dom
             {
                 if (BorderColors._bottom.IsEmpty)
                     BorderColors._bottom = ResolveBorderSideColor(Style.Border.BorderBottomColor, Style.Border.BorderBottomStyle.Value);
-                return ForcedColorsAdjuster.Border(Owner, BorderColors._bottom);
+                return ForcedColorsAdjuster.Border(Box, BorderColors._bottom);
             }
         }
 
@@ -289,7 +292,7 @@ namespace PeachBrackets.Html.Dom
             {
                 if (BorderColors._left.IsEmpty)
                     BorderColors._left = ResolveBorderSideColor(Style.Border.BorderLeftColor, Style.Border.BorderLeftStyle.Value);
-                return ForcedColorsAdjuster.Border(Owner, BorderColors._left);
+                return ForcedColorsAdjuster.Border(Box, BorderColors._left);
             }
         }
 
@@ -351,7 +354,7 @@ namespace PeachBrackets.Html.Dom
             get
             {
                 if (Paint._actualColumnRuleColor.IsEmpty) Paint._actualColumnRuleColor = Owner.GetActualColor(Style.MultiColumn.ColumnRuleColor);
-                return ForcedColorsAdjuster.Line(Owner, Paint._actualColumnRuleColor);
+                return ForcedColorsAdjuster.Line(Box, Paint._actualColumnRuleColor);
             }
         }
 
@@ -395,7 +398,7 @@ namespace PeachBrackets.Html.Dom
             {
                 if (!double.IsNaN(Paint._actualOutlineWidth)) return Paint._actualOutlineWidth;
 
-                Paint._actualOutlineWidth = CssValueParser.GetActualBorderWidth(Style.Border.OutlineWidth, Owner);
+                Paint._actualOutlineWidth = CssValueParser.GetActualBorderWidth(Style.Border.OutlineWidth, Box);
                 if (Style.Border.OutlineStyle.Value == OutlineStyle.None)
                     Paint._actualOutlineWidth = 0f;
 
@@ -413,7 +416,7 @@ namespace PeachBrackets.Html.Dom
             get
             {
                 if (Paint._actualOutlineColor.IsEmpty) Paint._actualOutlineColor = Owner.GetActualColor(Style.Border.OutlineColor);
-                return ForcedColorsAdjuster.Line(Owner, Paint._actualOutlineColor);
+                return ForcedColorsAdjuster.Line(Box, Paint._actualOutlineColor);
             }
         }
 
@@ -459,7 +462,7 @@ namespace PeachBrackets.Html.Dom
             get
             {
                 if (double.IsNaN(Paint._actualBorderTopLeftRadiusX))
-                    Paint._actualBorderTopLeftRadiusX = CssValueParser.ParseLength(FirstCssValue(Style.Border.BorderTopLeftRadius), Owner.ActualBoxSizingWidth, Owner);
+                    Paint._actualBorderTopLeftRadiusX = CssValueParser.ParseLength(FirstCssValue(Style.Border.BorderTopLeftRadius), Box.ActualBoxSizingWidth, Box);
                 return Paint._actualBorderTopLeftRadiusX;
             }
         }
@@ -469,7 +472,7 @@ namespace PeachBrackets.Html.Dom
             get
             {
                 if (double.IsNaN(Paint._actualBorderTopLeftRadiusY))
-                    Paint._actualBorderTopLeftRadiusY = CssValueParser.ParseLength(SecondCssValue(Style.Border.BorderTopLeftRadius), Owner.ActualBoxSizingHeight, Owner);
+                    Paint._actualBorderTopLeftRadiusY = CssValueParser.ParseLength(SecondCssValue(Style.Border.BorderTopLeftRadius), Box.ActualBoxSizingHeight, Box);
                 return Paint._actualBorderTopLeftRadiusY;
             }
         }
@@ -479,7 +482,7 @@ namespace PeachBrackets.Html.Dom
             get
             {
                 if (double.IsNaN(Paint._actualBorderTopRightRadiusX))
-                    Paint._actualBorderTopRightRadiusX = CssValueParser.ParseLength(FirstCssValue(Style.Border.BorderTopRightRadius), Owner.ActualBoxSizingWidth, Owner);
+                    Paint._actualBorderTopRightRadiusX = CssValueParser.ParseLength(FirstCssValue(Style.Border.BorderTopRightRadius), Box.ActualBoxSizingWidth, Box);
                 return Paint._actualBorderTopRightRadiusX;
             }
         }
@@ -489,7 +492,7 @@ namespace PeachBrackets.Html.Dom
             get
             {
                 if (double.IsNaN(Paint._actualBorderTopRightRadiusY))
-                    Paint._actualBorderTopRightRadiusY = CssValueParser.ParseLength(SecondCssValue(Style.Border.BorderTopRightRadius), Owner.ActualBoxSizingHeight, Owner);
+                    Paint._actualBorderTopRightRadiusY = CssValueParser.ParseLength(SecondCssValue(Style.Border.BorderTopRightRadius), Box.ActualBoxSizingHeight, Box);
                 return Paint._actualBorderTopRightRadiusY;
             }
         }
@@ -499,7 +502,7 @@ namespace PeachBrackets.Html.Dom
             get
             {
                 if (double.IsNaN(Paint._actualBorderBottomRightRadiusX))
-                    Paint._actualBorderBottomRightRadiusX = CssValueParser.ParseLength(FirstCssValue(Style.Border.BorderBottomRightRadius), Owner.ActualBoxSizingWidth, Owner);
+                    Paint._actualBorderBottomRightRadiusX = CssValueParser.ParseLength(FirstCssValue(Style.Border.BorderBottomRightRadius), Box.ActualBoxSizingWidth, Box);
                 return Paint._actualBorderBottomRightRadiusX;
             }
         }
@@ -509,7 +512,7 @@ namespace PeachBrackets.Html.Dom
             get
             {
                 if (double.IsNaN(Paint._actualBorderBottomRightRadiusY))
-                    Paint._actualBorderBottomRightRadiusY = CssValueParser.ParseLength(SecondCssValue(Style.Border.BorderBottomRightRadius), Owner.ActualBoxSizingHeight, Owner);
+                    Paint._actualBorderBottomRightRadiusY = CssValueParser.ParseLength(SecondCssValue(Style.Border.BorderBottomRightRadius), Box.ActualBoxSizingHeight, Box);
                 return Paint._actualBorderBottomRightRadiusY;
             }
         }
@@ -519,7 +522,7 @@ namespace PeachBrackets.Html.Dom
             get
             {
                 if (double.IsNaN(Paint._actualBorderBottomLeftRadiusX))
-                    Paint._actualBorderBottomLeftRadiusX = CssValueParser.ParseLength(FirstCssValue(Style.Border.BorderBottomLeftRadius), Owner.ActualBoxSizingWidth, Owner);
+                    Paint._actualBorderBottomLeftRadiusX = CssValueParser.ParseLength(FirstCssValue(Style.Border.BorderBottomLeftRadius), Box.ActualBoxSizingWidth, Box);
                 return Paint._actualBorderBottomLeftRadiusX;
             }
         }
@@ -529,7 +532,7 @@ namespace PeachBrackets.Html.Dom
             get
             {
                 if (double.IsNaN(Paint._actualBorderBottomLeftRadiusY))
-                    Paint._actualBorderBottomLeftRadiusY = CssValueParser.ParseLength(SecondCssValue(Style.Border.BorderBottomLeftRadius), Owner.ActualBoxSizingHeight, Owner);
+                    Paint._actualBorderBottomLeftRadiusY = CssValueParser.ParseLength(SecondCssValue(Style.Border.BorderBottomLeftRadius), Box.ActualBoxSizingHeight, Box);
                 return Paint._actualBorderBottomLeftRadiusY;
             }
         }
@@ -722,7 +725,7 @@ namespace PeachBrackets.Html.Dom
             if (!value.Contains('%'))
                 return cache = CssValueParser.ParseLength(value, 0, Owner);
 
-            return CssValueParser.ParseLength(value, ContainingBlockInlineSize(Owner.ContainingBlock), Owner);
+            return CssValueParser.ParseLength(value, ContainingBlockInlineSize(Box.ContainingBlock), Box);
         }
 
         /// <summary>
@@ -845,7 +848,7 @@ namespace PeachBrackets.Html.Dom
                 {
                     var effects = Style.VisualEffects;
                     (Paint._actualTransformMatrix, Paint._actualTransform4) = IsTransformable
-                        ? CssValueParser.ParseTransformFull(CssValueParser.EffectiveTransform(effects.Translate, effects.Rotate, effects.Scale, effects.Transform), effects.TransformOrigin, Owner)
+                        ? CssValueParser.ParseTransformFull(CssValueParser.EffectiveTransform(effects.Translate, effects.Rotate, effects.Scale, effects.Transform), effects.TransformOrigin, Box)
                         : (Matrix3x2.Identity, null);
                     Paint._actualTransformComputed = true;
                 }
@@ -886,7 +889,7 @@ namespace PeachBrackets.Html.Dom
         /// container holding its fallback content).
         /// </summary>
         public bool IsTransformable =>
-            Owner is CssBoxVideo || MonolithicContent.IsReplaced(Owner) || Owner.FormulaOwner is not null
+            Box is CssBoxVideo || MonolithicContent.IsReplaced(Box) || Box.FormulaOwner is not null
             || (ActualDisplay is not (Keywords.Inline or Keywords.TableColumn or Keywords.TableColumnGroup)
                 && !Owner.IsInlineBoxSplitByBlock);
 
@@ -951,7 +954,7 @@ namespace PeachBrackets.Html.Dom
         {
             get
             {
-                var (x, y, _) = CssValueParser.ParseTransformOriginPublic(Style.VisualEffects.PerspectiveOrigin, Owner);
+                var (x, y, _) = CssValueParser.ParseTransformOriginPublic(Style.VisualEffects.PerspectiveOrigin, Box);
                 return (x, y);
             }
         }
@@ -1141,7 +1144,7 @@ namespace PeachBrackets.Html.Dom
             // CssUtils.WhiteSpace already adds the declared word-spacing length itself (on top of the
             // whitespace glyph's own width) when WordSpacing isn't "normal" - a second addition here
             // used to double-count the declared value on top of that.
-            _actualWordSpacing = CssUtils.WhiteSpace(g, Owner);
+            _actualWordSpacing = CssUtils.WhiteSpace(g, Box);
         }
 
         /// <summary>
@@ -1239,7 +1242,7 @@ namespace PeachBrackets.Html.Dom
             List<Token> tokens = pooledTokens;
             if (TextIndentGrammar.TryParse(tokens, out var length, out var hasHanging, out var hasEachLine))
             {
-                _actualTextIndent = CssValueParser.ParseLength(length.Text, Owner.Size.Width, Owner);
+                _actualTextIndent = CssValueParser.ParseLength(length.Text, Box.Size.Width, Box);
                 _actualTextIndentHanging = hasHanging;
                 _actualTextIndentEachLine = hasEachLine;
             }
@@ -1261,7 +1264,7 @@ namespace PeachBrackets.Html.Dom
             get
             {
                 if (_actualColor.IsEmpty) _actualColor = ResolveTextColor();
-                return ForcedColorsAdjuster.Text(Owner, _actualColor);
+                return ForcedColorsAdjuster.Text(Box, _actualColor);
             }
         }
 
@@ -1321,7 +1324,7 @@ namespace PeachBrackets.Html.Dom
             get
             {
                 if (_actualBackgroundColor.IsEmpty) _actualBackgroundColor = Owner.GetActualColor(Style.Background.BackgroundColor);
-                return ForcedColorsAdjuster.Background(Owner, _actualBackgroundColor);
+                return ForcedColorsAdjuster.Background(Box, _actualBackgroundColor);
             }
         }
 
@@ -1340,7 +1343,7 @@ namespace PeachBrackets.Html.Dom
             get
             {
                 var value = Style.Text.TextStrokeWidth;
-                return string.IsNullOrEmpty(value) || value == "0" ? 0 : CssValueParser.GetActualBorderWidth(value, Owner);
+                return string.IsNullOrEmpty(value) || value == "0" ? 0 : CssValueParser.GetActualBorderWidth(value, Box);
             }
         }
 
@@ -1407,10 +1410,10 @@ namespace PeachBrackets.Html.Dom
             var value = Style.Text.TextAlignAll.Value;
             if (value != HorizontalAlignment.MatchParent) return value;
 
-            var parent = Owner.ParentBox;
+            var parent = Owner.ParentCarrier;
             if (parent is null) return HorizontalAlignment.Start;
 
-            return parent.ActualTextAlignAll switch
+            return parent.DerivedStyle.ActualTextAlignAll switch
             {
                 HorizontalAlignment.Start => parent.Direction.Value == DirectionMode.Rtl ? HorizontalAlignment.Right : HorizontalAlignment.Left,
                 HorizontalAlignment.End => parent.Direction.Value == DirectionMode.Rtl ? HorizontalAlignment.Left : HorizontalAlignment.Right,
@@ -1437,10 +1440,10 @@ namespace PeachBrackets.Html.Dom
             var value = Style.Text.TextAlignLast.Value;
             if (value != TextAlignLast.MatchParent) return value;
 
-            var parent = Owner.ParentBox;
+            var parent = Owner.ParentCarrier;
             if (parent is null) return TextAlignLast.Start;
 
-            return parent.ActualTextAlignLast switch
+            return parent.DerivedStyle.ActualTextAlignLast switch
             {
                 TextAlignLast.Start => parent.Direction.Value == DirectionMode.Rtl ? TextAlignLast.Right : TextAlignLast.Left,
                 TextAlignLast.End => parent.Direction.Value == DirectionMode.Rtl ? TextAlignLast.Left : TextAlignLast.Right,
@@ -1761,7 +1764,7 @@ namespace PeachBrackets.Html.Dom
                 double parentSize = DefaultFontResolver.Medium(Owner.IsScreenMedia);
                 double remSize;
 
-                var parentBox = Owner.ParentBox;
+                var parentBox = Owner.ParentCarrier;
 
                 if (parentBox is not null)
                 {
@@ -1870,7 +1873,7 @@ namespace PeachBrackets.Html.Dom
             {
                 if (_actualNumericWeight is { } cached) return cached;
 
-                var parentWeight = Owner.ParentBox is { } parent ? parent.ActualNumericWeight : 400;
+                var parentWeight = Owner.ParentCarrier is { } parent ? parent.DerivedStyle.ActualNumericWeight : 400;
                 var resolved = FontWeightResolver.Resolve(Style.Font.FontWeight.Value, parentWeight);
                 _actualNumericWeight = resolved;
                 return resolved;
@@ -2110,12 +2113,12 @@ namespace PeachBrackets.Html.Dom
         public double GetRemHeight()
         {
             var box = Owner;
-            CssBox? rootElement = null;
+            StyleCarrier? rootElement = null;
 
-            for (var parentBox = box.ParentBox; parentBox is not null; parentBox = parentBox.ParentBox)
+            for (var parentBox = box.ParentCarrier; parentBox is not null; parentBox = parentBox.ParentCarrier)
             {
                 box = parentBox;
-                if (box.HtmlTag is not null)
+                if (box.HasElement)
                 {
                     rootElement = box;
                 }
@@ -2166,11 +2169,11 @@ namespace PeachBrackets.Html.Dom
 
         private DerivedStyle? FindRootElementStyle()
         {
-            CssBox? rootElement = null;
+            StyleCarrier? rootElement = null;
 
-            for (var parentBox = Owner.ParentBox; parentBox is not null; parentBox = parentBox.ParentBox)
+            for (var parentBox = Owner.ParentCarrier; parentBox is not null; parentBox = parentBox.ParentCarrier)
             {
-                if (parentBox.HtmlTag is not null)
+                if (parentBox.HasElement)
                     rootElement = parentBox;
             }
 
@@ -2213,7 +2216,7 @@ namespace PeachBrackets.Html.Dom
             // CSS Values 4 §6.1.1: in the line-height property itself, lh is the PARENT's line-height (a box's
             // own line-height is what is being computed). The top box has no parent and the initial value is normal.
             var lineHeight = _resolvingLineHeight
-                ? Owner.ParentBox?.DerivedStyle.ActualLineHeight ?? font.NormalLineHeight
+                ? Owner.ParentCarrier?.DerivedStyle.ActualLineHeight ?? font.NormalLineHeight
                 : ActualLineHeight;
 
             return lineHeight > 0 ? lineHeight / em : FontMetricRatios.Approximate(FontMetric.Lh);

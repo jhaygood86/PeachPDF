@@ -86,7 +86,11 @@ namespace PeachBrackets.Html.Dom
         private DerivedStyle _derivedStyle;
 
         /// <summary>Values calculated from <see cref="ComputedStyle"/> for this box. See <see cref="Dom.DerivedStyle"/>.</summary>
-        internal DerivedStyle DerivedStyle => _derivedStyle;
+        internal override DerivedStyle DerivedStyle => _derivedStyle;
+
+        internal override StyleCarrier? ParentCarrier => ParentBox;
+
+        internal override bool HasElement => HtmlTag is not null;
 
         /// <summary>
         /// Forgets everything calculated from the style (fonts, resolved lengths, paint colours) and the text measured with it, so the next layout
@@ -631,15 +635,6 @@ namespace PeachBrackets.Html.Dom
 
         /// <summary>This box's <c>font-variant-emoji</c> keyword - see <see cref="DerivedStyle.ActualFontVariantEmoji"/>.</summary>
         public FontVariantEmojiMode ActualFontVariantEmoji => DerivedStyle.ActualFontVariantEmoji;
-
-        /// <summary>
-        /// Gets the size of 1em in the specified units, per spec: an element's own computed font-size, not
-        /// the font's line-spacing metric.
-        /// </summary>
-        public double GetEmHeight() => DerivedStyle.GetEmHeight();
-
-        /// <summary>Gets the height of the root font in the specified units.</summary>
-        public double GetRemHeight() => DerivedStyle.GetRemHeight();
 
         #endregion
 

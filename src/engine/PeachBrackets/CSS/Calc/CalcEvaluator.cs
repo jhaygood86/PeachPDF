@@ -75,7 +75,7 @@ namespace PeachBrackets.Css
         /// <summary>
         /// The ambient <c>PixelsPerPoint</c> (<c>PdfGenerateConfig.PixelsPerInch / 72</c>) an absolute or
         /// <c>em</c>/<c>rem</c>/<c>ex</c>/<c>ch</c> calc() leaf needs multiplied in, mirroring
-        /// <see cref="PeachBrackets.Html.Parse.CssValueParser.ParseLength(PeachBrackets.Css.Length, double, PeachBrackets.Html.Dom.CssBox)"/>'s own
+        /// <see cref="PeachBrackets.Html.Parse.CssValueParser.ParseLength(PeachBrackets.Css.Length, double, PeachBrackets.Html.Dom.StyleCarrier)"/>'s own
         /// catch-up multiply for a literal length (issues #814/#826) - see
         /// <see cref="CalcEvaluator.Evaluate"/>'s <c>DimensionCalcNode</c> case (issue #829). Defaults to
         /// <c>1.0</c> (a no-op) for every call site with no real box/adapter in scope (font-size

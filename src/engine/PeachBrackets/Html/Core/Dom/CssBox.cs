@@ -218,14 +218,14 @@ namespace PeachBrackets.Html.Dom
         /// Whether the document is laid out for a screen, which is what gives it the browsers' default type size (16 px) and keyword scale
         /// rather than the paper default.
         /// </summary>
-        internal bool IsScreenMedia => HtmlContainer?.Continuous == true;
+        internal override bool IsScreenMedia => HtmlContainer?.Continuous == true;
 
         /// <summary>The document's <c>@font-palette-values</c> registry, or null when none/unavailable.</summary>
-        internal IReadOnlyDictionary<(string Name, string Family), RegisteredFontPalette>? FontPaletteValuesRegistry
+        internal override IReadOnlyDictionary<(string Name, string Family), RegisteredFontPalette>? FontPaletteValuesRegistry
             => HtmlContainer?.FontPaletteValues;
 
         /// <summary>The document's <c>@font-feature-values</c> registry, or null when none/unavailable.</summary>
-        internal IReadOnlyDictionary<(string Family, FontFeatureValueBlockKind Kind, string Name), RegisteredFontFeatureValues>? FontFeatureValuesRegistry
+        internal override IReadOnlyDictionary<(string Family, FontFeatureValueBlockKind Kind, string Name), RegisteredFontFeatureValues>? FontFeatureValuesRegistry
             => HtmlContainer?.FontFeatureValues;
 
         /// <summary>
@@ -794,7 +794,7 @@ namespace PeachBrackets.Html.Dom
         /// <summary>Set when loading removed this text box's leading collapsible white space because the run continued from the box before it, so a text edit can put it back.</summary>
         internal bool LeadingWhitespaceCollapsed;
 
-        internal bool IsInlineBoxSplitByBlock { get => _rare is null ? default(bool) : _rare.IsInlineBoxSplitByBlock; set { if (_rare is null) { if (EqualityComparer<bool>.Default.Equals(value, default(bool))) return; _rare = new BoxRareState(); } _rare.IsInlineBoxSplitByBlock = value; } }
+        internal override bool IsInlineBoxSplitByBlock { get => _rare is null ? default(bool) : _rare.IsInlineBoxSplitByBlock; set { if (_rare is null) { if (EqualityComparer<bool>.Default.Equals(value, default(bool))) return; _rare = new BoxRareState(); } _rare.IsInlineBoxSplitByBlock = value; } }
 
         /// <summary>
         /// Whether this box declares any background of its own (a visible <c>background-color</c> and/or
@@ -1273,7 +1273,7 @@ namespace PeachBrackets.Html.Dom
         /// The nearest unnamed ancestor <c>@container</c> size query container's current content-box
         /// size, resolved for <c>cqw</c>/<c>cqi</c>/<c>cqh</c>/<c>cqb</c>/<c>cqmin</c>/<c>cqmax</c> unit
         /// resolution (CSS Containment 3 SS6.2) - shared by every length-resolution call site (<see
-        /// cref="Parse.CssValueParser.ParseLength(string, double, CssBox)"/>, font-size) so there is one
+        /// cref="Parse.CssValueParser.ParseLength(string, double, StyleCarrier)"/>, font-size) so there is one
         /// place that decides how a box's nearest container's size is measured, not one per caller.
         /// <c>WidthPt</c>/<c>HeightPt</c> are always the container's own physical width/height (for
         /// <c>cqw</c>/<c>cqh</c>); <c>InlineSizePt</c>/<c>BlockSizePt</c> are the container's own
@@ -1285,7 +1285,7 @@ namespace PeachBrackets.Html.Dom
         /// axis, which an <c>inline-size</c>-only container doesn't track) rotates along with
         /// <c>InlineSizePt</c>/<c>BlockSizePt</c> too.
         /// </summary>
-        internal (double? WidthPt, double? HeightPt, double? InlineSizePt, double? BlockSizePt) GetContainerRelativeUnitBasis()
+        internal override (double? WidthPt, double? HeightPt, double? InlineSizePt, double? BlockSizePt) GetContainerRelativeUnitBasis()
         {
             var container = FindNearestQueryContainer(name: null);
             if (container is null) return (null, null, null, null);
@@ -1394,7 +1394,7 @@ namespace PeachBrackets.Html.Dom
         /// <c>box == box.ContainingBlock</c> branch, css-page-3 §3).
         /// </para>
         /// </summary>
-        internal (double? ViewportWidthPt, double? ViewportHeightPt, double? ViewportInlineSizePt, double? ViewportBlockSizePt) GetViewportUnitBasis()
+        internal override (double? ViewportWidthPt, double? ViewportHeightPt, double? ViewportInlineSizePt, double? ViewportBlockSizePt) GetViewportUnitBasis()
         {
             var container = HtmlContainer;
             if (container is null) return (null, null, null, null);
@@ -1462,8 +1462,6 @@ namespace PeachBrackets.Html.Dom
         /// Whether <c>padding</c> applies to this box: to every element except table row groups, header and footer groups, rows, column groups and
         /// columns (CSS 2.1 section 8.4); a cell does take padding.
         /// </summary>
-        internal bool PaddingApplies => DerivedStyle.ActualDisplay is not (Keywords.TableRowGroup or Keywords.TableHeaderGroup or Keywords.TableFooterGroup
-            or Keywords.TableRow or Keywords.TableColumnGroup or Keywords.TableColumn);
 
         /// <summary>
         /// Gets the actual top's Margin
@@ -1546,7 +1544,7 @@ namespace PeachBrackets.Html.Dom
         /// Feeds hyphenation and the language-dependent line breaking (see <see cref="ParseToWords"/>)
         /// and GSUB per-language feature selection (see <see cref="DerivedStyle.ActualTextShapingFeatures"/>).
         /// </summary>
-        internal string? Language
+        internal override string? Language
         {
             get
             {
@@ -12158,17 +12156,17 @@ namespace PeachBrackets.Html.Dom
         /// <c>LayoutUnitsPerPoint</c>) and builds the font at <c>size / LayoutUnitsPerPoint</c> points, so the point size is scaled up
         /// here; the font's <c>Size</c> then comes back in points whatever the layout scale.
         /// </summary>
-        internal Font? GetCachedFont(string fontFamily, double fsize, PaintFontStyle st, double? weight = null, double? stretch = null, double? obliqueSkewSinus = null, string? variations = null)
+        internal override Font? GetCachedFont(string fontFamily, double fsize, PaintFontStyle st, double? weight = null, double? stretch = null, double? obliqueSkewSinus = null, string? variations = null)
         {
             return FontFamilyResolver.Resolve(HtmlContainer!.RenderContext, fontFamily, fsize * HtmlContainer.RenderContext.LayoutUnitsPerPoint, st, weight, stretch, obliqueSkewSinus, variations);
         }
 
-        internal Font? GetCachedFontForCodepoint(string fontFamily, double fsize, PaintFontStyle st, System.Text.Rune codepoint, double? weight = null, double? stretch = null, double? obliqueSkewSinus = null, EmojiPresentation presentation = EmojiPresentation.NoPreference, string? variations = null)
+        internal override Font? GetCachedFontForCodepoint(string fontFamily, double fsize, PaintFontStyle st, System.Text.Rune codepoint, double? weight = null, double? stretch = null, double? obliqueSkewSinus = null, EmojiPresentation presentation = EmojiPresentation.NoPreference, string? variations = null)
         {
             return FontFamilyResolver.Resolve(HtmlContainer!.RenderContext, fontFamily, fsize * HtmlContainer.RenderContext.LayoutUnitsPerPoint, st, codepoint, weight, stretch, obliqueSkewSinus, presentation, variations);
         }
 
-        internal PaintColor GetActualColor(string colorStr)
+        internal override PaintColor GetActualColor(string colorStr)
         {
             using var colorScheme = ColorSchemeScope.Enter(UsesDarkColorScheme);
             return HtmlContainer!.CssParser.ParseColor(colorStr);

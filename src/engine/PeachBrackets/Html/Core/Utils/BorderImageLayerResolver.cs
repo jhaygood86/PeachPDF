@@ -83,7 +83,7 @@ namespace PeachBrackets.Html.Utils
         /// <c>auto</c> falls back to the corresponding side's real used border width; a bare number is a
         /// multiple of it; a percentage is relative to <paramref name="areaWidth"/>/<paramref name="areaHeight"/>
         /// (the border-image area itself, i.e. the border box already extended by <c>border-image-outset</c>);
-        /// a length resolves absolutely via <see cref="CssValueParser.ParseLength(string,double,CssBox)"/>.
+        /// a length resolves absolutely via <see cref="CssValueParser.ParseLength(string,double,StyleCarrier)"/>.
         /// Per spec, opposite values whose sum would exceed the area's own dimension are proportionally
         /// reduced, mirroring <see cref="ResolveSlice"/>'s identical reduction on the source side.
         /// </summary>

@@ -406,7 +406,7 @@ namespace PeachBrackets.Html.Dom
         /// (1px = 0.75pt) included — then, since that conversion assumes the internal layout unit is a
         /// true PDF point, scales by <paramref name="pixelsPerPoint"/> to land correctly in the box's real
         /// (possibly <c>PixelsPerInch</c>-inflated) internal coordinate space, the same catch-up
-        /// <see cref="Parse.CssValueParser.ParseLength(Length, double, CssBox)"/> applies (issue #814).
+        /// <see cref="Parse.CssValueParser.ParseLength(Length, double, StyleCarrier)"/> applies (issue #814).
         /// </summary>
         internal static bool TryResolveAbsolute(CssLength length, double pixelsPerPoint, out double layoutUnits)
         {
