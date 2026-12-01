@@ -2631,6 +2631,7 @@ namespace PeachBrackets.Html.Parse
         /// Cascades <paramref name="box"/> and everything under it again, against the document's style sheets, as it stands in the tree now. A
         /// structural edit (splitting a paragraph, joining two) changes which structural selectors (<c>:first-child</c>, <c>:last-child</c>,
         /// <c>:nth-child()</c>, sibling combinators) match the boxes around it, and a box copied from another only has the style the other had.
+        /// The edit has changed the DOM with the boxes (see <c>TextEditor</c>), so an element's box takes its style from its element as it does when the document loads.
         /// </summary>
         /// <returns>false, with nothing changed, when the document keeps no style sheets to cascade against</returns>
         internal static bool RecascadeSubtree(HtmlContainerInt container, CssBox box)
@@ -2639,19 +2640,7 @@ namespace PeachBrackets.Html.Parse
 
             var media = MediaQueryContext.FromContainer(container, container.Media);
             var valueParser = new CssValueParser(container.RenderContext);
-            // The boxes are what is edited here (a text edit splits and joins them, and the DOM is not changed with them), so the box tree is what they are matched against: from now on, for every restyle.
-            container.BoxTreeEdited = true;
-            var savedUse = UseElementCascade.Value;
-            UseElementCascade.Value = false;
-            try
-            {
-                CascadeApplyStyles(valueParser, box, cssData, media);
-            }
-            finally
-            {
-                UseElementCascade.Value = savedUse;
-            }
-
+            CascadeApplyStyles(valueParser, box, cssData, media);
             return true;
         }
 
