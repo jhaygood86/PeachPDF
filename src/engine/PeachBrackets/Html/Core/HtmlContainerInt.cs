@@ -2196,33 +2196,17 @@ namespace PeachBrackets.Html
         /// handled separately by <c>PdfGenerator.AddDeclarativePage</c> (whole-document page geometry
         /// needs the page's own <c>PageSize</c>/margins already resolved, and this method runs before that).
         /// </param>
+        /// <param name="dom">The DOM the page's builders kept beside the boxes (<see cref="Building.DeclarativeDom"/>), whose elements style the boxes through the element cascade, or null
+        /// for the boxes to keep the style the builders gave them (the way pages were made before: <c>PEACH_DECLARATIVE_DOM=0</c>).</param>
         /// <param name="fragmentDisplayContentsShells">The <c>display: contents</c> elements
         /// <c>IContainer.Html(...)</c> fragments already spliced out of their own trees while the document was
         /// built (<see cref="Utils.CssPropertyFactory.DisplayContentsShells"/>); adopted into
         /// <see cref="DisplayContentsShells"/> so they stay addressable.</param>
-        internal async ValueTask SetDeclarativeRoot(CssBox root, string? documentLanguage, CssData? stylesheet = null, IReadOnlyList<CssBox>? fragmentDisplayContentsShells = null)
+        internal async ValueTask SetDeclarativeRoot(CssBox root, string? documentLanguage, CssData? stylesheet = null, IReadOnlyList<CssBox>? fragmentDisplayContentsShells = null, Building.DeclarativeDom? dom = null)
         {
             Clear();
             CssBox.ClearCounter();
 
-            await SetUpDeclarativePage(root, documentLanguage, stylesheet, fragmentDisplayContentsShells, null);
-        }
-
-        /// <summary>
-        /// <see cref="SetDeclarativeRoot"/> for a page whose builders kept a DOM beside their boxes (<see cref="Building.DeclarativeDom"/>): the boxes are made from that DOM
-        /// (<see cref="Parse.LayoutTreeBuilder"/>) and styled by the element cascade in its declarative form, and the boxes the builders made are not used. Nothing calls this
-        /// in the product yet; it is the second way to make a declarative page that the tests compare with the first.
-        /// </summary>
-        /// <param name="dom">the DOM the page's builders kept</param>
-        /// <param name="documentLanguage">see <see cref="SetDeclarativeRoot"/></param>
-        /// <param name="stylesheet">see <see cref="SetDeclarativeRoot"/></param>
-        /// <param name="fragmentDisplayContentsShells">see <see cref="SetDeclarativeRoot"/></param>
-        internal async ValueTask SetDeclarativeDom(Building.DeclarativeDom dom, string? documentLanguage, CssData? stylesheet = null, IReadOnlyList<CssBox>? fragmentDisplayContentsShells = null)
-        {
-            Clear();
-            CssBox.ClearCounter();
-
-            var root = Parse.LayoutTreeBuilder.Build(dom.Document, new Parse.LayoutTreeOptions { DeclarativeRoot = true });
             await SetUpDeclarativePage(root, documentLanguage, stylesheet, fragmentDisplayContentsShells, dom);
         }
 

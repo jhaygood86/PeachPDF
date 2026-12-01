@@ -61,12 +61,8 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
         Binding?.AfterCascade.Add(step);
     }
 
-    // Sets state on the box that the DOM does not say, and keeps the step to do the same to the box made from the element.
-    private void SetBoxState(Action<CssBox> step)
-    {
-        step(Box);
-        Binding?.BoxState.Add(step);
-    }
+    // Sets state on the box that the DOM does not say.
+    private void SetBoxState(Action<CssBox> step) => step(Box);
 
     /// <summary>The render context the node's styles are resolved against.</summary>
     public RenderContext RenderContext => Context.RenderContext;
@@ -157,7 +153,8 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
         ArgumentNullException.ThrowIfNull(value);
 
         Context.Properties.Set(Box, property, value);
-        Binding?.AddDeclaration(property, value);
+        if (Binding is { } binding && DeclarativeDom.IsOneDeclaration(Context.RenderContext, property, value))
+            binding.AddDeclaration(property, value);
     }
 
     /// <summary>
@@ -284,8 +281,15 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
 
         AddMarker(item.Box);
 
-        // The marker inherits from the item, so on the box made from the element it is made once the item is styled.
-        item.Binding?.AfterCascade.Add(AddMarker);
+        // The marker inherits from the item, so it takes its style again once the item is styled from its element.
+        item.Binding?.AfterCascade.Add(box =>
+        {
+            if (box.Boxes.OfType<CssBoxMarker>().FirstOrDefault() is { } marker)
+            {
+                marker.InheritStyle();
+                marker.ResolveDefaultContent();
+            }
+        });
 
         return item;
     }
@@ -388,24 +392,6 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
         {
             if (ReferenceEquals(shell.ParentBox, fragmentRoot))
                 shell.RetargetShellParent(wrapper.Box);
-        }
-
-        // On the box made from the wrapper's element the fragment is put in the same way, once that box is styled (the fragment has a cascade of its own).
-        if (wrapper.Binding is { } wrapperBinding)
-        {
-            var built = wrapper.Box;
-            wrapperBinding.AfterCascade.Add(target =>
-            {
-                var moved = built.Boxes.ToList();
-                target.SetAllBoxes(built);
-                foreach (var shell in shells)
-                {
-                    if (ReferenceEquals(shell.ParentBox, built))
-                        shell.RetargetShellParent(target);
-                }
-
-                wrapperBinding.Dom.GraftedFragments.AddRange(moved);
-            });
         }
 
         return wrapper;

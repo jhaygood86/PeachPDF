@@ -504,15 +504,15 @@ namespace PeachBrackets.Html.Parse
         /// normally.
         /// </para>
         /// </summary>
-        internal static void ApplyDeclarativeStylesheet(CssBox root, CssData cssData, MediaQueryContext media, RenderContext renderContext, List<CssBox> displayContentsShells)
+        internal static void ApplyDeclarativeStylesheet(CssBox root, CssData cssData, MediaQueryContext media, RenderContext renderContext, List<CssBox> displayContentsShells, Func<CssBox, bool>? alreadyStyled = null)
         {
             var valueParser = new CssValueParser(renderContext);
-            ApplyDeclarativeStylesheetToBox(valueParser, root, cssData, media, displayContentsShells);
+            ApplyDeclarativeStylesheetToBox(valueParser, root, cssData, media, displayContentsShells, alreadyStyled);
         }
 
-        private static void ApplyDeclarativeStylesheetToBox(CssValueParser valueParser, CssBox box, CssData cssData, MediaQueryContext media, List<CssBox> displayContentsShells)
+        private static void ApplyDeclarativeStylesheetToBox(CssValueParser valueParser, CssBox box, CssData cssData, MediaQueryContext media, List<CssBox> displayContentsShells, Func<CssBox, bool>? alreadyStyled)
         {
-            if (!box.IsFragmentStyled)
+            if (!box.IsFragmentStyled && alreadyStyled?.Invoke(box) != true)
             {
                 var (authorNormal, authorImportant) = cssData.GetAuthorStyleRulesForCascade(media, box);
 
@@ -548,7 +548,7 @@ namespace PeachBrackets.Html.Parse
             }
 
             foreach (var child in box.Boxes)
-                ApplyDeclarativeStylesheetToBox(valueParser, child, cssData, media, displayContentsShells);
+                ApplyDeclarativeStylesheetToBox(valueParser, child, cssData, media, displayContentsShells, alreadyStyled);
         }
 
         /// <summary>

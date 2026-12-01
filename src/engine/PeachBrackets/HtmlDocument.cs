@@ -262,7 +262,7 @@ public sealed partial class HtmlDocument : IDisposable
         var properties = page.Context.Properties;
         var overrides = page.Overrides;
 
-        var fromDom = DeclarativeFromDom.Value;
+        var fromDom = DeclarativeFromDom.Value ?? DeclarativeFromDomByDefault;
         if (!fromDom)
             ResolvePendingAutoDirections(page.Root.Box, properties);
 
@@ -293,10 +293,7 @@ public sealed partial class HtmlDocument : IDisposable
             container.PageNumberOffset = options.PageNumberOffset;
             container.TotalPagesOverride = options.TotalPagesOverride;
             document.ApplyTextOptions(options);
-            if (fromDom)
-                await container.SetDeclarativeDom(page.Dom, options.DefaultLanguage, styleSheet?.Data, properties.DisplayContentsShells);
-            else
-                await container.SetDeclarativeRoot(page.Root.Box, options.DefaultLanguage, styleSheet?.Data, properties.DisplayContentsShells);
+            await container.SetDeclarativeRoot(page.Root.Box, options.DefaultLanguage, styleSheet?.Data, properties.DisplayContentsShells, fromDom ? page.Dom : null);
 
             if (styleSheet is not null)
             {
@@ -333,10 +330,13 @@ public sealed partial class HtmlDocument : IDisposable
     }
 
     /// <summary>
-    /// For the tests that compare the two descriptions of a declarative page: when set, <see cref="CreateAsync"/> makes the boxes from the DOM the builders kept beside them
-    /// (<see cref="HtmlContainerInt.SetDeclarativeDom"/>) instead of using the boxes they made. Nothing sets it in the product.
+    /// Whether <see cref="CreateAsync"/> styles the boxes of a page from the DOM the builders kept beside them (<see cref="HtmlContainerInt.SetDeclarativeRoot"/>) instead of
+    /// leaving the style the builders gave each box; null for the default, <see cref="DeclarativeFromDomByDefault"/>. For tests.
     /// </summary>
-    internal static readonly System.Threading.AsyncLocal<bool> DeclarativeFromDom = new();
+    internal static readonly System.Threading.AsyncLocal<bool?> DeclarativeFromDom = new();
+
+    /// <summary>The default of <see cref="DeclarativeFromDom"/>: on, unless the environment says <c>PEACH_DECLARATIVE_DOM=0</c> (the builders' own boxes, kept for one release).</summary>
+    internal static readonly bool DeclarativeFromDomByDefault = Environment.GetEnvironmentVariable("PEACH_DECLARATIVE_DOM") != "0";
 
     private static void ResolvePendingAutoDirections(CssBox root, CssPropertyFactory properties)
     {

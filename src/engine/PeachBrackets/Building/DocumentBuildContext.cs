@@ -36,7 +36,11 @@ public sealed class DocumentBuildContext
     /// <summary>What the box stands for in the DOM its page keeps beside its boxes, or null for a box that has no node there (the boxes of an HTML fragment).</summary>
     internal DomBinding? BindingOf(CssBox box) => _bindings.TryGetValue(box, out var binding) ? binding : null;
 
-    internal void Bind(CssBox box, DomBinding binding) => _bindings.AddOrUpdate(box, binding);
+    internal void Bind(CssBox box, DomBinding binding)
+    {
+        binding.Built = box;
+        _bindings.AddOrUpdate(box, binding);
+    }
 
     /// <summary>
     /// Starts a page: a root node and the page-level settings that go with it. Whatever an earlier page left behind (the hidden wrappers of
