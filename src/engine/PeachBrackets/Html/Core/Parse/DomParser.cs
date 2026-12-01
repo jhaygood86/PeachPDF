@@ -1573,7 +1573,8 @@ namespace PeachBrackets.Html.Parse
             }
 
             var name = box.IsBeforePseudoElement ? "before" : box.IsAfterPseudoElement ? "after" : box.IsMarkerPseudoElement ? "marker"
-                : box.IsFirstLetterPseudoElement ? "first-letter" : box.IsPlaceholderPseudoElement ? "placeholder" : null;
+                : box.IsFirstLetterPseudoElement ? "first-letter" : box.IsPlaceholderPseudoElement ? "placeholder"
+                : box.IsFootnoteCallPseudoElement ? PseudoElementNames.FootnoteCall : box.IsFootnoteMarkerPseudoElement ? PseudoElementNames.FootnoteMarker : null;
             if (name is null)
                 return;
 
@@ -1583,7 +1584,8 @@ namespace PeachBrackets.Html.Parse
 
             // A first-letter box is a child of the element its text sits in, which is not always the element the rule matched (div::first-letter splits the letter off a span inside it):
             // the pseudo-element belongs to the one the rule matched, and inherits from the one its box is the child of.
-            var owner = box.IsFirstLetterPseudoElement && box.FirstLetterOriginatingBox?.HtmlTag?.Node is { } originating ? originating : origin?.HtmlTag?.Node;
+            var owner = box.IsFirstLetterPseudoElement && box.FirstLetterOriginatingBox?.HtmlTag?.Node is { } originating ? originating
+                : (box.IsFootnoteCallPseudoElement || box.IsFootnoteMarkerPseudoElement) && box.PseudoSource is { } source ? source.Originating : origin?.HtmlTag?.Node;
             if (owner is not null)
             {
                 (owner.PseudoCascadedStyles ??= [])[name] = style;
@@ -1621,12 +1623,15 @@ namespace PeachBrackets.Html.Parse
             var savedDirection = PeachBrackets.Dom.Element.ResolveDirectionForMatching;
             var savedOverrides = PeachBrackets.Dom.Element.MatchingOverrides;
             var started = false;
-            if (savedElementCascade is null && (UseElementCascade.Value ?? ElementCascadeByDefault) && box.HtmlContainer is { } container && (box.HtmlTag?.Node is not null && !box.IsPseudoElement || box.PseudoSource is not null))
+            if (savedElementCascade is null && (UseElementCascade.Value ?? ElementCascadeByDefault) && box.HtmlContainer is { } container)
             {
                 var cascade = new ElementCascade(container, valueParser, cssData, media, containerSizes);
-                if (cascade.CanStyle(box))
+
+                // A box that is no element's (the root of the boxes, a wrapper, a run of text) styles the elements under it from the DOM as the load does.
+                var ownsNoElement = box.HtmlTag?.Node is null && box.PseudoSource is null;
+                if (ownsNoElement || cascade.CanStyle(box))
                 {
-                    cascade.SeedAncestorsOf(box);
+                    if (!ownsNoElement) cascade.SeedAncestorsOf(box);
                     ActiveElementCascade.Value = cascade;
                     PeachBrackets.Dom.Element.ResolveDirectionForMatching = true;
                     PeachBrackets.Dom.Element.MatchingOverrides = MatchingOverridesOf(container);
@@ -3221,6 +3226,7 @@ namespace PeachBrackets.Html.Parse
             // EnsureListItemMarkers above both already use. The source itself is detached below, once the
             // call has taken its place.
             var callBox = new CssBoxFootnoteCall(callParent, sourceBox);
+            callBox.PseudoSource = sourceBox.HtmlTag?.Node?.AddPseudoElement(PseudoElementNames.FootnoteCall);
             callParent.Boxes.Remove(callBox);
             callParent.Boxes.Insert(callIndex, callBox);
 
@@ -3247,6 +3253,7 @@ namespace PeachBrackets.Html.Parse
             sourceBox.SetGeneratedDisplay(CssProperty<DisplayMode>.FromValue(Keywords.Block, DisplayMode.Block));
 
             var markerBox = new CssBoxFootnoteMarker(sourceBox, callBox);
+            markerBox.PseudoSource = sourceBox.HtmlTag?.Node?.AddPseudoElement(PseudoElementNames.FootnoteMarker);
             sourceBox.Boxes.Remove(markerBox);
             sourceBox.Boxes.Insert(0, markerBox);
 
