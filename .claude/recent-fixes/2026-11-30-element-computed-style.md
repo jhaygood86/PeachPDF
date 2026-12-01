@@ -204,3 +204,11 @@ step 1 (also with `PEACH_STYLE_VERIFY`). Showcase PDF hashes not compared (Debug
   rules that cross a boundary for an element; `SelectorServicesOnElementsTests` compares each answer with the box's.
 - Trap: a `@container` rule is answered from the boxes (the nearest container is a laid-out ancestor), so for an element it does not match until container queries are answered for elements
   (`GetShadowRulesForCascade` says so in a comment). Stateful-candidate noting and pseudo-element subjects are still box-only.
+
+## Container queries for elements (step 6, second part)
+
+- A `@container` rule is now answered for an `Element` too (`ContainerQueryMatcher.FindContainer`, `AppliesTo`): the nearest ancestor in the flat tree (the slot the element is assigned to, the host when its parent
+  is a shadow root) whose computed style makes it a container, read through a `StyleBuilder` that adopts the ancestor's `Element.CascadedStyle`; its size is `ContainerQuerySizes.TryGet(element)`; `style()` conditions read
+  the same style (`IStyleQueryCondition.Check` takes a `StyleCarrier`). An SVG element skips the check, as an SVG node always did.
+- This replaces the earlier note that such a rule does not match an element. Trap: the walk passes over an ancestor with no cascaded style yet, which only a top-down cascade makes impossible.
+- Still box-only: stateful-candidate noting and pseudo-element subjects.
