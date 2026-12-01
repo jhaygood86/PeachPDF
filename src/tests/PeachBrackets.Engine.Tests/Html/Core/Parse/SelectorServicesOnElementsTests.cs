@@ -220,5 +220,30 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
 
             Assert.True(any >= 4 && relational >= 2, $"{any} elements had candidates, {relational} relational");
         }
+        [Fact]
+        public async Task ThePseudoElementsAnElementHas_AreTheOnesItsBoxHasBoxesFor()
+        {
+            var (root, container) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                "<style>p::before { content: 'a' } .x::after { content: 'b' } .x::before { content: 'c' } li::marker { color: red } #none::before { content: none } div > span::after { content: 'd' } *.never::before { content: 'e' }</style>" +
+                "<p id=p>p</p><div id=d><span id=s class=x>s</span><span id=t>t</span></div><ul><li id=l>l</li></ul><i id=none>n</i><b id=never class=never>w</b>"));
+            var media = MediaQueryContext.FromContainer(container, container.Media);
+            var withNames = 0;
+
+            foreach (var box in LayoutHarness.Descendants(root).Where(b => b.HtmlTag?.Node is not null))
+            {
+                var element = box.HtmlTag!.Node!;
+                container.CssData!.GetUserAgentStyleRules(media, element, container.PreviousPassContainerSizes);
+                container.CssData.GetAuthorStyleRulesForCascade(media, element, container.PreviousPassContainerSizes);
+                var onBox = box.Boxes.Where(b => b.IsPseudoElement).Select(b => b.IsBeforePseudoElement ? "before" : b.IsAfterPseudoElement ? "after" : b.IsMarkerPseudoElement ? "marker" : "other").OrderBy(n => n).ToList();
+                var onElement = (element.MatchedPseudoElements ?? []).Where(n => n is "before" or "after" or "marker").OrderBy(n => n).ToList();
+
+                // A pseudo-element whose content is none has no box, whatever rule named it.
+                if (box.HtmlTag.TryGetAttribute("id") == "none") onElement.Remove("before");
+                Assert.True(onBox.SequenceEqual(onElement), $"#{box.HtmlTag.TryGetAttribute("id")}: boxes [{string.Join(",", onBox)}] element [{string.Join(",", onElement)}]");
+                if (onElement.Count > 0) withNames++;
+            }
+
+            Assert.True(withNames >= 5, $"{withNames} elements had pseudo-elements");
+        }
     }
 }

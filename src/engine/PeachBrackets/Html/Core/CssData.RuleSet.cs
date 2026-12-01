@@ -506,15 +506,30 @@ namespace PeachBrackets.Html
             var box = node as CssBox;
             var own = box is not null && box.PseudoMatch is null;
             if (own) box!.PseudoMatch = new PseudoMatchSink();
+            var element = node as PeachBrackets.Dom.Element;
+            var ownElement = element is not null && element.PseudoMatch is null;
+            if (ownElement) element!.PseudoMatch = new PseudoMatchSink { CreateBoxes = false };
             try
             {
                 var matched = GatherMatchedRulesOf(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode);
                 if (box?.PseudoMatch is { Names.Count: > 0 } sink) TakePseudoElements(box, sink);
+                if (element?.PseudoMatch is { Names.Count: > 0 } elementSink)
+                {
+                    foreach (var name in elementSink.Names.Distinct())
+                    {
+                        element.MatchedPseudoElements ??= [];
+                        if (!element.MatchedPseudoElements.Contains(name)) element.MatchedPseudoElements.Add(name);
+                    }
+
+                    elementSink.Names.Clear();
+                }
+
                 return matched;
             }
             finally
             {
                 if (own) box!.PseudoMatch = null;
+                if (ownElement) element!.PseudoMatch = null;
             }
         }
 

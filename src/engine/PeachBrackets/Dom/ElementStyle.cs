@@ -24,6 +24,12 @@ public partial class Element
     /// <summary>Whether one of those rules reads state other than the element's own (a combinator, <c>:has()</c>, <c>:is()</c>...), so it can match differently when only another element's state changed.</summary>
     internal bool HasRelationalStatefulCandidates { get; private set; }
 
+    /// <summary>The pseudo-elements the match of the element's rules is finding, while a match is under way (<c>CssData</c>'s gather installs it); null otherwise.</summary>
+    internal PseudoMatchSink? PseudoMatch { get; set; }
+
+    /// <summary>The names of the pseudo-elements (<c>before</c>, <c>after</c>, <c>marker</c>, <c>first-letter</c>...) some rule matched the element for, in the order they were found; null when none was.</summary>
+    internal List<string>? MatchedPseudoElements { get; set; }
+
     internal void NoteStatefulCandidate(bool ownStateOnly)
     {
         HasStatefulCandidates = true;

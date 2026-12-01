@@ -220,3 +220,12 @@ step 1 (also with `PEACH_STYLE_VERIFY`). Showcase PDF hashes not compared (Debug
 - Trap found by the parity test: the box is also noted by the user-agent gather (the `html` element by a user-agent rule on `:focus-visible`), so an element has to be matched against both the user-agent and the author rules before
   its flags equal its box's.
 - Only pseudo-element subjects are still box-only among the selector services.
+
+## Pseudo-element subjects for elements (step 6, last part)
+
+- A rule whose subject names a pseudo-element (`p::before`, `li::marker`, `a::first-letter`) matched against an `Element` now says so instead of failing: the rest of the compound is matched against the element and the
+  pseudo-element's name goes to the element's own `PseudoMatch` sink, which `CssData.GatherMatchedRules` installs and drains into `Element.MatchedPseudoElements` (in the order found, once each). An element has no box to hang
+  the pseudo-element on, so what is made of the names (a box, a style record, nothing) is whoever asked's business: the same split the box path already had (`PseudoMatchSink.CreateBoxes`).
+- `MatchesAsPseudoSubject`/`MatchesAsFirstLineSelector` (`::first-line`, `::selection`, `::highlight()`) take any node, not a box.
+- A `content: none` pseudo-element is named by the match and has no box: whoever makes the boxes decides, as it does for boxes.
+- With this every selector service the cascade asks for is answered for an element as for its box; what is left of step 6 is deleting the box branches once the cascade iterates elements.

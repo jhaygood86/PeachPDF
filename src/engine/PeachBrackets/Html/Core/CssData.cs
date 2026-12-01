@@ -1455,9 +1455,9 @@ namespace PeachBrackets.Html
             void Collect(IndexedRule indexed)
             {
                 if (!PassesCandidateFilters(indexed, media, node, userAgentOnly, containerSizes, statefulMode)) return;
-                // firstLineOnly is HTML-cascade-only (DomParser.ResolveFirstLineStyle), always a CssBox.
+                // firstLineOnly is HTML-cascade-only (DomParser.ResolveFirstLineStyle): a box or the element it stands for.
                 var isMatch = firstLineOnly
-                    ? MatchesAsPseudoSubject(indexed.Rule.Selector, (CssBox)node, pseudoName)
+                    ? MatchesAsPseudoSubject(indexed.Rule.Selector, node, pseudoName)
                     : DoesRuleSelectorMatch(indexed.Rule.Selector, node);
                 if (!isMatch) return;
                 // A short match list is checked by a scan; the set is built only once it grows past that (most boxes match a handful of rules).
@@ -2067,7 +2067,7 @@ namespace PeachBrackets.Html
         /// <c>selector1, selector2::first-line</c> (the overwhelming majority of real usage) is matched
         /// with full precision via the <see cref="CompoundSelector"/> case below.
         /// </remarks>
-        internal static bool MatchesAsFirstLineSelector(ISelector selector, CssBox box) =>
+        internal static bool MatchesAsFirstLineSelector(ISelector selector, ICssDomNode box) =>
             MatchesAsPseudoSubject(selector, box, PseudoElementNames.FirstLine);
 
         /// <summary>
@@ -2075,7 +2075,7 @@ namespace PeachBrackets.Html
         /// <c>::selection</c>): does <paramref name="selector"/> end in <c>::<paramref name="pseudoName"/></c>, with the rest of its
         /// compound matching <paramref name="box"/>? The same simplification for an ancestor combinator applies.
         /// </summary>
-        internal static bool MatchesAsPseudoSubject(ISelector selector, CssBox box, string pseudoName)
+        internal static bool MatchesAsPseudoSubject(ISelector selector, ICssDomNode box, string pseudoName)
         {
             switch (selector)
             {
@@ -2279,6 +2279,25 @@ namespace PeachBrackets.Html
             // Pseudo-elements (::before/::after/::marker/::first-letter) exist only in the HTML box tree
             // and the synthesis below mutates it; an SVG node never has one, so a pseudo-element compound
             // simply never matches an SVG node.
+            if (node is PeachBrackets.Dom.Element ownerElement)
+            {
+                // An element has no box to hang the pseudo-element on: it says which pseudo-elements it has, from the rules whose subject names one, and the
+                // box (or no box at all) is made of that by whoever asked.
+                if (lastSelector is not PseudoElementSelector elementPseudo || ownerElement.PseudoMatch is not { } elementSink)
+                    return false;
+
+                var elementOrder = compoundSelector.MatchOrder;
+                for (var i = 0; i < elementOrder.Length; i++)
+                {
+                    var selector = compoundSelector[elementOrder[i]];
+                    if (selector is PseudoElementSelector) continue;
+                    if (!DoesSelectorMatch(selector, ownerElement)) return false;
+                }
+
+                elementSink.Names.Add(elementPseudo.Name);
+                return false;
+            }
+
             if (node is not CssBox box)
                 return false;
 
