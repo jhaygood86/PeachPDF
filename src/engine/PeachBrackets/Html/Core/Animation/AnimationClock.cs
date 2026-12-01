@@ -90,11 +90,27 @@ namespace PeachBrackets.Html.Animation
         /// </summary>
         public void ApplyLiveValues(CssValueParser parser, StyleCarrier box)
         {
-            if (!_byBox.TryGetValue(box, out var state) || state.Written.Count == 0) return;
+            if (StateOf(box) is not { } state || state.Written.Count == 0) return;
             foreach (var (property, value) in state.Written)
             {
                 if (value is not null) WriteProperty(parser, box, property, value);
             }
+        }
+
+        // The state of the animated box a style is made for: a box's own, or, for the style an element cascade makes of an element (or of a pseudo-element of one) with no box
+        // to hand, that of the box the element (or the pseudo-element) has.
+        private BoxState? StateOf(StyleCarrier carrier)
+        {
+            if (_byBox.TryGetValue(carrier, out var known)) return known;
+            if (carrier is not StyleBuilder builder) return null;
+
+            foreach (var state in _states)
+            {
+                if (ReferenceEquals(builder.Source, state.Element) && state.Element is not null) return state;
+                if (builder.Source is PeachBrackets.Dom.PseudoElement pseudo && ReferenceEquals(state.Box.PseudoSource, pseudo)) return state;
+            }
+
+            return null;
         }
 
         /// <summary>Whether the painter should keep <paramref name="box"/>'s paint as a retained layer.</summary>
@@ -883,7 +899,7 @@ namespace PeachBrackets.Html.Animation
                         for (var ancestor = box.ParentBox; ancestor is not null && !covered; ancestor = ancestor.ParentBox) covered = roots.Contains(ancestor);
                         if (covered) continue;
 
-                        DomParser.RecascadeForState(_container, box);
+                        DomParser.RecascadeForState(_container, box, onElements: true);
                         Collect(box);
                     }
                 }

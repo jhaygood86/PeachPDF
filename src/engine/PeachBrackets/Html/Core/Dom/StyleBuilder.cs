@@ -53,6 +53,9 @@ namespace PeachBrackets.Html.Dom
         /// <inheritdoc/>
         internal override StyleCarrier? ParentCarrier => _parent;
 
+        /// <summary>The element, pseudo-element or document this style is made for.</summary>
+        internal ICssDomNode Source => _node;
+
         /// <inheritdoc/>
         internal override ICssDomNode SelectorNode => _view ??= new BuilderNode(this, _node);
 

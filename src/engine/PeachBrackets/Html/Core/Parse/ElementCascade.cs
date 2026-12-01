@@ -51,10 +51,9 @@ namespace PeachBrackets.Html.Parse
             _valueParser = valueParser;
         }
 
-        /// <summary>Whether the box cascade may take the style of <paramref name="box"/> from this one: the box is the box of an element of the document the boxes were made from (or of a pseudo-element of one, which has its virtual child), and no animation is running.</summary>
+        /// <summary>Whether the box cascade may take the style of <paramref name="box"/> from this one: the box is the box of an element of the document the boxes were made from (or of a pseudo-element of one, which has its virtual child).</summary>
         internal bool CanStyle(CssBox box) =>
-            (box.IsPseudoElement ? box.PseudoSource?.Originating : box.HtmlTag?.Node) is { } element && ReferenceEquals(element.OwnerDocument?.LayoutContainer, _container)
-            && _container.AnimationProgress is null && !_container.LiveOverridesActive;
+            (box.IsPseudoElement ? box.PseudoSource?.Originating : box.HtmlTag?.Node) is { } element && ReferenceEquals(element.OwnerDocument?.LayoutContainer, _container);
 
         /// <summary>The style the element computes to before box generation adjusts it (what the cascade's step 9 leaves), made on first ask.</summary>
         internal ComputedStyle CascadedStyleOf(DomElement element)

@@ -1343,7 +1343,7 @@ namespace PeachBrackets.Html.Parse
         /// "none"/empty/unparsable input or a list with no function this renderer implements. A percentage argument resolves
         /// against the box's size, so a caller that runs before layout must not pass one.
         /// </summary>
-        internal static Matrix4x4? ComposeTransformFunctions(string transformValue, CssBox box)
+        internal static Matrix4x4? ComposeTransformFunctions(string transformValue, StyleCarrier box)
         {
             if (string.IsNullOrWhiteSpace(transformValue) ||
                 string.Equals(transformValue.Trim(), Keywords.None, StringComparison.OrdinalIgnoreCase))
@@ -1399,7 +1399,7 @@ namespace PeachBrackets.Html.Parse
         /// Builds the 4x4 matrix for a single CSS transform function. Returns null for unrecognized functions
         /// (which contribute identity - i.e. are silently skipped rather than invalidating the whole declaration).
         /// </summary>
-        private static Matrix4x4? BuildFunctionMatrix(Token funcToken, CssBox box)
+        private static Matrix4x4? BuildFunctionMatrix(Token funcToken, StyleCarrier box)
         {
             var name = funcToken.Data;
             var args = funcToken.ArgumentTokens.ToList();
@@ -1711,11 +1711,11 @@ namespace PeachBrackets.Html.Parse
         /// <c>ActualWidth</c>/<c>ActualHeight</c> read as its padding and border only; its border box is the rectangle
         /// the line gave it.
         /// </summary>
-        private static double ReferenceWidth(CssBox box) =>
-            box.IsInline && box.RectangleCount > 0 ? ReferenceBox(box).Width : box.ActualWidth;
+        private static double ReferenceWidth(StyleCarrier carrier) =>
+            carrier is not CssBox box ? 0 : box.IsInline && box.RectangleCount > 0 ? ReferenceBox(box).Width : box.ActualWidth;
 
-        private static double ReferenceHeight(CssBox box) =>
-            box.IsInline && box.RectangleCount > 0 ? ReferenceBox(box).Height : box.ActualHeight;
+        private static double ReferenceHeight(StyleCarrier carrier) =>
+            carrier is not CssBox box ? 0 : box.IsInline && box.RectangleCount > 0 ? ReferenceBox(box).Height : box.ActualHeight;
 
         private static Rect ReferenceBox(CssBox box) =>
             RenderUtils.ClipSourceBoundsOf(box.Bounds, isInline: true, box.RectanglesView);

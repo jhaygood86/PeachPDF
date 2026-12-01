@@ -386,15 +386,12 @@ namespace PeachBrackets.Html.Animation
         {
             result = string.Empty;
 
-            // A translate's reference size is the box's laid-out size, which a style with no box has none of.
-            if (box is not CssBox layoutBox) return false;
-
             // A function argument is the only place a percentage can sit in a transform list; a container query unit
             // (cqw, cqh, cqi, cqb, cqmin, cqmax) waits for a container size just the same.
             if (DependsOnLayout(from) || DependsOnLayout(to)) return false;
 
-            var a = CssValueParser.ComposeTransformFunctions(from, layoutBox) ?? Matrix4x4.Identity;
-            var b = CssValueParser.ComposeTransformFunctions(to, layoutBox) ?? Matrix4x4.Identity;
+            var a = CssValueParser.ComposeTransformFunctions(from, box) ?? Matrix4x4.Identity;
+            var b = CssValueParser.ComposeTransformFunctions(to, box) ?? Matrix4x4.Identity;
 
             return TransformMatrixInterpolator.TryMix(a, b, t, out result);
         }
