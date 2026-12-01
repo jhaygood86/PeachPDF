@@ -1838,6 +1838,9 @@ namespace PeachBrackets.Html
         private PeachBrackets.Dom.Document? _documentSource;
         private Func<PeachBrackets.Dom.Element, (double Width, double Height)?>? _placeholderSizeOf;
 
+        /// <summary>The size of the bitmap a canvas stands in for, when the page's canvas is a placeholder for one (the box a canvas gets is laid out at that size, whatever its attributes say).</summary>
+        internal Func<PeachBrackets.Dom.Element, (double Width, double Height)?>? PlaceholderSizeOf => _placeholderSizeOf;
+
         private void ReleaseDocumentSource()
         {
             _documentSource = null;

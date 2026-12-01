@@ -265,7 +265,27 @@ namespace PeachBrackets.Html.Parse
                 // From the root, so the filter holds the whole path above every box the walk reaches.
                 Span<byte> ancestorCounters = stackalloc byte[AncestorBloomFilter.CounterCount];
                 var ancestors = new AncestorBloomFilter(ancestorCounters);
-                CascadeApplyStylesAlongPath(cssValueParser, root, cssData, media, ref ancestors, containerSizes, htmlContainer.DisplayContentsShells);
+                // With the element cascade on, the boxes of the elements of the DOM they were made from take their style from it (see ElementCascade) instead of cascading themselves.
+                var savedElementCascade = ActiveElementCascade.Value;
+                var savedDirection = PeachBrackets.Dom.Element.ResolveDirectionForMatching;
+                var savedOverrides = PeachBrackets.Dom.Element.MatchingOverrides;
+                if (UseElementCascade.Value ?? ElementCascadeByDefault)
+                {
+                    ActiveElementCascade.Value = new ElementCascade(htmlContainer, cssValueParser, cssData, media, containerSizes);
+                    PeachBrackets.Dom.Element.ResolveDirectionForMatching = true;
+                    PeachBrackets.Dom.Element.MatchingOverrides = htmlContainer.AttributeOverrides;
+                }
+
+                try
+                {
+                    CascadeApplyStylesAlongPath(cssValueParser, root, cssData, media, ref ancestors, containerSizes, htmlContainer.DisplayContentsShells);
+                }
+                finally
+                {
+                    ActiveElementCascade.Value = savedElementCascade;
+                    PeachBrackets.Dom.Element.ResolveDirectionForMatching = savedDirection;
+                    PeachBrackets.Dom.Element.MatchingOverrides = savedOverrides;
+                }
 
                 // How often an element took its style from the matched-properties cache, for a host that wants to know whether it is paying off.
                 cascadeActivity?.SetTag("matched.hits", cssValueParser.MatchedProperties.Hits);
@@ -1337,6 +1357,35 @@ namespace PeachBrackets.Html.Parse
         /// </summary>
         internal static readonly System.Threading.AsyncLocal<SharedStyleCheck?> VerifySharedStyles = new();
 
+        /// <summary>Whether the cascade of a document takes the style of its elements' boxes from the element cascade (see <see cref="ElementCascade"/>); null for the default, <see cref="ElementCascadeByDefault"/>. For tests.</summary>
+        internal static readonly System.Threading.AsyncLocal<bool?> UseElementCascade = new();
+
+        /// <summary>The default of <see cref="UseElementCascade"/>: off unless the environment says <c>PEACH_ELEMENT_CASCADE=1</c>.</summary>
+        internal static readonly bool ElementCascadeByDefault = Environment.GetEnvironmentVariable("PEACH_ELEMENT_CASCADE") == "1";
+
+        /// <summary>The element cascade the walk of the box cascade in progress takes styles from; null when it makes them itself.</summary>
+        private static readonly System.Threading.AsyncLocal<ElementCascade?> ActiveElementCascade = new();
+
+        // Gives the box of an element the style its element computed to (before box generation adjusts it) and what making that style found out: the pseudo-elements the element has, the
+        // interaction state some rule it could match reads, and whether a declaration read its place among its siblings.
+        private static void AdoptElementStyle(CssValueParser valueParser, CssBox box, ElementCascade cascade, PeachBrackets.Dom.Element element)
+        {
+            var style = cascade.CascadedStyleOf(element);
+            box.AdoptComputedStyle(style);
+            box.AdoptLogicalState(cascade.BuilderOf(element));
+            (box.LineHeightDeclared, box.FontSizeDeclared, box.MathDepthDeclared) = cascade.DeclaredOf(element);
+            RecordElementStyle(box, style);
+            box.UsesSiblingPosition = cascade.UsesSiblingPositionOf(element);
+            if (element.HasStatefulCandidates)
+                box.CopyStatefulCandidatesFrom(true, element.HasRelationalStatefulCandidates);
+
+            if (element.MatchedPseudoElements is { } names)
+            {
+                foreach (var name in names)
+                    CssData.CreatePseudoElementBox(box, name);
+            }
+        }
+
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CssBox, StyleBuilder> VerifiedBuilders = new();
 
         /// <summary>
@@ -1922,6 +1971,13 @@ namespace PeachBrackets.Html.Parse
                     box.AdoptComputedStyle(sharedStyle);
                     goto styleSettled;
                 }
+            }
+
+            if (ActiveElementCascade.Value is { } elementCascade && VerifySharedStyles.Value is null && elementCascade.CanStyle(box))
+            {
+                AdoptElementStyle(valueParser, box, elementCascade, box.HtmlTag!.Node!);
+                FinishStyle(valueParser, box, displayContentsShells);
+                goto styleSettled;
             }
 
             // An element is cascaded once per box, but the next element under the same parent with the same tag and attributes - the

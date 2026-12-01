@@ -244,3 +244,20 @@ step 1 (also with `PEACH_STYLE_VERIFY`). Showcase PDF hashes not compared (Debug
   `Element.ResolveDirectionForMatching` is on (the cascade's matching) - a script's `[dir=auto]` still sees the attribute it has; (2) the box path treated an `iframe` as `:link` (a frame is clickable, a link annotation, but not
   a hyperlink's source anchor), so the user-agent underline reached it. That was a box-path bug, fixed there (`:link` is `IsClickable and not CssBoxFrame`) rather than copied into the element path; the PDF hash of
   the showcases is the check that it moved no output.
+
+## The flip, first stage: boxes take their step-9 style from the element cascade (switchable)
+
+- `DomParser.UseElementCascade` (an `AsyncLocal<bool?>`, default `PEACH_ELEMENT_CASCADE=1` from the environment, off otherwise) makes the box cascade take the style of an element's box from `ElementCascade` instead of
+  matching and applying declarations itself: `AdoptElementStyle` gives the box the element's step-9 `ComputedStyle`, its logical-property declarations (`StyleCarrier.AdoptLogicalState`), the three "declared on this element"
+  flags the settle-after steps read (line-height, font-size, math-depth), `UsesSiblingPosition`, the stateful-candidate flags, and creates the pseudo-element boxes the element's match named; then `FinishStyle` runs on the box
+  as before. Pseudo-element boxes, text and anonymous boxes, a document with a running animation, and any box whose element is not in the container's own document keep the box path (`ElementCascade.CanStyle`).
+- With the switch on, all five suites pass (Engine 20955, PeachBrackets 2139, Scripting 754, PeachPDF 2275): the whole engine suite is the test of the equivalence. Found by running it:
+  - what a host changed on an element (`AttributeOverrides`) is written onto the box's tag in the box tree; the element cascade reads it through `Element.MatchingOverrides` (and `ElementStates` now reads attributes
+    through `SelectorAttribute`), or `:checked`/class restyles saw the old attributes;
+  - the `html` element inherits from the style of the document (a root builder with every property initial), as the `<html>` box does from the anonymous box above it, or `html { font-size: 200% }` (the host's font scale) was
+    resolved against nothing and applied twice;
+  - a rule whose subject ends in a pseudo-element names it only when every compound above also matches (the indexed matcher, `MatchesChain`, and the tree matcher both); the box path got the same effect from the ancestor
+    filter, which an element has none of. A bare `:before` (one colon, no compound) names nothing, as it never did;
+  - HTML attribute names are ASCII case-insensitive and only ASCII (`data-Ø` is not `data-ø`): `Element.SelectorAttribute` compares so;
+  - a canvas standing in for an OffscreenCanvas is laid out at its bitmap's size whatever its attributes say.
+- Not yet: the caches (matched properties, siblings, inherited-only) are bypassed for elements on this path; the in-place restyle paths still run the box cascade; nothing is deleted.

@@ -197,7 +197,27 @@ namespace PeachBrackets.Html
             ICssDomNode? currentRef = node;
 
             ref readonly var subject = ref chain[0];
-            if ((!subjectPrefiltered && !subject.MayMatch(node)) || !DoesSelectorMatch(subject.Compound, node)) return false;
+
+            // An element whose match says which pseudo-elements it has: a subject that ends in one is matched without it, and the element has the pseudo-element only if the steps
+            // above match too (the same rule as the tree matcher's DoesSelectorMatch(ComplexSelector)).
+            string? pendingPseudo = null;
+            if (node is PeachBrackets.Dom.Element { PseudoMatch: not null } pseudoOwner && subject.EndsWithPseudoElement)
+            {
+                PseudoElementSelector? pseudoSubject = null;
+                if (subject.Compound is CompoundSelector { Length: > 0 } pseudoCompound && pseudoCompound[pseudoCompound.Length - 1] is PseudoElementSelector compoundSubject)
+                {
+                    if (!SubjectWithoutPseudoElementMatches(pseudoCompound, pseudoOwner)) return false;
+                    pseudoSubject = compoundSubject;
+                }
+
+                if (pseudoSubject is not null)
+                {
+                    if (!subjectPrefiltered && !subject.MayMatch(node)) return false;
+                    pendingPseudo = pseudoSubject.Name;
+                }
+            }
+
+            if (pendingPseudo is null && ((!subjectPrefiltered && !subject.MayMatch(node)) || !DoesSelectorMatch(subject.Compound, node))) return false;
 
             // See the same step of the tree matcher: once a pseudo-element box has matched, the owner it stands for is the reference node.
             if (currentRef is CssBox { IsPseudoElement: true } pseudoRef && subject.EndsWithPseudoElement)
@@ -272,6 +292,12 @@ namespace PeachBrackets.Html
                     default:
                         return false;
                 }
+            }
+
+            if (pendingPseudo is not null)
+            {
+                ((PeachBrackets.Dom.Element)node).PseudoMatch!.Names.Add(pendingPseudo);
+                return false;
             }
 
             return true;

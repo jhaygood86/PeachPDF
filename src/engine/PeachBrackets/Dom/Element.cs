@@ -481,9 +481,50 @@ public partial class Element : Node
     [ThreadStatic]
     internal static bool ResolveDirectionForMatching;
 
+    /// <summary>The attributes a host changed on elements, which selector matching reads in place of the elements' own while the cascade runs over them; null for a script's query.</summary>
+    [ThreadStatic]
+    internal static IReadOnlyDictionary<Element, Dictionary<string, string?>>? MatchingOverrides;
+
     // The value of an attribute for a selector: HTML names match without regard to case, and an SVG or MathML element's names are exact.
+    // An HTML element's attribute names are ASCII case-insensitive, and only ASCII ("Ø" is not "ø"); those of an SVG or MathML element are exact.
+    private bool NamesMatch(string a, string b)
+    {
+        if (a.Length != b.Length)
+        {
+            return false;
+        }
+
+        var exact = !IsHtmlElement;
+        for (var i = 0; i < a.Length; i++)
+        {
+            if (a[i] == b[i])
+            {
+                continue;
+            }
+
+            if (exact || !char.IsAsciiLetter(a[i]) || !char.IsAsciiLetter(b[i]) || (a[i] | 0x20) != (b[i] | 0x20))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     internal string? SelectorAttribute(string name)
     {
+        // What a host changed on the element since the source was loaded stands for the attribute while the cascade matches (the box tree has it written onto the tags before anything reads them).
+        if (MatchingOverrides is { } overrides && overrides.TryGetValue(this, out var changes))
+        {
+            foreach (var (changed, value) in changes)
+            {
+                if (NamesMatch(changed, name))
+                {
+                    return value;
+                }
+            }
+        }
+
         // The directionality an element in the auto state resolved to stands for its dir attribute in the cascade's matching (the user-agent sheet's [dir] rules and :dir() read it there), as the
         // box tree's tag has it written back; a query a script makes sees the attribute it has.
         if (ResolvedDirection is not null && ResolveDirectionForMatching && name.Equals("dir", StringComparison.OrdinalIgnoreCase))
@@ -491,10 +532,9 @@ public partial class Element : Node
             return ResolvedDirection;
         }
 
-        var exact = !IsHtmlElement;
         foreach (var attribute in _attributes)
         {
-            if (string.Equals(attribute.Name, name, exact ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase))
+            if (NamesMatch(attribute.Name, name))
             {
                 return attribute.Value;
             }

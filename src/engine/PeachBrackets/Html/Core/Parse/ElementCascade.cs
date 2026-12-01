@@ -23,14 +23,47 @@ namespace PeachBrackets.Html.Parse
         private readonly Dictionary<DomElement, StyleBuilder> _built = [];
         private readonly Dictionary<DomElement, (Dictionary<string, string?> Properties, Dictionary<string, string>? Custom)> _stepNine = [];
 
+        /// <summary>Whether the property snapshots <see cref="Verify"/> compares are taken: only a verification asks for them.</summary>
+        internal bool RecordSnapshots { get; set; }
+
+        private readonly Dictionary<DomElement, ComputedStyle> _cascaded = [];
+        private readonly Dictionary<DomElement, (bool LineHeight, bool FontSize, bool MathDepth)> _declared = [];
+        private readonly HashSet<PeachBrackets.Dom.Document> _prepared = [];
+
         internal ElementCascade(HtmlContainerInt container, CssData documentData, ContainerQuerySizes? sizes)
+            : this(container, new CssValueParser(container.RenderContext), documentData, MediaQueryContext.FromContainer(container, container.Media), sizes)
+        {
+        }
+
+        internal ElementCascade(HtmlContainerInt container, CssValueParser valueParser, CssData documentData, MediaQueryContext media, ContainerQuerySizes? sizes)
         {
             _container = container;
             _documentData = documentData;
             _sizes = sizes;
-            _media = MediaQueryContext.FromContainer(container, container.Media);
-            _valueParser = new CssValueParser(container.RenderContext);
+            _media = media;
+            _valueParser = valueParser;
         }
+
+        /// <summary>Whether the box cascade may take the style of <paramref name="box"/> from this one: the box is the box of an element of the document the boxes were made from, and no animation is running.</summary>
+        internal bool CanStyle(CssBox box) =>
+            box.HtmlTag?.Node is { } element && !box.IsPseudoElement && ReferenceEquals(element.OwnerDocument?.LayoutContainer, _container)
+            && _container.AnimationProgress is null && !_container.LiveOverridesActive && _container.OrdinalAttributeOverrides is not { Count: > 0 };
+
+        /// <summary>The style the element computes to before box generation adjusts it (what the cascade's step 9 leaves), made on first ask.</summary>
+        internal ComputedStyle CascadedStyleOf(DomElement element)
+        {
+            StyleOf(element);
+            return _cascaded[element];
+        }
+
+        /// <summary>Which of the properties the cascade settles after the declarations (the line-height, the font size, the math depth) a declaration of the element itself set, as step 9 left them.</summary>
+        internal (bool LineHeight, bool FontSize, bool MathDepth) DeclaredOf(DomElement element) => _declared[element];
+
+        /// <summary>The builder the element's style was made on, which also holds what is kept beside a style (the logical-property declarations).</summary>
+        internal StyleBuilder BuilderOf(DomElement element) => _built[element];
+
+        /// <summary>Whether a declaration of the element used <c>sibling-index()</c> or <c>sibling-count()</c>.</summary>
+        internal bool UsesSiblingPositionOf(DomElement element) => _built.TryGetValue(element, out var builder) && builder.UsesSiblingPosition;
 
         // The element side of DomParser.ResolveAutoDirectionality: an element in the "auto" directionality state is given the direction of its first strong character, which the
         // user-agent sheet's [dir] rules and :dir() read as its dir attribute while the cascade matches (Element.SelectorAttribute). Parent first, as the box tree's pre-pass goes.
@@ -42,7 +75,7 @@ namespace PeachBrackets.Html.Parse
                     continue;
 
                 element.ResolvedDirection = null;
-                if (DomParser.NeedsAutoDirectionalityResolution(TagOf(element)))
+                if (DomParser.NeedsAutoDirectionalityResolution(TagOf(_container, element)))
                     element.ResolvedDirection = BidiDirectionalityResolver.FindFirstStrongDirection(element) ?? Keywords.Ltr;
 
                 if (element.AttachedShadowRoot is { } shadow)
@@ -56,7 +89,7 @@ namespace PeachBrackets.Html.Parse
         private static DomElement? FlatParent(DomElement element) =>
             element.AssignedSlot ?? (element.ParentNode is PeachBrackets.Dom.ShadowRoot root ? root.Host : element.ParentNode as DomElement);
 
-        private static HtmlTag TagOf(DomElement element)
+        private static HtmlTag TagOf(HtmlContainerInt container, DomElement element)
         {
             Dictionary<string, string>? attributes = null;
             if (element.Attributes.Count > 0)
@@ -66,7 +99,39 @@ namespace PeachBrackets.Html.Parse
                     attributes.TryAdd(attribute.Name, attribute.Value);
             }
 
+            // A canvas that stands in for an OffscreenCanvas is laid out at the size of its bitmap, whatever its attributes say (as the box tree's tag is made).
+            if (container.PlaceholderSizeOf is { } sizeOf && element is { IsHtmlElement: true, LocalName: "canvas" } && sizeOf(element) is { } size)
+            {
+                attributes ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                attributes["width"] = size.Width.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+                attributes["height"] = size.Height.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            if (container.AttributeOverrides is { } overrides && overrides.TryGetValue(element, out var changes))
+            {
+                attributes ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var (name, value) in changes)
+                {
+                    if (value is null) attributes.Remove(name);
+                    else attributes[name] = value;
+                }
+            }
+
             return new HtmlTag(element.LocalName, element.IsHtmlElement && HtmlUtils.IsSingleTag(element.LocalName.ToLowerInvariant()), attributes) { Node = element };
+        }
+
+        private StyleBuilder? _root;
+
+        // What the root element inherits from: the style of the document itself, which the box tree has as the style of the anonymous box above the <html> box (every property at its initial value).
+        private StyleBuilder RootOf(PeachBrackets.Dom.Document document)
+        {
+            if (_root is null)
+            {
+                _root = new StyleBuilder(_container, null, document, null, false);
+                DomParser.StartStyle(_valueParser, _root);
+            }
+
+            return _root;
         }
 
         /// <summary>The style the element computes to, made on first ask: its parent's first, as the cascade goes top-down.</summary>
@@ -75,8 +140,12 @@ namespace PeachBrackets.Html.Parse
             if (_built.TryGetValue(element, out var known))
                 return known;
 
-            var parent = FlatParent(element) is { } flat ? StyleOf(flat) : null;
-            var builder = new StyleBuilder(_container, parent, element, TagOf(element), !element.IsHtmlElement);
+            if (element.OwnerDocument is { } document && _prepared.Add(document))
+                ResolveAutoDirectionality(document);
+
+            element.MatchedPseudoElements = null;
+            var parent = FlatParent(element) is { } flat ? StyleOf(flat) : RootOf(element.OwnerDocument!);
+            var builder = new StyleBuilder(_container, parent, element, TagOf(_container, element), !element.IsHtmlElement);
             DomParser.StartStyle(_valueParser, builder);
 
             var scope = ShadowStyleMatching.TreeScopeOf(element);
@@ -88,7 +157,10 @@ namespace PeachBrackets.Html.Parse
 
             DomParser.ApplyDeclarations(_valueParser, builder, data, uaRules, authorNormal, authorImportant, new PendingVarMap());
 
-            _stepNine[element] = (CssUtils.SnapshotProperties(builder), CssUtils.SnapshotCustomProperties(builder));
+            _cascaded[element] = builder.ComputedStyle;
+            _declared[element] = (builder.LineHeightDeclared, builder.FontSizeDeclared, builder.MathDepthDeclared);
+            if (RecordSnapshots)
+                _stepNine[element] = (CssUtils.SnapshotProperties(builder), CssUtils.SnapshotCustomProperties(builder));
 
             // What a child inherits is what is left once the current color, a relative font weight and the declared line-height are settled.
             DomParser.FinishInheritedStyle(_valueParser, builder);
@@ -102,12 +174,13 @@ namespace PeachBrackets.Html.Parse
         /// </summary>
         internal static (List<string> Differences, int Compared) Verify(HtmlContainerInt container, PeachBrackets.Dom.Document document)
         {
-            var cascade = new ElementCascade(container, container.CssData!, container.PreviousPassContainerSizes);
+            var cascade = new ElementCascade(container, container.CssData!, container.PreviousPassContainerSizes) { RecordSnapshots = true };
             var differences = new List<string>();
             var compared = 0;
-            cascade.ResolveAutoDirectionality(document);
             var saved = DomElement.ResolveDirectionForMatching;
+            var savedOverrides = DomElement.MatchingOverrides;
             DomElement.ResolveDirectionForMatching = true;
+            DomElement.MatchingOverrides = container.AttributeOverrides;
             try
             {
 
@@ -135,6 +208,7 @@ namespace PeachBrackets.Html.Parse
             finally
             {
                 DomElement.ResolveDirectionForMatching = saved;
+                DomElement.MatchingOverrides = savedOverrides;
             }
 
             return (differences, compared);

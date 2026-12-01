@@ -1343,7 +1343,7 @@ namespace PeachBrackets.Html
             }
         }
 
-        private static void CreatePseudoElementBox(CssBox box, string name)
+        internal static void CreatePseudoElementBox(CssBox box, string name)
         {
             {
                 switch (name)
@@ -3074,6 +3074,9 @@ namespace PeachBrackets.Html
             var isLowestItem = true;
             ICssDomNode? currentRef = node;
 
+            // The pseudo-element an element's rule names, kept until every compound above has matched: an element says it has the pseudo-element only when the whole selector would select it.
+            string? pendingPseudo = null;
+
             for (var selectorIndex = complexSelector.Length - 1; selectorIndex >= 0; selectorIndex--)
             {
                 var selector = complexSelector[selectorIndex];
@@ -3081,6 +3084,24 @@ namespace PeachBrackets.Html
 
                 if (isLowestItem)
                 {
+                    if (currentRef is PeachBrackets.Dom.Element { PseudoMatch: not null } pseudoOwner)
+                    {
+                        // A compound ending in a pseudo-element (a bare pseudo-element selector names nothing, as it never did for a box): the element has it when the rest of the compound and every compound above match.
+                        PseudoElementSelector? pseudoSubject = null;
+                        if (selector.Selector is CompoundSelector { Length: > 0 } pseudoCompound && pseudoCompound[pseudoCompound.Length - 1] is PseudoElementSelector compoundSubject)
+                        {
+                            if (!SubjectWithoutPseudoElementMatches(pseudoCompound, pseudoOwner)) return false;
+                            pseudoSubject = compoundSubject;
+                        }
+
+                        if (pseudoSubject is not null)
+                        {
+                            pendingPseudo = pseudoSubject.Name;
+                            isLowestItem = false;
+                            continue;
+                        }
+                    }
+
                     if (!DoesSelectorMatch(selector.Selector, currentRef)) return false;
 
                     // currentRef may itself already be a pseudo-element box (e.g. re-verifying an
@@ -3172,6 +3193,13 @@ namespace PeachBrackets.Html
                     default:
                         return false;
                 }
+            }
+
+            if (pendingPseudo is not null)
+            {
+                // The selector selects the pseudo-element, not the element: the element has it, and the rule is not one the element itself matches.
+                ((PeachBrackets.Dom.Element)node!).PseudoMatch!.Names.Add(pendingPseudo);
+                return false;
             }
 
             return true;

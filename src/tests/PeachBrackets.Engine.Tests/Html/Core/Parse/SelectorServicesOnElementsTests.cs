@@ -245,5 +245,24 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
 
             Assert.True(withNames >= 5, $"{withNames} elements had pseudo-elements");
         }
+        [Fact]
+        public async Task AnElementIsNotSaidToHaveAPseudoElementByARuleItsAncestorsReject()
+        {
+            var (root, container) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                "<style>.nose div:hover ::before { color: red } .nose p::after { color: blue } p::before { content: 'x' }</style><p id='p'>text</p><div id='d'>div</div><span id='s'>span</span>"));
+            var media = MediaQueryContext.FromContainer(container, container.Media);
+            var named = new List<string>();
+
+            foreach (var box in LayoutHarness.Descendants(root).Where(b => b.HtmlTag?.Node is not null))
+            {
+                var element = box.HtmlTag!.Node!;
+                container.CssData!.GetUserAgentStyleRules(media, element, container.PreviousPassContainerSizes);
+                container.CssData.GetAuthorStyleRulesForCascade(media, element, container.PreviousPassContainerSizes);
+                foreach (var name in (element.MatchedPseudoElements ?? []).Where(n => n is "before" or "after" or "marker" or "first-letter"))
+                    named.Add($"{box.HtmlTag.Name}::{name}");
+            }
+
+            Assert.Equal(["p::before"], named);
+        }
     }
 }

@@ -204,6 +204,14 @@ namespace PeachBrackets.Html.Dom
         }
 
         /// <summary>Applies the deferred declarations with the stamps they were given when written; see <see cref="StampDeferredLogicalOrder"/>.</summary>
+        /// <summary>Takes the logical-property declarations <paramref name="from"/> holds, and the order they were made in, in place of this carrier's own.</summary>
+        internal void AdoptLogicalState(StyleCarrier from)
+        {
+            if (from._rare is null && _rare is null) return;
+            _rare ??= new BoxRareState();
+            _rare.CopyLogicalFrom(from._rare);
+        }
+
         internal void KeepLogicalDeclarationOrder(bool keep)
         {
             if (!keep && _rare is null) return;
