@@ -1,4 +1,4 @@
-using PeachBrackets.Css;
+﻿using PeachBrackets.Css;
 using PeachBrackets.Html.Dom;
 using PeachBrackets.Html.Parse;
 using PeachBrackets.Html.Utils;
@@ -6,6 +6,7 @@ using PeachBrackets.Text;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using DomText = PeachBrackets.Dom.Text;
 using TextPosition = PeachBrackets.Text.TextPosition;
 
 namespace PeachBrackets.Html.TextGeometry
@@ -198,6 +199,13 @@ namespace PeachBrackets.Html.TextGeometry
                 return null;
             }
 
+            // The DOM holds the text the boxes show, so a text box the DOM has no node for (and that stands inside a document that has one) cannot be changed without leaving them apart.
+            for (var i = first; i <= last; i++)
+            {
+                if (leaves[i].IsPseudoElement || leaves[i] is CssBoxMarker) continue;
+                if (!IsLinkedToDom(leaves[i], out reason)) return null;
+            }
+
             var paragraphs = new List<CssBox>();
             void Touch(CssBox leaf)
             {
@@ -211,12 +219,14 @@ namespace PeachBrackets.Html.TextGeometry
             if (first == last)
             {
                 var text = start.Box.Text!;
+                ReplaceInNode(start.Box, start.Index, end.Index, cleaned);
                 start.Box.Text = string.Concat(text.AsSpan(0, start.Index), cleaned, text.AsSpan(end.Index));
                 Touch(start.Box);
                 if (start.Box.Text.Length == 0) emptied.Add(start.Box);
             }
             else
             {
+                ReplaceInNode(start.Box, start.Index, start.Box.Text!.Length, cleaned);
                 start.Box.Text = string.Concat(start.Box.Text!.AsSpan(0, start.Index), cleaned);
                 Touch(start.Box);
                 if (start.Box.Text.Length == 0) emptied.Add(start.Box);
@@ -228,10 +238,12 @@ namespace PeachBrackets.Html.TextGeometry
                     if (middle.IsPseudoElement || middle is CssBoxMarker) continue;
 
                     Touch(middle);
+                    ReplaceInNode(middle, 0, middle.Text!.Length, string.Empty);
                     middle.Text = string.Empty;
                     emptied.Add(middle);
                 }
 
+                ReplaceInNode(end.Box, 0, end.Index, string.Empty);
                 end.Box.Text = end.Box.Text!.Substring(end.Index);
                 Touch(end.Box);
                 if (end.Box.Text.Length == 0) emptied.Add(end.Box);
@@ -242,7 +254,10 @@ namespace PeachBrackets.Html.TextGeometry
 
             // A box with nothing left is gone. When the caret was in it, it falls back to what is next to it.
             foreach (var box in emptied)
+            {
+                RemoveEmptyNode(box);
                 box.ParentBox = null;
+            }
 
             if (emptied.Contains(caret.Box))
                 caret = CaretAfterRemoval(leaves, first, last, emptied, end, start);
@@ -309,9 +324,18 @@ namespace PeachBrackets.Html.TextGeometry
             {
                 target = CssBox.CreateBox(element);
                 target.Text = cleaned;
+                if (element.HtmlTag.Node is { } owner)
+                {
+                    var node = owner.OwnerDocument!.CreateTextNode(cleaned);
+                    owner.AppendChild(node);
+                    target.TextOrigin = new TextOrigin(node);
+                }
             }
             else
             {
+                if (!IsLinkedToDom(target, out reason)) return null;
+
+                ReplaceInNode(target, target.Text!.Length, target.Text.Length, cleaned);
                 target.Text += cleaned;
             }
 
@@ -707,6 +731,92 @@ namespace PeachBrackets.Html.TextGeometry
             return (caret, true);
         }
 
+        // The DOM side of an edit of a text box. The box's text is the data of its node from TextOrigin.Offset on, so replacing the characters [from, to) of the box's text replaces
+        // the same characters of the data, shifted by the offset. A box with no node (a declarative page's text) is changed alone: there is no DOM for it to be out of step with.
+
+        /// <summary>Whether the DOM can follow an edit of <paramref name="box"/>'s text: it has a node, or it stands in a document with no DOM.</summary>
+        private static bool IsLinkedToDom(CssBox box, out string? reason)
+        {
+            reason = null;
+            if (box.TextOrigin is not null) return true;
+
+            for (var up = box.ParentBox; up is not null; up = up.ParentBox)
+            {
+                if (up.HtmlTag is null) continue;
+                if (up.HtmlTag.Node is null) return true;
+
+                reason = "The text is not a node of the document, so the document would no longer say what is shown.";
+                return false;
+            }
+
+            return true;
+        }
+
+        // The data the nodes a box was made from hold, joined.
+        private static string DataOf(TextOrigin origin)
+        {
+            if (origin.Count <= 1) return origin.Node.Data;
+
+            var data = new System.Text.StringBuilder(origin.Node.Data);
+            var node = origin.Node;
+            for (var i = 1; i < origin.Count && node.NextSibling is DomText next; i++)
+            {
+                data.Append(next.Data);
+                node = next;
+            }
+
+            return data.ToString();
+        }
+
+        // The one node holding a box's data: the nodes a box was made of are joined into the first, as normalize() would, the first time the box is edited.
+        private static DomText? NodeOf(CssBox box)
+        {
+            if (box.TextOrigin is not { } origin) return null;
+
+            if (origin.Count > 1)
+            {
+                var data = DataOf(origin);
+                for (var i = 1; i < origin.Count && origin.Node.NextSibling is DomText next; i++)
+                    next.ParentNode?.RemoveChild(next);
+
+                origin.Count = 1;
+                origin.Node.Data = data;
+            }
+
+            return origin.Node;
+        }
+
+        private static void ReplaceInNode(CssBox box, int from, int to, string insert)
+        {
+            if (NodeOf(box) is not { } node) return;
+
+            var offset = box.TextOrigin!.Offset;
+            var start = Math.Min(offset + from, node.Length);
+            node.ReplaceData(start, Math.Min(offset + to, node.Length) - start, insert);
+        }
+
+        // A box with nothing left shows nothing; its node goes with it unless it still holds the white space loading collapsed away.
+        private static void RemoveEmptyNode(CssBox box)
+        {
+            if (box.TextOrigin?.Node is { Length: 0, ParentNode: { } parent } node)
+                parent.RemoveChild(node);
+        }
+
+        // What loading removed from the front of a box is put back as the character that was there, so the box's text is still the node's data from the offset on.
+        private static string RestoredSpace(CssBox box)
+        {
+            if (box.TextOrigin is not { } origin) return " ";
+
+            if (origin.Offset > 0 && origin.Offset <= DataOf(origin).Length)
+            {
+                origin.Offset--;
+                return DataOf(origin)[origin.Offset].ToString();
+            }
+
+            NodeOf(box)!.ReplaceData(0, 0, " ");
+            return " ";
+        }
+
         private static string FixNewLines(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
 
         // Everything loading does to text that depends on its neighbours, redone for each paragraph a change touched: the bidi levels (a text
@@ -728,7 +838,7 @@ namespace PeachBrackets.Html.TextGeometry
 
                     restored.Add((leaf, leaf.Text.Length));
                     leaf.LeadingWhitespaceCollapsed = false;
-                    leaf.Text = " " + leaf.Text;
+                    leaf.Text = RestoredSpace(leaf) + leaf.Text;
                 }
             }
 
