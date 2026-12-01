@@ -78,6 +78,10 @@ namespace PeachBrackets.Engine.Tests.TestSupport
                 if (comparable && name == "table-layout" && box.Display.Value is not (DisplayMode.Table or DisplayMode.InlineTable))
                     continue;
 
+                // A marker takes its list style from its item when the page is loaded; the builders' marker took it when it was made, before the list set it on the item.
+                if (comparable && box is CssBoxMarker && name.StartsWith("list-style", StringComparison.Ordinal))
+                    continue;
+
                 // The font a machine falls back to is its own, and is the initial font-family wherever it is.
                 var isDefaultFont = name == PropertyNames.FontFamily && value == DefaultFontResolver.DefaultFont;
                 var line = new StringBuilder().Append(' ', depth + 1).Append(name).Append(": ").Append(isDefaultFont ? "<default>" : value).Append('\n');

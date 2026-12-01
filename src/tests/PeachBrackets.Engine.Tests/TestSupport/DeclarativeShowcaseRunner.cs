@@ -31,21 +31,21 @@ namespace PeachBrackets.Engine.Tests.TestSupport
         /// <summary>Builds a showcase and returns the dump of each declarative page it laid out, in order.</summary>
         /// <param name="slug">the showcase</param>
         /// <param name="fromDom">whether the pages are made from the DOM the builders keep beside their boxes</param>
-        public static async Task<List<(string Style, string Geometry)>> DumpAsync(string slug, bool fromDom = false) =>
+        public static async Task<List<(string Style, string Geometry)>> DumpAsync(string slug, bool? fromDom = null) =>
             (await BuildAsync(slug, fromDom)).Pages;
 
         /// <summary>Builds a showcase and returns the dump of each declarative page it laid out, and the content stream text of each page of the PDF it wrote.</summary>
         /// <param name="slug">the showcase</param>
         /// <param name="fromDom">whether the pages are made from the DOM the builders keep beside their boxes</param>
         /// <param name="comparable">whether the style dumps leave out what the two descriptions legitimately say differently (see <see cref="DeclarativeBoxDump.Style"/>)</param>
-        public static Task<(List<(string Style, string Geometry)> Pages, List<string> Content)> BuildAsync(string slug, bool fromDom, bool comparable = false) =>
+        public static Task<(List<(string Style, string Geometry)> Pages, List<string> Content)> BuildAsync(string slug, bool? fromDom, bool comparable = false) =>
             BuildAsync(Showcases[slug], fromDom, comparable);
 
         /// <summary>Builds a document with <paramref name="build"/> and returns what <see cref="BuildAsync(string, bool, bool)"/> does for a showcase.</summary>
         /// <param name="build">builds the document with the generator</param>
         /// <param name="fromDom">whether the pages are made from the DOM the builders keep beside their boxes</param>
         /// <param name="comparable">whether the style dumps leave out what the two descriptions legitimately say differently (see <see cref="DeclarativeBoxDump.Style"/>)</param>
-        public static async Task<(List<(string Style, string Geometry)> Pages, List<string> Content)> BuildAsync(Func<PdfGenerator, Task<PeachPdfDocument>> build, bool fromDom, bool comparable = false)
+        public static async Task<(List<(string Style, string Geometry)> Pages, List<string> Content)> BuildAsync(Func<PdfGenerator, Task<PeachPdfDocument>> build, bool? fromDom, bool comparable = false)
         {
             var pages = new List<(string Style, string Geometry)>();
             var style = "";

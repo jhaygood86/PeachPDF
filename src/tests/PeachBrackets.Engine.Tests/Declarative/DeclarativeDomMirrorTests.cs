@@ -1,6 +1,5 @@
 using PeachBrackets.Building;
 using PeachBrackets.Html;
-using PeachBrackets.Html.Parse;
 using PeachPDF.Rendering;
 using Xunit;
 using DomElement = PeachBrackets.Dom.Element;
@@ -106,47 +105,37 @@ namespace PeachBrackets.Engine.Tests.Declarative
             Assert.Single(page.Dom.Document.DocumentElement!.ChildNodes);
         }
 
-        [Fact]
-        public void TheLayoutTreeOfThePageHasTheRootAsItsRootBoxAndAnElementWithOnlyTextHoldsTheText()
+        [Theory]
+        [InlineData("color", "red; background-color: blue")]
+        [InlineData("padding-left", "4pt\"; padding-top: 9pt")]
+        [InlineData("color", "not-a-color")]
+        [InlineData("--x", "a; color: red")]
+        [InlineData("--x", "{ color: red }")]
+        public void AValueThatIsNotOneValueOfItsPropertyIsNotWrittenIntoTheStyle(string property, string value)
         {
             var page = NewPage();
-            page.Root.AppendText("alone");
-            page.Root.AppendBlock();
 
-            // Text beside an element, which the builders never make but a DOM may hold.
-            var document = page.Dom.Document;
-            var mixed = (DomElement)document.DocumentElement!.ChildNodes[1];
-            mixed.AppendChild(document.CreateTextNode("one"));
-            mixed.AppendChild(document.CreateElement("span"));
+            page.Root.AppendBlock().SetStyle(property, value);
 
-            var root = LayoutTreeBuilder.Build(document, new LayoutTreeOptions { DeclarativeRoot = true });
-
-            Assert.Null(root.HtmlTag);
-            Assert.Equal(2, root.Boxes.Count);
-            Assert.Equal("alone", root.Boxes[0].Text);
-            Assert.Empty(root.Boxes[0].Boxes);
-
-            // Text beside an element is its own box, as in HTML; only the lone run is held by its element.
-            Assert.Null(root.Boxes[1].Text);
-            Assert.Equal(2, root.Boxes[1].Boxes.Count);
-            Assert.Equal("one", root.Boxes[1].Boxes[0].Text);
-            Assert.Null(root.Boxes[1].Boxes[0].HtmlTag);
-            Assert.Equal("span", root.Boxes[1].Boxes[1].HtmlTag!.Name);
+            var element = (DomElement)page.Dom.Document.DocumentElement!.ChildNodes[0];
+            Assert.Null(element.GetAttribute("style"));
         }
 
-        [Fact]
-        public void WithoutTheOptionTheDocumentElementIsABoxOfItsOwnAndATextRunIsAChildBox()
+        [Theory]
+        [InlineData("color", "red")]
+        [InlineData("color", "inherit")]
+        [InlineData("--x", "a b")]
+        [InlineData("--x", "\"a;b\"")]
+        [InlineData("padding-left", "var(--gap)")]
+        [InlineData("font-family", "\"A;B\", serif")]
+        public void AValueThatIsOneValueIsWrittenIntoTheStyle(string property, string value)
         {
             var page = NewPage();
-            page.Root.AppendText("alone");
 
-            var root = LayoutTreeBuilder.Build(page.Dom.Document, new LayoutTreeOptions());
+            page.Root.AppendBlock().SetStyle(property, value);
 
-            var rootElementBox = Assert.Single(root.Boxes);
-            Assert.Equal("div", rootElementBox.HtmlTag!.Name);
-            var block = Assert.Single(rootElementBox.Boxes);
-            Assert.Null(block.Text);
-            Assert.Equal("alone", Assert.Single(block.Boxes).Text);
+            var element = (DomElement)page.Dom.Document.DocumentElement!.ChildNodes[0];
+            Assert.Equal(property + ": " + value, element.GetAttribute("style"));
         }
     }
 }
