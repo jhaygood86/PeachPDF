@@ -783,6 +783,9 @@ namespace PeachBrackets.Html.Dom
         /// <summary>Set when loading removed this text box's leading collapsible white space because the run continued from the box before it, so a text edit can put it back.</summary>
         internal bool LeadingWhitespaceCollapsed;
 
+        /// <summary>The DOM text this text box was made of, or null for a box that is not made of a text node (generated content, a box a parser of its own made, a declarative page's text).</summary>
+        internal TextOrigin? TextOrigin { get; set; }
+
         internal override bool IsInlineBoxSplitByBlock { get => _rare is null ? default(bool) : _rare.IsInlineBoxSplitByBlock; set { if (_rare is null) { if (EqualityComparer<bool>.Default.Equals(value, default(bool))) return; _rare = new BoxRareState(); } _rare.IsInlineBoxSplitByBlock = value; } }
 
         /// <summary>

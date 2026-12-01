@@ -3441,6 +3441,7 @@ namespace PeachBrackets.Html.Parse
             parentBox.Boxes.Insert(insertIndex, firstLetterBox);
 
             textBox.Text = remainder;
+            if (textBox.TextOrigin is { } origin) origin.Offset += idx;
 
             // No InheritStyle() call here: CascadeApplyStyles below unconditionally re-defaults (its
             // own step 1) and re-inherits (step 2, box.InheritStyle()) as soon as it starts, so a
@@ -5628,6 +5629,7 @@ namespace PeachBrackets.Html.Parse
             box.UseCategories = box.UseCategories?[count..];
             box.KhmerCategories = box.KhmerCategories?[count..];
             box.Text = text[count..];
+            if (box.TextOrigin is { } origin) origin.Offset += count;
             box.LeadingWhitespaceCollapsed = true;
             box.ParseToWords();
 

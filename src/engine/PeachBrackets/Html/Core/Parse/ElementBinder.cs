@@ -1,8 +1,9 @@
-using PeachBrackets.Dom;
+﻿using PeachBrackets.Dom;
 using PeachBrackets.Html.Dom;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using DomText = PeachBrackets.Dom.Text;
 
 namespace PeachBrackets.Html.Parse;
 
@@ -77,6 +78,7 @@ internal sealed class ElementBinder
                 return false;
 
             tag.Node = _elements[index++].Element;
+            BindText(box, tag.Node);
         }
 
         foreach (var child in box.Boxes)
@@ -100,8 +102,46 @@ internal sealed class ElementBinder
             next = element;
         }
 
+        if (next is Element owner)
+            MakeText(box, owner);
+
         foreach (var child in box.Boxes)
             Make(child, next);
+    }
+
+    // The text boxes of an element's box stand for text nodes: a node is made for each (the parser's own boxes have none), so the DOM holds the text its boxes show.
+    private static void MakeText(CssBox box, Element owner)
+    {
+        foreach (var child in box.Boxes)
+        {
+            if (child.HtmlTag is null && child.Text is { Length: > 0 } text && child.Boxes.Count == 0)
+            {
+                var node = owner.OwnerDocument!.CreateTextNode(text);
+                owner.AppendChild(node);
+                child.TextOrigin = new TextOrigin(node);
+            }
+        }
+    }
+
+    // A tree made again from the same source: each text box takes the node that holds its text, in order. A box whose text is not the next node's (the elements came from a script's
+    // DOM, which does not split its text the way the parser of boxes does) is left without one.
+    private static void BindText(CssBox box, Element owner)
+    {
+        var nodes = owner.ChildNodes.OfType<DomText>().Where(n => n.NodeType == NodeType.Text && n.Data.Length > 0).ToList();
+        var next = 0;
+        foreach (var child in box.Boxes)
+        {
+            if (child.HtmlTag is not null || child.Text is not { Length: > 0 } text || child.Boxes.Count != 0)
+                continue;
+
+            while (next < nodes.Count && !string.Equals(nodes[next].Data, text, StringComparison.Ordinal))
+                next++;
+
+            if (next >= nodes.Count)
+                break;
+
+            child.TextOrigin = new TextOrigin(nodes[next++]);
+        }
     }
 
     private Element Create(HtmlTag tag, Node parent)
