@@ -1,7 +1,9 @@
 using PeachBrackets.Css;
 using PeachDrawing.Core;
 using PeachDrawing.Text.Unicode;
+using System;
 using System.Collections.Generic;
+using PeachBrackets.Html.Parse;
 
 namespace PeachBrackets.Html.Dom
 {
@@ -98,6 +100,38 @@ namespace PeachBrackets.Html.Dom
 
         /// <summary>Resolves a <c>line-height</c> value against the font (see <see cref="NoEms"/>).</summary>
         internal abstract string ResolveLineHeightValueComputation(string value);
+
+        /// <summary>
+        /// Set when a <c>line-height</c> declaration was applied to this box during the cascade, so
+        /// <see cref="ResolveDeclaredLineHeight"/> knows the stored value was declared HERE (and must be made
+        /// absolute) rather than inherited (already absolute, or a bare number).
+        /// </summary>
+        internal bool LineHeightDeclared { get; set; }
+
+        /// <summary>
+        /// CSS 2.1 §10.8.1 / CSS Values 4 §6.1.1: a <c>line-height</c> that is a length, percentage or <c>calc()</c> computes
+        /// to an absolute length AT THE DECLARING ELEMENT, and descendants inherit that length; only a unitless number is
+        /// inherited as a number. Left as authored text, every inheriting descendant would re-resolve <c>1.5em</c> against its
+        /// own font size, and a <c>calc(1lh + 8px)</c> would add its 8px once per generation. <c>lh</c> in the property means
+        /// the parent's line-height (<see cref="DerivedStyle.ResolveLineHeightAtDeclaration"/>).
+        /// </summary>
+        internal void ResolveDeclaredLineHeight()
+        {
+            if (!LineHeightDeclared) return;
+            LineHeightDeclared = false;
+
+            if (LineHeight.Value.Value is not { } specified) return;
+            if (specified.LengthOrCalc is not { } lengthOrCalc) return;
+            if (!lengthOrCalc.IsCalc && lengthOrCalc.Length!.Value.IsAbsolute) return;
+
+            // The result is in the container's inflated layout space; the "pt" it is re-parsed as gets the PixelsPerPoint
+            // catch-up multiply back, so divide it out here (see NoEms).
+            var pixelsPerPoint = HtmlContainer?.RenderContext?.LayoutUnitsPerPoint ?? 1.0;
+            var points = Math.Max(0, DerivedStyle.ResolveLineHeightAtDeclaration(specified)) / pixelsPerPoint;
+            LineHeight = global::PeachBrackets.Css.CssKeywordOrValueParser.FromCssText<NormalKeyword, LengthOrUnitless>(
+                $"{points.ToString(System.Globalization.NumberFormatInfo.InvariantInfo)}pt",
+                Map.NormalKeywords, CssValueParser.TryParseLengthOrUnitless, NormalKeyword.Normal);
+        }
 
         /// <summary>Whether <c>math-depth</c> was declared on the element rather than inherited.</summary>
         internal abstract bool MathDepthDeclared { get; set; }

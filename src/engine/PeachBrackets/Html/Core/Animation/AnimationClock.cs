@@ -40,7 +40,7 @@ namespace PeachBrackets.Html.Animation
         private readonly HtmlContainerInt _container;
         private readonly CssValueParser _parser;
         private readonly List<BoxState> _states = [];
-        private readonly Dictionary<CssBox, BoxState> _byBox = [];
+        private readonly Dictionary<StyleCarrier, BoxState> _byBox = [];
         private readonly Dictionary<(PeachBrackets.Dom.Element Element, string Name, int Index), (AnimationApplier.LiveTrack Track, CssBox Box)> _carried = [];
         private readonly Dictionary<(PeachBrackets.Dom.Element Element, string Property), TransitionRun> _transitions = [];
         private readonly List<Image> _images = [];
@@ -88,7 +88,7 @@ namespace PeachBrackets.Html.Animation
         /// Writes the values this clock last gave <paramref name="box"/> onto it. The cascade calls this where the animation origin sits, for a box it cascades
         /// again while an animation runs (an inherited property animating, such as <c>font-size</c>, is cascaded down the boxes under the animated one).
         /// </summary>
-        public void ApplyLiveValues(CssValueParser parser, CssBox box)
+        public void ApplyLiveValues(CssValueParser parser, StyleCarrier box)
         {
             if (!_byBox.TryGetValue(box, out var state) || state.Written.Count == 0) return;
             foreach (var (property, value) in state.Written)
@@ -312,7 +312,7 @@ namespace PeachBrackets.Html.Animation
         }
 
         // The dictionary is shared by boxes that were given the same style, so a changed one is a copy.
-        private static bool WriteProperty(CssValueParser parser, CssBox box, string property, string value)
+        private static bool WriteProperty(CssValueParser parser, StyleCarrier box, string property, string value)
         {
             if (!PropertyFactory.IsCustomPropertyName(property)) return CssPropertyRegistry.TrySet(parser, box, property, value);
 

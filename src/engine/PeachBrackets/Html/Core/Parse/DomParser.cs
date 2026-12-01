@@ -3286,7 +3286,7 @@ namespace PeachBrackets.Html.Parse
         /// </summary>
         private static void ApplyAuthorRulesInLayerBands(
             CssValueParser valueParser,
-            CssBox box,
+            StyleCarrier box,
             IReadOnlyList<CssData.LayeredStyleRule> rules,
             bool importantPass,
             IReadOnlyDictionary<string, string?>? revertTarget,
@@ -3329,7 +3329,7 @@ namespace PeachBrackets.Html.Parse
         /// </summary>
         private static bool PreApplyImportantForAnimation(
             CssValueParser valueParser,
-            CssBox box,
+            StyleCarrier box,
             IReadOnlyList<CssData.LayeredStyleRule> authorImportant,
             IStyleRule? inlineRule,
             PendingVarMap pendingVarProperties,

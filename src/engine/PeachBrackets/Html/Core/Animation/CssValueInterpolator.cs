@@ -110,7 +110,7 @@ namespace PeachBrackets.Html.Animation
         /// resolves against when two lists have to be mixed as matrices, and where <c>currentcolor</c> takes its colour from;
         /// without one those pairs flip.
         /// </summary>
-        public static string Interpolate(CssValueParser valueParser, string property, string from, string to, double t, CssBox? box = null)
+        public static string Interpolate(CssValueParser valueParser, string property, string from, string to, double t, StyleCarrier? box = null)
         {
             from = from.Trim();
             to = to.Trim();
@@ -382,16 +382,19 @@ namespace PeachBrackets.Html.Animation
         /// against a size which no layout has given yet), a matrix without a decomposition (see <see cref="TransformMatrixInterpolator"/>) -
         /// and the pair flips. A list with no function this renderer implements composes to the identity, as it paints.
         /// </summary>
-        private static bool TryMixTransformMatrices(string from, string to, double t, CssBox box, out string result)
+        private static bool TryMixTransformMatrices(string from, string to, double t, StyleCarrier box, out string result)
         {
             result = string.Empty;
+
+            // A translate's reference size is the box's laid-out size, which a style with no box has none of.
+            if (box is not CssBox layoutBox) return false;
 
             // A function argument is the only place a percentage can sit in a transform list; a container query unit
             // (cqw, cqh, cqi, cqb, cqmin, cqmax) waits for a container size just the same.
             if (DependsOnLayout(from) || DependsOnLayout(to)) return false;
 
-            var a = CssValueParser.ComposeTransformFunctions(from, box) ?? Matrix4x4.Identity;
-            var b = CssValueParser.ComposeTransformFunctions(to, box) ?? Matrix4x4.Identity;
+            var a = CssValueParser.ComposeTransformFunctions(from, layoutBox) ?? Matrix4x4.Identity;
+            var b = CssValueParser.ComposeTransformFunctions(to, layoutBox) ?? Matrix4x4.Identity;
 
             return TransformMatrixInterpolator.TryMix(a, b, t, out result);
         }
@@ -410,7 +413,7 @@ namespace PeachBrackets.Html.Animation
         /// False when the lists do not parse into plain numbers in plain functions, or the matrix mix is not possible; the
         /// generic mix and the whole-list matrix mix are then tried.
         /// </summary>
-        private static bool TryMixTransformLists(CssValueParser valueParser, List<Token> a, List<Token> b, double t, CssBox? box, out string result)
+        private static bool TryMixTransformLists(CssValueParser valueParser, List<Token> a, List<Token> b, double t, StyleCarrier? box, out string result)
         {
             result = string.Empty;
             if (TransformCalls(a) is not { } source || TransformCalls(b) is not { } target) return false;
@@ -641,7 +644,7 @@ namespace PeachBrackets.Html.Animation
         /// has it at the animation step, including a <c>color</c> animated in the same keyframes (<see cref="AnimationApplier"/>
         /// samples <c>color</c> first), but not one a later animation or an <c>!important</c> declaration sets.
         /// </summary>
-        private static Token? CurrentColorToken(CssValueParser valueParser, CssBox box)
+        private static Token? CurrentColorToken(CssValueParser valueParser, StyleCarrier box)
         {
             if (CssUtils.GetPropertyValue(box, "color") is not { } text) return null;
 

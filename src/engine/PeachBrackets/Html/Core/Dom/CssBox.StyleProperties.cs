@@ -755,12 +755,6 @@ namespace PeachBrackets.Html.Dom
             return true;
         }
 
-        /// <summary>
-        /// Set when a <c>line-height</c> declaration was applied to this box during the cascade, so
-        /// <see cref="ResolveDeclaredLineHeight"/> knows the stored value was declared HERE (and must be made
-        /// absolute) rather than inherited (already absolute, or a bare number).
-        /// </summary>
-        internal bool LineHeightDeclared { get; set; }
 
         /// <summary>Whether a <c>font-size</c> declaration (a rule, a <c>style</c> attribute or a presentational hint) was applied to this very box, as opposed to the size being inherited.</summary>
         internal bool FontSizeDeclared { get; set; }
@@ -787,30 +781,6 @@ namespace PeachBrackets.Html.Dom
             return value;
         }
 
-        /// <summary>
-        /// CSS 2.1 §10.8.1 / CSS Values 4 §6.1.1: a <c>line-height</c> that is a length, percentage or <c>calc()</c> computes
-        /// to an absolute length AT THE DECLARING ELEMENT, and descendants inherit that length; only a unitless number is
-        /// inherited as a number. Left as authored text, every inheriting descendant would re-resolve <c>1.5em</c> against its
-        /// own font size, and a <c>calc(1lh + 8px)</c> would add its 8px once per generation. <c>lh</c> in the property means
-        /// the parent's line-height (<see cref="DerivedStyle.ResolveLineHeightAtDeclaration"/>).
-        /// </summary>
-        internal void ResolveDeclaredLineHeight()
-        {
-            if (!LineHeightDeclared) return;
-            LineHeightDeclared = false;
-
-            if (LineHeight.Value.Value is not { } specified) return;
-            if (specified.LengthOrCalc is not { } lengthOrCalc) return;
-            if (!lengthOrCalc.IsCalc && lengthOrCalc.Length!.Value.IsAbsolute) return;
-
-            // The result is in the container's inflated layout space; the "pt" it is re-parsed as gets the PixelsPerPoint
-            // catch-up multiply back, so divide it out here (see NoEms).
-            var pixelsPerPoint = HtmlContainer?.RenderContext?.LayoutUnitsPerPoint ?? 1.0;
-            var points = Math.Max(0, DerivedStyle.ResolveLineHeightAtDeclaration(specified)) / pixelsPerPoint;
-            LineHeight = global::PeachBrackets.Css.CssKeywordOrValueParser.FromCssText<NormalKeyword, LengthOrUnitless>(
-                $"{points.ToString(System.Globalization.NumberFormatInfo.InvariantInfo)}pt",
-                Map.NormalKeywords, CssValueParser.TryParseLengthOrUnitless, NormalKeyword.Normal);
-        }
 
         /// <summary>
         /// Set the style/width/color for all 4 borders on the box.<br/>
