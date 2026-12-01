@@ -109,9 +109,9 @@ namespace PeachBrackets.Html
         internal static ShadowRootInfo? TreeScopeOf(ICssDomNode node) => node switch
         {
             CssBox box => box.TreeScope,
-            // A pseudo-element's box has no tree scope today (it is made while the cascade runs, after the tree was flattened), so a shadow tree's own style sheet never reaches a ::before or ::after in it;
-            // its virtual child is matched the same way, so the two cascades agree. Answering the originating element's scope here is the whole of the fix.
-            PeachBrackets.Dom.PseudoElement => null,
+            // A pseudo-element is in the tree of the element it belongs to, so a shadow tree's own style sheet reaches a ::before or ::after in it (its box is given the scope of its
+            // originating box when it is made: CssData.CreatePseudoElementBox).
+            PeachBrackets.Dom.PseudoElement pseudo => TreeScopeOf(pseudo.Originating),
             PeachBrackets.Dom.Node domNode => domNode.GetRootNode() is PeachBrackets.Dom.ShadowRoot root ? root.LayoutScope : null,
             _ => null,
         };
