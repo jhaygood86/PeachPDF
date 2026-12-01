@@ -69,5 +69,21 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
             Assert.False(ElementMatches(selector, document.GetElementById("loose")!));
             Assert.False(ElementMatches(selector, host));
         }
+        [Fact]
+        public async Task InQuirksMode_HoverAndActiveSelectOnlyAnElementThatIsALink_ForAnElementAsForItsBox()
+        {
+            var (root, container) = await LayoutHarness.LayoutAsync("<a id=l href='/x'>x</a><span id=s>y</span>");
+            var link = Find(root, "l");
+            var span = Find(root, "s");
+            container.Interaction = new InteractionState { Hover = { link.HtmlTag!.Node!, span.HtmlTag!.Node! } };
+            var parser = new StylesheetParser();
+
+            foreach (var (box, expected) in new[] { (link, true), (span, false) })
+            {
+                var selector = parser.ParseSelector(":hover")!;
+                Assert.Equal(expected, CssData.RuleSelectorMatches(selector, box));
+                Assert.Equal(expected, CssData.RuleSelectorMatches(selector, box.HtmlTag!.Node!));
+            }
+        }
     }
 }

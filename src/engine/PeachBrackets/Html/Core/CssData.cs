@@ -1919,9 +1919,10 @@ namespace PeachBrackets.Html
         /// </summary>
         private static bool DoesRuleSelectorMatch(ISelector selector, ICssDomNode? node)
         {
-            if (selector is PseudoClassSelector { Class: var name } && node is CssBox { HtmlContainer: { Interaction: not null, DocumentMode: DocumentMode.Quirks } } box
-                && !box.IsClickable
-                && (name.Equals(PseudoClassNames.Hover, StringComparison.OrdinalIgnoreCase) || name.Equals(PseudoClassNames.Active, StringComparison.OrdinalIgnoreCase)))
+            if (selector is PseudoClassSelector { Class: var name }
+                && (name.Equals(PseudoClassNames.Hover, StringComparison.OrdinalIgnoreCase) || name.Equals(PseudoClassNames.Active, StringComparison.OrdinalIgnoreCase))
+                && (node is CssBox { HtmlContainer: { Interaction: not null, DocumentMode: DocumentMode.Quirks } } box && !box.IsClickable
+                    || node is PeachBrackets.Dom.Element { OwnerDocument: { LayoutContainer: { Interaction: not null }, Mode: DocumentMode.Quirks } } element && !PeachBrackets.Dom.ElementStates.IsLink(element)))
                 return false;
 
             return DoesSelectorMatch(selector, node);
@@ -1929,6 +1930,9 @@ namespace PeachBrackets.Html
 
         /// <summary>Whether a parsed selector (a list, a complex selector or a compound one) matches an element; what <c>querySelector</c> asks.</summary>
         internal static bool SelectorMatches(ISelector selector, ICssDomNode node) => DoesSelectorMatch(selector, node);
+
+        /// <summary>Whether a rule whose whole selector is <paramref name="selector"/> matches <paramref name="node"/>: <see cref="SelectorMatches"/> with the quirks-mode exceptions for a lone <c>:hover</c> or <c>:active</c>.</summary>
+        internal static bool RuleSelectorMatches(ISelector selector, ICssDomNode node) => DoesRuleSelectorMatch(selector, node);
 
         private static bool DoesSelectorMatch(ISelector selector, ICssDomNode? node)
         {
