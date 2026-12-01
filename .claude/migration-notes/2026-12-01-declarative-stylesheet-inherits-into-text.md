@@ -6,4 +6,7 @@
 
 **Why**: the old order made a rule's inherited properties silently stop at the element it matched, unlike CSS anywhere else in the product, and the documentation never said so. A page that set an inherited property in a style sheet and relied on it not reaching the text can set the property on the text instead. `PEACH_DECLARATIVE_DOM=0` in the environment keeps the previous behavior for one release.
 
-Other, smaller differences in the same change that do not move a box or a glyph: `outline-color` and `column-rule-color` are computed to the box's color instead of staying `currentcolor`, a length written as text with more than float precision (a column width such as `45.45454545454545%`) is read to 32-bit float precision (a PDF coordinate can move by 0.0001 pt), and `table-layout: fixed` is also computed on the boxes below a declarative table, as it already is below an HTML one.
+Other, smaller differences in the same change that do not move a box or a glyph, except the one in the second item:
+- `outline-color` and `column-rule-color` are computed to the box's color instead of staying `currentcolor`.
+- A length written as text with more than float precision is read to 32-bit float precision. A table column width such as `45.45454545454545%` becomes `45.454544%`, so a PDF coordinate can move by 0.0001 pt: in the two ZUGFeRD/Factur-X invoice showcases one text position changes from `147.2093` to `147.2092`, which changes those PDFs' bytes (not what they look like).
+- `table-layout: fixed` is also computed on the boxes below a declarative table, as it already is below an HTML one.
