@@ -29,6 +29,8 @@ namespace PeachBrackets.Html.Dom
     /// </summary>
     internal sealed class CssBoxMath : CssBox
     {
+        internal override bool IsFormulaBox => true;
+
         private readonly CssRectMath _mathWord;
         private MathDocument? _document;
         private MathBox? _layout;

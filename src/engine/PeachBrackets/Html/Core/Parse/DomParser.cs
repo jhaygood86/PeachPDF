@@ -3790,7 +3790,7 @@ namespace PeachBrackets.Html.Parse
         /// <param name="tag">The source element whose attributes are translated.</param>
         /// <param name="box">The box receiving the translated presentational values.</param>
         /// <param name="valueParser">Used to resolve <c>face</c> against installed font families via <see cref="CssValueParser.GetFontFamilyByName"/>.</param>
-        private static void TranslateAttributes(HtmlTag tag, CssBox box, CssValueParser valueParser)
+        private static void TranslateAttributes(HtmlTag tag, StyleCarrier box, CssValueParser valueParser)
         {
             CenterTableInLegacyCenteredParent(tag, box);
             StopTableInheritingLegacyTextAlign(tag, box);
@@ -3800,7 +3800,7 @@ namespace PeachBrackets.Html.Parse
 
             // HTML's presentational attributes (color, face, size, bgcolor, width...) are not MathML's: Core 2.1.5 maps only its own, and the deprecated
             // MathML 3 ones (color, fontfamily, background...) to nothing.
-            if (box.IsWithinForeignContent && IsInsideMath(box))
+            if (box.InForeignContent && IsInsideMath(box))
             {
                 TranslateMathAttributes(tag, box, valueParser);
                 return;
@@ -3908,11 +3908,11 @@ namespace PeachBrackets.Html.Parse
         /// </summary>
         private static bool IsInsideFormula(CssBox box) => box.IsWithinForeignContent && IsInsideMath(box);
 
-        private static bool IsInsideMath(CssBox box)
+        private static bool IsInsideMath(StyleCarrier box)
         {
-            for (var ancestor = box; ancestor is not null; ancestor = ancestor.ParentBox)
+            for (var ancestor = box; ancestor is not null; ancestor = ancestor.ParentCarrier)
             {
-                if (ancestor is CssBoxMath) return true;
+                if (ancestor.IsFormulaBox) return true;
             }
 
             return false;
@@ -3923,7 +3923,7 @@ namespace PeachBrackets.Html.Parse
         /// <c>color</c> and <c>background-color</c>, and <c>mathsize</c> (a length or percentage) for <c>font-size</c>. A value that is not valid maps to
         /// nothing. (Core 2.1.4: <c>dir</c> reaches <c>direction</c> through the user-agent sheet.)
         /// </summary>
-        private static void TranslateMathAttributes(HtmlTag tag, CssBox box, CssValueParser valueParser)
+        private static void TranslateMathAttributes(HtmlTag tag, StyleCarrier box, CssValueParser valueParser)
         {
             foreach (var (name, raw) in tag.Attributes!)
             {
@@ -3954,7 +3954,7 @@ namespace PeachBrackets.Html.Parse
         /// (case-sensitive), <c>disc</c>/<c>circle</c>/<c>square</c> on <c>ul</c> and <c>li</c> (ASCII case-insensitive).
         /// An unrecognized value leaves the box alone.
         /// </summary>
-        private static void TranslateListType(HtmlTag tag, CssBox box, string value)
+        private static void TranslateListType(HtmlTag tag, StyleCarrier box, string value)
         {
             var isOl = tag.Name.Equals("ol", StringComparison.OrdinalIgnoreCase);
             var isUl = tag.Name.Equals("ul", StringComparison.OrdinalIgnoreCase);
@@ -3998,13 +3998,13 @@ namespace PeachBrackets.Html.Parse
         /// table's cells stays at the start edge. A <c>text-align</c> from a style rule is still inherited: the nearest ancestor that gives the value is
         /// looked for, and only one that is such an element resets it.
         /// </summary>
-        private static void StopTableInheritingLegacyTextAlign(HtmlTag tag, CssBox box)
+        private static void StopTableInheritingLegacyTextAlign(HtmlTag tag, StyleCarrier box)
         {
             if (!tag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase)) return;
 
-            for (var ancestor = box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
+            for (var ancestor = box.ParentCarrier; ancestor is not null; ancestor = ancestor.ParentCarrier)
             {
-                if (ancestor.HtmlTag is { } source
+                if (ancestor.ElementTag is { } source
                     && (source.Name.Equals("center", StringComparison.OrdinalIgnoreCase)
                         || (!source.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase)
                             && source.HasAttributes() && source.Attributes!.ContainsKey(HtmlConstants.Align))))
@@ -4014,7 +4014,7 @@ namespace PeachBrackets.Html.Parse
                 }
 
                 // The ancestor that sets the value differently from its own parent is where it comes from; if that is not a legacy element, it is inherited.
-                if (ancestor.ParentBox is { } up && !Equals(ancestor.TextAlignAll.Value, up.TextAlignAll.Value)) return;
+                if (ancestor.ParentCarrier is { } up && !Equals(ancestor.TextAlignAll.Value, up.TextAlignAll.Value)) return;
             }
         }
 
@@ -4027,7 +4027,7 @@ namespace PeachBrackets.Html.Parse
         /// other attribute translation, so an author rule on the group itself still overrides it (wpt
         /// css-tables/rules-groups, whose own override rules target exactly these logical properties).
         /// </summary>
-        private static void TranslateTableRulesAttribute(HtmlTag tag, CssBox box)
+        private static void TranslateTableRulesAttribute(HtmlTag tag, StyleCarrier box)
         {
             if (tag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase))
             {
@@ -4041,9 +4041,9 @@ namespace PeachBrackets.Html.Parse
                 && !tag.Name.Equals(HtmlConstants.Tbody, StringComparison.OrdinalIgnoreCase))
                 return;
 
-            for (var ancestor = box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
+            for (var ancestor = box.ParentCarrier; ancestor is not null; ancestor = ancestor.ParentCarrier)
             {
-                if (ancestor.HtmlTag is not { } tableTag || !tableTag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase))
+                if (ancestor.ElementTag is not { } tableTag || !tableTag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase))
                     continue;
 
                 if (tableTag.TryGetAttribute("rules") is { } rules && rules.Trim().Equals("groups", StringComparison.OrdinalIgnoreCase))
@@ -4061,10 +4061,10 @@ namespace PeachBrackets.Html.Parse
         /// (the HTML Standard's rendering section maps these to <c>-webkit-center</c>, which centres a block-level table, not only the text in it).
         /// It is a presentational hint: a table's own <c>align</c> or any author margin wins over it.
         /// </summary>
-        private static void CenterTableInLegacyCenteredParent(HtmlTag tag, CssBox box)
+        private static void CenterTableInLegacyCenteredParent(HtmlTag tag, StyleCarrier box)
         {
             if (!tag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase)
-                || box.ParentBox?.HtmlTag is not { } parent
+                || box.ParentCarrier?.ElementTag is not { } parent
                 || (tag.HasAttributes() && tag.Attributes!.ContainsKey(HtmlConstants.Align)))
                 return;
 
@@ -4079,7 +4079,7 @@ namespace PeachBrackets.Html.Parse
         /// Translates <c>&lt;br clear&gt;</c>: the HTML Standard's rendering section maps the obsolete attribute to the <c>clear</c> property of the
         /// element, <c>all</c> being <c>both</c>. Any other value maps to nothing.
         /// </summary>
-        private static void TranslateBrClear(CssBox box, CssValueParser valueParser, string value)
+        private static void TranslateBrClear(StyleCarrier box, CssValueParser valueParser, string value)
         {
             var keyword = value.Trim().ToLowerInvariant() switch
             {
@@ -4098,7 +4098,7 @@ namespace PeachBrackets.Html.Parse
         /// same vertical-align keyword mapping <c>valign</c> uses, for a horizontally-invalid value historically
         /// seen in the wild).
         /// </summary>
-        private static void TranslateAlign(HtmlTag tag, CssBox box, string value)
+        private static void TranslateAlign(HtmlTag tag, StyleCarrier box, string value)
         {
             if (tag.Name.Equals(HtmlConstants.Img, StringComparison.OrdinalIgnoreCase))
                 TranslateImgAlign(box, value);
@@ -4122,7 +4122,7 @@ namespace PeachBrackets.Html.Parse
         /// UA sheet's own <c>margin-inline: auto</c> to centre the rule. Physical, not logical: <c>left</c> is the
         /// left in an <c>rtl</c> block too.
         /// </remarks>
-        private static void TranslateHrAlign(CssBox box, string value)
+        private static void TranslateHrAlign(StyleCarrier box, string value)
         {
             string left, right;
 
@@ -4152,7 +4152,7 @@ namespace PeachBrackets.Html.Parse
         /// <c>text-align</c> came from such an attribute or from CSS, so a CSS <c>text-align: center</c> on the parent
         /// is reset too, as it always was for a table with an <c>align</c> attribute.
         /// </remarks>
-        private static void TranslateTableAlign(CssBox box, string value)
+        private static void TranslateTableAlign(StyleCarrier box, string value)
         {
             if (value.Equals(HtmlConstants.Left, StringComparison.OrdinalIgnoreCase))
                 box.Float = CssProperty<Floating>.FromValue(Keywords.Left, Floating.Left);
@@ -4166,7 +4166,7 @@ namespace PeachBrackets.Html.Parse
             box.TextAlignAll = CssProperty<HorizontalAlignment>.FromCssText(Keywords.Start, Map.HorizontalAlignments, HorizontalAlignment.Start);
         }
 
-        private static void SetHorizontalMargins(CssBox box, string left, string right)
+        private static void SetHorizontalMargins(StyleCarrier box, string left, string right)
         {
             box.MarginLeft = CssKeywordOrValueParser.FromCssText<AutoKeyword, LengthOrCalc>(
                 left, Map.AutoKeywords, CssValueParser.TryParseLengthOrCalc, AutoKeyword.Auto);
@@ -4181,7 +4181,7 @@ namespace PeachBrackets.Html.Parse
             CssProperty<CssKeywordOrValue<VerticalAlignment, LengthOrCalc>>.FromValue(
                 cssText, new CssKeywordOrValue<VerticalAlignment, LengthOrCalc>(keyword, null));
 
-        private static void TranslateImgAlign(CssBox box, string value)
+        private static void TranslateImgAlign(StyleCarrier box, string value)
         {
             switch (value)
             {
@@ -4205,7 +4205,7 @@ namespace PeachBrackets.Html.Parse
             }
         }
 
-        private static void TranslateGenericAlign(CssBox box, string value)
+        private static void TranslateGenericAlign(StyleCarrier box, string value)
         {
             // Compare case-insensitively - legacy markup commonly authors align="LEFT"/"CENTER" etc., and a
             // case-sensitive miss here used to fall into the vertical-align branch below and clobber it.
@@ -4228,7 +4228,7 @@ namespace PeachBrackets.Html.Parse
         /// style) on the element itself. For a <c>table</c>, the per-cell 1px solid border cascade
         /// (<see cref="TranslateTableCellAttributes"/>) is applied from each cell's own cascade, not here.
         /// </summary>
-        private static void TranslateBorder(HtmlTag tag, CssBox box, string value)
+        private static void TranslateBorder(HtmlTag tag, StyleCarrier box, string value)
         {
             if (!string.IsNullOrEmpty(value) && value != "0")
                 box.BorderLeftStyle = box.BorderTopStyle = box.BorderRightStyle = box.BorderBottomStyle = SolidBorderStyle;
@@ -4246,7 +4246,7 @@ namespace PeachBrackets.Html.Parse
         /// write the CSS <c>font-family</c> property's own custom setter performs, resolving against
         /// installed fonts via <see cref="CssValueParser.GetFontFamilyByName"/>.
         /// </summary>
-        private static void TranslateFace(CssBox box, CssValueParser valueParser, string value)
+        private static void TranslateFace(StyleCarrier box, CssValueParser valueParser, string value)
         {
             box.FontFamily = valueParser.GetFontFamilyByName(value);
             box.FontFamilyList = value;
@@ -4256,7 +4256,7 @@ namespace PeachBrackets.Html.Parse
         /// Translates the <c>size</c> attribute - meaning differs by element: an <c>hr</c>'s <c>size</c>
         /// is its total height, a <c>font</c>'s <c>size</c> is its legacy 1-7 (or relative) font-size scale.
         /// </summary>
-        private static void TranslateSize(HtmlTag tag, CssBox box, string value)
+        private static void TranslateSize(HtmlTag tag, StyleCarrier box, string value)
         {
             if (tag.Name.Equals(HtmlConstants.Hr, StringComparison.OrdinalIgnoreCase))
                 TranslateHrSize(box, value);
@@ -4278,7 +4278,7 @@ namespace PeachBrackets.Html.Parse
         /// value as "no hint"; a document authored against a browser sees the Chrome behaviour, which is what
         /// is reproduced here.
         /// </remarks>
-        private static void TranslateHrSize(CssBox box, string value)
+        private static void TranslateHrSize(StyleCarrier box, string value)
         {
             var size = ParseLeadingInteger(value);
 
@@ -4314,7 +4314,7 @@ namespace PeachBrackets.Html.Parse
             return negative ? -result : result;
         }
 
-        private static void TranslateFontSize(CssBox box, string value)
+        private static void TranslateFontSize(StyleCarrier box, string value)
         {
             // HTML's legacy <font size> is a "1"-"7" (or "+N"/"-N" relative) scale, never
             // a CSS keyword or length - there is no translation table for it here, so a
@@ -4391,7 +4391,7 @@ namespace PeachBrackets.Html.Parse
         /// Whether <paramref name="tag"/> is a <c>td</c> or <c>th</c> of a document in quirks mode whose <c>width</c> attribute parses (HTML Standard
         /// 2.3.4.4, "rules for parsing dimension values") to a length rather than a percentage or an error.
         /// </summary>
-        private static bool IsQuirksCellWithLengthWidth(HtmlTag tag, CssBox box)
+        private static bool IsQuirksCellWithLengthWidth(HtmlTag tag, StyleCarrier box)
         {
             if (!(tag.Name.Equals("td", StringComparison.OrdinalIgnoreCase) || tag.Name.Equals("th", StringComparison.OrdinalIgnoreCase))
                 || box.HtmlContainer?.DocumentMode != DocumentMode.Quirks)
@@ -4420,19 +4420,19 @@ namespace PeachBrackets.Html.Parse
         /// what was written - issue #636); from the cell's own cascade the defaulting step has already run.
         /// A <c>th</c> counts as a cell, like a <c>td</c>.
         /// </remarks>
-        private static void TranslateTableCellAttributes(CssBox cell)
+        private static void TranslateTableCellAttributes(StyleCarrier cell)
         {
-            if (cell.HtmlTag is not { } tag
+            if (cell.ElementTag is not { } tag
                 || !(tag.Name.Equals(HtmlConstants.Td, StringComparison.OrdinalIgnoreCase)
                     || tag.Name.Equals(HtmlConstants.Th, StringComparison.OrdinalIgnoreCase)))
                 return;
 
-            var table = cell.ParentBox;
+            var table = cell.ParentCarrier;
             while (table is not null
-                && !(table.HtmlTag is { } tableTag && tableTag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase)))
-                table = table.ParentBox;
+                && !(table.ElementTag is { } tableTag && tableTag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase)))
+                table = table.ParentCarrier;
 
-            if (table?.HtmlTag is not { } tableElement) return;
+            if (table?.ElementTag is not { } tableElement) return;
 
             var border = tableElement.TryGetAttribute(HtmlConstants.Border);
             if (!string.IsNullOrEmpty(border) && border != "0")

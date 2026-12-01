@@ -56,6 +56,10 @@ namespace PeachBrackets.Html.Dom
 
         internal override StyleCarrier? ParentCarrier => ParentBox;
 
+        internal override HtmlTag? ElementTag => HtmlTag;
+
+        internal override bool InForeignContent => IsWithinForeignContent;
+
         internal override bool HasElement => HtmlTag is not null;
 
         /// <summary>

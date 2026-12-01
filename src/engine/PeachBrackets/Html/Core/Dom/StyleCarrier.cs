@@ -145,6 +145,15 @@ namespace PeachBrackets.Html.Dom
         /// <summary>The element this style is of, as the selector and <c>var()</c> code see an element: its attributes, its place among its siblings, its custom properties.</summary>
         internal abstract ICssDomNode SelectorNode { get; }
 
+        /// <summary>The source tag of the element this style is of, or null for a style that is no element's.</summary>
+        internal abstract HtmlTag? ElementTag { get; }
+
+        /// <summary>Whether the element is inside content of the SVG or MathML namespace (and not at an integration point back to HTML).</summary>
+        internal abstract bool InForeignContent { get; }
+
+        /// <summary>Whether this is a MathML formula's own box (the root a formula's layout is made for).</summary>
+        internal virtual bool IsFormulaBox => false;
+
         /// <summary>
         /// Whether a declaration of this element used <c>sibling-index()</c> or <c>sibling-count()</c>. Its style
         /// then depends on its place among its siblings, so a sibling with the same tag and attributes must not
