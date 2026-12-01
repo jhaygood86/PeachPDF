@@ -32,6 +32,42 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
 
     internal DocumentBuildContext Context { get; }
 
+    // What the node is in the DOM the page keeps beside its boxes (see DeclarativeDom); null for a box that has no node there.
+    private DomBinding? Binding => Context.BindingOf(Box);
+
+    // Makes a node of the box that was just made as a child of this one, and the element it stands for in the DOM.
+    private DocumentNode Mirrored(CssBox box, string tagName, IReadOnlyDictionary<string, string>? attributes)
+    {
+        if (Binding is { Node: PeachBrackets.Dom.Element parent } binding)
+        {
+            var element = parent.OwnerDocument!.CreateElement(tagName);
+            if (attributes is not null)
+            {
+                foreach (var (name, value) in attributes)
+                    element.SetAttribute(name, value);
+            }
+
+            parent.AppendChild(element);
+            Context.Bind(box, binding.Dom.Bind(element));
+        }
+
+        return new DocumentNode(box, Context);
+    }
+
+    // Sets state on the box that is style (which the cascade of the box made from the element replaces), and keeps the step to do the same to that box after the cascade.
+    private void SetStyledBoxState(Action<CssBox> step)
+    {
+        step(Box);
+        Binding?.AfterCascade.Add(step);
+    }
+
+    // Sets state on the box that the DOM does not say, and keeps the step to do the same to the box made from the element.
+    private void SetBoxState(Action<CssBox> step)
+    {
+        step(Box);
+        Binding?.BoxState.Add(step);
+    }
+
     /// <summary>The render context the node's styles are resolved against.</summary>
     public RenderContext RenderContext => Context.RenderContext;
 
@@ -48,7 +84,11 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     public string? Text
     {
         get => Box.Text;
-        set => Box.Text = value;
+        set
+        {
+            Box.Text = value;
+            Binding?.SetText(value);
+        }
     }
 
     /// <summary>Whether the node is laid out as a table cell.</summary>
@@ -64,14 +104,14 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     public string? SectionBeginId
     {
         get => Box.SectionBeginId;
-        set => Box.SectionBeginId = value;
+        set => SetBoxState(box => box.SectionBeginId = value);
     }
 
     /// <summary>The section that ends at this node, or null for none; the counterpart of <see cref="SectionBeginId"/>.</summary>
     public string? SectionEndId
     {
         get => Box.SectionEndId;
-        set => Box.SectionEndId = value;
+        set => SetBoxState(box => box.SectionEndId = value);
     }
 
     /// <summary>
@@ -84,8 +124,11 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     {
         ArgumentNullException.ThrowIfNull(sectionId);
 
-        Box.SectionPageCounterSectionId = sectionId;
-        Box.SectionPageCounterIsTotal = isTotal;
+        SetBoxState(box =>
+        {
+            box.SectionPageCounterSectionId = sectionId;
+            box.SectionPageCounterIsTotal = isTotal;
+        });
     }
 
     /// <summary>
@@ -95,7 +138,12 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     public bool PendingAutoDirection
     {
         get => Box.PendingAutoDirection;
-        set => Box.PendingAutoDirection = value;
+        set
+        {
+            Box.PendingAutoDirection = value;
+            if (Binding is { } binding)
+                binding.PendingAutoDirection = value;
+        }
     }
 
     /// <summary>
@@ -109,6 +157,7 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
         ArgumentNullException.ThrowIfNull(value);
 
         Context.Properties.Set(Box, property, value);
+        Binding?.AddDeclaration(property, value);
     }
 
     /// <summary>
@@ -120,6 +169,8 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
         ArgumentException.ThrowIfNullOrEmpty(keyword);
 
         Context.Properties.SetTextAlign(Box, keyword);
+        Binding?.AddDeclaration("text-align-all", keyword);
+        Binding?.AddDeclaration("text-align-last", "auto");
     }
 
     /// <summary>
@@ -131,8 +182,14 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     {
         ArgumentNullException.ThrowIfNull(title);
 
-        Box.BookmarkLevel = level.ToString(CultureInfo.InvariantCulture);
-        Box.BookmarkLabel = "\"" + title.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+        var levelText = level.ToString(CultureInfo.InvariantCulture);
+        var label = "\"" + title.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+        // Style properties of the box (bookmark-level, bookmark-label): the box made from the element takes them once its style is.
+        SetStyledBoxState(box =>
+        {
+            box.BookmarkLevel = levelText;
+            box.BookmarkLabel = label;
+        });
     }
 
     /// <summary>Returns the value of an attribute of the element, or null if it has none by that name.</summary>
@@ -155,6 +212,7 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
 
         Box.EnsureHtmlTag();
         Box.HtmlTag!.SetAttribute(name, value);
+        (Binding?.Node as PeachBrackets.Dom.Element)?.SetAttribute(name, value);
     }
 
     /// <summary>Adds a class to the element's <c>class</c> attribute, making the node an element if it was not one.</summary>
@@ -175,11 +233,12 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
 
         Box.EnsureHtmlTag();
         Box.HtmlTag!.Name = tagName;
+        Binding?.Rename(tagName);
     }
 
     /// <summary>Adds a plain block-level child, the building block of most structure. It inherits the node's text styles.</summary>
     /// <returns>the new child</returns>
-    public DocumentNode AppendBlock() => new(CssPropertyFactory.CreateAnonymousBox(Box), Context);
+    public DocumentNode AppendBlock() => Mirrored(CssPropertyFactory.CreateAnonymousBox(Box), "div", null);
 
     /// <summary>Adds a child that is a text node with the given text.</summary>
     /// <param name="text">the text</param>
@@ -205,7 +264,7 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
         ArgumentException.ThrowIfNullOrEmpty(tagName);
 
         var tag = new HtmlTag(tagName, attributes is null ? null : new Dictionary<string, string>(attributes, StringComparer.OrdinalIgnoreCase));
-        return new DocumentNode(CssBox.CreateBox(Box, tag), Context);
+        return Mirrored(CssBox.CreateBox(Box, tag), tagName, attributes);
     }
 
     /// <summary>Adds a list item child, with its marker already in front: the child lays out as <c>display: list-item</c>.</summary>
@@ -215,10 +274,18 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
         var item = AppendBlock();
         item.SetStyle("display", "list-item");
 
-        var marker = new CssBoxMarker(item.Box);
-        item.Box.Boxes.Remove(marker);
-        item.Box.Boxes.Insert(0, marker);
-        marker.ResolveDefaultContent();
+        static void AddMarker(CssBox box)
+        {
+            var marker = new CssBoxMarker(box);
+            box.Boxes.Remove(marker);
+            box.Boxes.Insert(0, marker);
+            marker.ResolveDefaultContent();
+        }
+
+        AddMarker(item.Box);
+
+        // The marker inherits from the item, so on the box made from the element it is made once the item is styled.
+        item.Binding?.AfterCascade.Add(AddMarker);
 
         return item;
     }
@@ -231,7 +298,7 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
         var tag = new HtmlTag("img", attributes is null ? null : new Dictionary<string, string>(attributes, StringComparer.OrdinalIgnoreCase));
         var image = (CssBoxImage)CssBox.CreateBox(tag, Box);
         image.InheritStyle();
-        return new DocumentNode(image, Context);
+        return Mirrored(image, "img", attributes);
     }
 
     /// <summary>Gives an image node a decoded raster picture.</summary>
@@ -241,7 +308,8 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     {
         ArgumentNullException.ThrowIfNull(image);
 
-        ImageBox().SetDecodedContent(image, null);
+        _ = ImageBox();
+        SetBoxState(box => ((CssBoxImage)box).SetDecodedContent(image, null));
     }
 
     /// <summary>Gives an image node a vector picture.</summary>
@@ -251,7 +319,8 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     {
         ArgumentNullException.ThrowIfNull(svg);
 
-        ImageBox().SetDecodedContent(null, svg.Document);
+        _ = ImageBox();
+        SetBoxState(box => ((CssBoxImage)box).SetDecodedContent(null, svg.Document));
     }
 
     /// <summary>
@@ -264,7 +333,8 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     {
         ArgumentNullException.ThrowIfNull(generator);
 
-        ImageBox().SetDynamicRasterContent(generator);
+        _ = ImageBox();
+        SetBoxState(box => ((CssBoxImage)box).SetDynamicRasterContent(generator));
     }
 
     /// <summary>
@@ -277,7 +347,8 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     {
         ArgumentNullException.ThrowIfNull(generator);
 
-        ImageBox().SetDynamicSvgContent(generator);
+        _ = ImageBox();
+        SetBoxState(box => ((CssBoxImage)box).SetDynamicSvgContent(generator));
     }
 
     private CssBoxImage ImageBox() =>
@@ -317,6 +388,24 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
         {
             if (ReferenceEquals(shell.ParentBox, fragmentRoot))
                 shell.RetargetShellParent(wrapper.Box);
+        }
+
+        // On the box made from the wrapper's element the fragment is put in the same way, once that box is styled (the fragment has a cascade of its own).
+        if (wrapper.Binding is { } wrapperBinding)
+        {
+            var built = wrapper.Box;
+            wrapperBinding.AfterCascade.Add(target =>
+            {
+                var moved = built.Boxes.ToList();
+                target.SetAllBoxes(built);
+                foreach (var shell in shells)
+                {
+                    if (ReferenceEquals(shell.ParentBox, built))
+                        shell.RetargetShellParent(target);
+                }
+
+                wrapperBinding.Dom.GraftedFragments.AddRange(moved);
+            });
         }
 
         return wrapper;

@@ -41,6 +41,13 @@ namespace PeachBrackets.Html.Parse
         /// <c>xml:lang</c> gives is the element's <c>lang</c> when it has none.
         /// </summary>
         public bool Xml { get; init; }
+
+        /// <summary>
+        /// Whether the document is a declarative page's (see <c>DeclarativeDom</c>): its one element stands for the root box, whose children are the boxes of that element's children,
+        /// and an element whose only child is a run of text holds the text itself, as the boxes the page's builders make do (a child box of its own would be one more
+        /// structure element in a tagged PDF).
+        /// </summary>
+        public bool DeclarativeRoot { get; init; }
     }
 
     /// <summary>
@@ -93,7 +100,16 @@ namespace PeachBrackets.Html.Parse
                 if (options.Scripted && document.AdoptedStyleSheetTexts is { } adopted)
                     root.AdoptedCss = [.. adopted];
 
-                new Builder(options).AppendChildren(document, root);
+                if (options.DeclarativeRoot && document.DocumentElement is { } rootElement)
+                {
+                    rootElement.PrimaryBox = root;
+                    new Builder(options).AppendChildren(rootElement, root);
+                }
+                else
+                {
+                    new Builder(options).AppendChildren(document, root);
+                }
+
                 return root;
             }
             finally
@@ -222,6 +238,14 @@ namespace PeachBrackets.Html.Parse
                 if (options.MathAsSource && box is CssBoxMath math && !IsInsideMath(element) && CanBeSource(element))
                 {
                     Fill(math.BeginSource(), element);
+                    return;
+                }
+
+                if (options.DeclarativeRoot && element.ChildNodes is [DomText { NodeType: NodeType.Text, Data.Length: > 0 } lone])
+                {
+                    box.Text = lone.Data;
+                    box.TextOrigin = new TextOrigin(lone);
+                    _boxOf[lone] = box;
                     return;
                 }
 

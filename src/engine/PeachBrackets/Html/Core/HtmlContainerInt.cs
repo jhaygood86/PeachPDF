@@ -2205,6 +2205,29 @@ namespace PeachBrackets.Html
             Clear();
             CssBox.ClearCounter();
 
+            await SetUpDeclarativePage(root, documentLanguage, stylesheet, fragmentDisplayContentsShells, null);
+        }
+
+        /// <summary>
+        /// <see cref="SetDeclarativeRoot"/> for a page whose builders kept a DOM beside their boxes (<see cref="Building.DeclarativeDom"/>): the boxes are made from that DOM
+        /// (<see cref="Parse.LayoutTreeBuilder"/>) and styled by the element cascade in its declarative form, and the boxes the builders made are not used. Nothing calls this
+        /// in the product yet; it is the second way to make a declarative page that the tests compare with the first.
+        /// </summary>
+        /// <param name="dom">the DOM the page's builders kept</param>
+        /// <param name="documentLanguage">see <see cref="SetDeclarativeRoot"/></param>
+        /// <param name="stylesheet">see <see cref="SetDeclarativeRoot"/></param>
+        /// <param name="fragmentDisplayContentsShells">see <see cref="SetDeclarativeRoot"/></param>
+        internal async ValueTask SetDeclarativeDom(Building.DeclarativeDom dom, string? documentLanguage, CssData? stylesheet = null, IReadOnlyList<CssBox>? fragmentDisplayContentsShells = null)
+        {
+            Clear();
+            CssBox.ClearCounter();
+
+            var root = Parse.LayoutTreeBuilder.Build(dom.Document, new Parse.LayoutTreeOptions { DeclarativeRoot = true });
+            await SetUpDeclarativePage(root, documentLanguage, stylesheet, fragmentDisplayContentsShells, dom);
+        }
+
+        private async ValueTask SetUpDeclarativePage(CssBox root, string? documentLanguage, CssData? stylesheet, IReadOnlyList<CssBox>? fragmentDisplayContentsShells, Building.DeclarativeDom? dom)
+        {
             // Fragments spliced their own display: contents elements out before they were grafted in, so
             // this is the only place left that still knows about them.
             if (fragmentDisplayContentsShells is not null)
@@ -2236,10 +2259,13 @@ namespace PeachBrackets.Html
                 FontPaletteValues = RegisteredFontPalette.BuildRegistry(CssData, cssValueParser);
                 CounterStyles = CounterStyleRegistry.BuildRegistry(CssData);
                 FontFeatureValues = RegisteredFontFeatureValues.BuildRegistry(CssData);
-
-                var media = MediaQueryContext.FromContainer(this, Media);
-                DomParser.ApplyDeclarativeStylesheet(root, CssData, media, RenderContext, DisplayContentsShells);
             }
+
+            var media = MediaQueryContext.FromContainer(this, Media);
+            if (dom is not null)
+                DomParser.ApplyDeclarativeDom(this, root, dom, CssData, media, DisplayContentsShells, hasStylesheet: stylesheet is not null);
+            else if (stylesheet is not null)
+                DomParser.ApplyDeclarativeStylesheet(root, CssData, media, RenderContext, DisplayContentsShells);
 
             // Step 10 of the HTML cascade, which this path never runs: a positioned box is blockified and its float computed to none once
             // the builder's and the stylesheet's styles are final.

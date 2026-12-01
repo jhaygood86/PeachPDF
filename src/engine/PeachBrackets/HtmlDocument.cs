@@ -262,7 +262,9 @@ public sealed partial class HtmlDocument : IDisposable
         var properties = page.Context.Properties;
         var overrides = page.Overrides;
 
-        ResolvePendingAutoDirections(page.Root.Box, properties);
+        var fromDom = DeclarativeFromDom.Value;
+        if (!fromDom)
+            ResolvePendingAutoDirections(page.Root.Box, properties);
 
         var container = new HtmlContainerInt(renderContext);
         var document = new HtmlDocument(container, renderContext);
@@ -291,13 +293,16 @@ public sealed partial class HtmlDocument : IDisposable
             container.PageNumberOffset = options.PageNumberOffset;
             container.TotalPagesOverride = options.TotalPagesOverride;
             document.ApplyTextOptions(options);
-            await container.SetDeclarativeRoot(page.Root.Box, options.DefaultLanguage, styleSheet?.Data, properties.DisplayContentsShells);
+            if (fromDom)
+                await container.SetDeclarativeDom(page.Dom, options.DefaultLanguage, styleSheet?.Data, properties.DisplayContentsShells);
+            else
+                await container.SetDeclarativeRoot(page.Root.Box, options.DefaultLanguage, styleSheet?.Data, properties.DisplayContentsShells);
 
             if (styleSheet is not null)
             {
                 // A document-level style sheet's own base @page rule may still adjust whole-page geometry, but only for an edge or size the page
                 // itself left unset. Run after the root is set (it needs the container for em/rem-relative margin resolution).
-                DomParser.CascadeApplyPageStyles(container, page.Root.Box, styleSheet.Data,
+                DomParser.CascadeApplyPageStyles(container, container.Root!, styleSheet.Data,
                     allowMarginLeft: !overrides.HasFlag(PageGeometryOverrides.MarginLeft),
                     allowMarginTop: !overrides.HasFlag(PageGeometryOverrides.MarginTop),
                     allowMarginRight: !overrides.HasFlag(PageGeometryOverrides.MarginRight),
@@ -326,6 +331,12 @@ public sealed partial class HtmlDocument : IDisposable
             throw;
         }
     }
+
+    /// <summary>
+    /// For the tests that compare the two descriptions of a declarative page: when set, <see cref="CreateAsync"/> makes the boxes from the DOM the builders kept beside them
+    /// (<see cref="HtmlContainerInt.SetDeclarativeDom"/>) instead of using the boxes they made. Nothing sets it in the product.
+    /// </summary>
+    internal static readonly System.Threading.AsyncLocal<bool> DeclarativeFromDom = new();
 
     private static void ResolvePendingAutoDirections(CssBox root, CssPropertyFactory properties)
     {

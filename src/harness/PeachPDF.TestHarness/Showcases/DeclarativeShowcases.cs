@@ -327,11 +327,14 @@ internal static class DeclarativeShowcases
         });
     }
 
-    public static async Task<PeachPdfDocument> StylesheetAndHtml(PdfGenerator gen)
+    public static Task<PeachPdfDocument> StylesheetAndHtml(PdfGenerator gen) => StylesheetAndHtml(gen, ".invoice-title { color: #2C3E50; }");
+
+    /// <summary>The stylesheet showcase with its own rule for the title replaced, for a test that changes what the rule declares.</summary>
+    public static async Task<PeachPdfDocument> StylesheetAndHtml(PdfGenerator gen, string invoiceTitleRule)
     {
         var stylesheet = await gen.ParseStyleSheet(
-            """
-            .invoice-title { color: #2C3E50; }
+            $$"""
+            {{invoiceTitleRule}}
             .line-item.highlight { background-color: #FFF3CD; }
             @page { margin: 28pt; }
             """);

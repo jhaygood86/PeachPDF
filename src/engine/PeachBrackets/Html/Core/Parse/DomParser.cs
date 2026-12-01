@@ -1810,9 +1810,10 @@ namespace PeachBrackets.Html.Parse
         /// Steps 3 to 9 of the cascade, which write the style an element computes to: the user-agent rules, the presentational hints, the author rules, the <c>style</c> attribute,
         /// the animation origin, the important declarations of each origin, and the <c>var()</c> references once every custom property is final. It reads and writes the style
         /// <paramref name="box"/> carries and the element's tag and attributes, and nothing of the box tree, so a carrier that is no box's can be cascaded the same way.
+        /// A declarative page has no attributes that mean a style (a <c>td</c>'s <c>width</c> is not one), which <c>presentationalHints: false</c> says.
         /// </summary>
         internal static void ApplyDeclarations(CssValueParser valueParser, StyleCarrier box, CssData cssData, List<IStyleRule> uaRules,
-            List<CssData.LayeredStyleRule> authorNormal, List<CssData.LayeredStyleRule> authorImportant, PendingVarMap pendingVarProperties)
+            List<CssData.LayeredStyleRule> authorNormal, List<CssData.LayeredStyleRule> authorImportant, PendingVarMap pendingVarProperties, bool presentationalHints = true)
         {
             // Inline style is parsed up front - parsing is pure text -> rule with no cascade side
             // effects, so hoisting it here (ahead of TranslateAttributes, which still runs at its
@@ -1874,7 +1875,7 @@ namespace PeachBrackets.Html.Parse
             // rule - only an inline style could win - which is exactly backwards. Captured after
             // uaSnapshot deliberately: `revert` in an author rule rolls back past the hints, since the
             // hints are themselves author-origin.
-            if (box.ElementTag != null)
+            if (presentationalHints && box.ElementTag != null)
             {
                 TranslateAttributes(box.ElementTag, box, valueParser);
                 TranslateTableCellAttributes(box);
@@ -1954,9 +1955,9 @@ namespace PeachBrackets.Html.Parse
         /// <summary>
         /// Steps 1 and 2 of the cascade: the style an element starts from, before a declaration is applied. Every property takes its initial value, the inherited ones are
         /// handed down from the parent, and the two rules of the HTML rendering section and the quirks mode standard that are not declarations (a <c>th</c>'s centered text, a
-        /// table's color in quirks mode) are applied. It reads the style and the parent <paramref name="box"/> carries, and nothing of the box tree.
+        /// table's color in quirks mode) are applied, unless <c>htmlRules</c> is false (a declarative page has neither). It reads the style and the parent <paramref name="box"/> carries, and nothing of the box tree.
         /// </summary>
-        internal static void StartStyle(CssValueParser valueParser, StyleCarrier box)
+        internal static void StartStyle(CssValueParser valueParser, StyleCarrier box, bool htmlRules = true)
         {
             if (!ReferenceEquals(box.ComputedStyle, ComputedStyle.Default))
             {
@@ -2017,7 +2018,7 @@ namespace PeachBrackets.Html.Parse
             // right after inheritance and before any UA/author/inline declaration, at exactly the
             // CssProperty state inheritance alone would have left the th in - so a real declaration on
             // the th itself (even `text-align: inherit`) still overrides it normally in the phases below.
-            if (box.ElementTag is { } thTag && thTag.Name.Equals(HtmlConstants.Th, StringComparison.OrdinalIgnoreCase)
+            if (htmlRules && box.ElementTag is { } thTag && thTag.Name.Equals(HtmlConstants.Th, StringComparison.OrdinalIgnoreCase)
                 && box.ComputedStyle.Text.TextAlignAll.Value == HorizontalAlignment.Start
                 && box.ComputedStyle.Text.TextAlignLast.Value == TextAlignLast.Auto)
             {
@@ -2030,7 +2031,7 @@ namespace PeachBrackets.Html.Parse
 
             // Quirks Mode Standard 3.12: in quirks mode a table that nothing gives a color takes the body's color, not its parent's, so a table in a
             // colored div is not that color. What the rules below declare (the user-agent sheet's too) still replaces it.
-            if (box.ElementTag is { } quirkTag && quirkTag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase)
+            if (htmlRules && box.ElementTag is { } quirkTag && quirkTag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase)
                 && box.HtmlContainer?.DocumentMode == DocumentMode.Quirks)
             {
                 for (var ancestor = box.ParentCarrier; ancestor is not null; ancestor = ancestor.ParentCarrier)

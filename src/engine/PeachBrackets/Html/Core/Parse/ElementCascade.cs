@@ -23,6 +23,12 @@ namespace PeachBrackets.Html.Parse
         private readonly Dictionary<DomElement, StyleBuilder> _built = [];
         private readonly Dictionary<DomElement, (Dictionary<string, string?> Properties, Dictionary<string, string>? Custom)> _stepNine = [];
 
+        /// <summary>
+        /// Whether the cascade is that of a declarative page (a document built in code, see <c>DeclarativeDom</c>): no user-agent rules, no presentational hints, and none of the
+        /// two start rules of the HTML rendering section. What the page's builders set, and the style sheet it was given, are all that styles an element.
+        /// </summary>
+        internal bool Declarative { get; init; }
+
         /// <summary>Whether the property snapshots <see cref="Verify"/> compares are taken: only a verification asks for them.</summary>
         internal bool RecordSnapshots { get; set; }
 
@@ -179,16 +185,16 @@ namespace PeachBrackets.Html.Parse
             element.PseudoElements = null;
             var parent = FlatParent(element) is { } flat ? StyleOf(flat) : RootOf(element.OwnerDocument!);
             var builder = new StyleBuilder(_container, parent, element, TagOf(_container, element), !element.IsHtmlElement);
-            DomParser.StartStyle(_valueParser, builder);
+            DomParser.StartStyle(_valueParser, builder, htmlRules: !Declarative);
 
             var scope = ShadowStyleMatching.TreeScopeOf(element);
             var data = scope?.StyleData ?? _documentData;
-            var uaRules = data.GetUserAgentStyleRules(_media, element, _sizes);
+            var uaRules = Declarative ? [] : data.GetUserAgentStyleRules(_media, element, _sizes);
             var (authorNormal, authorImportant) = data.GetAuthorStyleRulesForCascade(_media, element, _sizes);
             if (element.AttachedShadowRoot is not null || element.AssignedSlot is not null || scope is not null)
                 (authorNormal, authorImportant) = DomParser.AddShadowRulesOfElement(_media, element, _documentData, _sizes, authorNormal, authorImportant);
 
-            DomParser.ApplyDeclarations(_valueParser, builder, data, uaRules, authorNormal, authorImportant, new PendingVarMap());
+            DomParser.ApplyDeclarations(_valueParser, builder, data, uaRules, authorNormal, authorImportant, new PendingVarMap(), presentationalHints: !Declarative);
 
             _cascaded[element] = builder.ComputedStyle;
             _declared[element] = (builder.LineHeightDeclared, builder.FontSizeDeclared, builder.MathDepthDeclared);
