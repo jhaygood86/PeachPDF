@@ -1895,27 +1895,28 @@ namespace PeachBrackets.Html.Parse
         {
             PeachBrackets.Utilities.StackGuard.Ensure();
 
-            // A text or anonymous box is not an element: no rule or attribute reaches it (CSS Cascade 4 §1.1/§7.2: it only inherits),
-            // so what the steps below make of it is a function of the style it comes in with and its parent's. Every text box under
-            // a parent of one style gets the same result, which the cascade of a long table was recomputing for each of them. A
-            // parent with custom properties is left out (each child takes its own copy of the dictionary), as is a document being
-            // animated (the sampled values are applied per box).
             // What the element computes to before box generation adjusts it, taken after step 9 below (or from the style it shares).
             ComputedStyle? elementStyle = null;
-            var inheritedOnly = box.HtmlTag is null && !box.IsPseudoElement
-                && box.ParentBox is not null
-                && box.HtmlContainer?.AnimationProgress is null && box.HtmlContainer?.LiveOverridesActive != true;
-            var inheritedOnlyKey = inheritedOnly ? (box.ComputedStyle, box.ParentBox!.ComputedStyle) : default;
-            var verifyingInheritedOnly = false;
-            ComputedStyle? sharedStyle = null;
-            if (inheritedOnly && valueParser.InheritedOnlyStyles.TryGetValue(inheritedOnlyKey, out sharedStyle))
+
+            // A text or anonymous box is not an element: no rule or attribute reaches it (CSS Cascade 4 §1.1/§7.2: it only inherits), so its style is
+            // what it inherits from its parent box plus what box generation makes of it (FinishStyle). That is a function of the style it comes in
+            // with and its parent's, so every text box under a parent of one style gets the same result, which is made once.
+            if (box.HtmlTag is null && !box.IsPseudoElement)
             {
-                if (VerifySharedStyles.Value is not null) verifyingInheritedOnly = true;
+                var inheritedOnly = box.ParentBox is not null;
+                var inheritedOnlyKey = inheritedOnly ? (box.ComputedStyle, box.ParentBox!.ComputedStyle) : default;
+                if (inheritedOnly && valueParser.InheritedOnlyStyles.TryGetValue(inheritedOnlyKey, out var inheritedStyle))
+                {
+                    box.AdoptComputedStyle(inheritedStyle);
+                }
                 else
                 {
-                    box.AdoptComputedStyle(sharedStyle);
-                    goto styleSettled;
+                    StartStyle(valueParser, box);
+                    FinishStyle(valueParser, box, displayContentsShells);
+                    if (inheritedOnly) valueParser.InheritedOnlyStyles[inheritedOnlyKey] = box.ComputedStyle;
                 }
+
+                goto styleSettled;
             }
 
             if (ActiveElementCascade.Value is { } elementCascade && VerifySharedStyles.Value is null && elementCascade.CanStyle(box))
@@ -1932,12 +1933,13 @@ namespace PeachBrackets.Html.Parse
             // contains, a box or mark that matching it would add), it adopts the one the first of them ended up with and skips the
             // matching and applying. The same things as for a text box are left out; so is foreign content, whose attribute names are
             // case-sensitive. The check is made for the first of them, once.
+            ComputedStyle? sharedStyle = null;
             SiblingStyle? sibling = null;
             var verifyingSibling = false;
             var boxesBefore = 0;
             var shellsBefore = 0;
             var firstLetterBefore = false;
-            if (!inheritedOnly && siblings is not null && box.HtmlTag is { } elementTag && !IsInsideFormula(box)
+            if (siblings is not null && box.HtmlTag is { } elementTag && !IsInsideFormula(box)
                 && box.ShadowRoot is null && box.AssignedSlot is null && !box.IsShadowSlot && !elementTag.HasAttribute("part")
                 && !DisableSiblingStyleSharing.Value
                 && box.ParentBox is not null
@@ -2099,17 +2101,7 @@ namespace PeachBrackets.Html.Parse
                 valueParser.MatchedProperties.Add(matchedHash, box.HtmlTag!, box.GetType(), matchedBefore!, matchedParentIsItemContainer, uaRules, authorNormal, box.ComputedStyle, box.WasBlockLevelBeforeBlockification, elementStyle);
             }
 
-            if (verifyingInheritedOnly)
-            {
-                if (!StylesEquivalent(sharedStyle, box))
-                    throw new InvalidOperationException("A shared inherited-only style differs from the one the cascade made.");
-                VerifySharedStyles.Value!.Verified++;
-            }
-            else if (inheritedOnly)
-            {
-                valueParser.InheritedOnlyStyles[inheritedOnlyKey] = box.ComputedStyle;
-            }
-            else if (verifyingSibling)
+            if (verifyingSibling)
             {
                 if (!StylesEquivalent(sharedStyle, box) || box.Boxes.Count != boxesBefore
                     || (displayContentsShells?.Count ?? 0) != shellsBefore || box.MatchesFirstLetterSelector != firstLetterBefore)
