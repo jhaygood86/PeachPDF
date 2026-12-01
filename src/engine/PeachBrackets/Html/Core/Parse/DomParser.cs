@@ -1264,6 +1264,21 @@ namespace PeachBrackets.Html.Parse
             var source = box.PseudoSource!;
             var element = source.Originating;
 
+            // The pseudo-element of a pseudo-element (the marker of a ::before that is a list item) inherits from the one it hangs on.
+            if (source.Via is { } via)
+            {
+                var nestedBuilder = cascade.StyleOfNestedPseudo(via, source.Name);
+                var nested = via.AddNested(source.Name);
+                box.AdoptComputedStyle(nested.CascadedStyle!);
+                box.AdoptLogicalState(nestedBuilder);
+                (box.LineHeightDeclared, box.FontSizeDeclared, box.MathDepthDeclared) = cascade.DeclaredOfPseudo(nested);
+                box.UsesSiblingPosition = nestedBuilder.UsesSiblingPosition;
+                if (nested.HasStatefulCandidates)
+                    box.CopyStatefulCandidatesFrom(true, nested.HasRelationalStatefulCandidates);
+
+                return;
+            }
+
             // What it inherits from: the element its box is a child of, which is its originating element but for a ::first-letter split off the text of a descendant.
             StyleBuilder? inheritFrom = null;
             for (var ancestor = box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
@@ -2980,7 +2995,7 @@ namespace PeachBrackets.Html.Parse
         {
             if (box.DerivedStyle.ActualDisplay == Keywords.ListItem && !box.Boxes.Any(b => b.IsMarkerPseudoElement))
             {
-                var markerBox = new CssBoxMarker(box) { PseudoSource = box.HtmlTag?.Node?.AddPseudoElement(PseudoElementNames.Marker) };
+                var markerBox = new CssBoxMarker(box) { PseudoSource = box.PseudoSource is { } hangsOn ? hangsOn.AddNested(PseudoElementNames.Marker) : box.HtmlTag?.Node?.AddPseudoElement(PseudoElementNames.Marker) };
                 box.Boxes.Remove(markerBox);
                 box.Boxes.Insert(0, markerBox);
                 // No InheritStyle() call here: CascadeApplyStyles below unconditionally re-defaults

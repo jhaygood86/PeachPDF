@@ -29,7 +29,26 @@ namespace PeachBrackets.Html.Parse
             if (pseudo.Builder is { } known && _pseudoDeclared.ContainsKey(pseudo))
                 return known;
 
-            var builder = new StyleBuilder(_container, inheritFrom ?? owner, pseudo, null, !element.IsHtmlElement);
+            return MakePseudoStyle(element, pseudo, inheritFrom ?? owner);
+        }
+
+        /// <summary>
+        /// The style the pseudo-element <paramref name="name"/> of the pseudo-element <paramref name="via"/> computes to (the <c>::marker</c> of a <c>::before</c> that is a list item), which inherits from
+        /// the style of the pseudo-element it hangs on, made first.
+        /// </summary>
+        internal StyleBuilder StyleOfNestedPseudo(DomPseudoElement via, string name)
+        {
+            var parent = StyleOfPseudo(via.Originating, via.Name);
+            var pseudo = via.AddNested(name);
+            if (pseudo.Builder is { } known && _pseudoDeclared.ContainsKey(pseudo))
+                return known;
+
+            return MakePseudoStyle(via.Originating, pseudo, parent);
+        }
+
+        private StyleBuilder MakePseudoStyle(DomElement element, DomPseudoElement pseudo, StyleBuilder inheritFrom)
+        {
+            var builder = new StyleBuilder(_container, inheritFrom, pseudo, null, !element.IsHtmlElement);
             DomParser.StartStyle(_valueParser, builder);
 
             var scope = ShadowStyleMatching.TreeScopeOf(pseudo);

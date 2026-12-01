@@ -2291,7 +2291,7 @@ namespace PeachBrackets.Html
                 {
                     var selector = compoundSelector[virtualOrder[i]];
                     if (selector is PseudoElementSelector) continue;
-                    if (!DoesSelectorMatch(selector, virtualPseudo.Originating)) return false;
+                    if (!DoesSelectorMatch(selector, (ICssDomNode?)virtualPseudo.Via ?? virtualPseudo.Originating)) return false;
                 }
 
                 return true;
@@ -3144,7 +3144,7 @@ namespace PeachBrackets.Html
                     }
                     else if (currentRef is PeachBrackets.Dom.PseudoElement virtualRef && EndsWithPseudoElement(selector.Selector))
                     {
-                        currentRef = virtualRef.Originating;
+                        currentRef = (ICssDomNode?)virtualRef.Via ?? virtualRef.Originating;
                     }
 
                     isLowestItem = false;

@@ -14,10 +14,34 @@ namespace PeachBrackets.Dom;
 /// </summary>
 internal sealed class PseudoElement : ICssDomNode
 {
-    internal PseudoElement(string name, Element originating)
+    internal PseudoElement(string name, Element originating, PseudoElement? via = null)
     {
         Name = name;
         Originating = originating;
+        Via = via;
+    }
+
+    /// <summary>
+    /// The pseudo-element this one hangs on, for a pseudo-element of a pseudo-element (the <c>::marker</c> of a <c>::before</c> that is a list item); null for one of the element itself. Such a pseudo-element
+    /// is not in <see cref="Element.PseudoElements"/>: the one it hangs on owns it (<see cref="Nested"/>), and a rule's compound is matched against that one, as it is against an element.
+    /// </summary>
+    internal PseudoElement? Via { get; }
+
+    /// <summary>The pseudo-elements of this pseudo-element, made when a box that has one is.</summary>
+    internal List<PseudoElement>? Nested { get; private set; }
+
+    /// <summary>The pseudo-element of this name this one has, made when it has none.</summary>
+    internal PseudoElement AddNested(string name)
+    {
+        if (Nested is { } list)
+        {
+            foreach (var known in list)
+                if (known.Name == name) return known;
+        }
+
+        var made = new PseudoElement(name, Originating, this);
+        (Nested ??= []).Add(made);
+        return made;
     }
 
     /// <summary>The name of the pseudo-element as a selector says it: <c>before</c>, <c>after</c>, <c>marker</c>, <c>first-letter</c>, <c>highlight(name)</c>...</summary>
@@ -55,7 +79,7 @@ internal sealed class PseudoElement : ICssDomNode
 
     StringComparison ICssDomNode.NameComparison => Originating.IsHtmlElement ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
-    ICssDomNode? ICssDomNode.Parent => Originating;
+    ICssDomNode? ICssDomNode.Parent => (ICssDomNode?)Via ?? Originating;
 
     IReadOnlyList<ICssDomNode> ICssDomNode.Children => [];
 

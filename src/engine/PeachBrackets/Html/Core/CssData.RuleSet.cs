@@ -223,7 +223,7 @@ namespace PeachBrackets.Html
             if (currentRef is CssBox { IsPseudoElement: true } pseudoRef && subject.EndsWithPseudoElement)
                 currentRef = pseudoRef.ParentBox;
             else if (currentRef is PeachBrackets.Dom.PseudoElement virtualRef && subject.EndsWithPseudoElement)
-                currentRef = virtualRef.Originating;
+                currentRef = (ICssDomNode?)virtualRef.Via ?? virtualRef.Originating;
 
             for (var i = 1; i < chain.Length; i++)
             {
