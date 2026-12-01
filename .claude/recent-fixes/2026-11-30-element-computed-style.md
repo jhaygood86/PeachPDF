@@ -283,3 +283,13 @@ step 1 (also with `PEACH_STYLE_VERIFY`). Showcase PDF hashes not compared (Debug
 - What is not replaced: `StateDelta` and `AdoptStyleDelta` still reconcile the two final styles area by area. They are what keeps the box's own adjustments (a blockified flex item, a wrapped absolute image) when only another
   area changed, and an element-level comparison would have to re-run `BoxAdjust` for every area it touches. With the element cascade the reconcile could become "equal element style: skip the box", which is an optimization of
   what is there and not a replacement of it, and is not done.
+
+## The old-state runs and the text editor (fourth stage of the flip)
+
+- The old-state runs of the restyles are on the element cascade too, each under the state it needs: the interaction restyle sets `container.Interaction` to the old value (the element cascade reads it), the attribute-edit
+  restyle passes the values the tags still have as `attributes` (`Element.MatchingOverrides` over the DOM, which already has the new ones), the style-sheet reload runs under the old `CssData` before `ReplaceCssData`, and the
+  starting-style run reads the same static flag. What stays on the box cascade is the animation clock (its live values are keyed per box, and the element cascade declines a document with a running animation anyway).
+- `HtmlContainerInt.BoxTreeEdited`: a text edit that splits, joins or wraps boxes changes the box tree and not the DOM, so from then on the DOM is not what the boxes are matched against. `RecascadeSubtree` (the editor's
+  restyle) sets it, and `ElementCascade.CanStyle` answers false for the document from then on. Without it an interaction or attribute restyle of an edited document matched `:nth-child` and the sibling combinators against the
+  unedited DOM. Editing the DOM with the boxes would need the editor to track which DOM text node a text box is (it does not), so that is not done.
+- Run 11 (the first full run with the switch on: reftest, scripting and testharness gates, Release showcase hash) had no floor regression and a hash identical to the run before with it off.

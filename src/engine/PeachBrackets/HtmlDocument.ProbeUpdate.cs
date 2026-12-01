@@ -139,10 +139,20 @@ public sealed partial class HtmlDocument
 
         // Cascading a box again does not redo what the load did to it after the cascade (an inline that holds blocks is made a block, a flex item is blockified), so the
         // cascade is run with the attributes as they were first, and only what differs from that run is the change's doing: a box keeps what it has everywhere else.
+        // The old state is the attributes the tags have now: where an edit changes one, the element is matched under the value the tag has (or without it).
+        var oldByElement = new Dictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>>();
+        foreach (var (tag, name, _) in edits)
+        {
+            if (!oldByElement.TryGetValue(tag.Node!, out var oldForElement))
+                oldByElement[tag.Node!] = oldForElement = [];
+
+            oldForElement[name] = tag.TryGetAttribute(name);
+        }
+
         var baseline = PeachBrackets.Html.Updates.InteractionRestyler.BaselineOf(kept.Keys, () =>
         {
             foreach (var scope in scopes)
-                PeachBrackets.Html.Parse.DomParser.RecascadeForState(_container, scope);
+                PeachBrackets.Html.Parse.DomParser.RecascadeForState(_container, scope, onElements: true, attributes: oldByElement);
         });
 
         foreach (var (tag, name, value) in edits)
@@ -254,7 +264,7 @@ public sealed partial class HtmlDocument
         if (!string.Equals(oldData.PseudoElementRulesFingerprint(), newData.PseudoElementRulesFingerprint(), StringComparison.Ordinal))
             return Refuse("the style sheets changed the rules on pseudo-elements");
 
-        var baseline = PeachBrackets.Html.Updates.InteractionRestyler.BaselineOf(kept.Keys, () => PeachBrackets.Html.Parse.DomParser.RecascadeForState(_container, root));
+        var baseline = PeachBrackets.Html.Updates.InteractionRestyler.BaselineOf(kept.Keys, () => PeachBrackets.Html.Parse.DomParser.RecascadeForState(_container, root, onElements: true));
 
         _container.ReplaceCssData(newData);
         PeachBrackets.Html.Parse.DomParser.RecascadeForState(_container, root, onElements: true);

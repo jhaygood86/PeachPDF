@@ -2639,7 +2639,8 @@ namespace PeachBrackets.Html.Parse
 
             var media = MediaQueryContext.FromContainer(container, container.Media);
             var valueParser = new CssValueParser(container.RenderContext);
-            // The boxes are what is edited here (a text edit splits and joins them, and the DOM is not changed with them), so the box tree is what they are matched against.
+            // The boxes are what is edited here (a text edit splits and joins them, and the DOM is not changed with them), so the box tree is what they are matched against: from now on, for every restyle.
+            container.BoxTreeEdited = true;
             var savedUse = UseElementCascade.Value;
             UseElementCascade.Value = false;
             try

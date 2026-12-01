@@ -86,5 +86,18 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
 
             await File.WriteAllLinesAsync(output, lines, TestContext.Current.CancellationToken);
         }
+        [Fact]
+        public async Task ADocumentWhoseBoxesWereEditedWithoutItsDom_IsNoLongerStyledFromTheDom()
+        {
+            var (root, container) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap("<p id=a>one</p><p id=b>two</p>"));
+            var box = LayoutHarness.Descendants(root).First(b => b.HtmlTag?.TryGetAttribute("id") == "a");
+            var cascade = new ElementCascade(container, container.CssData!, container.PreviousPassContainerSizes);
+
+            Assert.True(cascade.CanStyle(box));
+
+            container.BoxTreeEdited = true;
+
+            Assert.False(cascade.CanStyle(box));
+        }
     }
 }

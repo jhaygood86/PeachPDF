@@ -245,7 +245,7 @@ namespace PeachBrackets.Html.Updates
                 try
                 {
                     foreach (var box in roots)
-                        DomParser.RecascadeForState(container, box);
+                        DomParser.RecascadeForState(container, box, onElements: true);
                 }
                 finally
                 {
