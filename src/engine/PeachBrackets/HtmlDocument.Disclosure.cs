@@ -135,6 +135,11 @@ public sealed partial class HtmlDocument
         return _disclosures = [.. found.OrderByDescending(d => d.InitiallyOpen)];
     }
 
+    // How many documents made for the disclosures are alive now, and the most there were at once: what the tests of the twins' lifetime read.
+    internal int LiveDisclosureTwins => _disclosureTwins.Count(twin => !twin._disposed);
+
+    internal int DisclosureTwinPeak { get; private set; }
+
     private string? NameOf(CssBox box) => GetAccessibilityTree().NodeFor(box)?.Name is { Length: > 0 } name ? name : null;
 
     /// <summary>
@@ -207,6 +212,7 @@ public sealed partial class HtmlDocument
         }
 
         _disclosureTwins.Add(twin);
+        DisclosureTwinPeak = Math.Max(DisclosureTwinPeak, LiveDisclosureTwins);
         return twin;
     }
 
