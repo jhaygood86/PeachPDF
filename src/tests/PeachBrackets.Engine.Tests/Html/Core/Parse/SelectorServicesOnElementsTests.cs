@@ -264,5 +264,13 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
 
             Assert.Equal(["p::before"], named);
         }
+        [Fact]
+        public void AnAnchorWithAHref_IsALinkInHtmlSvgAndMathMl_AndNowhereElse()
+        {
+            var document = HtmlDomParser.ParseDocument("<!DOCTYPE html><a id=h href=x>a</a><a id=n>a</a><svg><a id=s href=x></a></svg><math><a id=m href=x></a></math><span id=o href=x></span>");
+
+            foreach (var (id, expected) in new[] { ("h", true), ("n", false), ("s", true), ("m", true), ("o", false) })
+                Assert.Equal(expected, ElementMatches(":link", document.GetElementById(id)!));
+        }
     }
 }

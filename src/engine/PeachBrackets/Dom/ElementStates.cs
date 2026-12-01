@@ -47,7 +47,7 @@ internal static class ElementStates
     }
 
     /// <summary>Whether the element is a link (<c>:link</c>, <c>:any-link</c>): an <c>a</c> element with an <c>href</c>.</summary>
-    public static bool IsLink(Element element) => element is { LocalName: "a" } && Has(element, "href") && (element.IsHtmlElement || element.NamespaceURI == Namespaces.Svg);
+    public static bool IsLink(Element element) => element is { LocalName: "a" } && Has(element, "href") && (element.IsHtmlElement || element.NamespaceURI == Namespaces.Svg || element.NamespaceURI == Namespaces.MathMl);
 
     /// <summary>Whether a text field with a <c>placeholder</c> has no value, so the placeholder shows (<c>:placeholder-shown</c>).</summary>
     public static bool IsPlaceholderShown(Element element)
