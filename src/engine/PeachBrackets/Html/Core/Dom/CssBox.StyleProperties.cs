@@ -33,40 +33,6 @@ namespace PeachBrackets.Html.Dom
 
         internal override DerivedStyle? Derived => _derivedStyle;
 
-        // The dictionary this box made for itself and may change in place; any other (inherited, adopted with a style, assigned) is another box's to read only.
-        private Dictionary<string, string>? _ownedCustomProperties;
-
-        /// <summary>
-        /// The custom properties of this box as a dictionary it may change: its own when it made one, else a copy of what it holds (inherited custom properties are the
-        /// parent's dictionary, shared by every box under it that declares none). Call it only to write.
-        /// </summary>
-        /// <summary>
-        /// Takes the set of custom properties this box has as one that is shared with every box that has the same (see <c>HtmlContainerInt.InternCustomProperties</c>): from here on it
-        /// is no box's to change, and a write copies it.
-        /// </summary>
-        internal void ShareCustomProperties()
-        {
-            if (_computedStyle.CustomProperties is not { Count: > 0 } own || HtmlContainer is not { } container)
-                return;
-
-            _ownedCustomProperties = null;
-            var shared = container.InternCustomProperties(own);
-            if (!ReferenceEquals(shared, own))
-                CustomProperties = shared;
-        }
-
-        internal Dictionary<string, string> CustomPropertiesForWrite()
-        {
-            var current = _computedStyle.CustomProperties;
-            if (current is not null && ReferenceEquals(current, _ownedCustomProperties))
-                return current;
-
-            var copy = current is null ? [] : new Dictionary<string, string>(current);
-            CustomProperties = copy;
-            _ownedCustomProperties = copy;
-            return copy;
-        }
-
         /// <summary>
         /// Adopts <paramref name="source"/>'s entire Border and Background style areas by reference -
         /// safe because each area is copy-on-write (see <see cref="InheritStyle"/>'s own remarks). Used

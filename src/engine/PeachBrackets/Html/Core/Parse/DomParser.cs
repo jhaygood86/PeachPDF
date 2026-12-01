@@ -3259,7 +3259,7 @@ namespace PeachBrackets.Html.Parse
         /// </summary>
         private static void AssignCssBlocks(
             CssValueParser valueParser,
-            CssBox box,
+            StyleCarrier box,
             IEnumerable<IStyleRule> rules,
             bool importantPass,
             IReadOnlyDictionary<string, string?>? revertTarget,
@@ -3346,7 +3346,7 @@ namespace PeachBrackets.Html.Parse
             return colorIsImportant;
         }
 
-        private static bool PreApplyImportantDeclarations(CssValueParser valueParser, CssBox box, IStyleRule rule, PendingVarMap pendingVarProperties, HashSet<string> importantCustomProperties)
+        private static bool PreApplyImportantDeclarations(CssValueParser valueParser, StyleCarrier box, IStyleRule rule, PendingVarMap pendingVarProperties, HashSet<string> importantCustomProperties)
         {
             var colorIsImportant = false;
 
@@ -3371,8 +3371,8 @@ namespace PeachBrackets.Html.Parse
                 // for the rest (the animation properties).
                 var value = prop.Value switch
                 {
-                    Keywords.Inherit when box.ParentBox != null => CssUtils.GetPropertyValue(box.ParentBox, prop.Name),
-                    Keywords.Unset when CssDefaults.InheritedProperties.Contains(prop.Name) && box.ParentBox != null => CssUtils.GetPropertyValue(box.ParentBox, prop.Name),
+                    Keywords.Inherit when box.ParentCarrier != null => CssUtils.GetPropertyValue(box.ParentCarrier!, prop.Name),
+                    Keywords.Unset when CssDefaults.InheritedProperties.Contains(prop.Name) && box.ParentCarrier != null => CssUtils.GetPropertyValue(box.ParentCarrier!, prop.Name),
                     Keywords.Inherit or Keywords.Initial or Keywords.Unset => CssDefaults.GetInitialValue(prop.Name),
                     Keywords.Revert or Keywords.RevertLayer => null,
                     _ => prop.Value
@@ -3482,7 +3482,7 @@ namespace PeachBrackets.Html.Parse
         /// </param>
         private static void AssignCssBlock(
             CssValueParser valueParser,
-            CssBox box,
+            StyleCarrier box,
             IStyleRule stylesheetRule,
             bool importantPass,
             IReadOnlyDictionary<string, string?>? revertTarget,
@@ -3517,23 +3517,23 @@ namespace PeachBrackets.Html.Parse
                 }
 
                 // background-image holds parsed layers, not text, so it has no string getter for the generic inherit below to read: copy the parent's layers.
-                if (prop.Value == Keywords.Inherit && box.ParentBox != null && prop.Name.Equals("background-image", StringComparison.OrdinalIgnoreCase))
+                if (prop.Value == Keywords.Inherit && box.ParentCarrier != null && prop.Name.Equals("background-image", StringComparison.OrdinalIgnoreCase))
                 {
                     pendingVarProperties.NotePlain(prop.Name);
-                    box.BackgroundImages = box.ParentBox.BackgroundImages?.Select(image => image?.CopyForInheritance()).ToList();
+                    box.BackgroundImages = box.ParentCarrier.BackgroundImages?.Select(image => image?.CopyForInheritance()).ToList();
                     continue;
                 }
 
                 var value = prop.Value switch
                 {
-                    Keywords.Inherit when box.ParentBox != null
-                        => CssUtils.GetPropertyValue(box.ParentBox, prop.Name),
+                    Keywords.Inherit when box.ParentCarrier != null
+                        => CssUtils.GetPropertyValue(box.ParentCarrier!, prop.Name),
                     Keywords.Inherit
                         => CssDefaults.GetInitialValue(prop.Name),
                     Keywords.Initial
                         => CssDefaults.GetInitialValue(prop.Name),
-                    Keywords.Unset when CssDefaults.InheritedProperties.Contains(prop.Name) && box.ParentBox != null
-                        => CssUtils.GetPropertyValue(box.ParentBox, prop.Name),
+                    Keywords.Unset when CssDefaults.InheritedProperties.Contains(prop.Name) && box.ParentCarrier != null
+                        => CssUtils.GetPropertyValue(box.ParentCarrier!, prop.Name),
                     Keywords.Unset
                         => CssDefaults.GetInitialValue(prop.Name),
                     Keywords.Revert
@@ -3593,7 +3593,7 @@ namespace PeachBrackets.Html.Parse
         /// which is what makes multi-hop var() graph resolution correct regardless of declaration order.
         /// </summary>
         private static void AssignCustomPropertyDeclaration(
-            CssBox box,
+            StyleCarrier box,
             IProperty prop,
             IReadOnlyDictionary<string, string>? customPropertyRevertTarget,
             IReadOnlyDictionary<string, string>? customPropertyRevertLayerTarget)
@@ -3601,16 +3601,16 @@ namespace PeachBrackets.Html.Parse
             var rawValue = prop.Value switch
             {
                 Keywords.Inherit // explicit inherit always takes the parent's value
-                    => box.ParentBox?.CustomProperties != null &&
-                       box.ParentBox.CustomProperties.TryGetValue(prop.Name, out var pv)
+                    => box.ParentCarrier?.CustomProperties != null &&
+                       box.ParentCarrier.CustomProperties.TryGetValue(prop.Name, out var pv)
                         ? pv
                         : null,
                 // unset = inherit if the property inherits (the default, and every unregistered custom
                 // property), else initial (=> absent here, then resolved to its initial-value via @property).
                 Keywords.Unset
                     => CustomPropertyInherits(box, prop.Name) &&
-                       box.ParentBox?.CustomProperties != null &&
-                       box.ParentBox.CustomProperties.TryGetValue(prop.Name, out var uv)
+                       box.ParentCarrier?.CustomProperties != null &&
+                       box.ParentCarrier.CustomProperties.TryGetValue(prop.Name, out var uv)
                         ? uv
                         : null,
                 Keywords.Initial
