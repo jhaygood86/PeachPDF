@@ -138,10 +138,10 @@ namespace PeachBrackets.Html.Parse
         /// Gives the elements of the boxes above <paramref name="box"/> the styles those boxes have, as what the element inherits from: a cascade that starts at one box (a restyle in place) did not make them,
         /// and the box cascade inherits from the parent box as it stands.
         /// </summary>
-        internal void SeedAncestorsOf(CssBox box)
+        internal void SeedAncestorsOf(CssBox box, bool includeSelf = false)
         {
             var ancestors = new List<CssBox>();
-            for (var ancestor = box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
+            for (var ancestor = includeSelf ? box : box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
             {
                 if (ancestor.HtmlTag?.Node is not null)
                     ancestors.Add(ancestor);

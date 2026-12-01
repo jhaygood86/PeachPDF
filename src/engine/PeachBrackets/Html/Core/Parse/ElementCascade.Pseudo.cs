@@ -50,6 +50,41 @@ namespace PeachBrackets.Html.Parse
         }
 
         /// <summary>
+        /// The style of a pseudo-element that has no box of its own (<c>::first-line</c>, <c>::selection</c>, <c>::highlight()</c>): the declarations of the rules that name it for the element, applied over
+        /// the element's own style (the rules of such a pseudo-element are found by <c>CssData.GetFirstLineStyleRules</c>, which does not test the ancestors of a complex selector). Null when no rule does.
+        /// </summary>
+        /// <param name="element">the originating element</param>
+        /// <param name="name">the pseudo-element's name as a selector says it</param>
+        /// <param name="seedVerticalAlign">whether it starts with the element's own <c>vertical-align</c> (a first line's layout compares them), which is not inherited</param>
+        /// <param name="documentSheets">whether the document's own style sheets are the ones that are read, whatever tree the element is in</param>
+        internal StyleBuilder? StyleOfPseudoSubject(DomElement element, string name, bool seedVerticalAlign, bool documentSheets)
+        {
+            var owner = StyleOf(element);
+            var pseudo = element.AddPseudoElement(name);
+            if (_pseudoDeclared.ContainsKey(pseudo))
+                return pseudo.Builder;
+
+            _pseudoDeclared[pseudo] = default;
+
+            var data = documentSheets ? _documentData : ShadowStyleMatching.TreeScopeOf(element)?.StyleData ?? _documentData;
+            var firstLine = name == PeachBrackets.Css.PseudoElementNames.FirstLine;
+            var uaRules = (firstLine ? data.GetFirstLineStyleRules(_media, element, userAgentOnly: true, _sizes) : data.GetSelectionStyleRules(_media, element, userAgentOnly: true, name, _sizes)).ToList();
+            var authorRules = (firstLine ? data.GetFirstLineStyleRules(_media, element, userAgentOnly: false, _sizes) : data.GetSelectionStyleRules(_media, element, userAgentOnly: false, name, _sizes)).ToList();
+            if (uaRules.Count == 0 && authorRules.Count == 0)
+                return null;
+
+            var builder = new StyleBuilder(_container, owner, pseudo, null, !element.IsHtmlElement);
+            builder.InheritStyle();
+            if (seedVerticalAlign)
+                builder.VerticalAlign = owner.VerticalAlign;
+
+            DomParser.ApplyPseudoSubjectDeclarations(_valueParser, builder, uaRules, authorRules);
+            pseudo.CascadedStyle = builder.ComputedStyle;
+            pseudo.Builder = builder;
+            return builder;
+        }
+
+        /// <summary>
         /// Makes the style of every pseudo-element the box cascade made a box for (and kept the style of, <see cref="DomElement.PseudoCascadedStyles"/>) and says where it differs from the one the box
         /// cascade gave it. Each difference is one line.
         /// </summary>

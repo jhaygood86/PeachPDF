@@ -54,6 +54,56 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
             Assert.True(compared >= 4, $"{name}: {compared} were compared");
         }
 
+        public static TheoryData<string, string> BoxlessPages => new()
+        {
+            { "first-line",
+              "<style>p::first-line { color: red; font-weight: bold; vertical-align: super; text-transform: uppercase } .v::first-line { --c: teal; color: var(--c); margin-left: 4pt !important } p:first-line { font-style: italic } div::first-line { letter-spacing: 1pt } b { color: blue } @layer a, b; @layer a { .l::first-line { color: green } } @layer b { .l::first-line { color: orange } }</style>" +
+              "<p>First line of a <b>bold</b> and <i>italic <span style='font-size: 2em'>big</span></i> paragraph that wraps well past one line of text in the page.</p><p class=v>variable <em>inner</em></p><div>block <span>span</span></div><p class=l>layered</p><section><p>nested</p></section>" },
+            { "selection and highlight",
+              "<style>::selection { background: yellow; color: black } p::selection { color: red; text-shadow: 1px 1px blue } em::selection { background: lime } ::highlight(mark) { background: pink } span::highlight(mark) { color: var(--c) } :root { --c: purple } .keep::selection { background: transparent }</style>" +
+              "<p>some <em>emphasized <b>bold</b></em> and <span>marked</span> text</p><div class=keep>kept <i>italic</i></div>" },
+            { "placeholder",
+              "<style>input::placeholder { color: gray; font-style: italic; opacity: .5 } textarea::placeholder { color: red; text-transform: uppercase } #x::placeholder { font-size: 20pt }</style>" +
+              "<input placeholder='name'><input id=x placeholder='x'><input placeholder='f' value='v'><textarea placeholder='area'></textarea>" },
+        };
+
+        [Theory]
+        [MemberData(nameof(BoxlessPages))]
+        public async Task TheStylesOfPseudoElementsWithNoBoxAreTheSameWhateverCascadeMadeThem(string name, string body)
+        {
+            var html = LayoutHarness.Wrap(body);
+            PeachBrackets.Html.Parse.DomParser.UseElementCascade.Value = false;
+            string onBoxes;
+            try
+            {
+                var (root, _) = await LayoutHarness.LayoutAsync(html);
+                onBoxes = BoxStyleCorpusTests.Dump(root);
+            }
+            finally
+            {
+                PeachBrackets.Html.Parse.DomParser.UseElementCascade.Value = null;
+            }
+
+            PeachBrackets.Html.Parse.DomParser.UseElementCascade.Value = true;
+            string onElements;
+            try
+            {
+                var (root, _) = await LayoutHarness.LayoutAsync(html);
+                onElements = BoxStyleCorpusTests.Dump(root);
+
+                // The virtual children made the styles.
+                var pseudoName = name == "first-line" ? "first-line" : name == "placeholder" ? "placeholder" : "selection";
+                Assert.Contains(LayoutHarness.Descendants(root), box => box.HtmlTag?.Node?.PseudoElementNamed(pseudoName) is { Builder: not null });
+            }
+            finally
+            {
+                PeachBrackets.Html.Parse.DomParser.UseElementCascade.Value = null;
+            }
+
+            Assert.Contains(name == "first-line" ? "::first-line of" : name == "placeholder" ? "::placeholder of" : "::selection of", onBoxes);
+            Assert.Equal(onBoxes, onElements);
+        }
+
         [Fact]
         public async Task ThePseudoElementBoxesTakeTheirStyleFromTheirVirtualChildAndTheVirtualChildIsNotInTheTree()
         {
