@@ -27,6 +27,10 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
               "<div id=c style='--theme: dark'><span class=q>q</span><i class=s>s</i></div>" },
             { "pseudo-elements and generated content",
               "<style>p::before { content: 'a' } .x::after { content: 'b' } li::marker { color: red } p:first-line { color: green } p::first-letter { font-size: 2em }</style><p class=x>para</p><ul><li>l</ul>" },
+            { "auto directionality",
+              "<p dir=auto>אב text</p><p dir=auto>latin א</p><bdi>אב</bdi><bdi dir=bogus>abc</bdi><div dir=auto><span dir=ltr>x</span><b>א</b></div><p dir=rtl>r</p>" },
+            { "a frame in a link",
+              "<a href='/x'><iframe src='about:blank' width=40 height=20></iframe></a><iframe width=40 height=20></iframe>" },
             { "quirks mode",
               "<div style='margin: 1em'><table><tr><td>cell</td></tr></table><p>p</p><h1>h</h1></div>" },
         };

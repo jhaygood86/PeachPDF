@@ -4474,7 +4474,7 @@ namespace PeachBrackets.Html.Parse
         /// a &lt;bdi&gt; element whose <c>dir</c> attribute is present but invalid (unlike every other
         /// element, whose invalid-value default state is <c>ltr</c>, &lt;bdi&gt;'s is <c>auto</c>).
         /// </summary>
-        private static bool NeedsAutoDirectionalityResolution(HtmlTag tag)
+        internal static bool NeedsAutoDirectionalityResolution(HtmlTag tag)
         {
             var dirAttr = tag.TryGetAttribute(HtmlConstants.Dir);
             var isBdi = tag.Name.Equals(HtmlConstants.Bdi, StringComparison.OrdinalIgnoreCase);

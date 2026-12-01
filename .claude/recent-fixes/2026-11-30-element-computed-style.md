@@ -239,6 +239,8 @@ step 1 (also with `PEACH_STYLE_VERIFY`). Showcase PDF hashes not compared (Debug
 - Result over the 256 showcases: 254 pages agree on every element. Compared with the logical longhands left out (the box clears them into the physical ones after the cascade; the physical ones are compared).
 - Found by running it, and fixed: a `var()` read the element's custom properties, not the builder's (`StyleBuilder.BuilderNode` is the node view that reads the builder's); sibling position through that view
   (`IWrappedNode`); an SVG `a` with `href` is `:link` for an element as it was for its box; a `math` element's builder is a formula box (so `mspace width="4ch"` is a MathML length, not an HTML width).
-- Known gaps, both in the pages above (`bidi_text`, `grid_replaced_items`): (1) the *auto directionality* pre-pass (`DomParser.ResolveAutoDirectionality`) writes the first strong direction onto the box's tag as a `dir`
-  attribute that the user-agent sheet's `[dir]` rules then match; the DOM has no such attribute, so a `bdi` or `dir=auto` element is `ltr` here. It needs the resolved directionality as state the matcher can ask of an element
-  (`:dir()` already asks the tag). (2) The box path treats an `iframe` as `:link` (`CssBoxFrame.IsClickable`), so the user-agent underline reaches it; an element is not a link. Decide at the flip whether to keep the quirk.
+- The two gaps the first run found are closed, and all 256 showcases agree on every element: (1) *auto directionality*: `ElementCascade` resolves each `dir=auto`/`bdi` element's first strong direction over the DOM's text
+  (`BidiDirectionalityResolver.FindFirstStrongDirection(Element)`) into `Element.ResolvedDirection`, which `Element.SelectorAttribute` hands the matcher as the `dir` attribute only while
+  `Element.ResolveDirectionForMatching` is on (the cascade's matching) - a script's `[dir=auto]` still sees the attribute it has; (2) the box path treated an `iframe` as `:link` (a frame is clickable, a link annotation, but not
+  a hyperlink's source anchor), so the user-agent underline reached it. That was a box-path bug, fixed there (`:link` is `IsClickable and not CssBoxFrame`) rather than copied into the element path; the PDF hash of
+  the showcases is the check that it moved no output.

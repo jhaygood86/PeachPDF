@@ -2548,7 +2548,8 @@ namespace PeachBrackets.Html
             // matches an SVG node; IsClickable is CssBox-only.
             if (name == PseudoClassNames.Link || name == PseudoClassNames.AnyLink)
             {
-                return node is CssBox { IsClickable: true } || node is PeachBrackets.Dom.Element link && PeachBrackets.Dom.ElementStates.IsLink(link);
+                // A frame is clickable (it is a link annotation) but is not the source anchor of a hyperlink, which is what :link is.
+                return node is CssBox { IsClickable: true } and not CssBoxFrame || node is PeachBrackets.Dom.Element link && PeachBrackets.Dom.ElementStates.IsLink(link);
             }
 
             // The three the quirks-mode margin rules of the user-agent sheet are written with (HTML Standard 15.3.9). They are the standard's own

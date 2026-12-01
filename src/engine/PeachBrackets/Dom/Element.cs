@@ -474,9 +474,23 @@ public partial class Element : Node
     /// <summary>The custom properties the cascade gave this element, read by <c>var()</c> (see <c>ICssDomNode</c>).</summary>
     internal Dictionary<string, string>? CustomProperties { get; set; }
 
+    /// <summary>What an element in the "auto" directionality state (<c>dir="auto"</c>, a <c>bdi</c> with no valid <c>dir</c>) resolves to by its first strong character (<c>ltr</c> or <c>rtl</c>); null for any other, and until the cascade has resolved it.</summary>
+    internal string? ResolvedDirection { get; set; }
+
+    /// <summary>Whether selector matching reads <see cref="ResolvedDirection"/> as the element's <c>dir</c> attribute: on while the cascade matches the elements of a page, off for a script's query.</summary>
+    [ThreadStatic]
+    internal static bool ResolveDirectionForMatching;
+
     // The value of an attribute for a selector: HTML names match without regard to case, and an SVG or MathML element's names are exact.
     internal string? SelectorAttribute(string name)
     {
+        // The directionality an element in the auto state resolved to stands for its dir attribute in the cascade's matching (the user-agent sheet's [dir] rules and :dir() read it there), as the
+        // box tree's tag has it written back; a query a script makes sees the attribute it has.
+        if (ResolvedDirection is not null && ResolveDirectionForMatching && name.Equals("dir", StringComparison.OrdinalIgnoreCase))
+        {
+            return ResolvedDirection;
+        }
+
         var exact = !IsHtmlElement;
         foreach (var attribute in _attributes)
         {

@@ -32,6 +32,26 @@ namespace PeachBrackets.Html.Parse
             _valueParser = new CssValueParser(container.RenderContext);
         }
 
+        // The element side of DomParser.ResolveAutoDirectionality: an element in the "auto" directionality state is given the direction of its first strong character, which the
+        // user-agent sheet's [dir] rules and :dir() read as its dir attribute while the cascade matches (Element.SelectorAttribute). Parent first, as the box tree's pre-pass goes.
+        private void ResolveAutoDirectionality(PeachBrackets.Dom.Node node)
+        {
+            foreach (var child in node.ChildNodes)
+            {
+                if (child is not DomElement element)
+                    continue;
+
+                element.ResolvedDirection = null;
+                if (DomParser.NeedsAutoDirectionalityResolution(TagOf(element)))
+                    element.ResolvedDirection = BidiDirectionalityResolver.FindFirstStrongDirection(element) ?? Keywords.Ltr;
+
+                if (element.AttachedShadowRoot is { } shadow)
+                    ResolveAutoDirectionality(shadow);
+
+                ResolveAutoDirectionality(element);
+            }
+        }
+
         // The parent an element's box has in the flattened tree: the slot it is assigned to, else the host when its parent is a shadow root.
         private static DomElement? FlatParent(DomElement element) =>
             element.AssignedSlot ?? (element.ParentNode is PeachBrackets.Dom.ShadowRoot root ? root.Host : element.ParentNode as DomElement);
@@ -85,6 +105,11 @@ namespace PeachBrackets.Html.Parse
             var cascade = new ElementCascade(container, container.CssData!, container.PreviousPassContainerSizes);
             var differences = new List<string>();
             var compared = 0;
+            cascade.ResolveAutoDirectionality(document);
+            var saved = DomElement.ResolveDirectionForMatching;
+            DomElement.ResolveDirectionForMatching = true;
+            try
+            {
 
             foreach (var element in ElementsOf(document))
             {
@@ -104,6 +129,12 @@ namespace PeachBrackets.Html.Parse
                 compared++;
                 if (differing.Count > 0)
                     differences.Add($"<{element.LocalName}{(element.Id.Length > 0 ? "#" + element.Id : string.Empty)}>: {string.Join("; ", differing.Take(6))}");
+            }
+
+            }
+            finally
+            {
+                DomElement.ResolveDirectionForMatching = saved;
             }
 
             return (differences, compared);
