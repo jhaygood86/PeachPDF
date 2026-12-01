@@ -88,7 +88,7 @@ public class BoxStyleCorpusTests
                 // With PEACH_STYLE_VERIFY set every style the cascade shares is compared with the one it would have made (a difference throws).
                 var check = Environment.GetEnvironmentVariable("PEACH_STYLE_VERIFY") is { Length: > 0 } ? new PeachBrackets.Html.Parse.DomParser.SharedStyleCheck() : null;
                 PeachBrackets.Html.Parse.DomParser.VerifySharedStyles.Value = check;
-                var (root, _) = await LayoutHarness.LayoutAsync(await File.ReadAllTextAsync(file));
+                var (root, _) = await LayoutHarness.LayoutAsync(await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
                 line = HashOf(Dump(root));
             }
             catch (Exception exception)
@@ -100,7 +100,7 @@ public class BoxStyleCorpusTests
             lines.Add(Path.GetFileName(file) + "\t" + line);
         }
 
-        await File.WriteAllLinesAsync(output, lines);
+        await File.WriteAllLinesAsync(output, lines, TestContext.Current.CancellationToken);
     }
 
     /// <summary>
@@ -122,7 +122,7 @@ public class BoxStyleCorpusTests
         {
             try
             {
-                var (root, container) = await LayoutHarness.LayoutAsync(await File.ReadAllTextAsync(file));
+                var (root, container) = await LayoutHarness.LayoutAsync(await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
                 var parser = new PeachBrackets.Html.Parse.CssValueParser(container.RenderContext);
                 var all = new List<CssBox>();
                 Collect(root, all);
@@ -166,7 +166,7 @@ public class BoxStyleCorpusTests
         var lines = new List<string> { "boxes replayed: " + boxesChecked };
         foreach (var (name, entry) in counts)
             lines.Add(name + "	" + entry.Count + "	" + string.Join(',', entry.Tags.Take(8)) + "	" + entry.Example);
-        await File.WriteAllLinesAsync(output, lines);
+        await File.WriteAllLinesAsync(output, lines, TestContext.Current.CancellationToken);
     }
 
     /// <summary>
@@ -186,7 +186,7 @@ public class BoxStyleCorpusTests
         {
             try
             {
-                var (root, container) = await LayoutHarness.LayoutAsync(await File.ReadAllTextAsync(file));
+                var (root, container) = await LayoutHarness.LayoutAsync(await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
                 var all = new List<CssBox>();
                 Collect(root, all);
                 var stored = new Dictionary<CssBox, (PeachBrackets.Html.Dom.ComputedStyle? Style, string Snapshot)>();
@@ -225,7 +225,7 @@ public class BoxStyleCorpusTests
             }
         }
 
-        await File.WriteAllLinesAsync(output, lines);
+        await File.WriteAllLinesAsync(output, lines, TestContext.Current.CancellationToken);
     }
 
     private static string Describe(CssBox box, PeachBrackets.Html.Dom.ComputedStyle style)

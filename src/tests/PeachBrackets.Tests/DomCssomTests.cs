@@ -79,14 +79,14 @@ public class DomCssomTests
     }
 
     [Fact]
-    public void ConstructedSheets_TakeTheirMediaAndDisabledFlag_AndAreReplaced()
+    public async Task ConstructedSheets_TakeTheirMediaAndDisabledFlag_AndAreReplaced()
     {
         var sheet = new CssStyleSheet(new CssStyleSheetInit { Media = "print", Disabled = true });
 
         Assert.True(sheet.Disabled);
         Assert.Equal("print", sheet.Media.MediaText);
         Assert.Null(sheet.OwnerNode);
-        Assert.Equal(sheet, sheet.Replace("a { top: 1px }").Result);
+        Assert.Equal(sheet, await sheet.Replace("a { top: 1px }"));
         Assert.Contains("@media print", sheet.ToCssText());
         sheet.ReplaceSync("@import url(x.css); b { top: 2px }");
         Assert.Single(sheet.CssRules);
