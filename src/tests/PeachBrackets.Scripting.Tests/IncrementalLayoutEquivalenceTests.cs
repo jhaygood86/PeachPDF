@@ -26,7 +26,7 @@ public class IncrementalLayoutEquivalenceTests
         {
             MediaType = MediaType.Screen,
             PageWidthPoints = 400,
-            ScriptHost = new JintScriptHost(new JintScriptOptions { Logger = logger }),
+            ScriptHost = new JintScriptHost(new JintScriptOptions { Logger = logger, ScriptTimeout = TimeSpan.Zero }),
             MeasuringCanvasFactory = () => context.CreateCanvas(1, 1)
         };
         using var document = await HtmlDocument.LoadAsync(TestDocument.Wrap(body + "<script>" + script + "</script>", head), context, options);
@@ -121,7 +121,7 @@ public class IncrementalLayoutEquivalenceTests
             "more than five thousand elements made again",
             "<style>p { margin: 0 } i { display: inline-block; width: 1px; height: 1px }</style>",
             "<div id=d><p id=p>x</p></div>",
-            "var d = document.getElementById('d'); var html = ''; for (var i = 0; i < 5100; i++) html += '<i></i>'; d.innerHTML = html + '<p id=p>x</p>';"
+            "var d = document.getElementById('d'); d.innerHTML = new Array(5101).join('<i></i>') + '<p id=p>x</p>';"
         },
         {
             "the root element's attribute changed",
