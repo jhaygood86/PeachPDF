@@ -72,7 +72,7 @@ namespace PeachBrackets.Html.Dom
             {
                 await Layout(g, columnsBox, resume);
             }
-            catch (Exception ex) when (ex is not SynchronousOnlyViolationException)
+            catch (Exception ex) when (HtmlContainerInt.IsWrappableFailure(ex))
             {
                 if (columnsBox.HtmlContainer is { } container)
                     throw container.RenderError(HtmlRenderErrorType.Layout, "Failed multi-column layout", ex);

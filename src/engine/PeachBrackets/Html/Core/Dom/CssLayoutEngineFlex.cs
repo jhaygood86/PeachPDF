@@ -95,7 +95,7 @@ namespace PeachBrackets.Html.Dom
             {
                 await new CssLayoutEngineFlex(flexBox).Layout(g, resume);
             }
-            catch (Exception ex) when (ex is not SynchronousOnlyViolationException)
+            catch (Exception ex) when (HtmlContainerInt.IsWrappableFailure(ex))
             {
                 if (flexBox.HtmlContainer is { } container)
                     throw container.RenderError(HtmlRenderErrorType.Layout, "Failed flex layout", ex);

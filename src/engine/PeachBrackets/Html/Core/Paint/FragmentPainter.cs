@@ -619,7 +619,7 @@ namespace PeachBrackets.Html.Paint
                 // rather than folding it into a generic HtmlRenderException the way the catch below would.
                 throw;
             }
-            catch (Exception ex) when (ex is not SynchronousOnlyViolationException)
+            catch (Exception ex) when (HtmlContainerInt.IsWrappableFailure(ex))
             {
                 if (box.HtmlContainer is { } container)
                     throw container.RenderError(HtmlRenderErrorType.Paint, "Exception in box paint", ex);

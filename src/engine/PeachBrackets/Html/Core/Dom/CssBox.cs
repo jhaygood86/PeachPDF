@@ -4162,7 +4162,7 @@ namespace PeachBrackets.Html.Dom
                     await child.PerformLayoutImp(g, this, framePlacesChild);
                 }
             }
-            catch (Exception ex) when (ex is not SynchronousOnlyViolationException)
+            catch (Exception ex) when (HtmlContainerInt.IsWrappableFailure(ex))
             {
                 if (child.HtmlContainer is { } container)
                     throw container.RenderError(HtmlRenderErrorType.Layout, "Exception in box layout", ex);
@@ -4219,7 +4219,7 @@ namespace PeachBrackets.Html.Dom
             {
                 await child.PerformLayoutImp(g, this, framePlacesChild);
             }
-            catch (Exception ex) when (ex is not SynchronousOnlyViolationException)
+            catch (Exception ex) when (HtmlContainerInt.IsWrappableFailure(ex))
             {
                 throw container.RenderError(HtmlRenderErrorType.Layout, "Exception in box layout", ex);
             }

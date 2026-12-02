@@ -6614,6 +6614,16 @@ namespace PeachBrackets.Html
         }
 
         /// <summary>
+        /// Whether a failure caught while laying out or painting a box is one to wrap in an <see cref="HtmlRenderException"/>
+        /// naming that phase. A synchronous-only violation is a host contract breach that passes through untouched, and so
+        /// does the stack guard's own exception: the walks recurse once per nesting level and keep a catch at every
+        /// level, a catch that wraps re-throws from inside its handler, and so each level would nest one more exception
+        /// dispatch on top of a stack the guard has just found nearly exhausted. That used to overflow it while unwinding
+        /// (a coverage-instrumented run, whose dispatches are larger, crashed the test host).
+        /// </summary>
+        internal static bool IsWrappableFailure(Exception ex) => ex is not (SynchronousOnlyViolationException or PeachBrackets.Utilities.StackTooDeepException);
+
+        /// <summary>
         /// Builds the exception that fails the render — <paramref name="exception"/> (if any) wrapped in
         /// an <see cref="HtmlRenderException"/> naming the pipeline phase it was raised from. Always used
         /// as <c>throw container.RenderError(…)</c>.

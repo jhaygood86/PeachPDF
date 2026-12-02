@@ -116,7 +116,7 @@ namespace PeachBrackets.Html.Dom
             {
                 await new CssLayoutEngineGrid(gridBox).Layout(g, resume);
             }
-            catch (Exception ex) when (ex is not SynchronousOnlyViolationException)
+            catch (Exception ex) when (HtmlContainerInt.IsWrappableFailure(ex))
             {
                 if (gridBox.HtmlContainer is { } container)
                     throw container.RenderError(HtmlRenderErrorType.Layout, "Failed grid layout", ex);
