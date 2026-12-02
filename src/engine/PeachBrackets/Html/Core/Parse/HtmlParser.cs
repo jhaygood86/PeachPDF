@@ -52,7 +52,8 @@ namespace PeachBrackets.Html.Parse
         /// <param name="scripting">whether scripting is enabled for the document: <c>&lt;noscript&gt;</c> content is then raw text and the text of a
         /// <c>&lt;script&gt;</c> element is kept as the element's child instead of being dropped</param>
         /// <param name="allowDeclarativeShadowRoots">whether a <c>&lt;template shadowrootmode&gt;</c> makes a shadow root of its parent (a document's parse does; the parse of <c>innerHTML</c> does not)</param>
-        public static CssBox ParseDocument(string source, out DocumentMode mode, CssBox? root = null, bool document = false, bool scripting = false, bool allowDeclarativeShadowRoots = true)
+        /// <param name="onDocumentType">told the name, public identifier and system identifier of the DOCTYPE of a whole document, when it has one</param>
+        public static CssBox ParseDocument(string source, out DocumentMode mode, CssBox? root = null, bool document = false, bool scripting = false, bool allowDeclarativeShadowRoots = true, Action<string, string, string>? onDocumentType = null)
         {
             root ??= CssBox.CreateBlock();
 
@@ -131,6 +132,8 @@ namespace PeachBrackets.Html.Parse
                             break;
                         }
                     case HtmlTokenKind.DocType:
+                        if (document && token is HtmlDocTypeToken doctypeToken)
+                            onDocumentType?.Invoke(doctypeToken.Name ?? string.Empty, doctypeToken.PublicIdentifier ?? string.Empty, doctypeToken.SystemIdentifier ?? string.Empty);
                         break;
                     case HtmlTokenKind.ScriptData:
                         // The text of a <script> element is what a script host runs; without one it is dropped, as it always was.
