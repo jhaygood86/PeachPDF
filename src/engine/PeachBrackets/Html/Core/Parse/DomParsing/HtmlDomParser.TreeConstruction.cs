@@ -427,7 +427,7 @@ namespace PeachBrackets.Html.Parse
             {
                 foreach (var (name, value) in attributes)
                 {
-                    var (attributeNamespace, prefix, local) = ns == Namespaces.Html ? (null, null, PeachBrackets.Dom.Ascii.ToLower(name)) : DomFromBoxes.AdjustForeignAttribute(name);
+                    var (attributeNamespace, prefix, local) = ns == Namespaces.Html ? (null, null, PeachBrackets.Dom.Ascii.ToLower(name)) : AdjustForeignAttribute(name);
                     element.AddAttributeQuietly(attributeNamespace, prefix, local, value);
                 }
             }
@@ -1858,6 +1858,32 @@ namespace PeachBrackets.Html.Parse
             }
 
             return true;
+        }
+
+        // The standard's "adjust foreign attributes": a few prefixed names of SVG and MathML elements are in a namespace of their own.
+        internal static (string? Namespace, string? Prefix, string Local) AdjustForeignAttribute(string name)
+        {
+            if (name.StartsWith("xlink:", StringComparison.OrdinalIgnoreCase) && name.Length > 6)
+            {
+                return (Namespaces.XLink, "xlink", name[6..]);
+            }
+
+            if (name.StartsWith("xml:", StringComparison.OrdinalIgnoreCase) && name.Length > 4)
+            {
+                return (Namespaces.Xml, "xml", name[4..]);
+            }
+
+            if (name.Equals("xmlns", StringComparison.OrdinalIgnoreCase))
+            {
+                return (Namespaces.Xmlns, null, "xmlns");
+            }
+
+            if (name.StartsWith("xmlns:", StringComparison.OrdinalIgnoreCase) && name.Length > 6)
+            {
+                return (Namespaces.Xmlns, "xmlns", name[6..]);
+            }
+
+            return (null, null, name);
         }
     }
 }
