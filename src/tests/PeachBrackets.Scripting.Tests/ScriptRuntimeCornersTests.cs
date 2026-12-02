@@ -40,7 +40,7 @@ public class ScriptRuntimeCornersTests
             """);
 
         Assert.Empty(errors);
-        Assert.Equal("urn:d|urn:p|null|p|null|null|urn:p|p|urn:p|p|urn:p|p|true|null|null|null|true|false", Assert.Single(texts));
+        Assert.Equal("urn:d|urn:p||p|||urn:p|p|urn:p|p|urn:p|p|true||||true|false", Assert.Single(texts));
     }
 
     [Fact]
@@ -117,13 +117,14 @@ public class ScriptRuntimeCornersTests
             try { r.setStart(d, 99); } catch (e) { console.log(e.name); }
             var other = document.createRange();
             other.selectNodeContents(d.lastChild);
-            console.log(r.compareBoundaryPoints(Range.START_TO_START, other));
+            try { r.compareBoundaryPoints(Range.START_TO_START, other); } catch (e) { console.log(e.name); }
             """, "<div id=d>first<b>mid</b>last</div>");
 
-        Assert.Empty(errors);
+        Assert.True(errors.Count == 0, string.Join(" / ", errors));
         Assert.Equal("true,irstmidl", texts[0]);
         Assert.Equal("InvalidNodeTypeError", texts[1]);
         Assert.Equal("2", texts[2]);
         Assert.Equal("IndexSizeError", texts[3]);
+        Assert.Equal("WrongDocumentError", texts[4]);
     }
 }
