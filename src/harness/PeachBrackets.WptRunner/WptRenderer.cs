@@ -133,7 +133,15 @@ internal sealed partial class WptRenderer(string wptRoot) : IReftestRenderer
     /// <summary>The address of the empty page a reftest names as its reference (<c>&lt;link rel=match href=about:blank&gt;</c>).</summary>
     public const string BlankPage = "about:blank";
 
-    public async Task<RgbaImage> RenderAsync(string wptPath)
+    public Task<RgbaImage> RenderAsync(string wptPath) => RenderCoreAsync(wptPath, paged: false, pages: null);
+
+    /// <summary>The default page of a print reftest, 5in by 3in as a browser's print reftest harness uses; an <c>@page</c> rule overrides it.</summary>
+    private const double PrintPageWidthPoints = 360;
+    private const double PrintPageHeightPoints = 216;
+
+    public Task<RgbaImage> RenderPagesAsync(string wptPath, IReadOnlyList<int>? pages) => RenderCoreAsync(wptPath, paged: true, pages);
+
+    private async Task<RgbaImage> RenderCoreAsync(string wptPath, bool paged, IReadOnlyList<int>? pages)
     {
         // The page as the server serves it: .sub. files substituted, and the headers of its .headers file (an XHTML content type among them) known.
         var server = new WptServer(wptRoot);
@@ -150,9 +158,9 @@ internal sealed partial class WptRenderer(string wptRoot) : IReftestRenderer
 
         var options = new HtmlDocumentOptions
         {
-            MediaType = MediaType.Screen,
-            PageWidthPoints = ViewportWidth * 0.75,
-            ViewportHeightPoints = ViewportHeight * 0.75,
+            MediaType = paged ? MediaType.Print : MediaType.Screen,
+            PageWidthPoints = paged ? PrintPageWidthPoints : ViewportWidth * 0.75,
+            ViewportHeightPoints = paged ? null : ViewportHeight * 0.75,
 
             // Browsers snap boxes and borders to whole CSS pixels, and the reference pages are written against that.
             SnapBoxDecorationsToCssPixels = true,
@@ -162,6 +170,8 @@ internal sealed partial class WptRenderer(string wptRoot) : IReftestRenderer
             Syntax = IsXmlDocument(wptPath) || IsXmlContentType(server.ContentTypeFor(wptPath)) ? DocumentSyntax.Xml : DocumentSyntax.Html,
         };
         options.SetMargins(0);
+        if (paged)
+            options.PageHeightPoints = PrintPageHeightPoints;
 
         if (ReftestParser.ScriptingEnabled)
         {
@@ -189,6 +199,9 @@ internal sealed partial class WptRenderer(string wptRoot) : IReftestRenderer
             await document.DispatchScriptInputAsync(null, new PeachBrackets.ScriptHosting.ScriptInput("TestRendered"), scripting);
         }
 
+        if (paged)
+            return await PaintPagesAsync(document, context, pages);
+
         // A browser shows the page through a viewport at scroll position 0, which is what makes `position: sticky` boxes stick; without one
         // the engine computes no sticky displacement at all.
         // A script that scrolled the page (window.scrollTo) moved the viewport: the host reports its corner and draws the page moved by it.
@@ -215,6 +228,46 @@ internal sealed partial class WptRenderer(string wptRoot) : IReftestRenderer
         var pixels = new byte[buffer.Width * buffer.Height * 4];
         PixelMath.Unpremultiply(buffer.PremultipliedRgba.Span, pixels);
         return new RgbaImage(buffer.Width, buffer.Height, pixels);
+    }
+
+    /// <summary>The pages of a print reftest (the ones <paramref name="pages"/> selects, 1-based, or all), each at one device pixel per CSS pixel, one under the other.</summary>
+    private static async Task<RgbaImage> PaintPagesAsync(HtmlDocument document, RasterRenderContext context, IReadOnlyList<int>? pages)
+    {
+        var selected = new List<DocumentPage>();
+        foreach (var page in document.Pages)
+        {
+            if (pages is null || pages.Contains(page.Index + 1))
+                selected.Add(page);
+        }
+
+        if (selected.Count == 0)
+            return new RgbaImage(1, 1, [255, 255, 255, 255]);
+
+        var width = Math.Max(1, (int)Math.Round(selected.Max(p => p.WidthPoints) / 0.75));
+        var height = selected.Sum(p => Math.Max(1, (int)Math.Round(p.HeightPoints / 0.75)));
+        var pixels = new byte[width * height * 4];
+        Array.Fill(pixels, (byte)255);
+
+        var top = 0;
+        foreach (var page in selected)
+        {
+            var pageWidth = Math.Max(1, (int)Math.Round(page.WidthPoints / 0.75));
+            var pageHeight = Math.Max(1, (int)Math.Round(page.HeightPoints / 0.75));
+
+            using var canvas = context.CreateCanvas(pageWidth, pageHeight);
+            canvas.DrawRectangle(canvas.GetSolidBrush(PaintColor.FromArgb(255, 255, 255, 255)), 0, 0, pageWidth, pageHeight);
+            await document.PaintPageAsync(page.Index, canvas);
+
+            var buffer = canvas.ToPixelBuffer();
+            var rgba = new byte[buffer.Width * buffer.Height * 4];
+            PixelMath.Unpremultiply(buffer.PremultipliedRgba.Span, rgba);
+            for (var row = 0; row < buffer.Height; row++)
+                Buffer.BlockCopy(rgba, row * buffer.Width * 4, pixels, ((top + row) * width) * 4, buffer.Width * 4);
+
+            top += pageHeight;
+        }
+
+        return new RgbaImage(width, height, pixels);
     }
 
     /// <summary>Makes the source loadable as the WPT server would serve it: a base URL is set so relative references (stylesheets, images, fonts) resolve. An XML document is left as it is, apart from the base element, which is closed so the document stays well-formed.</summary>

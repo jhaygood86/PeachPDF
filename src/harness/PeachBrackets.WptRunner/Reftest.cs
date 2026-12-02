@@ -29,6 +29,12 @@ internal sealed class ReftestInfo
     public string? SkipReason { get; set; }
 
     public bool IsTestharness { get; set; }
+
+    /// <summary>Whether the test is a print reftest (<c>&lt;meta name=flags content=paged&gt;</c>): it is laid out as pages and compared page by page.</summary>
+    public bool IsPaged { get; set; }
+
+    /// <summary>The 1-based pages <c>&lt;meta name=reftest-pages&gt;</c> selects, or null for every page.</summary>
+    public IReadOnlyList<int>? Pages { get; set; }
 }
 
 /// <summary>Reads the reftest declarations of a WPT file: <c>link rel=match|mismatch</c>, <c>meta name=fuzzy</c>, and what makes it unrunnable without script.</summary>
@@ -83,11 +89,16 @@ internal static partial class ReftestParser
         foreach (Match tag in MetaTag().Matches(source))
         {
             var attributes = Attributes(tag.Value);
-            if (attributes.TryGetValue("name", out var name) && name.Equals("fuzzy", StringComparison.OrdinalIgnoreCase)
-                && attributes.TryGetValue("content", out var content))
-            {
+            if (!attributes.TryGetValue("name", out var name) || !attributes.TryGetValue("content", out var content))
+                continue;
+
+            if (name.Equals("fuzzy", StringComparison.OrdinalIgnoreCase))
                 ParseFuzzy(directory, content, info.Fuzzies);
-            }
+            else if (name.Equals("flags", StringComparison.OrdinalIgnoreCase)
+                && content.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains("paged", StringComparer.OrdinalIgnoreCase))
+                info.IsPaged = true;
+            else if (name.Equals("reftest-pages", StringComparison.OrdinalIgnoreCase))
+                info.Pages = ParsePages(content);
         }
 
         if (source.Contains("testharness.js", StringComparison.Ordinal))
@@ -109,6 +120,26 @@ internal static partial class ReftestParser
         }
 
         return info;
+    }
+
+    /// <summary>A page list such as <c>1</c>, <c>2,4</c> or <c>1-3</c>: 1-based pages and inclusive ranges.</summary>
+    internal static List<int> ParsePages(string content)
+    {
+        var pages = new List<int>();
+        foreach (var part in content.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var dash = part.IndexOf('-');
+            if (dash > 0 && int.TryParse(part[..dash], out var from) && int.TryParse(part[(dash + 1)..], out var to))
+            {
+                for (var page = from; page <= to; page++) pages.Add(page);
+            }
+            else if (int.TryParse(part, out var single))
+            {
+                pages.Add(single);
+            }
+        }
+
+        return pages;
     }
 
     /// <summary><c>[ref:]maxDifference=a[-b];totalPixels=c[-d]</c>; a single number means exactly that many, a range is inclusive.</summary>

@@ -967,6 +967,7 @@ namespace PeachBrackets.Html.Dom
             EmitCollapsedBorderSegments();
             EmitHeaderFooterBorderSegments();
             CutCollapsedBordersAtColumnBreaks();
+            CutCollapsedBordersAtRowBreaks();
 
             // Published only now that the run has finished - see the constructor for what a half-settled
             // setup would cost a later continuation. A continuation re-publishes the instance it inherited.
@@ -5633,6 +5634,82 @@ namespace PeachBrackets.Html.Dom
                 _headerBox.CollapsedBorderSegments = CutSegmentsAtBreaks(_headerBox.CollapsedBorderSegments, gaps);
             if (_footerBox is not null)
                 _footerBox.CollapsedBorderSegments = CutSegmentsAtBreaks(_footerBox.CollapsedBorderSegments, gaps);
+        }
+
+        /// <summary>
+        /// Gives a horizontal table's collapsed borders a page-aware form. The segments are built in one
+        /// continuous document space, so a vertical line would run through the gap a page break leaves
+        /// between two rows, and the line that falls on the break (named by the row above it) would be
+        /// drawn at the foot of one page only. Each vertical run is cut at the gap, and the horizontal
+        /// line on the break is repeated above the row that continues, so every page's rows are boxed.
+        /// </summary>
+        private void CutCollapsedBordersAtRowBreaks()
+        {
+            if (_isVertical || _grid is not { } grid || _tableBox.CollapsedBorderSegments is not { Count: > 0 } segments) return;
+
+            var firstRow = _headerBox != null ? HeaderRowCountInGrid : 0;
+            var lastRow = grid.RowCount - (_footerBox != null ? FooterRowCountInGrid : 0);
+
+            const double tolerance = 0.5;
+            List<(double End, double Start)>? gaps = null;
+            for (var row = firstRow; row + 1 < lastRow; row++)
+            {
+                var above = grid.RowAt(row);
+                var below = grid.RowAt(row + 1);
+                if (above is null || below is null) continue;
+
+                var end = RowAxisFarEdge(above);
+                var start = RowAxisNearEdge(below);
+                if (start - end > tolerance) (gaps ??= []).Add((end, start));
+            }
+
+            if (gaps is null) return;
+
+            // The header's own boundary line is emitted per page already, so only a table with no repeated
+            // header needs the line on the break repeated.
+            var repeatLine = _headerBox == null;
+            var result = new List<CollapsedBorderSegment>(segments.Count + gaps.Count);
+
+            foreach (var segment in segments)
+            {
+                var rect = segment.Rect;
+
+                if (segment.IsHorizontal)
+                {
+                    result.Add(segment);
+                    if (!repeatLine) continue;
+
+                    var center = rect.Y + rect.Height / 2;
+                    foreach (var (end, start) in gaps)
+                    {
+                        if (Math.Abs(center - end) > tolerance) continue;
+                        result.Add(segment with { Rect = new Rect(rect.X, rect.Y + (start - end), rect.Width, rect.Height) });
+                    }
+
+                    continue;
+                }
+
+                var spans = new List<(double Top, double Bottom)> { (rect.Y, rect.Y + rect.Height) };
+                foreach (var (end, start) in gaps)
+                {
+                    var next = new List<(double Top, double Bottom)>(spans.Count + 1);
+                    foreach (var (top, bottom) in spans)
+                    {
+                        if (top < end) next.Add((top, Math.Min(bottom, end)));
+                        if (bottom > start) next.Add((Math.Max(top, start), bottom));
+                    }
+
+                    spans = next;
+                }
+
+                foreach (var (top, bottom) in spans)
+                {
+                    if (bottom - top <= 0) continue;
+                    result.Add(segment with { Rect = new Rect(rect.X, top, rect.Width, bottom - top) });
+                }
+            }
+
+            _tableBox.CollapsedBorderSegments = result;
         }
 
         private static List<CollapsedBorderSegment>? CutSegmentsAtBreaks(

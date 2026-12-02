@@ -62,4 +62,17 @@ public sealed class EndToEndTests : IDisposable
 
         Assert.Equal((800, 600), (image.Width, image.Height));
     }
+
+    [Fact]
+    public async Task APrintReftest_ComparesTheSelectedPageWithTheReferencesPage()
+    {
+        Write("t.html", "<!DOCTYPE html><link rel=match href=r.html><meta name=flags content=paged><meta name=reftest-pages content=2>" +
+            "<style>@page{size:100px 100px;margin:0} html,body{margin:0} div{width:50px;height:50px;background:green} .p{break-before:page}</style>" +
+            "<div></div><div class=p></div>");
+        Write("r.html", "<!DOCTYPE html><style>@page{size:100px 100px;margin:0} html,body{margin:0} div{width:50px;height:50px;background:green}</style><div></div>");
+
+        var result = await RunAsync("t.html");
+
+        Assert.Equal(Outcome.Pass, result.Outcome);
+    }
 }
