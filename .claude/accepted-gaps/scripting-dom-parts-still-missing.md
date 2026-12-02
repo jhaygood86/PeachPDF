@@ -9,8 +9,6 @@
 - **`Observable`** (`dom/observable`, about 220 subtests; #2515), **`StaticRange`**, **`moveBefore`**, `createValueRange`/`OpaqueRange`, `Element.animate` (#2516).
 - **`ProcessingInstruction` pseudo-attributes** (#2517) (`dom/nodes/processing-instruction-attributes*`) and the `DOMTokenList` iteration helpers.
 - **Event dispatch details** (#2518): `passive` listeners and the default-passive touch/wheel events (`dom/events/passive-by-default.html`).
-- **Namespaces live on the script side** (#2519) (the wrapper of each element and attribute), not in the box tree; a script that builds XML in the page's own
-  document sees it come back as HTML elements of the same names.
 - The per-script memory limit (256 MiB) stops the largest `Range-set.html` style loops one test short.
 
 **Why not now:** each is a feature of its own and none is needed to print a page. Raise the floors in

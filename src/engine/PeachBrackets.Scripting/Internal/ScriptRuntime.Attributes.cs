@@ -364,13 +364,13 @@ internal sealed partial class ScriptRuntime
         InstallFrames();
 
         // Namespace lookup, which a node answers by walking up to an element that declares it.
-        Js.Method(Engine, NodePrototype, "lookupNamespaceURI", 1, (self, args) => Js.Str(LocateNamespace(self, NullIfEmpty(Js.Arg(args, 0)))));
+        Js.Method(Engine, NodePrototype, "lookupNamespaceURI", 1, (self, args) => Js.Str(LookupStart(self)?.LookupNamespaceUri(NullIfEmpty(Js.Arg(args, 0)))));
         Js.Method(Engine, NodePrototype, "lookupPrefix", 1, (self, args) =>
         {
             var ns = NullIfEmpty(Js.Arg(args, 0));
-            return ns is null ? JsValue.Null : Js.Str(LocatePrefix(self, ns));
+            return ns is null ? JsValue.Null : Js.Str(LookupStart(self)?.LookupPrefix(ns));
         });
-        Js.Method(Engine, NodePrototype, "isDefaultNamespace", 1, (self, args) => Js.Bool(LocateNamespace(self, null) == NullIfEmpty(Js.Arg(args, 0))));
+        Js.Method(Engine, NodePrototype, "isDefaultNamespace", 1, (self, args) => Js.Bool(LookupStart(self)?.IsDefaultNamespace(NullIfEmpty(Js.Arg(args, 0))) ?? NullIfEmpty(Js.Arg(args, 0)) is null));
     }
 
     private readonly Dictionary<NodeObject, (ObjectInstance Window, DomDocument Document)> _frames = [];
@@ -560,88 +560,13 @@ internal sealed partial class ScriptRuntime
         return text.Length == 0 ? null : text;
     }
 
-    private string? ElementNamespaceOf(NodeObject element) => element.NamespaceInfo is { } info ? info.Namespace : element.Node.ForeignNamespace ?? HtmlNamespace;
-
-    private string? LocateNamespace(JsValue self, string? prefix)
-    {
-        switch (self)
-        {
-            case AttrObject attr:
-                return OwnerOf(attr) is { } owner ? LocateNamespace(owner, prefix) : null;
-            case NodeObject node when node.Node is DomElement:
-            {
-                if (ElementNamespaceOf(node) is { } own && (node.NamespaceInfo?.Prefix) == prefix)
-                    return own;
-
-                foreach (var name in node.Node.AttributeNames)
-                {
-                    var info = AttributeName(node, name);
-                    if (info.Namespace != XmlnsNamespace)
-                        continue;
-                    if ((info.Prefix == "xmlns" && info.LocalName == prefix) || (prefix is null && info.Prefix is null && info.LocalName == "xmlns"))
-                    {
-                        var value = node.Node.GetAttribute(name);
-                        return string.IsNullOrEmpty(value) ? null : value;
-                    }
-                }
-
-                return node.Node.ParentNode is DomElement parent ? LocateNamespace(Wrap(parent), prefix) : null;
-            }
-
-            case NodeObject { Node: DomDocument } document:
-                return ((DomDocument)document.Node).DocumentElement is { } root ? LocateNamespace(Wrap(root), prefix) : null;
-            case NodeObject { Node: DomDocumentType or DomFragment }:
-                return null;
-            case NodeObject other:
-                return other.Node.ParentNode is DomElement owner2 ? LocateNamespace(Wrap(owner2), prefix) : null;
-            default:
-                return null;
-        }
-    }
-
-    private string? LocatePrefix(JsValue self, string ns)
-    {
-        switch (self)
-        {
-            case AttrObject attr:
-                return OwnerOf(attr) is { } owner ? LocatePrefix(owner, ns) : null;
-            case NodeObject node when node.Node is DomElement:
-            {
-                if (ElementNamespaceOf(node) == ns && node.NamespaceInfo?.Prefix is { } prefix)
-                    return prefix;
-
-                foreach (var name in node.Node.AttributeNames)
-                {
-                    var info = AttributeName(node, name);
-                    if (info.Prefix == "xmlns" && node.Node.GetAttribute(name) == ns)
-                        return info.LocalName;
-                }
-
-                return node.Node.ParentNode is DomElement parent ? LocatePrefix(Wrap(parent), ns) : null;
-            }
-
-            case NodeObject { Node: DomDocument } document:
-                return ((DomDocument)document.Node).DocumentElement is { } root ? LocatePrefix(Wrap(root), ns) : null;
-            case NodeObject { Node: DomDocumentType or DomFragment }:
-                return null;
-            case NodeObject other:
-                return other.Node.ParentNode is DomElement owner2 ? LocatePrefix(Wrap(owner2), ns) : null;
-            default:
-                return null;
-        }
-    }
+    // The DOM's own node a lookup starts from: an Attr answers for its element, which the core does.
+    private static DomNode? LookupStart(JsValue self) => self switch { AttrObject attr => attr.Core, NodeObject node => node.Node, _ => null };
 
     // The descendant elements with a namespace and a local name; "*" matches any.
-    private IEnumerable<DomNode> ElementsByNamespace(DomNode root, JsValue namespaceArg, string local)
+    private static IEnumerable<DomNode> ElementsByNamespace(DomNode root, JsValue namespaceArg, string local)
     {
-        var any = Js.AsText(Js.IsNullish(namespaceArg) ? Js.Str(string.Empty) : namespaceArg) == "*" && !Js.IsNullish(namespaceArg);
-        var ns = NullIfEmpty(namespaceArg);
-        return root.QuerySelectorAll("*").Where(element =>
-        {
-            var wrapper = Wrap(element);
-            var elementNs = ElementNamespaceOf(wrapper);
-            var elementLocal = wrapper.NamespaceInfo?.LocalName ?? (DocumentOf(element).IsHtml ? element.LocalName!.ToLowerInvariant() : element.LocalName!);
-            return (any || elementNs == ns) && (local == "*" || elementLocal == local);
-        });
+        var ns = Js.IsNullish(namespaceArg) ? null : Js.AsText(namespaceArg);
+        return root is DomDocument document ? document.GetElementsByTagNameNS(ns, local) : ((DomElement)root).GetElementsByTagNameNS(ns, local);
     }
 }

@@ -414,6 +414,22 @@ public partial class Element : Node
     public IReadOnlyList<Element> GetElementsByTagName(string qualifiedName) =>
         [.. DescendantElements().Where(e => qualifiedName == "*" || e.QualifiedName == qualifiedName || (e.IsHtmlInHtmlDocument && e.QualifiedName == Ascii.ToLower(qualifiedName)))];
 
+    /// <summary>The elements below this one, in tree order, with the given namespace and local name (<c>*</c> matches any namespace or any name).</summary>
+    /// <param name="namespaceUri">the namespace, <c>*</c> for any, or null for none</param>
+    /// <param name="localName">the name without the prefix, or <c>*</c></param>
+    /// <returns>the matching descendants</returns>
+    public IReadOnlyList<Element> GetElementsByTagNameNS(string? namespaceUri, string localName) =>
+        [.. DescendantElements().Where(e => e.MatchesNamespaceName(namespaceUri, localName))];
+
+    internal bool MatchesNamespaceName(string? namespaceUri, string localName) =>
+        (namespaceUri == "*" || NamespaceURI == NullIfEmpty(namespaceUri)) && (localName == "*" || LocalName == localName);
+
+    /// <summary>Whether the element has an attribute of that namespace and local name.</summary>
+    /// <param name="namespaceUri">the attribute's namespace, or null for none</param>
+    /// <param name="localName">the name without the prefix</param>
+    /// <returns>true when it has</returns>
+    public bool HasAttributeNS(string? namespaceUri, string localName) => GetAttributeNodeNS(namespaceUri, localName) is not null;
+
     /// <summary>The elements below this one, in tree order, that have all of the given classes.</summary>
     /// <param name="classNames">the class names, separated by white space</param>
     /// <returns>the matching descendants</returns>

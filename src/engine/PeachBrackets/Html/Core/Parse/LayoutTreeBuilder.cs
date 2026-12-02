@@ -233,17 +233,9 @@ namespace PeachBrackets.Html.Parse
                     attributes["height"] = size.Height.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
                 }
 
-                CssBox box;
-                if (options.Xml)
-                {
-                    // The box class a name asks for is for the elements of HTML (and the <svg> and <math> that start foreign content); a name that only looks like <img> in another namespace is a plain box.
-                    var tag = new HtmlTag(XmlNameOf(element), attributes) { Node = element };
-                    box = IsBoxFactoryName(element) ? CssBox.CreateBox(tag, parent) : new CssBox(parent, tag);
-                }
-                else
-                {
-                    box = CssBox.CreateBox(new HtmlTag(element.LocalName, attributes) { Node = element }, parent);
-                }
+                // The box class a name asks for is for the elements of HTML (and the <svg> and <math> that start foreign content); a name that only looks like <img> in another namespace is a plain box, in either syntax.
+                var tag = new HtmlTag(XmlNameOf(element), attributes) { Node = element };
+                var box = IsBoxFactoryName(element) ? CssBox.CreateBox(tag, parent) : new CssBox(parent, tag);
 
                 element.PrimaryBox = box;
                 _boxOf[element] = box;

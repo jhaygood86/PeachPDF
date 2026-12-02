@@ -351,6 +351,13 @@ public sealed partial class Document : Node
     public IReadOnlyList<Element> GetElementsByTagName(string qualifiedName) =>
         DocumentElement is { } root ? [.. new[] { root }.Concat(root.DescendantElements()).Where(e => qualifiedName == "*" || e.QualifiedName == qualifiedName || (IsHtml && e.IsHtmlElement && e.QualifiedName == Ascii.ToLower(qualifiedName)))] : [];
 
+    /// <summary>The elements in tree order with the given namespace and local name (<c>*</c> matches any namespace or any name).</summary>
+    /// <param name="namespaceUri">the namespace, <c>*</c> for any, or null for none</param>
+    /// <param name="localName">the name without the prefix, or <c>*</c></param>
+    /// <returns>the matching elements</returns>
+    public IReadOnlyList<Element> GetElementsByTagNameNS(string? namespaceUri, string localName) =>
+        DocumentElement is { } root ? [.. new[] { root }.Concat(root.DescendantElements()).Where(e => e.MatchesNamespaceName(namespaceUri, localName))] : [];
+
     internal void RaiseMutation(MutationRecord record, bool observable = true)
     {
         Version++;

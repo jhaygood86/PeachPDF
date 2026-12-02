@@ -1214,6 +1214,7 @@ PeachBrackets.Dom.Document : sealed class
   method Event CreateEvent(String interfaceName)
   method IReadOnlyList<Element> GetElementsByClassName(String classNames)
   method IReadOnlyList<Element> GetElementsByTagName(String qualifiedName)
+  method IReadOnlyList<Element> GetElementsByTagNameNS(String namespaceUri, String localName)
   method IReadOnlyList<Element> QuerySelectorAll(String selectors)
   method Node AdoptNode(Node node)
   method Node ImportNode(Node node, Boolean deep = False)
@@ -1328,6 +1329,7 @@ PeachBrackets.Dom.Element : class
   method Attr SetAttributeNodeNS(Attr attribute)
   method Boolean CheckValidity()
   method Boolean HasAttribute(String name)
+  method Boolean HasAttributeNS(String namespaceUri, String localName)
   method Boolean IsFocusable()
   method Boolean Matches(String selectors)
   method Boolean ReportValidity()
@@ -1339,6 +1341,7 @@ PeachBrackets.Dom.Element : class
   method IReadOnlyList<Element> AssignedElements(AssignedNodesOptions options = null)
   method IReadOnlyList<Element> GetElementsByClassName(String classNames)
   method IReadOnlyList<Element> GetElementsByTagName(String qualifiedName)
+  method IReadOnlyList<Element> GetElementsByTagNameNS(String namespaceUri, String localName)
   method IReadOnlyList<Element> QuerySelectorAll(String selectors)
   method IReadOnlyList<Element> RadioGroup()
   method IReadOnlyList<Node> AssignedNodes(AssignedNodesOptions options = null)
@@ -1604,6 +1607,7 @@ PeachBrackets.Dom.Namespaces : static class
   field const String Xmlns
 PeachBrackets.Dom.Node : abstract class
   method Boolean Contains(Node other)
+  method Boolean IsDefaultNamespace(String namespaceUri)
   method Boolean IsEqualNode(Node other)
   method Int32 CompareDocumentPosition(Node other)
   method Node AppendChild(Node node)
@@ -1612,6 +1616,8 @@ PeachBrackets.Dom.Node : abstract class
   method Node InsertBefore(Node node, Node child)
   method Node RemoveChild(Node child)
   method Node ReplaceChild(Node node, Node oldChild)
+  method String LookupNamespaceUri(String prefix)
+  method String LookupPrefix(String namespaceUri)
   method Void Remove()
   property Boolean HasChildNodes { get; }
   property Boolean IsConnected { get; }
