@@ -282,7 +282,7 @@ internal sealed partial class PdfGraphicsRenderer
                     // individually positioned Td+Tj instead of one Tj over the whole run - the
                     // common case (no GPOS deltas) never reaches this branch, so existing output is
                     // otherwise byte-for-byte unchanged.
-                    DrawPositionedGlyphs(shapedGlyphs!, font, new PaintPoint(x, y + verticalOffset), laidOutEndX, codes);
+                    DrawPositionedGlyphs(shapedGlyphs!, font, new PaintPoint(x, y + verticalOffset), laidOutEndX, codes, letterSpacing);
                 }
                 else
                 {
@@ -371,7 +371,7 @@ internal sealed partial class PdfGraphicsRenderer
     /// writing mode's own advance axis) is intentionally not applied here - this renderer draws
     /// horizontal text only.
     /// </summary>
-    void DrawPositionedGlyphs(IReadOnlyList<PlacedGlyph> glyphs, TypefaceFont font, PaintPoint startPos, double laidOutEndX, int[]? codes = null)
+    void DrawPositionedGlyphs(IReadOnlyList<PlacedGlyph> glyphs, TypefaceFont font, PaintPoint startPos, double laidOutEndX, int[]? codes = null, double letterSpacing = 0)
     {
         const string format2 = PdfNumberFormats.FourDecimals;
         double scale = font.Size / font.Typeface.Metrics.UnitsPerEm;
@@ -399,7 +399,9 @@ internal sealed partial class PdfGraphicsRenderer
             // XOffset is a placement-only shift (doesn't move where the next glyph starts) - the
             // pen only ever advances by the natural width plus GPOS's own XAdvanceDelta, matching
             // FontHelper.MeasureString/PdfCanvas.GetTextOutline's identical advance math.
-            penX += (font.Typeface.GetAdvance((ushort)glyph.GlyphIndex) + glyph.XAdvanceDelta) * scale;
+            // Each glyph is placed by an absolute Td, so the Tc character-spacing operator cannot move the next
+            // one: letter-spacing has to be part of the pen advance, as layout counts it in the word's width.
+            penX += (font.Typeface.GetAdvance((ushort)glyph.GlyphIndex) + glyph.XAdvanceDelta) * scale + letterSpacing;
             (lastGlyphX, lastGlyphY) = (glyphX, glyphY);
         }
 

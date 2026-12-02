@@ -1,5 +1,7 @@
 using PeachDrawing.PDF.Engine;
 using PeachPDF.Tests.TestSupport;
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -194,6 +196,29 @@ namespace PeachPDF.Tests.Integration
 
             Assert.Equal(2, Count(pdf, SpaceShow));
         }
+
+        [Fact]
+        public async Task LetterSpacing_MovesEachGlyphOfAKernedWord()
+        {
+            // A kerned word is shown one absolutely placed glyph at a time (a Tc cannot move the next one), so its
+            // letter-spacing has to be in each placement: layout counts it in the word's width (issue: the next
+            // word overran a kerned word drawn wider than it was laid out).
+            var plain = Content(await RenderAsync("<p style=\"letter-spacing:0\">AVATAR</p>"));
+            var tight = Content(await RenderAsync("<p style=\"letter-spacing:-4px\">AVATAR</p>"));
+
+            var plainMoves = GlyphMoves(plain);
+            var tightMoves = GlyphMoves(tight);
+
+            Assert.True(plainMoves.Count >= 5, "the kerned word is placed glyph by glyph");
+            Assert.Equal(plainMoves.Count, tightMoves.Count);
+            for (var i = 1; i < plainMoves.Count; i++)
+                Assert.Equal(-3d, tightMoves[i] - plainMoves[i], 2); // -4px = -3pt
+        }
+
+        private static List<double> GlyphMoves(string content) =>
+            Regex.Matches(content, @"(-?[\d.]+) -?[\d.]+ Td <[0-9A-F]{4}> Tj")
+                .Select(m => double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture))
+                .ToList();
 
         // ─── Helpers ─────────────────────────────────────────────────────────────
 
