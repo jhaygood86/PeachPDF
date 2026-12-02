@@ -37,11 +37,15 @@ public sealed class DeclarativePage
 {
     private readonly List<(string Selector, string Content)> _marginBoxes = [];
 
-    internal DeclarativePage(DocumentBuildContext context, DocumentNode root)
+    internal DeclarativePage(DocumentBuildContext context, DocumentNode root, DeclarativeDom dom)
     {
         Context = context;
         Root = root;
+        Dom = dom;
     }
+
+    /// <summary>The DOM the page's builders keep beside its boxes (see <see cref="DeclarativeDom"/>).</summary>
+    internal DeclarativeDom Dom { get; }
 
     internal DocumentBuildContext Context { get; }
 

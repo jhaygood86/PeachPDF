@@ -4,6 +4,7 @@ using Jint.Native.Object;
 using Jint.Native.Symbol;
 using Jint.Runtime;
 using Jint.Runtime.Descriptors;
+using PeachBrackets.Dom;
 using PeachBrackets.ScriptHosting;
 using System;
 using System.Collections.Generic;
@@ -59,17 +60,17 @@ internal sealed partial class ScriptRuntime
 
         // EventTarget, Text and DocumentFragment can be made with new.
         Define(global, "EventTarget", Js.Constructor(Engine, "EventTarget", EventTargetPrototype, 0, (self, _, _) =>
-            new TargetObject(Engine, (self as ObjectInstance)?.Prototype ?? EventTargetPrototype)));
+            NewTarget((self as ObjectInstance)?.Prototype ?? EventTargetPrototype)));
         Define(global, "Text", Js.Constructor(Engine, "Text", TextPrototype, 0, (_, args, _) =>
             Wrap(Document.CreateTextNode(args.Length == 0 ? string.Empty : Js.AsText(args[0])))));
-        Define(global, "DocumentFragment", Js.Constructor(Engine, "DocumentFragment", FragmentPrototype, 0, (_, _, _) => Wrap(Document.CreateEmptyFragment())));
+        Define(global, "DocumentFragment", Js.Constructor(Engine, "DocumentFragment", FragmentPrototype, 0, (_, _, _) => Wrap(Document.CreateDocumentFragment())));
 
         Define(global, "Document", Js.Constructor(Engine, "Document", DocumentPrototype, 0, (_, _, _) =>
         {
-            var made = Document.CreateDocument(html: false, withDocumentType: false);
+            var made = CreateDocument(html: false, withDocumentType: false);
             _plainDocuments.Add(made);
             _blankDocuments.Add(made);
-            return Wrap(made.Root);
+            return Wrap(made);
         }));
         Define(global, "DOMParser", Js.Constructor(Engine, "DOMParser", ParserPrototype(), 0, (self, _, _) =>
             new JsObject(Engine) { Prototype = ParserPrototype() }));
@@ -107,9 +108,11 @@ internal sealed partial class ScriptRuntime
         Js.Accessor(Engine, DocumentPrototype, "implementation", self => ImplementationOf(D(self)));
 
         // The interfaces written in script: AbortController/AbortSignal, NodeFilter, TreeWalker and NodeIterator.
+        Engine.Global.FastSetProperty("__traversal", new PropertyDescriptor(InstallTraversalNatives(), PropertyFlag.Configurable));
         Engine.Execute(ExtrasScripts.Interfaces);
         Engine.Execute(ObservableScripts.Source);
         Engine.Execute(GeometryScripts.Source);
+        Engine.Execute(LayoutObserverScripts.Source);
 
         // Object.prototype.toString shows the interface a page's object has.
         foreach (var (name, prototype) in new (string, ObjectInstance)[]
@@ -139,27 +142,25 @@ internal sealed partial class ScriptRuntime
         {
             var markup = Js.AsText(Js.Arg(args, 0));
             var type = Js.AsText(Js.Arg(args, 1));
-            switch (type)
-            {
-                case "text/html":
-                    return Wrap(Document.ParseDocument(markup).Root);
-                case "text/xml" or "application/xml" or "application/xhtml+xml" or "image/svg+xml":
-                    return Wrap(ParseXml(markup, type).Root);
-                default:
-                    throw TypeError($"The provided value '{type}' is not a valid enum value of type SupportedType.");
-            }
+            if (!DomParser.TryParseMediaType(type, out var kind))
+                throw TypeError($"The provided value '{type}' is not a valid enum value of type SupportedType.");
+
+            var made = FromParsed(new DomParser().ParseFromString(markup, kind));
+            if (kind != DomParserType.TextHtml)
+                _plainDocuments.Add(made);
+            return Wrap(made);
         });
         Tag(prototype, "DOMParser");
         return _parserPrototype = prototype;
     }
 
     // The DOMImplementation of a document: one object each, whose createDocumentType makes nodes of that document.
-    private readonly Dictionary<ScriptDocument, ObjectInstance> _implementations = [];
+    private readonly Dictionary<DomDocument, ObjectInstance> _implementations = [];
 
     // Documents made by createDocument, createHTMLDocument and new Document(): their address is about:blank.
-    private readonly HashSet<ScriptDocument> _blankDocuments = [];
+    private readonly HashSet<DomDocument> _blankDocuments = [];
 
-    private ObjectInstance ImplementationOf(ScriptDocument owner)
+    private ObjectInstance ImplementationOf(DomDocument owner)
     {
         if (_implementations.TryGetValue(owner, out var existing))
             return existing;
@@ -175,10 +176,10 @@ internal sealed partial class ScriptRuntime
         });
         Js.Method(Engine, implementation, "createHTMLDocument", 0, (_, args) =>
         {
-            var made = Document.CreateDocument(html: true, withDocumentType: true);
+            var made = CreateDocument(html: true, withDocumentType: true);
             _blankDocuments.Add(made);
             var html = made.CreateElement("html");
-            made.Root.AppendChild(html);
+            made.AppendChild(html);
             var head = made.CreateElement("head");
             html.AppendChild(head);
             if (args.Length > 0 && !args[0].IsUndefined())
@@ -189,26 +190,26 @@ internal sealed partial class ScriptRuntime
             }
 
             html.AppendChild(made.CreateElement("body"));
-            return Wrap(made.Root);
+            return Wrap(made);
         });
         Js.Method(Engine, implementation, "createDocument", 2, (_, args) =>
         {
-            var made = Document.CreateDocument(html: false, withDocumentType: false, contentType: ContentTypeFor(Js.Arg(args, 0), Js.Arg(args, 1)));
+            var made = CreateDocument(html: false, withDocumentType: false, contentType: ContentTypeFor(Js.Arg(args, 0), Js.Arg(args, 1)));
             _blankDocuments.Add(made);
             var qualified = Js.IsNullish(Js.Arg(args, 1)) ? string.Empty : Js.AsText(Js.Arg(args, 1));
             if (qualified.Length > 0)
             {
                 var element = CreateElementNs(made, Js.Arg(args, 0), qualified);
-                made.Root.AppendChild(((NodeObject)element).Node);
+                made.AppendChild(((NodeObject)element).Node);
             }
 
-            if (Js.Arg(args, 2) is NodeObject { Node.Kind: ScriptNodeKind.DocumentType } doctype)
+            if (Js.Arg(args, 2) is NodeObject { Node: DomDocumentType } doctype)
             {
                 made.AdoptNode(doctype.Node);
-                made.Root.InsertBefore(doctype.Node, made.Root.FirstChild);
+                made.InsertBefore(doctype.Node, made.FirstChild);
             }
 
-            return Wrap(made.Root);
+            return Wrap(made);
         });
 
         return _implementations[owner] = implementation;
@@ -226,75 +227,11 @@ internal sealed partial class ScriptRuntime
         };
     }
 
-    // An XML text as a document: elements, text, comments, processing instructions and a document type. A document that is not well formed is a
-    // document with one parsererror element, which is what a browser gives.
-    private ScriptDocument ParseXml(string markup, string type)
+    // An XML text as a document (the DOM parses it).
+    private DomDocument ParseXml(string markup, string type)
     {
-        var made = Document.CreateDocument(html: false, withDocumentType: false, contentType: type);
+        var made = FromParsed(DomParser.ParseXml(markup, type));
         _plainDocuments.Add(made);
-        try
-        {
-            var settings = new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Ignore, XmlResolver = null };
-            using var reader = System.Xml.XmlReader.Create(new System.IO.StringReader(markup), settings);
-            var stack = new Stack<ScriptNode>();
-            stack.Push(made.Root);
-            while (reader.Read())
-            {
-                switch (reader.NodeType)
-                {
-                    case System.Xml.XmlNodeType.Element:
-                    {
-                        var elementObject = (NodeObject)CreateElementNs(made, reader.NamespaceURI.Length == 0 ? JsValue.Null : Js.Str(reader.NamespaceURI), reader.Name);
-                        var element = elementObject.Node;
-                        var empty = reader.IsEmptyElement;
-                        if (reader.HasAttributes)
-                        {
-                            // Each attribute keeps its namespace, prefix and local name (the xmlns declarations are in the XMLNS namespace).
-                            while (reader.MoveToNextAttribute())
-                            {
-                                var attributeNamespace = reader.NamespaceURI.Length == 0 ? null : reader.NamespaceURI;
-                                var attributePrefix = reader.Prefix.Length == 0 ? null : reader.Prefix;
-                                SetAttributeValue(elementObject, new ElementNamespace(attributeNamespace, attributePrefix, reader.LocalName), reader.Value);
-                            }
-
-                            reader.MoveToElement();
-                        }
-
-                        stack.Peek().AppendChild(element);
-                        if (!empty)
-                            stack.Push(element);
-                        break;
-                    }
-
-                    case System.Xml.XmlNodeType.EndElement:
-                        stack.Pop();
-                        break;
-                    case System.Xml.XmlNodeType.Text or System.Xml.XmlNodeType.CDATA or System.Xml.XmlNodeType.Whitespace or System.Xml.XmlNodeType.SignificantWhitespace:
-                        if (stack.Count > 1)
-                            stack.Peek().AppendChild(made.CreateTextNode(reader.Value));
-                        break;
-                    case System.Xml.XmlNodeType.Comment:
-                        stack.Peek().AppendChild(made.CreateComment(reader.Value));
-                        break;
-                    case System.Xml.XmlNodeType.ProcessingInstruction:
-                        stack.Peek().AppendChild(made.CreateProcessingInstruction(reader.Name, reader.Value));
-                        break;
-                    case System.Xml.XmlNodeType.DocumentType:
-                        stack.Peek().AppendChild(made.CreateDocumentType(reader.Name, reader.GetAttribute("PUBLIC") ?? string.Empty, reader.GetAttribute("SYSTEM") ?? string.Empty));
-                        break;
-                }
-            }
-        }
-        catch (System.Xml.XmlException error)
-        {
-            foreach (var child in made.Root.Children.ToArray())
-                made.Root.RemoveChild(child);
-
-            var failed = ((NodeObject)CreateElementNs(made, Js.Str("http://www.mozilla.org/newlayout/xml/parsererror.xml"), "parsererror")).Node;
-            failed.AppendChild(made.CreateTextNode(error.Message));
-            made.Root.AppendChild(failed);
-        }
-
         return made;
     }
 
@@ -330,7 +267,12 @@ internal sealed partial class ScriptRuntime
         if (!LegacyEventInterfaces.TryGetValue(interfaceName, out var name) || !_eventPrototypes.TryGetValue(name, out var prototype))
             throw DomError("NotSupportedError", $"The event interface '{interfaceName}' is not supported.");
 
-        var ev = new EventObject(Engine, prototype, string.Empty, false, false) { TimeStamp = NowMs, Initialized = false };
+        // The DOM makes the interfaces it has; the others are plain events with the members of their interface as properties.
+        var core = Document.CreateEvent(name is "MouseEvent" or "WheelEvent" or "DragEvent" or "PointerEvent" ? "MouseEvent" : name is "KeyboardEvent" or "FocusEvent" or "CustomEvent" or "UIEvent" ? name
+            : name is "TouchEvent" or "CompositionEvent" or "TextEvent" or "InputEvent" ? "UIEvent" : "Event");
+        core.TimeStamp = NowMs;
+        var ev = new EventObject(Engine, prototype, core);
+        _eventObjects.Add(core, ev);
         ApplyEventMembers(ev, name, null);
         return ev;
     }
@@ -356,14 +298,8 @@ internal sealed partial class ScriptRuntime
             });
         }
 
-        Js.Accessor(Engine, p, "cancelBubble", self => Js.Bool(Ev(self).PropagationStopped), (self, value) =>
-        {
-            if (TypeConverter.ToBoolean(value)) Ev(self).PropagationStopped = true;
-        });
-        Js.Accessor(Engine, p, "returnValue", self => Js.Bool(!Ev(self).DefaultPrevented), (self, value) =>
-        {
-            if (!TypeConverter.ToBoolean(value) && Ev(self) is { Cancelable: true } ev) ev.DefaultPrevented = true;
-        });
+        Js.Accessor(Engine, p, "cancelBubble", self => Js.Bool(Ev(self).Core.CancelBubble), (self, value) => Ev(self).Core.CancelBubble = TypeConverter.ToBoolean(value));
+        Js.Accessor(Engine, p, "returnValue", self => Js.Bool(Ev(self).Core.ReturnValue), (self, value) => Ev(self).Core.ReturnValue = TypeConverter.ToBoolean(value));
         Js.Accessor(Engine, p, "composed", _ => JsBoolean.False);
 
         foreach (var (name, value) in new[] { ("NONE", 0), ("CAPTURING_PHASE", 1), ("AT_TARGET", 2), ("BUBBLING_PHASE", 3) })
@@ -380,15 +316,8 @@ internal sealed partial class ScriptRuntime
             if (ev.Dispatching)
                 return;
 
-            ev.EventType = Js.AsText(args[0]);
-            ev.Bubbles = TypeConverter.ToBoolean(Js.Arg(args, 1));
-            ev.Cancelable = TypeConverter.ToBoolean(Js.Arg(args, 2));
-            ev.PropagationStopped = false;
-            ev.ImmediatePropagationStopped = false;
-            ev.DefaultPrevented = false;
-            ev.IsTrusted = false;
-            ev.Target = null;
-            ev.Initialized = true;
+            ev.Core.InitEvent(Js.AsText(args[0]), TypeConverter.ToBoolean(Js.Arg(args, 1)), TypeConverter.ToBoolean(Js.Arg(args, 2)));
+            ev.Trusted = false;
         }
     }
 
@@ -411,7 +340,7 @@ internal sealed partial class ScriptRuntime
             var data = DataOf(self);
             var offset = Offset(Js.Arg(args, 0), data);
             var count = (int)Math.Min(TypeConverter.ToUint32(Js.Arg(args, 1)), (uint)(data.Length - offset));
-            ReplaceData(Sn(self), offset, count, replacement);
+            ReplaceDataOf(Sn(self), offset, count, replacement);
         }
 
         Js.Method(Engine, p, "substringData", 2, (self, args) =>
@@ -423,7 +352,7 @@ internal sealed partial class ScriptRuntime
         });
         Js.Method(Engine, p, "appendData", 1, (self, args) =>
         {
-            ReplaceData(Sn(self), DataOf(self).Length, 0, Js.AsText(Js.Arg(args, 0)));
+            ReplaceDataOf(Sn(self), DataOf(self).Length, 0, Js.AsText(Js.Arg(args, 0)));
             return JsValue.Undefined;
         });
         Js.Method(Engine, p, "insertData", 2, (self, args) =>
@@ -446,9 +375,13 @@ internal sealed partial class ScriptRuntime
             var node = Sn(self);
             var data = DataOf(self);
             var offset = Offset(Js.Arg(args, 0), data);
-            return Wrap(SplitTextNode(node, offset));
+            return Wrap(AsNode(((PeachBrackets.Dom.Text)node).SplitText(offset))!);
         });
     }
+
+    // Replaces count code units of a node's data from offset: the DOM moves the live ranges that point into it as the standard says.
+    private static void ReplaceDataOf(DomNode node, int offset, int count, string replacement) =>
+        ((PeachBrackets.Dom.CharacterData)node).ReplaceData(offset, count, replacement);
 
     private const int Disconnected = 1, Preceding = 2, Following = 4, Contains = 8, ContainedBy = 16, ImplementationSpecific = 32;
 
@@ -483,7 +416,7 @@ internal sealed partial class ScriptRuntime
     }
 
     // The position of other relative to node, as compareDocumentPosition reports it.
-    private static int ComparePosition(ScriptNode node, ScriptNode other)
+    private static int ComparePosition(DomNode node, DomNode other)
     {
         if (ReferenceEquals(node, other))
             return 0;
@@ -507,10 +440,10 @@ internal sealed partial class ScriptRuntime
             return Contains | Preceding;
 
         var parent = mine[shared - 1];
-        var siblings = parent.Children;
+        var siblings = parent.ChildNodes;
         return IndexOf(siblings, theirs[shared]) < IndexOf(siblings, mine[shared]) ? Preceding : Following;
 
-        static int IndexOf(IReadOnlyList<ScriptNode> list, ScriptNode item)
+        static int IndexOf(IReadOnlyList<DomNode> list, DomNode item)
         {
             for (var i = 0; i < list.Count; i++)
             {
@@ -523,10 +456,10 @@ internal sealed partial class ScriptRuntime
     }
 
     // The node and its ancestors, root first.
-    private static List<ScriptNode> Ancestry(ScriptNode node)
+    private static List<DomNode> Ancestry(DomNode node)
     {
-        var path = new List<ScriptNode>();
-        for (var current = node; current is not null; current = current.Parent ?? current.Host)
+        var path = new List<DomNode>();
+        for (var current = node; current is not null; current = current.ParentNode ?? (current as DomShadowRoot)?.Host)
             path.Insert(0, current);
         return path;
     }

@@ -19,8 +19,7 @@ namespace PeachBrackets.Html.Boxes
         /// <summary>Makes the report tree of every page.</summary>
         /// <param name="container">the laid-out document</param>
         /// <param name="pages">the pages' fragments, in order</param>
-        /// <param name="elementAt">the script node with a given source ordinal, or null</param>
-        public static IReadOnlyList<BoxReport> Collect(HtmlContainerInt container, IReadOnlyList<FragmentainerFragment> pages, Func<int, ScriptNode?> elementAt)
+        public static IReadOnlyList<BoxReport> Collect(HtmlContainerInt container, IReadOnlyList<FragmentainerFragment> pages)
         {
             var ppp = container.RenderContext.LayoutUnitsPerPoint;
             var roots = new List<BoxReport>(pages.Count);
@@ -29,7 +28,7 @@ namespace PeachBrackets.Html.Boxes
             {
                 var geometry = pages[i].Geometry;
                 var frame = new TextRunCollector.Frame(geometry.ContentLeftPt, geometry.ContentTopPt, container.MarginLeft, container.MarginTop, ppp);
-                var context = new Context(container, frame, ppp, i + 1, geometry.SheetWidthPt, geometry.SheetHeightPt, elementAt);
+                var context = new Context(container, frame, ppp, i + 1, geometry.SheetWidthPt, geometry.SheetHeightPt);
 
                 var width = geometry.SheetWidthPt - geometry.ContentLeftPt - (geometry.MarginRightPt + geometry.BorderRightPt + geometry.PaddingRightPt);
                 var height = geometry.SheetHeightPt - geometry.ContentTopPt - (geometry.MarginBottomPt + geometry.BorderBottomPt + geometry.PaddingBottomPt);
@@ -48,7 +47,7 @@ namespace PeachBrackets.Html.Boxes
             return roots;
         }
 
-        private sealed record Context(HtmlContainerInt Container, TextRunCollector.Frame Frame, double Ppp, int Page, double SheetWidth, double SheetHeight, Func<int, ScriptNode?> ElementAt);
+        private sealed record Context(HtmlContainerInt Container, TextRunCollector.Frame Frame, double Ppp, int Page, double SheetWidth, double SheetHeight);
 
         private static void AddFootnotes(Context context, BoxReport root, FootnoteAreaFragment area)
         {
@@ -81,8 +80,8 @@ namespace PeachBrackets.Html.Boxes
                 PseudoElement = PseudoElementOf(box),
             };
 
-            if (box.HtmlTag is { } tag && tag.SourceOrdinal >= 0 && report.PseudoElement is null)
-                report.Element = context.ElementAt(tag.SourceOrdinal);
+            if (box.HtmlTag is { Node: { } node } && report.PseudoElement is null)
+                report.Element = node;
             if (box is CssBoxImage image)
                 report.ImageSource = image.ImageSource;
 

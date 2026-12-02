@@ -89,13 +89,42 @@ namespace PeachBrackets.Html.Handlers
         /// <summary>The address the image was finally read from when its request was redirected, as the resource loader reported it.</summary>
         public Uri? FinalAddress { get; private set; }
 
-        public Image? Image { get; private set; }
+        /// <summary>The image; a blank of its size in its place while an image of another origin is left out of what is painted (see <see cref="PeachBrackets.Html.Paint.CrossOriginPaint"/>).</summary>
+        public Image? Image
+        {
+            get => Hidden ? BlankImage() : _image;
+            private set => _image = value;
+        }
+
+        private Image? _image;
+        private SvgDocument? _svgDocument;
+        private Image? _blank;
+
+        /// <summary>Whether the image was read from another origin than the document's.</summary>
+        public bool CrossOrigin { get; private set; }
+
+        private bool Hidden => CrossOrigin && (_htmlContainer.HideCrossOriginImages || PeachBrackets.Html.Paint.CrossOriginPaint.Hiding) && (_image is not null || _svgDocument is not null);
+
+        private Image? BlankImage()
+        {
+            if (_blank is not null)
+                return _blank;
+
+            var (width, height) = _image is not null
+                ? ((int)_image.Width, (int)_image.Height)
+                : ((int)(_svgDocument?.Width ?? _svgDocument?.ViewBox?.Width ?? 150), (int)(_svgDocument?.Height ?? _svgDocument?.ViewBox?.Height ?? 150));
+            return _blank = _htmlContainer.RenderContext.ImageFromStream(new MemoryStream(BlankPng.Create(width, height)));
+        }
 
         /// <summary>
         /// the parsed SVG scene graph, set instead of <see cref="Image"/> when the source was detected
         /// to be an SVG image (by file extension or <c>Content-Type: image/svg+xml</c>).
         /// </summary>
-        public SvgDocument? SvgDocument { get; private set; }
+        public SvgDocument? SvgDocument
+        {
+            get => Hidden ? null : _svgDocument;
+            private set => _svgDocument = value;
+        }
 
         /// <summary>
         /// Set image of this image box by analyzing the src attribute.<br/>
@@ -298,6 +327,7 @@ namespace PeachBrackets.Html.Handlers
                 Image = cached.Image;
                 SvgDocument = cached.SvgDocument;
                 FinalAddress = _htmlContainer.GetResolvedImageFinalAddress(cacheKey);
+                CrossOrigin = (cached.Image is not null || cached.SvgDocument is not null) && IsCrossOrigin(FinalAddress ?? source);
                 ImageLoadComplete();
                 return;
             }
@@ -319,13 +349,9 @@ namespace PeachBrackets.Html.Handlers
                 {
                     await LoadImageFromStream(_imageStream, _srcHintsSvg || contentTypeHintsSvg, source);
 
-                    // A picture drawn for a script may not show what the script could not read: an image of another origin keeps its size and shows nothing.
-                    if ((Image is not null || SvgDocument is not null) && _htmlContainer.HideCrossOriginImages && IsCrossOrigin(FinalAddress ?? source))
-                    {
-                        var (blankWidth, blankHeight) = Image is not null ? ((int)Image.Width, (int)Image.Height) : ((int)(SvgDocument?.Width ?? SvgDocument?.ViewBox?.Width ?? 150), (int)(SvgDocument?.Height ?? SvgDocument?.ViewBox?.Height ?? 150));
-                        SvgDocument = null;
-                        Image = _htmlContainer.RenderContext.ImageFromStream(new MemoryStream(BlankPng.Create(blankWidth, blankHeight)));
-                    }
+                    // A picture drawn for a script may not show what the script could not read: an image of another origin keeps its size and shows nothing then (see
+                    // CrossOriginPaint), and is the document's own the rest of the time.
+                    CrossOrigin = (Image is not null || SvgDocument is not null) && IsCrossOrigin(FinalAddress ?? source);
 
                     if (Image is not null || SvgDocument is not null)
                     {

@@ -32,6 +32,38 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
 
     internal DocumentBuildContext Context { get; }
 
+    // What the node is in the DOM the page keeps beside its boxes (see DeclarativeDom); null for a box that has no node there.
+    private DomBinding? Binding => Context.BindingOf(Box);
+
+    // Makes a node of the box that was just made as a child of this one, and the element it stands for in the DOM.
+    private DocumentNode Mirrored(CssBox box, string tagName, IReadOnlyDictionary<string, string>? attributes)
+    {
+        if (Binding is { Node: PeachBrackets.Dom.Element parent } binding)
+        {
+            var element = parent.OwnerDocument!.CreateElement(tagName);
+            if (attributes is not null)
+            {
+                foreach (var (name, value) in attributes)
+                    element.SetAttribute(name, value);
+            }
+
+            parent.AppendChild(element);
+            Context.Bind(box, binding.Dom.Bind(element));
+        }
+
+        return new DocumentNode(box, Context);
+    }
+
+    // Sets state on the box that is style (which the cascade of the box made from the element replaces), and keeps the step to do the same to that box after the cascade.
+    private void SetStyledBoxState(Action<CssBox> step)
+    {
+        step(Box);
+        Binding?.AfterCascade.Add(step);
+    }
+
+    // Sets state on the box that the DOM does not say.
+    private void SetBoxState(Action<CssBox> step) => step(Box);
+
     /// <summary>The render context the node's styles are resolved against.</summary>
     public RenderContext RenderContext => Context.RenderContext;
 
@@ -48,7 +80,11 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     public string? Text
     {
         get => Box.Text;
-        set => Box.Text = value;
+        set
+        {
+            Box.Text = value;
+            Binding?.SetText(value);
+        }
     }
 
     /// <summary>Whether the node is laid out as a table cell.</summary>
@@ -64,14 +100,14 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     public string? SectionBeginId
     {
         get => Box.SectionBeginId;
-        set => Box.SectionBeginId = value;
+        set => SetBoxState(box => box.SectionBeginId = value);
     }
 
     /// <summary>The section that ends at this node, or null for none; the counterpart of <see cref="SectionBeginId"/>.</summary>
     public string? SectionEndId
     {
         get => Box.SectionEndId;
-        set => Box.SectionEndId = value;
+        set => SetBoxState(box => box.SectionEndId = value);
     }
 
     /// <summary>
@@ -84,8 +120,11 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     {
         ArgumentNullException.ThrowIfNull(sectionId);
 
-        Box.SectionPageCounterSectionId = sectionId;
-        Box.SectionPageCounterIsTotal = isTotal;
+        SetBoxState(box =>
+        {
+            box.SectionPageCounterSectionId = sectionId;
+            box.SectionPageCounterIsTotal = isTotal;
+        });
     }
 
     /// <summary>
@@ -95,7 +134,12 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     public bool PendingAutoDirection
     {
         get => Box.PendingAutoDirection;
-        set => Box.PendingAutoDirection = value;
+        set
+        {
+            Box.PendingAutoDirection = value;
+            if (Binding is { } binding)
+                binding.PendingAutoDirection = value;
+        }
     }
 
     /// <summary>
@@ -109,6 +153,8 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
         ArgumentNullException.ThrowIfNull(value);
 
         Context.Properties.Set(Box, property, value);
+        if (Binding is { } binding && DeclarativeDom.IsOneDeclaration(Context.RenderContext, property, value))
+            binding.AddDeclaration(property, value);
     }
 
     /// <summary>
@@ -120,6 +166,8 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
         ArgumentException.ThrowIfNullOrEmpty(keyword);
 
         Context.Properties.SetTextAlign(Box, keyword);
+        Binding?.AddDeclaration("text-align-all", keyword);
+        Binding?.AddDeclaration("text-align-last", "auto");
     }
 
     /// <summary>
@@ -131,8 +179,14 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     {
         ArgumentNullException.ThrowIfNull(title);
 
-        Box.BookmarkLevel = level.ToString(CultureInfo.InvariantCulture);
-        Box.BookmarkLabel = "\"" + title.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+        var levelText = level.ToString(CultureInfo.InvariantCulture);
+        var label = "\"" + title.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+        // Style properties of the box (bookmark-level, bookmark-label): the box made from the element takes them once its style is.
+        SetStyledBoxState(box =>
+        {
+            box.BookmarkLevel = levelText;
+            box.BookmarkLabel = label;
+        });
     }
 
     /// <summary>Returns the value of an attribute of the element, or null if it has none by that name.</summary>
@@ -155,6 +209,7 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
 
         Box.EnsureHtmlTag();
         Box.HtmlTag!.SetAttribute(name, value);
+        (Binding?.Node as PeachBrackets.Dom.Element)?.SetAttribute(name, value);
     }
 
     /// <summary>Adds a class to the element's <c>class</c> attribute, making the node an element if it was not one.</summary>
@@ -175,11 +230,12 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
 
         Box.EnsureHtmlTag();
         Box.HtmlTag!.Name = tagName;
+        Binding?.Rename(tagName);
     }
 
     /// <summary>Adds a plain block-level child, the building block of most structure. It inherits the node's text styles.</summary>
     /// <returns>the new child</returns>
-    public DocumentNode AppendBlock() => new(CssPropertyFactory.CreateAnonymousBox(Box), Context);
+    public DocumentNode AppendBlock() => Mirrored(CssPropertyFactory.CreateAnonymousBox(Box), "div", null);
 
     /// <summary>Adds a child that is a text node with the given text.</summary>
     /// <param name="text">the text</param>
@@ -204,8 +260,8 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     {
         ArgumentException.ThrowIfNullOrEmpty(tagName);
 
-        var tag = new HtmlTag(tagName, false, attributes is null ? null : new Dictionary<string, string>(attributes, StringComparer.OrdinalIgnoreCase));
-        return new DocumentNode(CssBox.CreateBox(Box, tag), Context);
+        var tag = new HtmlTag(tagName, attributes is null ? null : new Dictionary<string, string>(attributes, StringComparer.OrdinalIgnoreCase));
+        return Mirrored(CssBox.CreateBox(Box, tag), tagName, attributes);
     }
 
     /// <summary>Adds a list item child, with its marker already in front: the child lays out as <c>display: list-item</c>.</summary>
@@ -215,10 +271,25 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
         var item = AppendBlock();
         item.SetStyle("display", "list-item");
 
-        var marker = new CssBoxMarker(item.Box);
-        item.Box.Boxes.Remove(marker);
-        item.Box.Boxes.Insert(0, marker);
-        marker.ResolveDefaultContent();
+        static void AddMarker(CssBox box)
+        {
+            var marker = new CssBoxMarker(box);
+            box.Boxes.Remove(marker);
+            box.Boxes.Insert(0, marker);
+            marker.ResolveDefaultContent();
+        }
+
+        AddMarker(item.Box);
+
+        // The marker inherits from the item, so it takes its style again once the item is styled from its element.
+        item.Binding?.AfterCascade.Add(box =>
+        {
+            if (box.Boxes.OfType<CssBoxMarker>().FirstOrDefault() is { } marker)
+            {
+                marker.InheritStyle();
+                marker.ResolveDefaultContent();
+            }
+        });
 
         return item;
     }
@@ -228,10 +299,10 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     /// <returns>the new image node</returns>
     public DocumentNode AppendImage(IReadOnlyDictionary<string, string>? attributes = null)
     {
-        var tag = new HtmlTag("img", true, attributes is null ? null : new Dictionary<string, string>(attributes, StringComparer.OrdinalIgnoreCase));
+        var tag = new HtmlTag("img", attributes is null ? null : new Dictionary<string, string>(attributes, StringComparer.OrdinalIgnoreCase));
         var image = (CssBoxImage)CssBox.CreateBox(tag, Box);
         image.InheritStyle();
-        return new DocumentNode(image, Context);
+        return Mirrored(image, "img", attributes);
     }
 
     /// <summary>Gives an image node a decoded raster picture.</summary>
@@ -241,7 +312,8 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     {
         ArgumentNullException.ThrowIfNull(image);
 
-        ImageBox().SetDecodedContent(image, null);
+        _ = ImageBox();
+        SetBoxState(box => ((CssBoxImage)box).SetDecodedContent(image, null));
     }
 
     /// <summary>Gives an image node a vector picture.</summary>
@@ -251,7 +323,8 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     {
         ArgumentNullException.ThrowIfNull(svg);
 
-        ImageBox().SetDecodedContent(null, svg.Document);
+        _ = ImageBox();
+        SetBoxState(box => ((CssBoxImage)box).SetDecodedContent(null, svg.Document));
     }
 
     /// <summary>
@@ -264,7 +337,8 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     {
         ArgumentNullException.ThrowIfNull(generator);
 
-        ImageBox().SetDynamicRasterContent(generator);
+        _ = ImageBox();
+        SetBoxState(box => ((CssBoxImage)box).SetDynamicRasterContent(generator));
     }
 
     /// <summary>
@@ -277,7 +351,8 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     {
         ArgumentNullException.ThrowIfNull(generator);
 
-        ImageBox().SetDynamicSvgContent(generator);
+        _ = ImageBox();
+        SetBoxState(box => ((CssBoxImage)box).SetDynamicSvgContent(generator));
     }
 
     private CssBoxImage ImageBox() =>
@@ -298,101 +373,87 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
     {
         ArgumentNullException.ThrowIfNull(html);
 
+        return AppendHtmlFragmentAsShadowTree(html, styleSheet, fillSlot);
+    }
+
+    // The fragment is the shadow tree of a block that hosts it (the node returned): its markup is parsed into the shadow root, a <slot> is a hole the caller fills with a
+    // child of the host (assigned to that slot alone), and the style sheets of the shadow tree (the one given and the fragment's own style elements) do not mix with the page's.
+    // The page's elements are the light tree; once the page is loaded the flat tree is what is styled and laid out.
+    private DocumentNode AppendHtmlFragmentAsShadowTree(string html, StyleSheet? styleSheet, Func<HtmlFragmentSlot, DocumentNode, bool>? fillSlot)
+    {
         var wrapper = AppendBlock();
         wrapper.SetStyle("display", "block");
 
-        var (fragmentRoot, shells) = BuildFragmentAsync(html, styleSheet).AsTask().GetAwaiter().GetResult();
-        Context.Properties.DisplayContentsShells.AddRange(shells);
+        var binding = wrapper.Binding!;
+        var host = (PeachBrackets.Dom.Element)binding.Node;
 
-        // Must run before slot processing: a slot's replacement content is built afterwards, and those boxes must NOT be flagged - only the
-        // fragment's own real-cascade-styled boxes should be.
-        MarkFragmentStyled(fragmentRoot);
+        // Cloned so the fragment's own style elements never change a sheet the caller shares, or the cached built-in defaults.
+        binding.FragmentData = (styleSheet?.Data ?? DefaultCssDataCache.GetAsync(Context.RenderContext).GetAwaiter().GetResult()).Clone();
+        binding.Dom.FragmentHosts.Add(binding);
 
-        ProcessSlots(fragmentRoot, fillSlot);
+        var shadow = host.AttachShadow(new PeachBrackets.Dom.ShadowRootInit(PeachBrackets.Dom.ShadowRootMode.Open) { SlotAssignment = PeachBrackets.Dom.SlotAssignmentMode.Manual });
+        shadow.SetHtmlUnsafe(html);
 
-        wrapper.Box.SetAllBoxes(fragmentRoot);
+        if (fillSlot is null)
+            return wrapper;
 
-        // A shell that was a top-level node of the fragment still names the discarded root as its parent.
-        foreach (var shell in shells)
+        var slots = new List<PeachBrackets.Dom.Element>();
+        CollectSlots(shadow, slots);
+
+        var filled = new List<PeachBrackets.Dom.Element>();
+        foreach (var slot in slots)
         {
-            if (ReferenceEquals(shell.ParentBox, fragmentRoot))
-                shell.RetargetShellParent(wrapper.Box);
+            // A slot in the fallback of one that was filled is not in the tree any more: its callback would run for content that is never shown.
+            if (HasAncestorIn(slot, filled))
+                continue;
+
+            var attributes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var attribute in slot.Attributes)
+                attributes.TryAdd(attribute.Name, attribute.Value);
+
+            var holder = wrapper.AppendBlock();
+            // What fills a slot has no element of its own in the document (the boxes the builders made for a slot's content were an anonymous box in the fragment's tree), so it is none of the structure either.
+            holder.SetStyle("-peachpdf-pdf-tag-type", "none");
+            var holderElement = (PeachBrackets.Dom.Element)holder.Binding!.Node;
+            if (fillSlot(new HtmlFragmentSlot(slot.GetAttribute("name") ?? "", attributes), holder))
+            {
+                slot.Assign(holderElement);
+                filled.Add(slot);
+            }
+            else
+            {
+                holder.Box.ParentBox = null;
+                holderElement.ParentNode?.RemoveChild(holderElement);
+            }
         }
 
         return wrapper;
     }
 
-    private async ValueTask<(CssBox Root, List<CssBox> DisplayContentsShells)> BuildFragmentAsync(string html, StyleSheet? styleSheet)
+    // The <slot> elements of the shadow tree itself, in tree order: those of a shadow tree inside it take their own host's children.
+    private static void CollectSlots(PeachBrackets.Dom.Node node, List<PeachBrackets.Dom.Element> slots)
     {
-        var renderContext = Context.RenderContext;
-
-        // Cloned so this fragment's own <style> tag collection never mutates a caller-shared style sheet, or the cached built-in defaults.
-        var cssData = (styleSheet?.Data ?? await DefaultCssDataCache.GetAsync(renderContext)).Clone();
-
-        var cssParser = new CssParser(renderContext, htmlContainer: null);
-        var domParser = new DomParser(cssParser);
-        return await domParser.GenerateFragmentCssTree(html, renderContext, cssData);
-    }
-
-    private static void MarkFragmentStyled(CssBox box)
-    {
-        box.IsFragmentStyled = true;
-        foreach (var child in box.Boxes)
-            MarkFragmentStyled(child);
-    }
-
-    private void ProcessSlots(CssBox fragmentRoot, Func<HtmlFragmentSlot, DocumentNode, bool>? fillSlot)
-    {
-        var slotBoxes = new List<CssBox>();
-        CollectSlotBoxes(fragmentRoot, slotBoxes);
-
-        if (slotBoxes.Count == 0 || fillSlot is null)
-            return;
-
-        foreach (var slotBox in slotBoxes)
+        foreach (var child in node.ChildNodes)
         {
-            // A <slot> nested inside an earlier sibling slot's own fallback content is still in this list (collection is a single up-front pass,
-            // before any slot is filled) even after that ancestor slot's own fill already detached the whole fallback subtree it lived in -
-            // invoking its callback at that point would fire real side effects for content that can never reach the final tree, so it is skipped.
-            if (!IsAttached(slotBox, fragmentRoot))
+            if (child is not PeachBrackets.Dom.Element element)
                 continue;
 
-            var attributes = slotBox.HtmlTag?.Attributes is { } tagAttributes
-                ? new Dictionary<string, string>(tagAttributes, StringComparer.OrdinalIgnoreCase)
-                : [with(StringComparer.OrdinalIgnoreCase)];
-            var name = slotBox.HtmlTag?.TryGetAttribute("name", "") ?? "";
+            if (element.IsHtmlElement && element.LocalName == "slot")
+                slots.Add(element);
 
-            var parent = slotBox.ParentBox!;
-            var replacementWrapper = CssBox.CreateBox(parent, tag: null, before: slotBox);
-
-            var filled = fillSlot(new HtmlFragmentSlot(name, attributes), new DocumentNode(replacementWrapper, Context));
-
-            if (filled)
-                slotBox.ParentBox = null;
-            else
-                replacementWrapper.ParentBox = null;
+            CollectSlots(element, slots);
         }
     }
 
-    private static bool IsAttached(CssBox box, CssBox root)
+    private static bool HasAncestorIn(PeachBrackets.Dom.Node node, List<PeachBrackets.Dom.Element> ancestors)
     {
-        for (var current = box; current is not null; current = current.ParentBox)
+        for (var parent = node.ParentNode; parent is not null; parent = parent.ParentNode)
         {
-            if (ReferenceEquals(current, root))
+            if (parent is PeachBrackets.Dom.Element element && ancestors.Contains(element))
                 return true;
         }
 
         return false;
-    }
-
-    private static void CollectSlotBoxes(CssBox box, List<CssBox> result)
-    {
-        // A slot of a shadow tree in the fragment takes the host's children; only the others are holes the caller fills.
-        if (box.HtmlTag?.Name.Equals("slot", StringComparison.OrdinalIgnoreCase) == true && !box.IsShadowSlot)
-            result.Add(box);
-
-        foreach (var child in box.Boxes.ToArray())
-            CollectSlotBoxes(child, result);
     }
 
     /// <inheritdoc />

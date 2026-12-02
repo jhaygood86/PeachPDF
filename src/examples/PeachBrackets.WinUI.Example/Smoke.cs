@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -67,6 +67,91 @@ internal static class Smoke
         timer.Interval = TimeSpan.FromSeconds(30);
         timer.Tick += (_, _) => Finish("FAILED: timed out");
         timer.Start();
+    }
+
+    /// <summary>
+    /// Loads one web page (<c>--web &lt;result&gt; &lt;address&gt; [--scripting]</c>) the way the demo's web showcases do, with or without the page's own scripts, and
+    /// writes what the control makes of it to the result file and a picture of its top to <c>&lt;result&gt;.png</c>. The scripts' own log is <c>scripts.log</c>.
+    /// </summary>
+    public static async void RunWeb(Window window, string resultPath, string address, bool scripting, Application app)
+    {
+        var report = new StringBuilder();
+        var status = "OK";
+        try
+        {
+            var host = new Microsoft.UI.Xaml.Controls.Grid { Width = 1200, Height = 900 };
+            window.Content = host;
+            var view = new HtmlView { Input = PeachBrackets.InputCapabilities.Mouse, AllowNetworkAccess = true, DocumentBaseUri = new Uri(address) };
+            if (scripting)
+            {
+                var scriptOptions = new PeachBrackets.Scripting.JintScriptOptions
+                {
+                    Logger = new ScriptLog(),
+                    ScriptTimeout = TimeSpan.FromSeconds(10),
+                    MaxVirtualTime = TimeSpan.FromSeconds(30),
+                    MaxCallbacks = 50_000,
+                };
+
+                // A script of the developer's own, run before the page's (PEACH_USER_SCRIPT=<file>): what to count, or what to leave out.
+                if (Environment.GetEnvironmentVariable("PEACH_USER_SCRIPT") is { Length: > 0 } userScript)
+                    scriptOptions.UserScripts.Add(new PeachBrackets.Scripting.UserScript(userScript, File.ReadAllText(userScript)));
+
+                view.ScriptHost = new PeachBrackets.Scripting.JintScriptHost(scriptOptions);
+                if (Environment.GetEnvironmentVariable("PEACH_HTTP_NETWORK") == "1")
+                    view.ScriptNetwork = new HttpScriptNetwork();
+                ScriptLog.Begin(address);
+            }
+
+            host.Children.Add(view);
+            var finished = new TaskCompletionSource<string?>();
+            view.DocumentLoaded += (_, _) => finished.TrySetResult(null);
+            view.DocumentFailed += (_, e) => finished.TrySetResult(e.Exception.ToString());
+
+            var fetch = System.Diagnostics.Stopwatch.StartNew();
+            using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+            client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", PeachBrackets.HostResourceLoader.UserAgent);
+            var source = await client.GetStringAsync(address);
+            report.AppendLine($"fetched {source.Length} chars in {fetch.ElapsedMilliseconds} ms");
+
+            var classes = !scripting && address.Contains("arstechnica") ? WebPageTraits.RootClasses("web_arstechnica", false) : [];
+            view.Html = await Task.Run(() => PageRewriter.Rewrite(source, address, classes, scripting));
+
+            var load = System.Diagnostics.Stopwatch.StartNew();
+            var winner = await Task.WhenAny(finished.Task, Task.Delay(180000));
+            var error = winner == finished.Task ? await finished.Task : "timed out";
+            report.AppendLine($"loaded in {load.ElapsedMilliseconds} ms");
+
+            // What the page leaves in memory: the managed heap after a full collection, and the most the process held at once.
+            var peak = System.Diagnostics.Process.GetCurrentProcess().PeakWorkingSet64;
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+            report.AppendLine($"memory: managed heap {GC.GetTotalMemory(true) / (1024 * 1024)} MB after a full collection, peak working set {peak / (1024 * 1024)} MB");
+
+            // PEACH_HOLD_SECONDS keeps the page loaded for that long, for a dump of the heap to be taken of it.
+            if (int.TryParse(Environment.GetEnvironmentVariable("PEACH_HOLD_SECONDS"), out var holdSeconds) && holdSeconds > 0)
+                await Task.Delay(holdSeconds * 1000);
+            if (error is not null)
+                throw new InvalidOperationException(error);
+
+            var document = view.Document!;
+            await Task.Delay(1000);
+            report.AppendLine($"pages={document.Pages.Count} contentHeight={document.GetContentHeight(0):0}pt textRuns={document.TextRuns.Count}");
+            report.AppendLine("text: " + string.Concat(document.TextRuns.Take(60).Select(r => r.Text + " ")).ReplaceLineEndings(" "));
+
+            var page = document.Pages[0];
+            var height = Math.Min(document.GetContentHeight(0), 1100);
+            using var composer = new PeachDrawing.Win2D.Win2dComposer(new PeachDrawing.Win2D.Win2dRenderContext(Microsoft.Graphics.Canvas.CanvasDevice.GetSharedDevice()), page.WidthPoints, height);
+            await document.PaintPageRegionAsync(0, composer.Canvas, new Rect(0, 0, page.WidthPoints, height));
+            await using var png = File.Create(resultPath + ".png");
+            await composer.SaveAsync(png);
+        }
+        catch (Exception e)
+        {
+            status = "FAILED: " + e;
+        }
+
+        File.WriteAllText(resultPath, status + Environment.NewLine + report);
+        app.Exit();
+        Environment.Exit(status == "OK" ? 0 : 1);
     }
 
     /// <summary>Loads every showcase of the demo in a view and reports the ones that fail, and checks the screen-only ones for what they exist to show.</summary>

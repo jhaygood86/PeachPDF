@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "wptCommit": "33926aca0f4313541f0ac5d67d4a4ab949d50b16",
   "floors": {
-    "css-backgrounds": 457,
+    "css-backgrounds": 458,
     "css-color": 246,
     "css-flexbox": 632,
     "css-grid": 1036,
@@ -15,10 +15,10 @@
     "css-transforms": 609,
     "css-values": 123,
     "css2-floats": 228,
-    "css2-flow": 1892,
+    "css2-flow": 1929,
     "css2-generated": 260,
-    "css2-positioning": 515,
-    "css2-tables": 189,
+    "css2-positioning": 521,
+    "css2-tables": 218,
     "mathml": 275
   },
   "margins": {}

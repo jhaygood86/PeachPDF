@@ -102,18 +102,14 @@ namespace PeachBrackets.Html
         }
 
         /// <summary>
-        /// What the cascade needs to know of a rule to let siblings share a computed style (see <see cref="CanShareStyleAmongSiblings"/>),
-        /// worked out once when the rule is indexed.
+        /// What the cascade needs to know of a rule about the interaction state it reads, worked out once when the rule is indexed.
         /// </summary>
         internal sealed class RuleSharing
         {
-            internal static readonly RuleSharing Plain = new(stable: true, null, usesInteractionState: false, stateOnSubjectOnly: false, mathScoped: false);
+            internal static readonly RuleSharing Plain = new(usesInteractionState: false, stateOnSubjectOnly: false);
 
-            private RuleSharing(bool stable, CompoundSelector[]? boxCreatingSubjects, bool usesInteractionState, bool stateOnSubjectOnly, bool mathScoped)
+            private RuleSharing(bool usesInteractionState, bool stateOnSubjectOnly)
             {
-                MathScoped = mathScoped;
-                Stable = stable;
-                BoxCreatingSubjects = boxCreatingSubjects;
                 UsesInteractionState = usesInteractionState;
                 StateOnSubjectOnly = stateOnSubjectOnly;
             }
@@ -126,39 +122,19 @@ namespace PeachBrackets.Html
 
             /// <summary>
             /// Whether its selector reads the document's interaction state (<c>:hover</c>, <c>:active</c>, <c>:focus</c>, <c>:focus-within</c>,
-            /// <c>:focus-visible</c>). Which element is hovered is a fact about one element, not about its tag and attributes, so while a
-            /// document has such state two otherwise identical siblings do not take the same style from such a rule.
+            /// <c>:focus-visible</c>). Which element is hovered is a fact about one element, not about its tag and attributes.
             /// </summary>
             internal bool UsesInteractionState { get; }
 
-            /// <summary>
-            /// Whether its selector can match only inside a formula: it starts with the <c>math</c> element and a descendant combinator (the user-agent sheet's rules for
-            /// <c>semantics</c> and <c>maction</c>). An element that is not in a formula is not a candidate for it, so it does not keep that element from sharing a style.
-            /// </summary>
-            internal bool MathScoped { get; }
-
-            /// <summary>Whether its selector matches every sibling of the same tag and attributes alike (<see cref="SelectorSiblingStability"/>).</summary>
-            internal bool Stable { get; }
-
-            /// <summary>The compound selectors of it that add a box to, or mark, the element they match (see <see cref="SelectorSiblingStability.CollectBoxCreatingSubjects"/>).</summary>
-            internal CompoundSelector[]? BoxCreatingSubjects { get; }
-
             internal static RuleSharing Of(ISelector selector)
             {
-                var stable = SelectorSiblingStability.IsStable(selector);
-
-                var subjects = new List<CompoundSelector>();
-                SelectorSiblingStability.CollectBoxCreatingSubjects(selector, subjects);
-
                 var text = selector.Text;
                 var stateful = text.Contains(":hover", StringComparison.OrdinalIgnoreCase) || text.Contains(":active", StringComparison.OrdinalIgnoreCase)
                     || text.Contains(":focus", StringComparison.OrdinalIgnoreCase);
 
                 var subjectOnly = stateful && text.AsSpan().IndexOfAny(" \t\r\n>+~()&[],") < 0;
 
-                var mathScoped = text.StartsWith("math ", StringComparison.OrdinalIgnoreCase);
-
-                return stable && subjects.Count == 0 && !stateful ? Plain : new RuleSharing(stable, subjects.Count > 0 ? [.. subjects] : null, stateful, subjectOnly, mathScoped);
+                return stateful ? new RuleSharing(stateful, subjectOnly) : Plain;
             }
         }
 
@@ -224,6 +200,256 @@ namespace PeachBrackets.Html
 
         private bool _hasSelectionRules;
         private bool _indexSawSelectionRule;
+        private bool _indexReadsStyleAttributeOrHas;
+        private string? _indexReadsStyleSelector;
+        private HashSet<(string Compound, string Subject)>? _indexHasCompounds;
+        private HashSet<(string Compound, string Subject)>? _hasCompounds;
+
+        /// <summary>
+        /// The compound selectors of the author rules that carry <c>:has()</c> (<c>figure:has(> img)</c>) with what names the element each is asked of: whether each matches
+        /// an element, before and after a change, says whether any of those rules changed what it styles.
+        /// </summary>
+        internal IReadOnlyCollection<(string Compound, string Subject)> HasCompounds => _hasCompounds ?? [];
+
+        private HashSet<(string Subject, string? Argument)>? _indexHasSubjectTags;
+        private HashSet<(string Subject, string? Argument)>? _hasSubjectTags;
+
+        /// <summary>
+        /// What names the elements <c>:has()</c> is asked of in the author rules (a tag <c>figure</c>, a class <c>.card</c> or an id <c>#x</c>), when every rule names one: no element
+        /// so named in the document means no <c>:has()</c> can match, whatever changes. Null when none asks; when some rule asks it of an element nothing names (that case also sets <see cref="ReadsStyleAttributeOrHas"/>).
+        /// </summary>
+        internal IReadOnlyCollection<(string Subject, string? Argument)>? HasSubjectTags => _hasSubjectTags;
+
+        /// <summary>
+        /// Reads what names an element at the start of a compound selector: a tag, or <c>.class</c> or <c>#id</c> with its CSS escapes undone (<c>.last\:mb-0</c> is the class
+        /// <c>last:mb-0</c>). False when the compound names none (it starts with <c>*</c>, an attribute, a pseudo-class), or uses an escape this does not read.
+        /// </summary>
+        internal static bool TryReadNamingKey(string selector, int start, int limit, out string key, out int end)
+        {
+            key = string.Empty;
+            end = start;
+            if (start >= limit)
+                return false;
+
+            var i = start;
+            var prefix = string.Empty;
+            if (selector[i] is '.' or '#')
+            {
+                prefix = selector[i].ToString();
+                i++;
+            }
+            else if (!char.IsLetter(selector[i]))
+            {
+                return false;
+            }
+
+            var name = new System.Text.StringBuilder();
+            while (i < limit)
+            {
+                var c = selector[i];
+                if (c == '\\')
+                {
+                    // An escaped character stands for itself; a hex escape is not read.
+                    if (i + 1 >= limit || Uri.IsHexDigit(selector[i + 1]) || char.IsWhiteSpace(selector[i + 1]))
+                        return false;
+
+                    name.Append(selector[i + 1]);
+                    i += 2;
+                }
+                else if (char.IsLetterOrDigit(c) || c is '-' or '_' || c > 127)
+                {
+                    name.Append(c);
+                    i++;
+                }
+                else
+                {
+                    break;
+                }
+            }
+
+            if (name.Length == 0)
+                return false;
+
+            key = prefix + name;
+            end = i;
+            return true;
+        }
+
+        private void NoteHasSubjects(string selector)
+        {
+            for (var at = selector.IndexOf(":has", StringComparison.OrdinalIgnoreCase); at >= 0; at = selector.IndexOf(":has", at + 4, StringComparison.OrdinalIgnoreCase))
+            {
+                // The compound the pseudo-class is on: back over its characters, an attribute selector as a whole, to a combinator, a comma, a parenthesis or the start.
+                var start = at;
+                while (start > 0)
+                {
+                    var c = selector[start - 1];
+                    if (c == ']')
+                    {
+                        var open = selector.LastIndexOf('[', start - 1);
+                        if (open < 0) break;
+                        start = open;
+                    }
+                    else if (char.IsWhiteSpace(c) || c is '>' or '+' or '~' or ',' or '(' or ')') break;
+                    else start--;
+                }
+
+                // What names the element: a tag, or the first class or id.
+                if (!TryReadNamingKey(selector, start, at, out var subjectKey, out var end))
+                {
+                    _indexReadsStyleAttributeOrHas = true;
+                    _indexReadsStyleSelector ??= selector;
+                    return;
+                }
+
+                // What the pseudo-class asks for: the first compound of its argument, when it is one name and no list (a rule matches only where both exist).
+                string? argument = null;
+                var paren = at + 4;
+                if (paren < selector.Length && selector[paren] == '(')
+                {
+                    var from = paren + 1;
+                    while (from < selector.Length && (char.IsWhiteSpace(selector[from]) || selector[from] is '>' or '+' or '~')) from++;
+                    var close = selector.IndexOf(')', from);
+                    var nestedOrList = close < 0 || selector.IndexOf(',', from, close - from) >= 0 || selector.IndexOf('(', from, close - from) >= 0;
+                    if (!nestedOrList && TryReadNamingKey(selector, from, close, out var argumentKey, out _))
+                        argument = argumentKey;
+                }
+
+                (_indexHasSubjectTags ??= []).Add((subjectKey, argument));
+
+                // The compound as a selector of its own: through the :has() and what follows it up to a combinator.
+                var stop = at + 4;
+                var depth = 0;
+                for (; stop < selector.Length; stop++)
+                {
+                    var c = selector[stop];
+                    if (c is '(' or '[') depth++;
+                    else if (c is ')' or ']') { if (depth == 0) break; depth--; }
+                    else if (depth == 0 && (char.IsWhiteSpace(c) || c is '>' or '+' or '~' or ',')) break;
+                }
+
+                (_indexHasCompounds ??= []).Add((selector[start..stop], subjectKey));
+            }
+        }
+        private string? _readsStyleSelector;
+
+        /// <summary>The first selector that read the style attribute or used <c>:has()</c>, for saying why an update was refused.</summary>
+        internal string? ReadsStyleSelector => _readsStyleSelector;
+        private bool _readsStyleAttributeOrHas;
+
+        // An attribute selector on style: [style], [ style*=...], [*|style]. The type selector `style` is not one.
+        [System.Text.RegularExpressions.GeneratedRegex(@"\[\s*(?:[\w-]*\|)?style", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+        private static partial System.Text.RegularExpressions.Regex StyleAttributeSelector();
+
+        /// <summary>
+        /// Whether some rule could match differently when an element's <c>style</c> attribute changes: its selector mentions <c>style</c> (an attribute selector) or
+        /// <c>:has()</c>. When none does, a change to the attribute changes the style of that element and what inherits from it, and nothing else.
+        /// </summary>
+        internal bool ReadsStyleAttributeOrHas => _readsStyleAttributeOrHas;
+
+        private bool _indexClassChangeReachesBoxes;
+        private bool _classChangeReachesBoxes;
+        private bool _indexHasSiblingCombinator;
+        private bool _hasSiblingCombinator;
+        private bool _indexReadsText;
+        private bool _readsText;
+        private SiblingPositionRules _indexEndRules = new();
+        private SiblingPositionRules _endRules = new();
+        private SiblingPositionRules _indexFrontRules = new();
+        private SiblingPositionRules _frontRules = new();
+
+        // The pseudo-classes that count from the end of the siblings, and from the front.
+        [System.Text.RegularExpressions.GeneratedRegex(@":last-child|:last-of-type|:only-child|:only-of-type|:nth-last-", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+        private static partial System.Text.RegularExpressions.Regex ReadsEndSelector();
+
+        [System.Text.RegularExpressions.GeneratedRegex(@":first-child|:first-of-type|:nth-child|:nth-of-type", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+        private static partial System.Text.RegularExpressions.Regex ReadsFrontSelector();
+
+        /// <summary>
+        /// Whether a rule that depends on where an element stands among its siblings could match one of these children of <paramref name="owner"/>, by what it asks it of (a tag, a
+        /// class, an id, or what has to be above it): when a child is added after the last of them (<paramref name="atEnd"/>) only the rules that count from the end can, and
+        /// when it is added before another the ones that count from the front and the sibling combinators can too. When none can, the children there keep their style.
+        /// </summary>
+        internal bool SiblingRulesMayReach(PeachBrackets.Dom.Element owner, IReadOnlyCollection<PeachBrackets.Dom.Element> siblings, bool atEnd) =>
+            _endRules.MayReach(owner, siblings) || !atEnd && _frontRules.MayReach(owner, siblings);
+
+        private bool _indexSharesDocumentState;
+        private bool _sharesDocumentState;
+
+        // Footnotes are numbered through the document, strings and targets read other parts of it, and running elements are taken out of it: a rule that names one is a
+        // rule the content of one element cannot be remade without. (A page float is only found again, and a container query makes the layout load the document again
+        // from the DOM, which is the same answer.)
+        [System.Text.RegularExpressions.GeneratedRegex(@"footnote|string-set|running|\btarget-|\bcontent\s*:[^;]*\b(string|leader|target|element)", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+        private static partial System.Text.RegularExpressions.Regex SharesDocumentStateDeclaration();
+
+        /// <summary>Whether some rule ties an element to the rest of the document in a way that rebuilding the boxes of one element's content cannot follow (see <see cref="SharesDocumentStateDeclaration"/>).</summary>
+        internal bool SharesDocumentState => _sharesDocumentState;
+
+        [System.Text.RegularExpressions.GeneratedRegex(@"::?(before|after|marker|first-letter|first-line|placeholder|selection|backdrop)", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+        private static partial System.Text.RegularExpressions.Regex PseudoElementRuleSelector();
+
+        /// <summary>
+        /// The rules on pseudo-elements, as text. Two sheets with the same ones add the same boxes to a document (a <c>::before</c> that has content, a marker, a first
+        /// letter), so a change of sheets with the same text here can be followed by styling the boxes that are there.
+        /// </summary>
+        internal string PseudoElementRulesFingerprint()
+        {
+            var rules = new List<string>();
+            foreach (var rule in EnumerateRulesRecursive())
+            {
+                if (rule is IStyleRule style && PseudoElementRuleSelector().IsMatch(style.SelectorText))
+                    rules.Add(style.SelectorText + "{" + style.Style.CssText + "}");
+            }
+
+            rules.Sort(StringComparer.Ordinal);
+            return string.Join("\n", rules);
+        }
+
+        private bool _indexUsesCounters;
+        private bool _usesCounters;
+
+        [System.Text.RegularExpressions.GeneratedRegex(@"counter-|\bquotes\b|\bcontent\s*:[^;]*\b(counter|quote)", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+        private static partial System.Text.RegularExpressions.Regex UsesCountersDeclaration();
+
+        /// <summary>Whether an author rule numbers or nests anything (counters, quotes): what follows an element that is added or taken out then has other numbers, and its generated content is resolved again.</summary>
+        internal bool UsesCounters => _usesCounters;
+
+        [System.Text.RegularExpressions.GeneratedRegex(@":empty|first-letter|first-line|:placeholder-shown|:blank", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+        private static partial System.Text.RegularExpressions.Regex ReadsTextSelector();
+
+        /// <summary>Whether some rule reads the text of the elements it matches or styles part of it (<c>:empty</c>, <c>::first-letter</c>, <c>::first-line</c>...): a change to the text of an element can then change more than the text.</summary>
+        internal bool ReadsText => _readsText;
+
+        /// <summary>Whether some rule uses the adjacent or general sibling combinator, so that a change to an element can restyle the elements after it.</summary>
+        internal bool HasSiblingCombinator => _hasSiblingCombinator;
+
+        // A + or ~ outside brackets and parentheses (an attribute operator, an an+b, and a :not() list are not combinators).
+        private static bool ContainsSiblingCombinator(string selector)
+        {
+            var depth = 0;
+            foreach (var c in selector)
+            {
+                if (c is '(' or '[')
+                    depth++;
+                else if (c is ')' or ']')
+                    depth--;
+                else if (depth == 0 && c is '+' or '~')
+                    return true;
+            }
+
+            return false;
+        }
+
+        // :nth-child(2n of .x): the class of a sibling decides the position.
+        [System.Text.RegularExpressions.GeneratedRegex(@":nth-[\w-]+\([^)]*\sof\s", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+        private static partial System.Text.RegularExpressions.Regex ClassChangeReachesBoxesSelector();
+
+        /// <summary>
+        /// Whether some rule could add, remove or mark a box, or change what a sibling counts as, when an element's <c>class</c> or <c>id</c> changes: a rule on a
+        /// pseudo-element (<c>::before</c>, <c>::first-letter</c>...) that also names a class, id or attribute, or <c>:nth-child(... of S)</c>. When none does, a change to the
+        /// attribute restyles the element, what inherits from it and the elements the rules reach through it (its descendants and following siblings), and nothing else.
+        /// </summary>
+        internal bool ClassChangeReachesBoxes => _classChangeReachesBoxes;
         private bool _hasStatefulSpecialPseudo;
         private bool _indexSawStatefulSpecialPseudo;
 
@@ -295,6 +521,17 @@ namespace PeachBrackets.Html
             _indexSlottedRules = [];
             _indexPartRules = [];
             _indexSawSelectionRule = false;
+            _indexReadsStyleAttributeOrHas = false;
+            _indexReadsStyleSelector = null;
+            _indexHasSubjectTags = null;
+            _indexHasCompounds = null;
+            _indexClassChangeReachesBoxes = false;
+            _indexHasSiblingCombinator = false;
+            _indexReadsText = false;
+            _indexEndRules = new();
+            _indexFrontRules = new();
+            _indexSharesDocumentState = false;
+            _indexUsesCounters = false;
             _indexSawStatefulSpecialPseudo = false;
             _indexSawStartingStyle = false;
             _indexInStartingStyle = false;
@@ -319,6 +556,17 @@ namespace PeachBrackets.Html
             HasCascadeLayers = _layerRanks.Count > 0;
             HasFirstLineRules = hasFirstLineRules;
             _hasSelectionRules = _indexSawSelectionRule;
+            _readsStyleAttributeOrHas = _indexReadsStyleAttributeOrHas;
+            _readsStyleSelector = _indexReadsStyleSelector;
+            _hasSubjectTags = _indexHasSubjectTags;
+            _hasCompounds = _indexHasCompounds;
+            _classChangeReachesBoxes = _indexClassChangeReachesBoxes;
+            _hasSiblingCombinator = _indexHasSiblingCombinator;
+            _readsText = _indexReadsText;
+            _endRules = _indexEndRules;
+            _frontRules = _indexFrontRules;
+            _sharesDocumentState = _indexSharesDocumentState;
+            _usesCounters = _indexUsesCounters;
             _hasStatefulSpecialPseudo = _indexSawStatefulSpecialPseudo;
             _hasStartingStyleRules = _indexSawStartingStyle;
             _tagIndex = tagIndex;
@@ -458,6 +706,47 @@ namespace PeachBrackets.Html
 
                         if (!_indexSawSelectionRule && CouldEndInHighlightPseudo(styleRule.Selector))
                             _indexSawSelectionRule = true;
+
+                        if (styleRule.Selector.Text is { } hasText && hasText.Contains(":has", StringComparison.OrdinalIgnoreCase))
+                            NoteHasSubjects(hasText);
+
+                        if (!_indexReadsStyleAttributeOrHas && styleRule.Selector.Text is { } selectorText && StyleAttributeSelector().IsMatch(selectorText))
+                        {
+                            _indexReadsStyleAttributeOrHas = true;
+                            _indexReadsStyleSelector = selectorText;
+                        }
+
+                        if (!_indexUsesCounters && !isUserAgent && UsesCountersDeclaration().IsMatch(styleRule.Style.CssText))
+                            _indexUsesCounters = true;
+
+                        if (!_indexSharesDocumentState && !isUserAgent && SharesDocumentStateDeclaration().IsMatch(styleRule.Style.CssText))
+                            _indexSharesDocumentState = true;
+
+                        if (!_indexReadsText && styleRule.Selector.Text is { } textSelector && ReadsTextSelector().IsMatch(textSelector))
+                            _indexReadsText = true;
+
+                        if (styleRule.Selector.Text is { } positionSelector)
+                        {
+                            if (ReadsEndSelector().IsMatch(positionSelector))
+                                _indexEndRules.NotePseudoClasses(positionSelector, ReadsEndSelector());
+
+                            if (ReadsFrontSelector().IsMatch(positionSelector))
+                                _indexFrontRules.NotePseudoClasses(positionSelector, ReadsFrontSelector());
+
+                            if (positionSelector.AsSpan().IndexOfAny('+', '~') >= 0)
+                                _indexFrontRules.NoteSiblingCombinators(positionSelector);
+                        }
+
+                        if (!_indexHasSiblingCombinator && styleRule.Selector.Text is { } combinatorText && ContainsSiblingCombinator(combinatorText))
+                            _indexHasSiblingCombinator = true;
+
+                        if (!_indexClassChangeReachesBoxes && styleRule.Selector.Text is { } classSelectorText
+                            && (ClassChangeReachesBoxesSelector().IsMatch(classSelectorText)
+                                || classSelectorText.Contains("::", StringComparison.Ordinal) && classSelectorText.AsSpan().IndexOfAny('.', '#', '[') >= 0
+                                || classSelectorText.Contains(":before", StringComparison.OrdinalIgnoreCase) && classSelectorText.AsSpan().IndexOfAny('.', '#', '[') >= 0
+                                || classSelectorText.Contains(":after", StringComparison.OrdinalIgnoreCase) && classSelectorText.AsSpan().IndexOfAny('.', '#', '[') >= 0
+                                || classSelectorText.Contains(":first-", StringComparison.OrdinalIgnoreCase) && classSelectorText.AsSpan().IndexOfAny('.', '#', '[') >= 0))
+                            _indexClassChangeReachesBoxes = true;
 
                         if (!_indexSawStatefulSpecialPseudo && indexedRule.Sharing.UsesInteractionState && TargetsPseudoElementOtherThanGeneratedContent(styleRule.Selector.Text))
                             _indexSawStatefulSpecialPseudo = true;
@@ -807,17 +1096,17 @@ namespace PeachBrackets.Html
         /// pass to re-match against, so this is the only way its declarations are ever gathered at all.
         /// See <c>DomParser.ResolveFirstLineStyle</c>, its only caller.
         /// </summary>
-        internal IEnumerable<IStyleRule> GetFirstLineStyleRules(MediaQueryContext media, CssBox box, bool userAgentOnly, ContainerQuerySizes? containerSizes = null) =>
-            GetStyleRulesByOrigin(media, box, userAgentOnly, firstLineOnly: true, containerSizes: containerSizes);
+        internal IEnumerable<IStyleRule> GetFirstLineStyleRules(MediaQueryContext media, ICssDomNode node, bool userAgentOnly, ContainerQuerySizes? containerSizes = null) =>
+            GetStyleRulesByOrigin(media, node, userAgentOnly, firstLineOnly: true, containerSizes: containerSizes);
 
         /// <summary>
-        /// The rules that apply to <paramref name="box"/> through a <c>::selection</c> selector, gathered the way
+        /// The rules that apply to <paramref name="node"/> through a <c>::selection</c> selector, gathered the way
         /// <see cref="GetFirstLineStyleRules"/> gathers <c>::first-line</c>'s and for the same reason: the ordinary matcher never
         /// matches a real box against a selector that ends in <c>::selection</c>, which has no box of its own. See
         /// <c>DomParser.ResolveSelectionStyle</c>, its only caller.
         /// </summary>
-        internal IEnumerable<IStyleRule> GetSelectionStyleRules(MediaQueryContext media, CssBox box, bool userAgentOnly, string pseudoName = PseudoElementNames.Selection, ContainerQuerySizes? containerSizes = null) =>
-            GetStyleRulesByOrigin(media, box, userAgentOnly, firstLineOnly: true, containerSizes: containerSizes, pseudoName: pseudoName);
+        internal IEnumerable<IStyleRule> GetSelectionStyleRules(MediaQueryContext media, ICssDomNode node, bool userAgentOnly, string pseudoName = PseudoElementNames.Selection, ContainerQuerySizes? containerSizes = null) =>
+            GetStyleRulesByOrigin(media, node, userAgentOnly, firstLineOnly: true, containerSizes: containerSizes, pseudoName: pseudoName);
 
         /// <summary>
         /// Author style rules for the HTML cascade, in BOTH the normal-declaration order and the
@@ -983,13 +1272,15 @@ namespace PeachBrackets.Html
             if (indexed.Sharing.UsesInteractionState)
             {
                 if (node is CssBox statefulCandidate) statefulCandidate.NoteStatefulCandidate(indexed.Sharing.StateOnSubjectOnly);
+                else if (node is PeachBrackets.Dom.Element statefulElement) statefulElement.NoteStatefulCandidate(indexed.Sharing.StateOnSubjectOnly);
+                else if (node is PeachBrackets.Dom.PseudoElement statefulPseudo) statefulPseudo.NoteStatefulCandidate(indexed.Sharing.StateOnSubjectOnly);
                 else if (node is PeachBrackets.Svg.SvgCssBoxDomNode svgCandidate) svgCandidate.NoteStatefulCandidate(indexed.Rule.Selector);
             }
             // @container is HTML-only (no query-container concept for SVG) - an SVG node (never a
             // CssBox) permissively skips the check the same way a rule with no @container nesting
             // does, since ContainerQueryMatcher.Matches needs a CssBox to walk ParentBox from.
-            if (indexed.EnclosingContainers is not null && node is CssBox containerCandidate
-                && !ContainerQueryMatcher.Matches(indexed.EnclosingContainers, containerCandidate, containerSizes))
+            if (indexed.EnclosingContainers is not null && ContainerQueryMatcher.AppliesTo(node)
+                && !ContainerQueryMatcher.Matches(indexed.EnclosingContainers, node, containerSizes))
                 return false;
 
             return true;
@@ -997,8 +1288,60 @@ namespace PeachBrackets.Html
 
         internal List<IndexedRule> GatherMatchedRulesLegacy(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes = null, string pseudoName = PseudoElementNames.FirstLine, int statefulMode = 0)
         {
+            return GatherMatchedRulesScoped(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode);
+        }
+
+        // Whether making the box of the pseudo-element called name under box would add one (a ::first-letter always would: it splits a text box).
+        internal static bool WouldCreatePseudoElementBox(CssBox box, string name) =>
+            name switch
+            {
+                PseudoElementNames.Before => !box.Boxes.Any(b => b.IsBeforePseudoElement),
+                PseudoElementNames.After => !box.Boxes.Any(b => b.IsAfterPseudoElement),
+                PseudoElementNames.Marker => !box.Boxes.Any(b => b.IsMarkerPseudoElement),
+                PseudoElementNames.FirstLetter => true,
+                _ => false,
+            };
+
+        internal static void CreatePseudoElementBox(CssBox box, string name, PeachBrackets.Dom.PseudoElement? source = null)
+        {
+            {
+                switch (name)
+                {
+                    case PseudoElementNames.Before when !box.Boxes.Any(b => b.IsBeforePseudoElement):
+                        {
+                            var pseudo = new CssBox(box, null) { IsBeforePseudoElement = true, PseudoSource = source, TreeScope = box.TreeScope };
+                            pseudo.InheritStyle(box);
+                            box.Boxes.Remove(pseudo);
+                            box.Boxes.Insert(0, pseudo);
+                            break;
+                        }
+                    case PseudoElementNames.After when !box.Boxes.Any(b => b.IsAfterPseudoElement):
+                        {
+                            var pseudo = new CssBox(box, null) { IsAfterPseudoElement = true, PseudoSource = source, TreeScope = box.TreeScope };
+                            pseudo.InheritStyle(box);
+                            box.Boxes.Remove(pseudo);
+                            box.Boxes.Add(pseudo);
+                            break;
+                        }
+                    case PseudoElementNames.Marker when !box.Boxes.Any(b => b.IsMarkerPseudoElement):
+                        {
+                            var pseudo = new CssBoxMarker(box) { PseudoSource = source, TreeScope = box.TreeScope };
+                            pseudo.InheritStyle(box);
+                            box.Boxes.Remove(pseudo);
+                            box.Boxes.Insert(0, pseudo);
+                            break;
+                        }
+                    case PseudoElementNames.FirstLetter:
+                        box.MatchesFirstLetterSelector = true;
+                        break;
+                }
+            }
+        }
+
+        private List<IndexedRule> GatherMatchedRulesScoped(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes, string pseudoName, int statefulMode)
+        {
             // A box in a shadow tree is matched by that tree's rules, which is what :host means in them (a rule of this tree can name the host as an ancestor).
-            if (node is CssBox { TreeScope: { } treeScope })
+            if (ShadowStyleMatching.TreeScopeOf(node) is { } treeScope)
             {
                 var saved = ShadowStyleMatching.State;
                 ShadowStyleMatching.State = new ShadowMatchState { RuleScope = treeScope };
@@ -1022,7 +1365,7 @@ namespace PeachBrackets.Html
         /// <c>::part()</c> (the subject is the host).
         /// </summary>
         internal (List<LayeredStyleRule> Normal, List<LayeredStyleRule> Important) GetShadowRulesForCascade(
-            MediaQueryContext media, CssBox subject, ShadowStyleMatching.SubjectKinds kind, ShadowMatchState state, ContainerQuerySizes? containerSizes = null)
+            MediaQueryContext media, ICssDomNode subject, ShadowStyleMatching.SubjectKinds kind, ShadowMatchState state, ContainerQuerySizes? containerSizes = null)
         {
             EnsureIndex();
             var candidates = kind switch
@@ -1071,9 +1414,9 @@ namespace PeachBrackets.Html
             void Collect(IndexedRule indexed)
             {
                 if (!PassesCandidateFilters(indexed, media, node, userAgentOnly, containerSizes, statefulMode)) return;
-                // firstLineOnly is HTML-cascade-only (DomParser.ResolveFirstLineStyle), always a CssBox.
+                // firstLineOnly is HTML-cascade-only (DomParser.ResolveFirstLineStyle): a box or the element it stands for.
                 var isMatch = firstLineOnly
-                    ? MatchesAsPseudoSubject(indexed.Rule.Selector, (CssBox)node, pseudoName)
+                    ? MatchesAsPseudoSubject(indexed.Rule.Selector, node, pseudoName)
                     : DoesRuleSelectorMatch(indexed.Rule.Selector, node);
                 if (!isMatch) return;
                 // A short match list is checked by a scan; the set is built only once it grows past that (most boxes match a handful of rules).
@@ -1135,94 +1478,6 @@ namespace PeachBrackets.Html
         }
 
         /// <summary>
-        /// Whether an element with the same parent, tag and attributes as <paramref name="box"/> takes the same computed style from
-        /// the cascade as <paramref name="box"/> does, so that one can adopt the other's instead of matching and applying the rules
-        /// again. It does when no rule that could reach the element depends on anything else about it: its place among its siblings
-        /// or what it contains (<see cref="SelectorSiblingStability"/>), whether matching it adds a box to the element or marks it, or
-        /// an <c>@container</c> query, which looks at the element's surroundings in a way this does not follow.
-        /// </summary>
-        /// <remarks>
-        /// The rules asked are the candidates the index offers for the element (the universal ones and those under its tag, classes
-        /// and id), whatever their media: a superset of the rules that match, which can only answer no where yes was possible.
-        /// </remarks>
-        internal bool CanShareStyleAmongSiblings(CssBox box)
-        {
-            EnsureIndex();
-
-            var universal = _universalRules!;
-            for (var i = 0; i < universal.Count; i++)
-            {
-                if (!AllowsSharedStyle(universal[i], box)) return false;
-            }
-
-            ICssDomNode node = box;
-            if (node.TagName is not { } tagName) return false;
-
-            if (_tagIndex!.TryGetValue(tagName, out var tagRules))
-            {
-                for (var i = 0; i < tagRules.Count; i++)
-                {
-                    if (!AllowsSharedStyle(tagRules[i], box)) return false;
-                }
-            }
-
-            var classAttr = node.GetAttribute("class");
-            if (!string.IsNullOrEmpty(classAttr))
-            {
-                foreach (var className in new SpaceSeparatedTokens(classAttr))
-                {
-                    if (!TryGetByToken(_classIndex!, className, out var classRules)) continue;
-
-                    for (var i = 0; i < classRules.Count; i++)
-                    {
-                        if (!AllowsSharedStyle(classRules[i], box)) return false;
-                    }
-                }
-            }
-
-            var idAttr = node.GetAttribute("id");
-            if (!string.IsNullOrEmpty(idAttr) && _idIndex!.TryGetValue(idAttr, out var idRules))
-            {
-                for (var i = 0; i < idRules.Count; i++)
-                {
-                    if (!AllowsSharedStyle(idRules[i], box)) return false;
-                }
-            }
-
-            return true;
-        }
-
-        private static bool AllowsSharedStyle(in IndexedRule indexed, CssBox box)
-        {
-            if (indexed.EnclosingContainers is not null) return false;
-
-            // A rule that applies to quirks mode alone (the user-agent sheet's block for it) is no rule at all in another mode, however
-            // unstable its selector is: without this, its structural selectors would keep every paragraph in every document from sharing a style.
-            if (indexed.QuirksOnly && box.HtmlContainer?.DocumentMode != DocumentMode.Quirks) return true;
-
-            var sharing = indexed.Sharing;
-
-            // A rule that is for formulas alone is no rule at all for an element that is not in one.
-            if (sharing.MathScoped && !box.IsWithinForeignContent) return true;
-
-            if (sharing.UsesInteractionState) box.NoteStatefulCandidate(sharing.StateOnSubjectOnly);
-            if (!sharing.Stable) return false;
-
-            // A document whose interaction state is live (a host tracking the pointer and focus) has one hovered element among identical siblings.
-            if (sharing.UsesInteractionState && box.HtmlContainer?.Interaction is not null) return false;
-
-            if (sharing.BoxCreatingSubjects is { } subjects)
-            {
-                for (var i = 0; i < subjects.Length; i++)
-                {
-                    if (SubjectWithoutPseudoElementMatches(subjects[i], box)) return false;
-                }
-            }
-
-            return true;
-        }
-
-        /// <summary>
         /// Whether any rule applies to <paramref name="node"/> that declares a property the formula reads or paints an element by
         /// (see <see cref="DeclaresAConsequentialProperty"/>). Asked of the elements of an inline <c>&lt;math&gt;</c> by the cascade
         /// (see <c>CssBoxMath.SettleSource</c>): an element has a box of its own, with its margin, border, padding, background and
@@ -1240,8 +1495,8 @@ namespace PeachBrackets.Html
             {
                 var indexed = rule.Indexed;
                 if (!MediaQueryMatcher.Matches(indexed.EnclosingMedia, media)) return false;
-                if (indexed.EnclosingContainers is not null && node is CssBox container
-                    && !ContainerQueryMatcher.Matches(indexed.EnclosingContainers, container, containerSizes))
+                if (indexed.EnclosingContainers is not null && ContainerQueryMatcher.AppliesTo(node)
+                    && !ContainerQueryMatcher.Matches(indexed.EnclosingContainers, node, containerSizes))
                     return false;
 
                 if (rule.GeneratesOnAnyElement) return true;
@@ -1536,9 +1791,10 @@ namespace PeachBrackets.Html
         /// </summary>
         private static bool DoesRuleSelectorMatch(ISelector selector, ICssDomNode? node)
         {
-            if (selector is PseudoClassSelector { Class: var name } && node is CssBox { HtmlContainer: { Interaction: not null, DocumentMode: DocumentMode.Quirks } } box
-                && !box.IsClickable
-                && (name.Equals(PseudoClassNames.Hover, StringComparison.OrdinalIgnoreCase) || name.Equals(PseudoClassNames.Active, StringComparison.OrdinalIgnoreCase)))
+            if (selector is PseudoClassSelector { Class: var name }
+                && (name.Equals(PseudoClassNames.Hover, StringComparison.OrdinalIgnoreCase) || name.Equals(PseudoClassNames.Active, StringComparison.OrdinalIgnoreCase))
+                && (node is CssBox { HtmlContainer: { Interaction: not null, DocumentMode: DocumentMode.Quirks } } box && !box.IsClickable
+                    || node is PeachBrackets.Dom.Element { OwnerDocument: { LayoutContainer: { Interaction: not null }, Mode: DocumentMode.Quirks } } element && !PeachBrackets.Dom.ElementStates.IsLink(element)))
                 return false;
 
             return DoesSelectorMatch(selector, node);
@@ -1546,6 +1802,9 @@ namespace PeachBrackets.Html
 
         /// <summary>Whether a parsed selector (a list, a complex selector or a compound one) matches an element; what <c>querySelector</c> asks.</summary>
         internal static bool SelectorMatches(ISelector selector, ICssDomNode node) => DoesSelectorMatch(selector, node);
+
+        /// <summary>Whether a rule whose whole selector is <paramref name="selector"/> matches <paramref name="node"/>: <see cref="SelectorMatches"/> with the quirks-mode exceptions for a lone <c>:hover</c> or <c>:active</c>.</summary>
+        internal static bool RuleSelectorMatches(ISelector selector, ICssDomNode node) => DoesRuleSelectorMatch(selector, node);
 
         private static bool DoesSelectorMatch(ISelector selector, ICssDomNode? node)
         {
@@ -1679,7 +1938,7 @@ namespace PeachBrackets.Html
         /// <c>selector1, selector2::first-line</c> (the overwhelming majority of real usage) is matched
         /// with full precision via the <see cref="CompoundSelector"/> case below.
         /// </remarks>
-        internal static bool MatchesAsFirstLineSelector(ISelector selector, CssBox box) =>
+        internal static bool MatchesAsFirstLineSelector(ISelector selector, ICssDomNode box) =>
             MatchesAsPseudoSubject(selector, box, PseudoElementNames.FirstLine);
 
         /// <summary>
@@ -1687,7 +1946,7 @@ namespace PeachBrackets.Html
         /// <c>::selection</c>): does <paramref name="selector"/> end in <c>::<paramref name="pseudoName"/></c>, with the rest of its
         /// compound matching <paramref name="box"/>? The same simplification for an ancestor combinator applies.
         /// </summary>
-        internal static bool MatchesAsPseudoSubject(ISelector selector, CssBox box, string pseudoName)
+        internal static bool MatchesAsPseudoSubject(ISelector selector, ICssDomNode box, string pseudoName)
         {
             switch (selector)
             {
@@ -1822,11 +2081,6 @@ namespace PeachBrackets.Html
             _ => false
         };
 
-        // Set while the incremental restyle compares a box's matches under two states: matching then adds no box and marks no element, and
-        // records what it would have done instead. The restyle runs on one thread from start to end, so this needs no more than that.
-        [ThreadStatic]
-        private static HashSet<string>? _creationProbe;
-
         /// <summary>
         /// Compares the rules that read the interaction state and match <paramref name="box"/> under two states, without changing the tree.
         /// </summary>
@@ -1847,35 +2101,30 @@ namespace PeachBrackets.Html
             HtmlContainerInt container, InteractionState state, int mode)
         {
             var probe = new HashSet<string>(StringComparer.Ordinal);
-            var saved = _creationProbe;
-            _creationProbe = probe;
+            var rules = new HashSet<IStyleRule>();
+
+            // The rules are those of the box's element (or of its pseudo-element): what the element cascade matched. A box with neither has no rule to match.
+            ICssDomNode? node = box.IsPseudoElement ? box.PseudoSource : box.HtmlTag?.Node;
+            if (node is null)
+                return (rules, probe);
+
+            var element = node as PeachBrackets.Dom.Element;
+            var saved = element?.PseudoMatch;
+            if (element is not null)
+                element.PseudoMatch = new PseudoMatchSink { WouldCreate = probe, Box = box };
+
             container.Interaction = state;
             try
             {
-                var rules = new HashSet<IStyleRule>();
-                foreach (var matched in GatherMatchedRules(media, box, null, false, containerSizes, statefulMode: mode))
+                foreach (var matched in GatherMatchedRules(media, node, null, false, containerSizes, statefulMode: mode))
                     rules.Add(matched.Rule);
 
                 return (rules, probe);
             }
             finally
             {
-                _creationProbe = saved;
-            }
-        }
-
-        /// <summary>Runs <paramref name="action"/> with pseudo-element synthesis switched off (see <see cref="CompareStatefulMatches"/>).</summary>
-        internal static void WithoutPseudoElementCreation(Action action)
-        {
-            var saved = _creationProbe;
-            _creationProbe = [with(StringComparer.Ordinal)];
-            try
-            {
-                action();
-            }
-            finally
-            {
-                _creationProbe = saved;
+                if (element is not null)
+                    element.PseudoMatch = saved;
             }
         }
 
@@ -1911,6 +2160,42 @@ namespace PeachBrackets.Html
             // Pseudo-elements (::before/::after/::marker/::first-letter) exist only in the HTML box tree
             // and the synthesis below mutates it; an SVG node never has one, so a pseudo-element compound
             // simply never matches an SVG node.
+            if (node is PeachBrackets.Dom.PseudoElement virtualPseudo)
+            {
+                // A pseudo-element as a virtual child of its element: the rest of the compound is matched against the element it is a child of, and the name against its own.
+                if (lastSelector is not PseudoElementSelector named || named.Name != virtualPseudo.Name)
+                    return false;
+
+                var virtualOrder = compoundSelector.MatchOrder;
+                for (var i = 0; i < virtualOrder.Length; i++)
+                {
+                    var selector = compoundSelector[virtualOrder[i]];
+                    if (selector is PseudoElementSelector) continue;
+                    if (!DoesSelectorMatch(selector, (ICssDomNode?)virtualPseudo.Via ?? virtualPseudo.Originating)) return false;
+                }
+
+                return true;
+            }
+
+            if (node is PeachBrackets.Dom.Element ownerElement)
+            {
+                // An element has no box to hang the pseudo-element on: it says which pseudo-elements it has, from the rules whose subject names one, and the
+                // box (or no box at all) is made of that by whoever asked.
+                if (lastSelector is not PseudoElementSelector elementPseudo || ownerElement.PseudoMatch is not { } elementSink)
+                    return false;
+
+                var elementOrder = compoundSelector.MatchOrder;
+                for (var i = 0; i < elementOrder.Length; i++)
+                {
+                    var selector = compoundSelector[elementOrder[i]];
+                    if (selector is PseudoElementSelector) continue;
+                    if (!DoesSelectorMatch(selector, ownerElement)) return false;
+                }
+
+                elementSink.Names.Add(elementPseudo.Name);
+                return false;
+            }
+
             if (node is not CssBox box)
                 return false;
 
@@ -1959,88 +2244,7 @@ namespace PeachBrackets.Html
                 // positioned by any inline flow again. It kept whatever coordinates an earlier pass had
                 // left on it and stayed flagged CssRect.AwaitsTheNextFragmentainer, which made
                 // FragmentEmitter drop the word entirely - the text simply disappeared from the PDF.
-                if (box.HtmlTag is null) return false;
-
-                // A probe asks whether the selector would add a box (or mark the element) without doing it.
-                if (_creationProbe is { } probe)
-                {
-                    var wouldCreate = pseudoElementSelector.Name switch
-                    {
-                        PseudoElementNames.Before => !box.Boxes.Any(b => b.IsBeforePseudoElement),
-                        PseudoElementNames.After => !box.Boxes.Any(b => b.IsAfterPseudoElement),
-                        PseudoElementNames.Marker => !box.Boxes.Any(b => b.IsMarkerPseudoElement),
-                        PseudoElementNames.FirstLetter => true,
-                        _ => false,
-                    };
-
-                    if (wouldCreate) probe.Add(pseudoElementSelector.Name);
-                    return false;
-                }
-
-                switch (pseudoElementSelector.Name)
-                {
-                    case PseudoElementNames.Before when !box.Boxes.Any(b => b.IsBeforePseudoElement):
-                        {
-                            var beforePseudoBox = new CssBox(box, null)
-                            {
-                                IsBeforePseudoElement = true
-                            };
-
-                            beforePseudoBox.InheritStyle(box);
-                            box.Boxes.Remove(beforePseudoBox);
-                            box.Boxes.Insert(0, beforePseudoBox);
-                            break;
-                        }
-                    case PseudoElementNames.After when !box.Boxes.Any(b => b.IsAfterPseudoElement):
-                        {
-                            var afterPseudoBox = new CssBox(box, null)
-                            {
-                                IsAfterPseudoElement = true
-                            };
-
-                            afterPseudoBox.InheritStyle(box);
-                            box.Boxes.Remove(afterPseudoBox);
-                            box.Boxes.Add(afterPseudoBox);
-                            break;
-                        }
-                    // Same Remove-then-Insert synthesis pattern as Before/After above, and the
-                    // same "only create it once, even if matched again by a rule from a later
-                    // cascade origin/phase" guard - a box already present here just gets picked
-                    // up normally by that later phase's own cascade, layering its declarations on
-                    // top per the usual UA/author/inline precedence rather than creating a sibling
-                    // duplicate. No "is this actually a list-item" gate here (unlike the full CSS
-                    // Lists spec) - which elements this fires for is left entirely to the selector
-                    // itself (e.g. the UA stylesheet's "li::marker" rule already only ever matches
-                    // real <li> elements via its own type-selector part, the same way "li::before"
-                    // would). Gating on box.Display == list-item here doesn't work: rule matching
-                    // for a whole cascade pass happens before any of that same pass's declarations
-                    // (including "li { display: list-item }" itself) are applied, so Display isn't
-                    // reliably resolved yet at match time. Unlike Before/After, this only covers the
-                    // common tag-selector-matched case (e.g. the UA "li::marker" rule) - an element
-                    // that only reaches Display: list-item via computed style (not matched by any
-                    // ::marker selector) still gets one too, via DomParser's separate post-cascade
-                    // EnsureListItemMarkers pass, since selector matching can't key off a computed
-                    // Display value. See CssBoxMarker for how the marker box owns its own content
-                    // resolution, sizing, and painting from here on.
-                    case PseudoElementNames.Marker when !box.Boxes.Any(b => b.IsMarkerPseudoElement):
-                        {
-                            var markerPseudoBox = new CssBoxMarker(box);
-
-                            markerPseudoBox.InheritStyle(box);
-                            box.Boxes.Remove(markerPseudoBox);
-                            box.Boxes.Insert(0, markerPseudoBox);
-                            break;
-                        }
-                    // Unlike Before/After/Marker, no box is synthesized here directly - the actual
-                    // descendant-text split is deferred to a post-cascade pass (see
-                    // CssBox.MatchesFirstLetterSelector's doc comment and
-                    // DomParser.ApplyFirstLetterPseudoElements) since it needs to know which of this
-                    // box's descendants are block-level, which isn't reliably resolved until each
-                    // descendant's own cascade pass has run.
-                    case PseudoElementNames.FirstLetter:
-                        box.MatchesFirstLetterSelector = true;
-                        break;
-                }
+                // A box does not say which pseudo-elements it has: the element it is the box of does, when its rules are matched (see PeachBrackets.Dom.Element.PseudoMatch).
             }
 
             return false;
@@ -2090,7 +2294,9 @@ namespace PeachBrackets.Html
         private static StringComparison ClassAndIdComparison(ICssDomNode node) =>
             node is CssBox { IsWithinForeignContent: false } box
                 ? box.HtmlContainer?.DocumentMode == DocumentMode.Quirks ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal
-                : node.NameComparison;
+                : node is PeachBrackets.Dom.Element { IsHtmlElement: true } element
+                    ? element.OwnerDocument?.Mode == DocumentMode.Quirks ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal
+                    : node.NameComparison;
 
         /// <summary>
         /// The quirk of the Quirks Mode Standard 4.1: in quirks mode a compound selector of nothing but <c>:hover</c> and <c>:active</c> (no type,
@@ -2099,7 +2305,8 @@ namespace PeachBrackets.Html
         /// </summary>
         private static bool QuirksExcludesInteractionOnlyCompound(CompoundSelector compound, ICssDomNode node)
         {
-            if (node is not CssBox { HtmlContainer: { Interaction: not null, DocumentMode: DocumentMode.Quirks } } box || box.IsClickable)
+            if (!(node is CssBox { HtmlContainer: { Interaction: not null, DocumentMode: DocumentMode.Quirks } } box && !box.IsClickable
+                || node is PeachBrackets.Dom.Element { OwnerDocument: { LayoutContainer: { Interaction: not null }, Mode: DocumentMode.Quirks } } element && !PeachBrackets.Dom.ElementStates.IsLink(element)))
                 return false;
 
             for (var i = 0; i < compound.Length; i++)
@@ -2218,7 +2425,7 @@ namespace PeachBrackets.Html
                 // (standalone/inline) SVG fragment, which is any element node with no parent element.
                 if (node?.TagName is null) return false;
                 if (GetNearestParentElement(node) is not null) return false;
-                return node is not CssBox
+                return node is not (CssBox or PeachBrackets.Dom.Element { OwnerDocument.IsHtml: true })
                     || node.TagName.Equals("html", StringComparison.OrdinalIgnoreCase);
             }
 
@@ -2234,23 +2441,28 @@ namespace PeachBrackets.Html
             // matches an SVG node; IsClickable is CssBox-only.
             if (name == PseudoClassNames.Link || name == PseudoClassNames.AnyLink)
             {
-                return node is CssBox { IsClickable: true };
+                // A frame is clickable (it is a link annotation) but is not the source anchor of a hyperlink, which is what :link is.
+                return node is CssBox { IsClickable: true } and not CssBoxFrame || node is PeachBrackets.Dom.Element link && PeachBrackets.Dom.ElementStates.IsLink(link);
             }
 
             // The three the quirks-mode margin rules of the user-agent sheet are written with (HTML Standard 15.3.9). They are the standard's own
             // "substantial" and "blank" tests, which :first-child and :empty cannot give: text counts as a sibling there.
             if (name == PseudoClassNames.QuirkNoSubstantialPrevious)
-                return node is CssBox { HtmlTag: not null } previousBox && !QuirkSiblings.HasSubstantialSibling(previousBox, following: false);
+                return node is CssBox { HtmlTag: not null } previousBox && !QuirkSiblings.HasSubstantialSibling(previousBox, following: false)
+                    || node is PeachBrackets.Dom.Element previousElement && !QuirkSiblings.HasSubstantialSibling(previousElement, following: false);
 
             if (name == PseudoClassNames.QuirkNoSubstantialFollowing)
-                return node is CssBox { HtmlTag: not null } followingBox && !QuirkSiblings.HasSubstantialSibling(followingBox, following: true);
+                return node is CssBox { HtmlTag: not null } followingBox && !QuirkSiblings.HasSubstantialSibling(followingBox, following: true)
+                    || node is PeachBrackets.Dom.Element followingElement && !QuirkSiblings.HasSubstantialSibling(followingElement, following: true);
 
             if (name == PseudoClassNames.QuirkBlank)
-                return node is CssBox { HtmlTag: not null } blankBox && QuirkSiblings.IsBlank(blankBox);
+                return node is CssBox { HtmlTag: not null } blankBox && QuirkSiblings.IsBlank(blankBox)
+                    || node is PeachBrackets.Dom.Element blankElement && QuirkSiblings.IsBlank(blankElement);
 
             // A slot of a shadow tree that is attached to a host (ShadowTrees.Flatten marks it); one anywhere else is an element like any other.
             if (name == PseudoClassNames.ShadowSlot)
-                return node is CssBox { IsShadowSlot: true };
+                return node is CssBox { IsShadowSlot: true }
+                    || node is PeachBrackets.Dom.Element { LocalName: "slot", IsHtmlElement: true } slot && slot.GetRootNode() is PeachBrackets.Dom.ShadowRoot { Host: not null };
 
             // :placeholder-shown is the one form-control state a generated PDF can answer: it is
             // fixed by the source attributes at generation time. It deliberately does not try to
@@ -2258,7 +2470,7 @@ namespace PeachBrackets.Html
             // appearance-state equivalent for that transition.
             if (name == PseudoClassNames.PlaceholderShown)
             {
-                return node is CssBox box && FormFieldMapper.IsPlaceholderShown(box);
+                return node is CssBox box && FormFieldMapper.IsPlaceholderShown(box) || node is PeachBrackets.Dom.Element field && PeachBrackets.Dom.ElementStates.IsPlaceholderShown(field);
             }
 
             // :hover, :active, :focus, :focus-visible and :focus-within answer only when a host drives the state of the document
@@ -2267,12 +2479,15 @@ namespace PeachBrackets.Html
             {
                 return node is CssBox { HtmlTag: { } tag } stateBox
                     && stateBox.HtmlContainer?.Interaction is { } state
-                    && state.Matches(name, tag.SourceOrdinal);
+                    && state.Matches(name, tag.Node)
+                    || node is PeachBrackets.Dom.Element stateElement
+                    && stateElement.OwnerDocument?.LayoutContainer?.Interaction is { } elementState
+                    && elementState.Matches(name, stateElement);
             }
 
             // :checked, :disabled, :enabled, :required, :optional, :read-only and :read-write follow the attributes the document has now.
             if (FormStateSelectors.Handles(name))
-                return node is CssBox formBox && FormStateSelectors.Matches(name, formBox);
+                return node is CssBox formBox && FormStateSelectors.Matches(name, formBox) || node is PeachBrackets.Dom.Element formElement && PeachBrackets.Dom.ElementStates.Matches(name, formElement);
 
             // :dir(ltr | rtl) (Selectors 4 §8.1) matches by the element's directionality: its own dir attribute (a dir="auto" or <bdi> was
             // already resolved to ltr or rtl by the pre-pass, DomParser.ResolveAutoDirectionality), else its parent's, and ltr at the root.
@@ -2303,6 +2518,9 @@ namespace PeachBrackets.Html
 
         private static bool DoesSelectorMatch(PseudoElementSelector pseudoElementSelector, ICssDomNode? node)
         {
+            if (node is PeachBrackets.Dom.PseudoElement virtualPseudo)
+                return pseudoElementSelector.Name == virtualPseudo.Name;
+
             // Pseudo-elements exist only in the HTML box tree; an SVG node never matches one.
             if (node is not CssBox box)
             {
@@ -2752,6 +2970,9 @@ namespace PeachBrackets.Html
             var isLowestItem = true;
             ICssDomNode? currentRef = node;
 
+            // The pseudo-element an element's rule names, kept until every compound above has matched: an element says it has the pseudo-element only when the whole selector would select it.
+            string? pendingPseudo = null;
+
             for (var selectorIndex = complexSelector.Length - 1; selectorIndex >= 0; selectorIndex--)
             {
                 var selector = complexSelector[selectorIndex];
@@ -2759,6 +2980,24 @@ namespace PeachBrackets.Html
 
                 if (isLowestItem)
                 {
+                    if (currentRef is PeachBrackets.Dom.Element { PseudoMatch: not null } pseudoOwner)
+                    {
+                        // A compound ending in a pseudo-element (a bare pseudo-element selector names nothing, as it never did for a box): the element has it when the rest of the compound and every compound above match.
+                        PseudoElementSelector? pseudoSubject = null;
+                        if (selector.Selector is CompoundSelector { Length: > 0 } pseudoCompound && pseudoCompound[pseudoCompound.Length - 1] is PseudoElementSelector compoundSubject)
+                        {
+                            if (!SubjectWithoutPseudoElementMatches(pseudoCompound, pseudoOwner)) return false;
+                            pseudoSubject = compoundSubject;
+                        }
+
+                        if (pseudoSubject is not null)
+                        {
+                            pendingPseudo = pseudoSubject.Name;
+                            isLowestItem = false;
+                            continue;
+                        }
+                    }
+
                     if (!DoesSelectorMatch(selector.Selector, currentRef)) return false;
 
                     // currentRef may itself already be a pseudo-element box (e.g. re-verifying an
@@ -2777,6 +3016,10 @@ namespace PeachBrackets.Html
                     if (currentRef is CssBox { IsPseudoElement: true } pseudoRef && EndsWithPseudoElement(selector.Selector))
                     {
                         currentRef = pseudoRef.ParentBox;
+                    }
+                    else if (currentRef is PeachBrackets.Dom.PseudoElement virtualRef && EndsWithPseudoElement(selector.Selector))
+                    {
+                        currentRef = (ICssDomNode?)virtualRef.Via ?? virtualRef.Originating;
                     }
 
                     isLowestItem = false;
@@ -2850,6 +3093,13 @@ namespace PeachBrackets.Html
                     default:
                         return false;
                 }
+            }
+
+            if (pendingPseudo is not null)
+            {
+                // The selector selects the pseudo-element, not the element: the element has it, and the rule is not one the element itself matches.
+                ((PeachBrackets.Dom.Element)node!).PseudoMatch!.Names.Add(pendingPseudo);
+                return false;
             }
 
             return true;

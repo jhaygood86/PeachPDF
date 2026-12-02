@@ -23,7 +23,7 @@ namespace PeachBrackets.Html
     /// <c>:scope</c> is the element the query was made on.
     /// </para>
     /// <para>
-    /// No ancestor filter (<see cref="PeachBrackets.Html.Utils.AncestorBloomFilter"/>) is kept while walking, though the cascade keeps one. It was tried and measured:
+    /// No ancestor filter is kept while walking. It was tried and measured:
     /// a query asks one selector of each element, and the filter's cost per element (counting its names in and out) was more than the ancestor walk it saved
     /// (roughly 0.5 ms of 2 ms over 19,000 elements for <c>h2 + ul li</c>), where the cascade asks thousands of rules of each element and shares the one filter.
     /// </para>

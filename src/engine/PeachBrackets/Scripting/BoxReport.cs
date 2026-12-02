@@ -93,7 +93,7 @@ public sealed class BoxReport
     public BoxEdges Border { get; internal set; }
 
     /// <summary>The element the box was made for, or null for a box with no element of its own (an anonymous box, the page area).</summary>
-    public ScriptNode? Element { get; internal set; }
+    public PeachBrackets.Dom.Element? Element { get; internal set; }
 
     /// <summary>The generated content the box is, <c>before</c> or <c>after</c> or <c>marker</c> and so on, or null for a box of an element or of no element.</summary>
     public string? PseudoElement { get; internal set; }

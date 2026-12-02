@@ -34,7 +34,7 @@ namespace PeachBrackets.Html.Animation
         /// is left unapplied: every <c>currentcolor</c> the animation mixes then stands for the colour the box really has.</param>
         /// <param name="importantCustomProperties">The custom properties an <c>!important</c> declaration sets; like <c>color</c> they outrank the
         /// animation origin, so a keyframe that names one is left unapplied.</param>
-        public static void Apply(CssValueParser valueParser, CssBox box, double fraction, PendingVarMap pendingVarProperties, IReadOnlyDictionary<string, string?>? uaSnapshot, bool colorIsImportant, HashSet<string>? importantCustomProperties = null)
+        public static void Apply(CssValueParser valueParser, StyleCarrier box, double fraction, PendingVarMap pendingVarProperties, IReadOnlyDictionary<string, string?>? uaSnapshot, bool colorIsImportant, HashSet<string>? importantCustomProperties = null)
         {
             // Nearly every box names no animation; settle that before allocating anything.
             if (box.HtmlContainer?.Keyframes is not { Count: > 0 } keyframes) return;
@@ -159,7 +159,7 @@ namespace PeachBrackets.Html.Animation
         /// An unregistered one is discrete (the first keyframe's value for the first half of an interval, the second's after it); a registered one
         /// is mixed by its <c>syntax</c> (CSS Properties and Values API 1 §5.1), when both values are of one interpolable type, and is discrete otherwise.
         /// </summary>
-        private static void ApplyCustomProperty(CssValueParser valueParser, CssBox box, List<ResolvedStop> stops, string property, double progress, EasingFunction easing)
+        private static void ApplyCustomProperty(CssValueParser valueParser, StyleCarrier box, List<ResolvedStop> stops, string property, double progress, EasingFunction easing)
         {
             RegisteredProperty? registered = null;
             box.HtmlContainer?.RegisteredProperties?.TryGetValue(property, out registered);
@@ -174,8 +174,7 @@ namespace PeachBrackets.Html.Animation
 
             if (value is null) return;
 
-            box.CustomProperties ??= [];
-            box.CustomProperties[property] = value;
+            box.CustomPropertiesForWrite()[property] = value;
         }
 
         internal static string MixCustomProperty(CssValueParser valueParser, RegisteredProperty? registered, string property, string from, string to, double t)
@@ -221,7 +220,7 @@ namespace PeachBrackets.Html.Animation
         /// Whether a property other than <c>color</c> that these keyframes animate can be <c>currentcolor</c>: a keyframe says so,
         /// or the value the property has without the animation (the implicit 0% or 100% keyframe) does.
         /// </summary>
-        private static bool ReferencesCurrentColor(CssBox box, List<ResolvedStop> stops, List<string> animated)
+        private static bool ReferencesCurrentColor(StyleCarrier box, List<ResolvedStop> stops, List<string> animated)
         {
             static bool IsCurrentColor(string? value) => value?.Contains("currentcolor", StringComparison.OrdinalIgnoreCase) == true;
 
@@ -268,9 +267,9 @@ namespace PeachBrackets.Html.Animation
         internal sealed record ResolvedStop(double Offset, string? Easing, Dictionary<string, string> Values, string? Composite = null);
 
         /// <summary>How an animation's values combine with the value underneath them (<c>animation-composition</c>), and what that needs to be worked out.</summary>
-        internal readonly record struct CompositionContext(CssValueParser Parser, CssBox? Box, string Operation);
+        internal readonly record struct CompositionContext(CssValueParser Parser, StyleCarrier? Box, string Operation);
 
-        private static List<ResolvedStop> ResolveStops(CssValueParser valueParser, CssBox box, KeyframeSet set, Func<string, string, string?> resolveKeyword)
+        private static List<ResolvedStop> ResolveStops(CssValueParser valueParser, StyleCarrier box, KeyframeSet set, Func<string, string, string?> resolveKeyword)
         {
             var stops = new List<ResolvedStop>(set.Stops.Count);
 
@@ -303,7 +302,7 @@ namespace PeachBrackets.Html.Animation
         /// the animation origin is a layer of its own (§7.3.5), so that is the author-level value the box holds now.
         /// Null when the property has no such value.
         /// </summary>
-        private static string? ResolveGlobalKeyword(CssBox box, string name, string value, IReadOnlyDictionary<string, string?>? uaSnapshot)
+        private static string? ResolveGlobalKeyword(StyleCarrier box, string name, string value, IReadOnlyDictionary<string, string?>? uaSnapshot)
         {
             if (!CssGlobalKeywords.TryParse(value, out var keyword)) return value;
 
@@ -311,8 +310,8 @@ namespace PeachBrackets.Html.Animation
 
             return keyword switch
             {
-                CssGlobalKeyword.Inherit when box.ParentBox is not null => CssUtils.GetPropertyValue(box.ParentBox, name),
-                CssGlobalKeyword.Unset when box.ParentBox is not null && CssDefaults.InheritedProperties.Contains(name) => CssUtils.GetPropertyValue(box.ParentBox, name),
+                CssGlobalKeyword.Inherit when box.ParentCarrier is not null => CssUtils.GetPropertyValue(box.ParentCarrier, name),
+                CssGlobalKeyword.Unset when box.ParentCarrier is not null && CssDefaults.InheritedProperties.Contains(name) => CssUtils.GetPropertyValue(box.ParentCarrier, name),
                 // The snapshot holds null for a property the UA left unset, which reverts to the initial value.
                 CssGlobalKeyword.Revert => uaSnapshot is not null && uaSnapshot.TryGetValue(name, out var uaValue) && uaValue is not null
                     ? uaValue
@@ -323,12 +322,12 @@ namespace PeachBrackets.Html.Animation
         }
 
         /// <summary>A global keyword in a keyframe's custom property: <c>inherit</c> is the parent's value, <c>initial</c> the registered initial value, <c>unset</c> one or the other by whether it inherits.</summary>
-        private static string? ResolveCustomGlobalKeyword(CssBox box, string name, CssGlobalKeyword keyword)
+        private static string? ResolveCustomGlobalKeyword(StyleCarrier box, string name, CssGlobalKeyword keyword)
         {
             RegisteredProperty? registered = null;
             box.HtmlContainer?.RegisteredProperties?.TryGetValue(name, out registered);
 
-            string? Parent() => box.ParentBox?.CustomProperties is { } parent && parent.TryGetValue(name, out var value) ? value : null;
+            string? Parent() => box.ParentCarrier?.CustomProperties is { } parent && parent.TryGetValue(name, out var value) ? value : null;
 
             return keyword switch
             {
@@ -369,7 +368,7 @@ namespace PeachBrackets.Html.Animation
         }
 
         /// <summary>The value of one property at <paramref name="progress"/> through the keyframes, or null if it has none.</summary>
-        private static string? Sample(CssValueParser valueParser, CssBox? box, List<ResolvedStop> stops, string property, double progress, EasingFunction animationEasing, string? underlying, Func<string, string, double, string>? mix = null, string? composition = null)
+        private static string? Sample(CssValueParser valueParser, StyleCarrier? box, List<ResolvedStop> stops, string property, double progress, EasingFunction animationEasing, string? underlying, Func<string, string, double, string>? mix = null, string? composition = null)
         {
             var frames = BuildFrames(stops, property, underlying, composition is null ? null : new CompositionContext(valueParser, box, composition));
             return frames is null ? null : SampleFrames(valueParser, box, frames, property, progress, animationEasing, mix);
@@ -411,7 +410,7 @@ namespace PeachBrackets.Html.Animation
             return frames;
         }
 
-        private static string? SampleFrames(CssValueParser valueParser, CssBox? box, List<(double Offset, string Value, string? Easing)> frames, string property, double progress, EasingFunction animationEasing, Func<string, string, double, string>? mix = null)
+        private static string? SampleFrames(CssValueParser valueParser, StyleCarrier? box, List<(double Offset, string Value, string? Easing)> frames, string property, double progress, EasingFunction animationEasing, Func<string, string, double, string>? mix = null)
         {
             // Before the first keyframe and past the last one, the nearest value holds. Exactly *at* the first
             // keyframe is the start of its interval, which its easing still shapes: step-start shows its first step
@@ -443,7 +442,7 @@ namespace PeachBrackets.Html.Animation
         }
 
         /// <summary>Substitutes <c>var()</c> in a keyframe value against the box's custom properties; null when it cannot be resolved.</summary>
-        private static string? ResolveVariables(CssValueParser valueParser, CssBox? box, string value)
+        private static string? ResolveVariables(CssValueParser valueParser, StyleCarrier? box, string value)
         {
             if (!SubstitutionFunctions.InText(value)) return value;
 
@@ -452,7 +451,7 @@ namespace PeachBrackets.Html.Animation
 
             var registered = box.HtmlContainer?.RegisteredProperties;
             var context = registered is { Count: > 0 } ? new CssVarResolver.VarContext(registered, valueParser) : null;
-            var result = CssVarResolver.Substitute(box, value, [], [], [], context);
+            var result = CssVarResolver.Substitute(box.SelectorNode, value, [], [], [], context);
 
             return result.Success ? result.Value : null;
         }

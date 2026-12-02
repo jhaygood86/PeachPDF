@@ -35,7 +35,7 @@ namespace PeachBrackets.Html.Parse
         /// for any other property so the caller proceeds normally. CSS-wide keywords are ignored - the legacy
         /// properties have no computed value of their own to inherit or reset.
         /// </summary>
-        internal static bool TryApply(CssValueParser valueParser, CssBox box, string propertyName, string value)
+        internal static bool TryApply(CssValueParser valueParser, StyleCarrier box, string propertyName, string value)
         {
             var baseName = LegacyBoxProperty.BaseNameOf(propertyName);
             if (baseName is null) return false;
@@ -86,7 +86,7 @@ namespace PeachBrackets.Html.Parse
         }
 
         /// <summary>Resolves a <c>display: -webkit-box</c>/<c>-moz-box</c> (or <c>-inline-box</c>) box to the standard display it stands for.</summary>
-        internal static void Resolve(CssBox box)
+        internal static void Resolve(StyleCarrier box)
         {
             var text = box.Display.ToString();
             var inline = text is Keywords.WebkitInlineBox or Keywords.MozInlineBox;
@@ -106,7 +106,7 @@ namespace PeachBrackets.Html.Parse
         private static bool IsReversed(string flexDirection) =>
             flexDirection.EndsWith("-reverse", System.StringComparison.OrdinalIgnoreCase);
 
-        private static void Set(CssValueParser valueParser, CssBox box, string standardName, string value) =>
+        private static void Set(CssValueParser valueParser, StyleCarrier box, string standardName, string value) =>
             CssUtils.SetPropertyValue(valueParser, box, standardName, value);
     }
 }

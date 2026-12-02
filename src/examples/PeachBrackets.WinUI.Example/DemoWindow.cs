@@ -366,6 +366,14 @@ internal sealed class DemoWindow : Window
             }));
         Knob(panel, "AnimationsEnabled", "Whether CSS animations, transitions and animated images play. transform and opacity are kept as textures on the GPU and drawn again each frame.",
             Toggle(_settings.AnimationsEnabled, v => { _settings.AnimationsEnabled = v; ApplySettings(); }));
+        Knob(panel, "ScriptHost", "Whether the document's own scripts run while it loads (the PeachBrackets.Scripting host). A web showcase is then loaded as the page sent it, with its own startup script setting its theme; what the scripts say and what fails is written to scripts.log beside the program.",
+            Toggle(_settings.ScriptingEnabled, v =>
+            {
+                _settings.ScriptingEnabled = v;
+                ApplySettings();
+                if (_current is { IsWeb: true } web && _webSource is not null)
+                    _ = ShowWebPageAsync(web);
+            }));
         Knob(panel, "AllowNetworkAccess", "Whether the document may load images, style sheets and fonts from the web. Off by default; data: URIs and files always load.",
             Toggle(_settings.AllowNetworkAccess, v => { _settings.AllowNetworkAccess = v; ApplySettings(); }));
         Knob(panel, "SelectionColor", "The colour behind selected text. Select some text to see it.",
@@ -535,7 +543,12 @@ internal sealed class DemoWindow : Window
         string html;
         try
         {
-            html = await System.Threading.Tasks.Task.Run(() => PageRewriter.Rewrite(source, showcase.Path, WebPageTraits.RootClasses(showcase.Slug, dark)));
+            var scripting = _settings.ScriptingEnabled;
+            if (scripting)
+                ScriptLog.Begin(showcase.Path);
+
+            // With scripts on, the page's own startup script sets the classes the demo would otherwise add for it.
+            html = await System.Threading.Tasks.Task.Run(() => PageRewriter.Rewrite(source, showcase.Path, scripting ? [] : WebPageTraits.RootClasses(showcase.Slug, dark), scripting));
         }
         catch (Exception exception)
         {

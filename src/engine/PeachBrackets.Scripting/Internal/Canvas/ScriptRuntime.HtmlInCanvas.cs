@@ -1,4 +1,4 @@
-using Jint;
+﻿using Jint;
 using Jint.Native;
 using Jint.Native.Object;
 using Jint.Runtime.Descriptors;
@@ -16,7 +16,7 @@ namespace PeachBrackets.Scripting.Internal;
 /// <summary>An <c>ElementImage</c>: a drawable child of a canvas as it was when the canvas last painted, which a context of that canvas draws.</summary>
 internal sealed class ElementImageObject : ObjectInstance
 {
-    public ElementImageObject(Engine engine, ObjectInstance prototype, ScriptNode canvas, ScriptNode element, double width, double height) : base(engine)
+    public ElementImageObject(Engine engine, ObjectInstance prototype, DomNode canvas, DomNode element, double width, double height) : base(engine)
     {
         Prototype = prototype;
         Canvas = canvas;
@@ -25,9 +25,9 @@ internal sealed class ElementImageObject : ObjectInstance
         Height = height;
     }
 
-    public ScriptNode Canvas { get; }
+    public DomNode Canvas { get; }
 
-    public ScriptNode Element { get; }
+    public DomNode Element { get; }
 
     public double Width { get; }
 
@@ -58,30 +58,30 @@ internal sealed partial class ScriptRuntime
         public bool FrameScheduled { get; set; }
 
         /// <summary>The drawable children that changed since the last paint, in the order they did.</summary>
-        public List<ScriptNode> Changed { get; } = [];
+        public List<DomNode> Changed { get; } = [];
 
         /// <summary>What was laid out at the last paint: the size of each drawable descendant that was displayed.</summary>
-        public Dictionary<ScriptNode, (double Width, double Height)> Painted { get; } = [];
+        public Dictionary<DomNode, (double Width, double Height)> Painted { get; } = [];
 
         /// <summary>The transform each element was given (updateElementGeometry or drawElementImage), as the 16 numbers of a DOMMatrix and whether it is 2D.</summary>
-        public Dictionary<ScriptNode, (double[] Values, bool Is2D)> Transforms { get; } = [];
+        public Dictionary<DomNode, (double[] Values, bool Is2D)> Transforms { get; } = [];
 
         /// <summary>The elements that can be hit, the one drawn or updated last at the end (so the one on top).</summary>
-        public List<ScriptNode> HitOrder { get; } = [];
+        public List<DomNode> HitOrder { get; } = [];
 
         /// <summary>The part of each element (x, y, width, height in its own space, before its transform) a pointer can find it in.</summary>
-        public Dictionary<ScriptNode, (double X, double Y, double Width, double Height)> Clips { get; } = [];
+        public Dictionary<DomNode, (double X, double Y, double Width, double Height)> Clips { get; } = [];
     }
 
-    private readonly Dictionary<ScriptNode, HtmlCanvasState> _htmlCanvases = [];
+    private readonly Dictionary<DomNode, HtmlCanvasState> _htmlCanvases = [];
 
-    private static bool IsCanvasElement(ScriptNode node) =>
-        node.Kind == ScriptNodeKind.Element && string.Equals(node.TagName, "canvas", StringComparison.OrdinalIgnoreCase);
+    private static bool IsCanvasElement(DomNode node) =>
+        node is DomElement && string.Equals(node.LocalName, "canvas", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsContentDrawable(ScriptNode canvas) =>
+    private static bool IsContentDrawable(DomNode canvas) =>
         IsCanvasElement(canvas) && string.Equals(canvas.GetAttribute("content"), "drawable", StringComparison.OrdinalIgnoreCase);
 
-    private HtmlCanvasState StateOfCanvas(ScriptNode canvas)
+    private HtmlCanvasState StateOfCanvas(DomNode canvas)
     {
         if (!_htmlCanvases.TryGetValue(canvas, out var state))
             _htmlCanvases[canvas] = state = new HtmlCanvasState();
@@ -89,9 +89,9 @@ internal sealed partial class ScriptRuntime
         return state;
     }
 
-    private static bool IsInside(ScriptNode ancestor, ScriptNode node)
+    private static bool IsInside(DomNode ancestor, DomNode node)
     {
-        for (var current = node.Parent; current is not null; current = current.Parent)
+        for (var current = node.ParentNode; current is not null; current = current.ParentNode)
         {
             if (ReferenceEquals(current, ancestor))
                 return true;
@@ -101,11 +101,11 @@ internal sealed partial class ScriptRuntime
     }
 
     // The nearest drawable element at or above a node, below the canvas.
-    private static ScriptNode? DrawableAt(ScriptNode canvas, ScriptNode node)
+    private static DomNode? DrawableAt(DomNode canvas, DomNode node)
     {
-        for (var current = node; current is not null && !ReferenceEquals(current, canvas); current = current.Parent)
+        for (var current = node; current is not null && !ReferenceEquals(current, canvas); current = current.ParentNode)
         {
-            if (current.Kind == ScriptNodeKind.Element && current.HasAttribute("drawable"))
+            if (current is DomElement && current.HasAttribute("drawable"))
                 return current;
         }
 
@@ -113,11 +113,11 @@ internal sealed partial class ScriptRuntime
     }
 
     // Whether a node and everything above it is displayed (none of them is display: none).
-    private bool IsDisplayed(ScriptNode node)
+    private bool IsDisplayed(DomNode node)
     {
-        for (var current = node; current is not null && current.Kind == ScriptNodeKind.Element; current = current.Parent)
+        for (var current = node; current is not null && current is DomElement; current = current.ParentNode)
         {
-            if (Document.GetComputedValue(current, "display") == "none")
+            if (Services.GetComputedValue(current, "display") == "none")
                 return false;
         }
 
@@ -125,23 +125,23 @@ internal sealed partial class ScriptRuntime
     }
 
     // Lays out what the canvas has now: the size of each drawable descendant that is displayed. What a script reads as the element's size until the next paint.
-    private void TakePaintSnapshot(ScriptNode canvas, HtmlCanvasState state)
+    private void TakePaintSnapshot(DomNode canvas, HtmlCanvasState state)
     {
         state.Painted.Clear();
-        if (!IsContentDrawable(canvas) || !canvas.IsConnected || !Document.CanMeasure || !IsDisplayed(canvas))
+        if (!IsContentDrawable(canvas) || !canvas.IsConnected || !Services.CanMeasure || !IsDisplayed(canvas))
             return;
 
         foreach (var element in canvas.QuerySelectorAll("[drawable]"))
         {
             // What a canvas nested in this one holds belongs to that canvas.
-            if (!ReferenceEquals(DrawableCanvasOf(element), canvas) || !IsDisplayed(element) || Document.GetLayoutBox(element) is not { } box)
+            if (!ReferenceEquals(DrawableCanvasOf(element), canvas) || !IsDisplayed(element) || Services.GetLayoutBox(element) is not { } box)
                 continue;
 
             state.Painted[element] = (box.Width, box.Height);
         }
     }
 
-    private void ScheduleCanvasPaint(ScriptNode canvas, HtmlCanvasState state)
+    private void ScheduleCanvasPaint(DomNode canvas, HtmlCanvasState state)
     {
         if (state.FrameScheduled)
             return;
@@ -159,7 +159,7 @@ internal sealed partial class ScriptRuntime
             var due = _pendingCanvasPaints.ToList();
             _pendingCanvasPaints.Clear();
             // The last in the document first, so what is inside a canvas paints before the canvas.
-            var order = Document.GetElementsByTagName("canvas").ToList();
+            var order = Document.GetElementsByTagName("canvas").Cast<DomNode>().ToList();
             foreach (var (due1, state1) in due.OrderByDescending(d => order.IndexOf(d.Canvas)))
                 RunCanvasPaint(due1, state1);
 
@@ -167,10 +167,10 @@ internal sealed partial class ScriptRuntime
         }), 0, [], repeat: false, frame: true);
     }
 
-    private readonly List<(ScriptNode Canvas, HtmlCanvasState State)> _pendingCanvasPaints = [];
+    private readonly List<(DomNode Canvas, HtmlCanvasState State)> _pendingCanvasPaints = [];
     private bool _canvasPaintTimer;
 
-    private void RunCanvasPaint(ScriptNode canvas, HtmlCanvasState state)
+    private void RunCanvasPaint(DomNode canvas, HtmlCanvasState state)
     {
         state.FrameScheduled = false;
         var changed = state.Changed.Where(n => n.IsConnected && IsInside(canvas, n)).ToArray();
@@ -207,11 +207,11 @@ internal sealed partial class ScriptRuntime
     }
 
     // The mutations that count as a canvas's children changing, or the canvas becoming drawable.
-    private void HandleCanvasSubtreeMutation(ScriptMutation mutation)
+    private void HandleCanvasSubtreeMutation(MutationRecord mutation)
     {
         var target = mutation.Target;
-        ScriptNode? canvas = null;
-        for (var current = target; current is not null; current = current.Parent)
+        DomNode? canvas = null;
+        for (var current = target; current is not null; current = current.ParentNode)
         {
             if (IsCanvasElement(current))
             {
@@ -226,14 +226,14 @@ internal sealed partial class ScriptRuntime
         if (ReferenceEquals(canvas, target))
         {
             // Becoming drawable (or going away from it) is a reason to paint; the canvas's own other attributes are not a change of its children.
-            if (mutation.Kind == ScriptMutationKind.Attributes && mutation.AttributeName is { } name && name.Equals("content", StringComparison.OrdinalIgnoreCase) && IsContentDrawable(canvas))
+            if (mutation.Kind == MutationKind.Attributes && mutation.AttributeName is { } name && name.Equals("content", StringComparison.OrdinalIgnoreCase) && IsContentDrawable(canvas))
             {
                 var own = StateOfCanvas(canvas);
                 own.Requested = true;
                 ScheduleCanvasPaint(canvas, own);
             }
 
-            if (mutation.Kind != ScriptMutationKind.ChildList)
+            if (mutation.Kind != MutationKind.ChildList)
                 return;
         }
 
@@ -246,12 +246,12 @@ internal sealed partial class ScriptRuntime
             state.Changed.Add(changed);
 
         // A child added or removed anywhere in the canvas is a change too, whether or not a drawable element holds it.
-        if (changed is not null || mutation.Kind == ScriptMutationKind.ChildList)
+        if (changed is not null || mutation.Kind == MutationKind.ChildList)
         {
             // What was put in is a change of its own (one that is gone again by the paint is no change).
-            if (mutation.Kind == ScriptMutationKind.ChildList && mutation.Added is { } added)
+            if (mutation.Kind == MutationKind.ChildList && mutation.AddedNodes is { } added)
             {
-                foreach (var node in added.Where(a => a.Kind == ScriptNodeKind.Element))
+                foreach (var node in added.Where(a => a is DomElement))
                 {
                     foreach (var element in new[] { node }.Concat(node.QuerySelectorAll("[drawable]")).Where(e => e.HasAttribute("drawable")))
                     {
@@ -265,17 +265,17 @@ internal sealed partial class ScriptRuntime
         }
     }
 
-    private ScriptNode ElementOf(JsValue source, out ElementImageObject? image)
+    private DomNode ElementOf(JsValue source, out ElementImageObject? image)
     {
         image = source as ElementImageObject;
         if (image is not null)
             return image.Closed ? throw DomError("InvalidStateError", "The ElementImage is closed.") : image.Element;
 
-        return source is NodeObject { Node: { Kind: ScriptNodeKind.Element } element } ? element : throw TypeError("The argument is not an element or an ElementImage.");
+        return source is NodeObject { Node: DomElement element } ? element : throw TypeError("The argument is not an element or an ElementImage.");
     }
 
     // The state of a canvas that makes its children drawable, and the element a call is about: an InvalidStateError for one that cannot be.
-    private (HtmlCanvasState State, ScriptNode Element) RequireDrawableChild(ScriptNode canvas, JsValue source, bool needsPaint)
+    private (HtmlCanvasState State, DomNode Element) RequireDrawableChild(DomNode canvas, JsValue source, bool needsPaint)
     {
         var element = ElementOf(source, out var image);
         if (!IsContentDrawable(canvas))
@@ -285,7 +285,7 @@ internal sealed partial class ScriptRuntime
             throw DomError("InvalidStateError", "The ElementImage is of another canvas.");
 
         // A canvas that is not rendered (display: none, here or above) has no layout to draw into.
-        if (canvas.IsConnected && Document.GetLayoutBox(canvas) is null)
+        if (canvas.IsConnected && Services.GetLayoutBox(canvas) is null)
             throw DomError("InvalidStateError", "The canvas is not laid out.");
 
         if (!element.HasAttribute("drawable") || !IsInside(canvas, element) || !ReferenceEquals(DrawableCanvasOf(element), canvas))
@@ -303,7 +303,7 @@ internal sealed partial class ScriptRuntime
             [Js.Array(Engine, (transform.Is2D ? [transform.Values[0], transform.Values[1], transform.Values[4], transform.Values[5], transform.Values[12], transform.Values[13]] : transform.Values).Select(Js.Num).ToArray())]);
 
     // An element drawn, or given its geometry, is where a pointer can find it, on top of what was there before (unless asked to leave the order).
-    private static void Touch(HtmlCanvasState state, ScriptNode element, bool preserveOrder)
+    private static void Touch(HtmlCanvasState state, DomNode element, bool preserveOrder)
     {
         if (preserveOrder && state.HitOrder.Contains(element))
             return;
@@ -330,9 +330,9 @@ internal sealed partial class ScriptRuntime
         return (left, top, right - left, bottom - top);
     }
 
-    private ScriptNode? DrawableCanvasOf(ScriptNode element)
+    private DomNode? DrawableCanvasOf(DomNode element)
     {
-        for (var current = element.Parent; current is not null; current = current.Parent)
+        for (var current = element.ParentNode; current is not null; current = current.ParentNode)
         {
             if (IsContentDrawable(current))
                 return current;
@@ -343,31 +343,31 @@ internal sealed partial class ScriptRuntime
 
     // An element's rectangle on the page, in CSS pixels. A drawable child of a canvas is where the canvas put it: at the canvas's origin carried by the transform it was given (none is the identity),
     // whatever its place in the layout; what is inside it keeps its place in it, carried by the same transform. Everything else is where it is laid out.
-    private (double X, double Y, double Width, double Height) PageRectOf(ScriptNode element)
+    private (double X, double Y, double Width, double Height) PageRectOf(DomNode element)
     {
         var layout = LayoutOf(element);
-        if (DrawableCanvasOf(element) is not { } canvas || Document.GetLayoutBox(canvas) is not { } origin)
+        if (DrawableCanvasOf(element) is not { } canvas || Services.GetLayoutBox(canvas) is not { } origin)
             return layout;
 
         var anchor = element.HasAttribute("drawable") ? element : null;
-        for (var current = element.Parent; anchor is null && current is not null && !ReferenceEquals(current, canvas); current = current.Parent)
+        for (var current = element.ParentNode; anchor is null && current is not null && !ReferenceEquals(current, canvas); current = current.ParentNode)
         {
-            if (current.Kind == ScriptNodeKind.Element && current.HasAttribute("drawable"))
+            if (current is DomElement && current.HasAttribute("drawable"))
                 anchor = current;
         }
 
-        if (anchor is null || Document.GetBoundingBoxes(anchor) is not { } from)
+        if (anchor is null || Services.GetBoundingBoxes(anchor) is not { } from)
             return layout;
 
         // The element's box (with its own CSS transform, which the canvas transform is applied after) as it sits in its drawable ancestor's, which is what the canvas transform carries.
-        var own = Document.GetBoundingBoxes(element) is { } mine ? mine.Transformed : new ScriptBox(layout.X, layout.Y, layout.Width, layout.Height);
+        var own = Services.GetBoundingBoxes(element) is { } mine ? mine.Transformed : new ScriptBox(layout.X, layout.Y, layout.Width, layout.Height);
         var transform = _htmlCanvases.TryGetValue(canvas, out var state) && state.Transforms.TryGetValue(anchor, out var given) ? given : (Identity16, true);
         var (x, y, width, height) = TransformedRect(transform, own.X - from.Box.X, own.Y - from.Box.Y, own.Width, own.Height);
         return (origin.X + x, origin.Y + y, width, height);
     }
 
     // Where a pointer can find a drawable child: its page rectangle, cut to the clip it was given (which is in its own space, so it moves with its transform).
-    private (double X, double Y, double Width, double Height) HitRectOf(HtmlCanvasState state, ScriptNode element)
+    private (double X, double Y, double Width, double Height) HitRectOf(HtmlCanvasState state, DomNode element)
     {
         var page = PageRectOf(element);
         if (!state.Clips.TryGetValue(element, out var clip))
@@ -382,7 +382,7 @@ internal sealed partial class ScriptRuntime
             return (0, 0, 0, 0);
 
         var canvas = DrawableCanvasOf(element);
-        if (canvas is null || Document.GetLayoutBox(canvas) is not { } origin)
+        if (canvas is null || Services.GetLayoutBox(canvas) is not { } origin)
             return page;
 
         var transform = state.Transforms.TryGetValue(element, out var own) ? own : (Identity16, true);
@@ -390,26 +390,77 @@ internal sealed partial class ScriptRuntime
         return (origin.X + x, origin.Y + y, width, height);
     }
 
-    private bool IsHittable(ScriptNode element)
+    private bool IsHittable(DomNode element)
     {
-        if (element.Kind != ScriptNodeKind.Element)
+        if (element is not DomElement)
             return false;
 
-        for (var current = element; current is not null && current.Kind == ScriptNodeKind.Element; current = current.Parent)
+        for (var current = element; current is not null && current is DomElement; current = current.ParentNode)
         {
-            if (current.HasAttribute("inert") || Document.GetComputedValue(current, "display") == "none")
+            if (current.HasAttribute("inert") || Services.GetComputedValue(current, "display") == "none")
                 return false;
         }
 
-        return Document.GetComputedValue(element, "pointer-events") != "none" && Document.GetComputedValue(element, "visibility") is not ("hidden" or "collapse");
+        return Services.GetComputedValue(element, "pointer-events") != "none" && Services.GetComputedValue(element, "visibility") is not ("hidden" or "collapse");
+    }
+
+    private readonly record struct HitEntry(DomNode Element, double Left, double Top, double Width, double Height, bool IsRoot);
+
+    private List<HitEntry>? _hitTable;
+    private int _hitTableVersion = -1;
+
+    // Every element a pointer could find, in document order, with its box: the elements that are not displayed, are inert, take no pointer events or are not visible
+    // are left out, and so is everything inside one that is not displayed or is inert.
+    private List<HitEntry> HitTable()
+    {
+        if (_hitTable is not null && _hitTableVersion == Services.Version)
+            return _hitTable;
+
+        var table = new List<HitEntry>();
+        if (Document.DocumentElement is { } root)
+            AddToHitTable(root, root, table);
+
+        _hitTableVersion = Services.Version;
+        return _hitTable = table;
+    }
+
+    private void AddToHitTable(DomNode root, DomNode element, List<HitEntry> table)
+    {
+        if (element is not DomElement || element.HasAttribute("inert") || Services.GetComputedValue(element, "display") == "none")
+            return;
+
+        if (DrawableCanvasOf(element) is null
+            && Services.GetComputedValue(element, "pointer-events") != "none" && Services.GetComputedValue(element, "visibility") is not ("hidden" or "collapse"))
+        {
+            var (left, top, width, height) = LayoutOf(element);
+            table.Add(new HitEntry(element, left, top, width, height, ReferenceEquals(element, root)));
+        }
+
+        foreach (var child in element.ChildElementList())
+            AddToHitTable(root, child, table);
     }
 
     /// <summary>The elements under a point (CSS pixels from the top left of the page), the top one first. What a canvas drew or gave geometry to is found by where it put it, in the reverse order it did, above the canvas.</summary>
-    private List<ScriptNode> ElementsAtPoint(double x, double y)
+    private List<DomNode> ElementsAtPoint(double x, double y)
     {
-        var result = new List<ScriptNode>();
-        if (!Document.CanMeasure)
+        var result = new List<DomNode>();
+        if (!Services.CanMeasure)
             return result;
+
+        // A page that has no canvas holding drawable children is answered from a table of where each element is, made once for each state of the document: a script
+        // that asks for many points (an ad library checking what covers a slot) would otherwise lay the page out and walk all of it for each one.
+        if (_htmlCanvases.Count == 0)
+        {
+            var table = HitTable();
+            for (var i = table.Count - 1; i >= 0; i--)
+            {
+                var entry = table[i];
+                if (entry.IsRoot || (x >= entry.Left && x < entry.Left + entry.Width && y >= entry.Top && y < entry.Top + entry.Height))
+                    result.Add(entry.Element);
+            }
+
+            return result;
+        }
 
         var all = Document.QuerySelectorAll("*").ToList();
         for (var i = all.Count - 1; i >= 0; i--)
@@ -444,7 +495,7 @@ internal sealed partial class ScriptRuntime
     }
 
     // updateElementGeometry(element or ElementImage, {canvasTransform, preserveHitTestOrder}).
-    private void ApplyGeometry(ScriptNode canvas, JsValue source, JsValue options, bool queued = false)
+    private void ApplyGeometry(DomNode canvas, JsValue source, JsValue options, bool queued = false)
     {
         var (state, element) = RequireDrawableChild(canvas, source, needsPaint: false);
         var preserveOrder = options is ObjectInstance order && order.Get("preserveHitTestOrder") is { } keep && !keep.IsUndefined() && TypeConverter.ToBoolean(keep);
@@ -485,7 +536,7 @@ internal sealed partial class ScriptRuntime
         });
     }
 
-    private void ClearGeometry(ScriptNode canvas, JsValue source, bool queued)
+    private void ClearGeometry(DomNode canvas, JsValue source, bool queued)
     {
         var (state, element) = RequireDrawableChild(canvas, source, needsPaint: false);
         CommitGeometry(canvas, element, queued, () =>
@@ -498,7 +549,7 @@ internal sealed partial class ScriptRuntime
 
     // The geometry of an element changes at once when its canvas is asked on the page; an OffscreenCanvas made of the canvas asks from another thread, so its changes are
     // taken in order in a task of their own, which then tells the canvas which elements they were of (elementgeometryupdate).
-    private void CommitGeometry(ScriptNode canvas, ScriptNode element, bool queued, Action apply)
+    private void CommitGeometry(DomNode canvas, DomNode element, bool queued, Action apply)
     {
         if (!queued)
         {
@@ -513,7 +564,7 @@ internal sealed partial class ScriptRuntime
             {
                 var batch = _geometryQueue[canvas];
                 _geometryQueue.Remove(canvas);
-                var elements = new List<ScriptNode>();
+                var elements = new List<DomNode>();
                 foreach (var (touched, change) in batch)
                 {
                     change();
@@ -534,17 +585,17 @@ internal sealed partial class ScriptRuntime
         pending.Add((element, apply));
     }
 
-    private readonly Dictionary<ScriptNode, List<(ScriptNode Element, Action Apply)>> _geometryQueue = [];
+    private readonly Dictionary<DomNode, List<(DomNode Element, Action Apply)>> _geometryQueue = [];
     private ObjectInstance ElementGeometryUpdateEventPrototype = null!;
 
     // The canvas element an OffscreenCanvas was made of by transferControlToOffscreen; InvalidStateError for one that was not.
-    private ScriptNode PlaceholderOfOffscreen(ScriptNode offscreen) => LinkOfOffscreen(offscreen).Placeholder;
+    private DomNode PlaceholderOfOffscreen(DomNode offscreen) => LinkOfOffscreen(offscreen).Placeholder;
 
     // ... and the runtime of the page it is in: the one that keeps the geometry of its children (an OffscreenCanvas in a worker is of a canvas of the page).
-    private (ScriptRuntime Owner, ScriptNode Placeholder) LinkOfOffscreen(ScriptNode offscreen) =>
+    private (ScriptRuntime Owner, DomNode Placeholder) LinkOfOffscreen(DomNode offscreen) =>
         _offscreenPlaceholders.TryGetValue(offscreen, out var link) ? link : throw DomError("InvalidStateError", "The OffscreenCanvas was not made from a canvas element.");
 
-    private readonly Dictionary<ScriptNode, (ScriptRuntime Owner, ScriptNode Placeholder)> _offscreenPlaceholders = [];
+    private readonly Dictionary<DomNode, (ScriptRuntime Owner, DomNode Placeholder)> _offscreenPlaceholders = [];
 
     private void InstallHtmlInCanvas()
     {
@@ -599,7 +650,7 @@ internal sealed partial class ScriptRuntime
             var canvas = Sn(self);
             var (state, element) = RequireDrawableChild(canvas, Js.Arg(args, 0), needsPaint: true);
             var (width, height) = state.Painted[element];
-            return new ElementImageObject(Engine, ElementImagePrototype, canvas, element, width, height) { Owner = this, Picture = Document.RenderElement(element) };
+            return new ElementImageObject(Engine, ElementImagePrototype, canvas, element, width, height) { Owner = this, Picture = Services.RenderElement(element) };
         });
         Js.StrictMethod(Engine, canvasElement, "getElementImageDefaultSize", 1, (self, args) =>
         {
@@ -735,7 +786,7 @@ internal sealed partial class ScriptRuntime
                 return JsValue.Undefined;
 
 
-            var picture = (Js.Arg(args, 0) as ElementImageObject)?.Picture ?? owner.Document.RenderElement(element) ?? throw DomError("InvalidStateError", "The element could not be drawn.");
+            var picture = (Js.Arg(args, 0) as ElementImageObject)?.Picture ?? owner.Services.RenderElement(element) ?? throw DomError("InvalidStateError", "The element could not be drawn.");
             context.Bitmap.DrawImage(picture.Image, new Rect(sx / grid.X, sy / grid.Y, sw / grid.X, sh / grid.Y), new Rect(dx, dy, dw, dh));
             return JsValue.Undefined;
         });
@@ -743,11 +794,11 @@ internal sealed partial class ScriptRuntime
     }
 
     // How many pixels of the canvas's bitmap (its pixel grid) are in a CSS pixel of the box it has on the page; an element is laid out in CSS pixels and drawn in the grid.
-    private (double X, double Y) GridScaleOf(ScriptNode canvas, ScriptNode? bitmapOf = null)
+    private (double X, double Y) GridScaleOf(DomNode canvas, DomNode? bitmapOf = null)
     {
         // An OffscreenCanvas of the canvas has its own size, whatever the placeholder was made.
         var (width, height) = CanvasSize(bitmapOf ?? canvas);
-        return Document.GetLayoutBox(canvas) is { Width: > 0, Height: > 0 } box ? (width / box.Width, height / box.Height) : (1, 1);
+        return Services.GetLayoutBox(canvas) is { Width: > 0, Height: > 0 } box ? (width / box.Width, height / box.Height) : (1, 1);
     }
 
     private static readonly double[] Identity16 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];

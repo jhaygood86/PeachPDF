@@ -31,7 +31,7 @@ namespace PeachBrackets.Html.Parse
     /// <summary>
     /// Handle css DOM tree generation from raw html and stylesheet.
     /// </summary>
-    internal sealed class DomParser
+    internal sealed partial class DomParser
     {
         /// <summary>The deprecated presentational <c>border</c> HTML attribute always resolves to a solid
         /// border style - shared to avoid re-parsing the literal at each call site.</summary>
@@ -53,27 +53,23 @@ namespace PeachBrackets.Html.Parse
             _cssParser = cssParser;
         }
 
-        // Numbers the elements in document order, before the cascade adds boxes of its own (generated content, anonymous wrappers).
-        private static void NumberElements(CssBox box, int[] next)
+        // How many elements the boxes of a subtree stand for, shadow trees and a formula's source elements included, before the cascade adds boxes of its own (generated content, anonymous wrappers).
+        private static int CountElementBoxes(CssBox box)
         {
-            if (box.HtmlTag is { } tag)
-                tag.SourceOrdinal = next[0]++;
-
-            // A formula that holds its elements as source (not as boxes) numbers them too, in document order, so a state that is kept by ordinal reaches them
-            // and the ordinals a script counts are the ones the engine does.
+            var count = box.HtmlTag is not null ? 1 : 0;
             if (box is CssBoxMath math)
-                math.NumberSourceElements(next);
+                count += math.CountSourceElements();
 
-            // The order is the DOM's, shadow trees included: an element, then its shadow tree, then its light children. The numbering runs before the
-            // flat tree is made, which leaves the light children no slot takes out of it, so they keep their numbers only by being numbered here.
             if (box.ShadowRoot is { } shadow)
             {
                 foreach (var child in shadow.Root.Boxes)
-                    NumberElements(child, next);
+                    count += CountElementBoxes(child);
             }
 
             foreach (var child in box.Boxes)
-                NumberElements(child, next);
+                count += CountElementBoxes(child);
+
+            return count;
         }
 
         // The registry the document built, with the entries of another that it lacks.
@@ -106,14 +102,16 @@ namespace PeachBrackets.Html.Parse
         }
 
         // What a host changed on elements since the source was loaded goes onto the tags before anything reads them.
-        private static void ApplyAttributeOverrides(CssBox box, IReadOnlyDictionary<int, Dictionary<string, string?>>? overrides)
+        private static void ApplyAttributeOverrides(CssBox box, HtmlContainerInt container)
         {
+            var overrides = container.AttributeOverrides;
             if (overrides is not { Count: > 0 })
                 return;
 
             void Visit(CssBox current)
             {
-                if (current.HtmlTag is { SourceOrdinal: >= 0 } tag && overrides.TryGetValue(tag.SourceOrdinal, out var changes))
+                Dictionary<string, string?>? changes = null;
+                if (current.HtmlTag is { Node: { } node } tag && overrides.TryGetValue(node, out changes))
                 {
                     foreach (var (name, value) in changes)
                     {
@@ -153,19 +151,40 @@ namespace PeachBrackets.Html.Parse
                 CssBox.CanvasSubtreesWanted = htmlContainer.LayoutCanvasSubtrees;
                 try
                 {
-                    root = htmlContainer.DocumentSyntax == DocumentSyntax.Xml
-                        ? XhtmlParser.ParseDocument(html, out mode)
-                        : HtmlParser.ParseDocument(html, out mode, document: true, scripting: htmlContainer.ScriptHost is not null);
+                    if (htmlContainer.DocumentSyntax == DocumentSyntax.Xml)
+                    {
+                        // As markup, the XML becomes a DOM that stays with the container, and the layout tree is made from it.
+                        var document = htmlContainer.MarkupDocumentFor(html) ?? XhtmlDomParser.ParseDocument(html);
+                        htmlContainer.RetainMarkupDocument(html, document);
+                        mode = document.Mode;
+                        if (htmlContainer.EnableTexMath) TexMathRewriter.Rewrite(document);
+                        root = LayoutTreeBuilder.Build(document, new LayoutTreeOptions { Xml = true, CanvasSubtrees = htmlContainer.LayoutCanvasSubtrees });
+                    }
+                    else if (htmlContainer.ScriptHost is not null)
+                    {
+                        // The page the scripts left as it was: its boxes are made from the DOM they ran over, so an element a script holds is the one the layout has.
+                        var document = htmlContainer.MarkupDocumentFor(html) ?? HtmlDomParser.ParseDocument(html, scripting: true);
+                        htmlContainer.RetainMarkupDocument(html, document);
+                        mode = document.Mode;
+                        if (htmlContainer.EnableTexMath) TexMathRewriter.Rewrite(document);
+                        root = LayoutTreeBuilder.Build(document, new LayoutTreeOptions { KeepTokenText = true, CanvasSubtrees = htmlContainer.LayoutCanvasSubtrees, Scripted = true });
+                    }
+                    else
+                    {
+                        // The markup becomes a DOM, and the layout tree is made from that. The DOM stays with the container, so the next load of the same markup
+                        // (a restyle, the next container query pass) makes its boxes from the same elements.
+                        var document = htmlContainer.MarkupDocumentFor(html) ?? HtmlDomParser.ParseDocument(html);
+                        htmlContainer.RetainMarkupDocument(html, document);
+                        mode = document.Mode;
+                        if (htmlContainer.EnableTexMath) TexMathRewriter.Rewrite(document);
+                        root = LayoutTreeBuilder.Build(document, HtmlParser.KeepMathTokenText.Value, mathAsSource: !HtmlParser.ParseMathAsBoxes.Value);
+                    }
                 }
                 finally
                 {
                     CssBox.CanvasSubtreesWanted = false;
                 }
             }
-
-            // LaTeX in the document becomes MathML before anything reads the tree (a page the scripts changed was rewritten before they ran).
-            if (htmlContainer.EnableTexMath)
-                TexMathRewriter.Rewrite(root, htmlContainer.ScriptHost is not null);
 
             return await GenerateCssTreeFromRoot(root, mode, htmlContainer, cssData, containerSizes);
         }
@@ -187,16 +206,16 @@ namespace PeachBrackets.Html.Parse
             // Before anything reads it: the style sheets' @media block for quirks mode, selector matching and layout all go by it.
             htmlContainer.DocumentMode = htmlContainer.DocumentModeOverride ?? mode;
 
-            NumberElements(root, new int[1]);
             SeedTextAreaValues(root);
-            ApplyAttributeOverrides(root, htmlContainer.AttributeOverrides);
+            htmlContainer.ResolveAttributeOverrides(root);
+            ApplyAttributeOverrides(root, htmlContainer);
             var hasShadowTrees = ShadowTrees.Contains(root);
             if (hasShadowTrees)
             {
                 foreach (var shadow in ShadowTrees.Roots(root))
                 {
                     SeedTextAreaValues(shadow.Root);
-                    ApplyAttributeOverrides(shadow.Root, htmlContainer.AttributeOverrides);
+                    ApplyAttributeOverrides(shadow.Root, htmlContainer);
                 }
             }
             root.IsRoot = true;
@@ -212,158 +231,10 @@ namespace PeachBrackets.Html.Parse
 
             var metadata = ExtractMetadata(root);
 
-            const bool cssDataChanged = false;
-
-            // What a shadow tree's own style sheets are added to: the user agent's and the host's, not the document's author sheets, which do not reach into it.
-            var scopeBaseData = cssData;
-            var shadowRoots = hasShadowTrees ? ShadowTrees.Roots(root) : [];
-            foreach (var shadowRoot in shadowRoots)
-                shadowRoot.StyleData = scopeBaseData;
-
-            htmlContainer.StylePolicy = FindContentSecurityPolicy(root);
-
-            // PdfGenerateConfig.IgnoreAuthorStyleSheets (--no-author-style): skip collecting the
-            // document's own <style>/<link> author sheets entirely, so only the UA default styles and
-            // any caller-supplied cssData apply. Inline style="" attributes are unaffected (they're
-            // applied later in CascadeApplyStyles, not here).
-            if (!htmlContainer.IgnoreAuthorStyleSheets)
-            {
-                // Root is only assigned once this method returns, so the tree being built is handed to the container for the length of the
-                // collection: a <link>/@import stylesheet resolves against the document's <base href>, not only the host's base address.
-                htmlContainer.ParsingRoot = root;
-                try
-                {
-                    using (EngineTelemetry.Source.StartActivity("css.collect"))
-                        await PrefetchStylesheetsAsync(root, htmlContainer);
-                    (cssData, _) = await CascadeParseStyles(root, htmlContainer, cssData, cssDataChanged);
-
-                    // Each shadow tree's own <style> and <link> elements are its style sheets, collected from the tree as the DOM has it.
-                    foreach (var shadowRoot in shadowRoots)
-                        (shadowRoot.StyleData, _) = await CascadeParseStyles(shadowRoot.Root, htmlContainer, scopeBaseData, cssDataChanged: false);
-
-                    // Constructed style sheets a script adopted come after the ones the tree holds.
-                    if (root.AdoptedCss is { Count: > 0 } adoptedDocument)
-                    {
-                        cssData = cssData.Clone();
-                        foreach (var text in adoptedDocument)
-                            await _cssParser.ParseStyleSheet(cssData, text);
-                    }
-
-                    foreach (var shadowRoot in shadowRoots)
-                    {
-                        if (shadowRoot.Root.AdoptedCss is not { Count: > 0 } adopted)
-                            continue;
-
-                        var data = shadowRoot.StyleData!.Clone();
-                        foreach (var text in adopted)
-                            await _cssParser.ParseStyleSheet(data, text);
-
-                        shadowRoot.StyleData = data;
-                    }
-                }
-                finally
-                {
-                    htmlContainer.ParsingRoot = null;
-                }
-            }
-
+            cssData = await PrepareStyleSheetsAsync(root, htmlContainer, cssData, hasShadowTrees);
             var mediaType = string.IsNullOrEmpty(htmlContainer.Media) ? "print" : htmlContainer.Media;
             var media = MediaQueryContext.FromContainer(htmlContainer, mediaType);
-
-            // Every selector in the sheets, the ones written inside another rule (`.card { &:hover { } }`) as well as the top-level ones.
-            var scanActivity = EngineTelemetry.Source.StartActivity("css.scan");
-            var selectors = new List<string>();
-            void CollectSelectors(IEnumerable<IRule> rules)
-            {
-                foreach (var rule in rules)
-                {
-                    if (rule is not IStyleRule styleRule)
-                        continue;
-
-                    selectors.Add(styleRule.SelectorText);
-                    if (styleRule.NestedRules.Count > 0)
-                        CollectSelectors(cssData.FlattenRules(styleRule.NestedRules));
-                }
-            }
-
-            CollectSelectors(cssData.EnumerateRulesRecursive());
-            foreach (var shadowData in shadowRoots.Select(shadow => shadow.StyleData!).Where(data => !ReferenceEquals(data, scopeBaseData)).Distinct())
-                CollectSelectors(shadowData.EnumerateRulesRecursive());
-            htmlContainer.PointerPseudoClassesInUse = selectors.Any(text =>
-                text.Contains(":hover", StringComparison.OrdinalIgnoreCase) || text.Contains(":active", StringComparison.OrdinalIgnoreCase));
-            htmlContainer.FocusPseudoClassesInUse = selectors.Any(text => text.Contains(":focus", StringComparison.OrdinalIgnoreCase));
-            htmlContainer.FormStatePseudoClassesInUse = selectors.Any(text =>
-                text.Contains(":checked", StringComparison.OrdinalIgnoreCase) || text.Contains(":disabled", StringComparison.OrdinalIgnoreCase)
-                || text.Contains(":enabled", StringComparison.OrdinalIgnoreCase) || text.Contains(":required", StringComparison.OrdinalIgnoreCase)
-                || text.Contains(":optional", StringComparison.OrdinalIgnoreCase) || text.Contains(":read-only", StringComparison.OrdinalIgnoreCase)
-                || text.Contains(":read-write", StringComparison.OrdinalIgnoreCase));
-            scanActivity?.Dispose();
-
             var cssValueParser = new CssValueParser(htmlContainer.RenderContext);
-
-            // The tree is not the container's Root yet; expose it so a <base href> is part of the document base the inline sheets' fonts resolve against.
-            htmlContainer.ParsingRoot = root;
-            Uri? documentBaseUri;
-            try
-            {
-                documentBaseUri = htmlContainer.DocumentBaseUri;
-            }
-            finally
-            {
-                htmlContainer.ParsingRoot = null;
-            }
-
-            using (EngineTelemetry.Source.StartActivity("fonts"))
-            {
-                await CascadeApplyStyleFonts(cssData, htmlContainer.RenderContext, htmlContainer.SynchronousOnly, documentBaseUri);
-
-                // A face a shadow tree's sheet declares is the document's: font families are not scoped.
-                foreach (var shadowData in shadowRoots.Select(shadow => shadow.StyleData!).Where(data => !ReferenceEquals(data, scopeBaseData)).Distinct())
-                    await CascadeApplyStyleFonts(shadowData, htmlContainer.RenderContext, htmlContainer.SynchronousOnly, documentBaseUri);
-            }
-
-            // Screen media has no pages: @page (size, margins, borders, named pages, margin boxes) only describes a page box, which a
-            // continuous surface does not have, and browsers ignore it there. The container keeps no page rules, so every page
-            // lookup falls back to the geometry the host configured.
-            if (!htmlContainer.Continuous)
-            {
-                CascadeApplyPageStyles(htmlContainer, root, cssData);
-                htmlContainer.PageRules = [.. cssData.EnumerateRulesRecursive().OfType<PageRule>()];
-            }
-
-            // Collect @property registrations before the cascade runs — InheritStyle (step 2) and var()
-            // resolution both consult the registry. (Shared with the standalone-SVG loader via BuildRegistry.)
-            htmlContainer.RegisteredProperties = RegisteredProperty.BuildRegistry(cssData, cssValueParser);
-
-            // Collect @font-palette-values registrations (consulted when resolving font-palette:<dashed-ident>).
-            htmlContainer.FontPaletteValues = RegisteredFontPalette.BuildRegistry(cssData, cssValueParser);
-
-            // Collect @keyframes (read by AnimationApplier mid-cascade); nothing consults them unless animations
-            // are being sampled, so a document pays nothing for them otherwise.
-            htmlContainer.Keyframes = htmlContainer.AnimationProgress is not null || htmlContainer.AnimationsEnabled
-                ? RegisteredKeyframes.BuildRegistry(cssData, media)
-                : [with(StringComparer.Ordinal)];
-            htmlContainer.KeyframesUseRevert = htmlContainer.Keyframes.Values.Any(set => set.UsesRevert);
-
-            // Collect @counter-style rules (consulted when formatting a counter()/list marker).
-            htmlContainer.CounterStyles = CounterStyles.CounterStyleRegistry.BuildRegistry(cssData);
-
-            // Collect @font-feature-values registrations (consulted when resolving font-variant-alternates
-            // functions like styleset(<ident>)).
-            htmlContainer.FontFeatureValues = RegisteredFontFeatureValues.BuildRegistry(cssData);
-
-            // What a shadow tree's sheets register is the document's: @property, @keyframes and the like are not scoped. A name the document registers keeps its
-            // own definition. (@counter-style is not merged: see the accepted gap.)
-            foreach (var shadowData in shadowRoots.Select(shadow => shadow.StyleData!).Where(data => !ReferenceEquals(data, scopeBaseData)).Distinct())
-            {
-                htmlContainer.RegisteredProperties = MergeRegistry(htmlContainer.RegisteredProperties, RegisteredProperty.BuildRegistry(shadowData, cssValueParser));
-                htmlContainer.FontPaletteValues = MergeRegistry(htmlContainer.FontPaletteValues, RegisteredFontPalette.BuildRegistry(shadowData, cssValueParser));
-                htmlContainer.FontFeatureValues = MergeRegistry(htmlContainer.FontFeatureValues, RegisteredFontFeatureValues.BuildRegistry(shadowData));
-                if (htmlContainer.AnimationProgress is not null || htmlContainer.AnimationsEnabled)
-                    htmlContainer.Keyframes = MergeRegistry(htmlContainer.Keyframes, RegisteredKeyframes.BuildRegistry(shadowData, media));
-            }
-
-            htmlContainer.KeyframesUseRevert = htmlContainer.Keyframes.Values.Any(set => set.UsesRevert);
 
             // The style sheets are collected from the tree as the DOM has it; from here on the tree is the one layout builds boxes from, which has the
             // shadow trees in the places of their hosts' children.
@@ -391,14 +262,25 @@ namespace PeachBrackets.Html.Parse
             using (var cascadeActivity = EngineTelemetry.Source.StartActivity("css.cascade"))
             {
                 // From the root, so the filter holds the whole path above every box the walk reaches.
-                Span<byte> ancestorCounters = stackalloc byte[AncestorBloomFilter.CounterCount];
-                var ancestors = new AncestorBloomFilter(ancestorCounters);
-                CascadeApplyStylesAlongPath(cssValueParser, root, cssData, media, ref ancestors, containerSizes, htmlContainer.DisplayContentsShells);
+                // With the element cascade on, the boxes of the elements of the DOM they were made from take their style from it (see ElementCascade) instead of cascading themselves.
+                var savedElementCascade = ActiveElementCascade.Value;
+                var savedDirection = PeachBrackets.Dom.Element.ResolveDirectionForMatching;
+                var savedOverrides = PeachBrackets.Dom.Element.MatchingOverrides;
+                ActiveElementCascade.Value = new ElementCascade(htmlContainer, cssValueParser, cssData, media, containerSizes);
+                PeachBrackets.Dom.Element.ResolveDirectionForMatching = true;
+                PeachBrackets.Dom.Element.MatchingOverrides = htmlContainer.AttributeOverrides;
 
-                // How often an element took its style from the matched-properties cache, for a host that wants to know whether it is paying off.
-                cascadeActivity?.SetTag("matched.hits", cssValueParser.MatchedProperties.Hits);
-                cascadeActivity?.SetTag("matched.misses", cssValueParser.MatchedProperties.Misses);
-                cascadeActivity?.SetTag("matched.entries", cssValueParser.MatchedProperties.Count);
+                try
+                {
+                    CascadeApplyStylesAlongPath(cssValueParser, root, cssData, media, containerSizes, htmlContainer.DisplayContentsShells);
+                }
+                finally
+                {
+                    ActiveElementCascade.Value = savedElementCascade;
+                    PeachBrackets.Dom.Element.ResolveDirectionForMatching = savedDirection;
+                    PeachBrackets.Dom.Element.MatchingOverrides = savedOverrides;
+                }
+
             }
 
             ResetFloatsInFormulas(root, inFormula: false, inBoxLayout: false);
@@ -528,7 +410,7 @@ namespace PeachBrackets.Html.Parse
                     }
 
                     if (child.Float.Value != Floating.None)
-                        child.Float = CssProperty<Floating>.FromValue(Keywords.None, Floating.None);
+                        child.SetGeneratedFloat(CssProperty<Floating>.FromValue(Keywords.None, Floating.None));
                 }
 
                 ResetFloatsInFormulas(child, inFormula, inBoxLayout);
@@ -583,80 +465,6 @@ namespace PeachBrackets.Html.Parse
                     CorrectForeignObjectContent(child);
                 }
             }
-        }
-
-        /// <summary>
-        /// Matches and applies a document-level stylesheet's ordinary style rules (<c>IDocumentBuilder.Stylesheet</c>) against an already-built, already-styled declarative
-        /// <see cref="CssBox"/> tree (<see cref="HtmlContainerInt.SetDeclarativeRoot"/>) - the declarative
-        /// counterpart of <see cref="CascadeApplyStyles"/>, but far narrower: it does no defaulting/reset, no
-        /// <see cref="CssBox.InheritStyle"/> re-run, no user-agent-rule matching, no presentational-attribute
-        /// translation, no inline-<c>style=""</c> phase (a declarative box never has one), no
-        /// display-normalization (beyond settling <c>display: contents</c>, which needs the box tree
-        /// <see cref="FlattenDisplayContents"/> splices), and no placeholder/first-line/first-letter/footnote/<c>@page</c> handling -
-        /// every declaratively-built box already carries its own final, directly-assigned style, and this only
-        /// layers a caller's own class/id/compound/descendant selector rules on top of it.
-        /// <para>
-        /// Precedence models a declarative <c>Layout.ContainerBuilder</c> call as equivalent to an
-        /// inline <c>style=""</c> attribute: a matched non-<c>!important</c> declaration is skipped for any
-        /// property name already in <see cref="CssBox.BuilderSetProperties"/> (see <see cref="AssignCssBlock"/>'s
-        /// <c>skipPropertyNames</c>), but a matched <c>!important</c> declaration always applies - matching real
-        /// CSS, where <c>!important</c> beats inline.
-        /// </para>
-        /// <para>
-        /// A box flagged <see cref="CssBox.IsFragmentStyled"/> (the root, or any descendant, of an
-        /// <c>IContainer.Html(...)</c>-spliced fragment - see <see cref="GenerateFragmentCssTree"/>) is skipped
-        /// for matching, since it already went through a real, specificity-ordered HTML cascade of its own and
-        /// re-matching a low-specificity document rule against it risks silently overriding a high-specificity
-        /// fragment-internal one - but this still recurses into its children regardless of the flag, since a
-        /// &lt;slot&gt; filled with ordinary declarative content (never itself flagged) must still participate
-        /// normally.
-        /// </para>
-        /// </summary>
-        internal static void ApplyDeclarativeStylesheet(CssBox root, CssData cssData, MediaQueryContext media, RenderContext renderContext, List<CssBox> displayContentsShells)
-        {
-            var valueParser = new CssValueParser(renderContext);
-            ApplyDeclarativeStylesheetToBox(valueParser, root, cssData, media, displayContentsShells);
-        }
-
-        private static void ApplyDeclarativeStylesheetToBox(CssValueParser valueParser, CssBox box, CssData cssData, MediaQueryContext media, List<CssBox> displayContentsShells)
-        {
-            if (!box.IsFragmentStyled)
-            {
-                var (authorNormal, authorImportant) = cssData.GetAuthorStyleRulesForCascade(media, box);
-
-                if (authorNormal.Count > 0 || authorImportant.Count > 0)
-                {
-                    var pendingVarProperties = new PendingVarMap();
-
-                    var needsRevert = RulesUseRevertKeyword(authorNormal) || RulesUseRevertKeyword(authorImportant);
-                    var priorSnapshot = needsRevert ? CssUtils.SnapshotProperties(box) : null;
-                    var priorCustomSnapshot = needsRevert ? CssUtils.SnapshotCustomProperties(box) : null;
-                    var captureLayerBands = cssData.HasCascadeLayers && RulesUseRevertLayerKeyword(authorNormal);
-
-                    // Normal pass - skips any property name the declarative builder already set directly.
-                    ApplyAuthorRulesInLayerBands(valueParser, box, authorNormal, importantPass: false,
-                        priorSnapshot, priorCustomSnapshot, captureLayerBands, pendingVarProperties,
-                        skipPropertyNames: box.BuilderSetProperties);
-
-                    var afterNormalSnapshot = needsRevert ? CssUtils.SnapshotProperties(box) : priorSnapshot;
-                    var afterNormalCustomSnapshot = needsRevert ? CssUtils.SnapshotCustomProperties(box) : priorCustomSnapshot;
-
-                    // !important pass - never skips; always wins, even over a builder-set value.
-                    ApplyAuthorRulesInLayerBands(valueParser, box, authorImportant, importantPass: true,
-                        afterNormalSnapshot, afterNormalCustomSnapshot, captureLayerBands, pendingVarProperties,
-                        skipPropertyNames: null);
-
-                    ResolveDeferredVarProperties(valueParser, box, pendingVarProperties);
-                    box.ResolveLogicalProperties();
-                    CssUtils.ApplyCurrentColor(box, valueParser);
-                }
-
-                // A document stylesheet can hand a declaratively-built box display: contents too.
-                ResolveDisplayContents(box, displayContentsShells);
-            }
-
-            foreach (var child in box.Boxes)
-                ApplyDeclarativeStylesheetToBox(valueParser, child, cssData, media, displayContentsShells);
         }
 
         /// <summary>
@@ -771,89 +579,6 @@ namespace PeachBrackets.Html.Parse
             }
         }
 
-        /// <summary>
-        /// Parses and cascades an HTML fragment for splicing into a declarative container
-        /// (<c>Layout.ContainerBuilder.Html</c>)
-        /// - the fragment-scoped counterpart of <see cref="GenerateCssTree"/>, reusing its own cascade/
-        /// correction passes but skipping every whole-document-only concern: no <c>@page</c> handling (a
-        /// fragment has no page of its own), no bidi-level assignment (the whole-tree
-        /// <see cref="HtmlContainerInt.SetDeclarativeRoot"/> call already covers the fragment once it's
-        /// spliced in, since splicing happens during tree-building, before that call runs - running it here
-        /// too would be pure duplicated work with identical results), no table presentational-attribute/
-        /// list-marker/first-letter/footnote whole-document bookkeeping beyond what each pass already does
-        /// per-subtree, and no <c>&lt;link rel="stylesheet"&gt;</c> loading (see <see cref="CascadeParseStyles"/>'s
-        /// own remarks - no <see cref="HtmlContainerInt"/> exists yet at fragment-splice time to resolve a
-        /// network/relative URL through; a documented v1 limitation, not a bug to route around).
-        /// </summary>
-        /// <param name="html">the fragment markup to parse</param>
-        /// <param name="renderContext">the platform adapter (for UA default styles, `&#64;font-face` registration, and value parsing)</param>
-        /// <param name="cssData">
-        /// The stylesheet to cascade the fragment against - typically the caller's own
-        /// <c>PeachPdfCssContent</c> merged with UA defaults, already cloned by the caller so this
-        /// method's own `&lt;style&gt;` tag collection (<see cref="CascadeParseStyles"/>) never mutates a
-        /// shared instance.
-        /// </param>
-        /// <returns>
-        /// The fragment's own synthetic root box (<see cref="HtmlParser.ParseDocument(string, CssBox?, bool)"/>'s
-        /// default fresh <see cref="CssBox.CreateBlock()"/>) - never itself attached anywhere; the caller
-        /// grafts its children onto the real tree (<see cref="CssBox.SetAllBoxes"/>) - together with the
-        /// <c>display: contents</c> shells the fragment's own splice already removed from it, which no
-        /// tree walk can find any more and the caller has to hand on to the container that will own the
-        /// document (<see cref="HtmlContainerInt.DisplayContentsShells"/>).
-        /// </returns>
-        internal async ValueTask<(CssBox Root, List<CssBox> DisplayContentsShells)> GenerateFragmentCssTree(string html, RenderContext renderContext, CssData cssData)
-        {
-            var root = HtmlParser.ParseDocument(html);
-            var cssValueParser = new CssValueParser(renderContext);
-
-            // A shadow tree in the fragment is styled by its own sheets and the base ones, not by the fragment's.
-            var scopeBaseData = cssData;
-            var shadowRoots = ShadowTrees.Roots(root);
-
-            (cssData, _) = await CascadeParseStyles(root, htmlContainer: null, cssData, cssDataChanged: false);
-            foreach (var shadowRoot in shadowRoots)
-                (shadowRoot.StyleData, _) = await CascadeParseStyles(shadowRoot.Root, htmlContainer: null, scopeBaseData, cssDataChanged: false);
-
-            await CascadeApplyStyleFonts(cssData, renderContext);
-            foreach (var shadowData in shadowRoots.Select(shadow => shadow.StyleData!).Where(data => !ReferenceEquals(data, scopeBaseData)).Distinct())
-                await CascadeApplyStyleFonts(shadowData, renderContext);
-
-            ShadowTrees.Flatten(root);
-
-            // No page context exists at splice time, so there is no real viewport/page-box geometry to
-            // evaluate @media width/height/orientation features against - the same "no HtmlContainerInt"
-            // situation the standalone-SVG styling path is already in (MediaQueryContext.TypeOnly's own
-            // doc comment). "print" matches the rest of the declarative pipeline's implicit target.
-            var media = MediaQueryContext.TypeOnly("print");
-
-            ResolveAutoDirectionality(root);
-
-            var displayContentsShells = new List<CssBox>();
-            CascadeApplyStyles(cssValueParser, root, cssData, media, displayContentsShells: displayContentsShells);
-
-            EnsureListItemMarkers(cssValueParser, root, cssData, media);
-            ApplyFirstLetterPseudoElements(cssValueParser, root, cssData, media);
-
-            // No bidi pass runs here (see this method's remarks), so this is spliced against the
-            // as-authored tree exactly as GenerateCssTree's own is, just without a bidi pass before it.
-            FlattenDisplayContents(displayContentsShells, cssValueParser);
-
-            SkipHiddenContents(root);
-
-            WrapDetailsContents(root);
-            CorrectTextBoxes(root);
-            CorrectReplacedElementBoxes(root);
-            CorrectLineBreaksBlocks(root);
-            CorrectInlineBoxesParent(root);
-            CorrectAbsolutelyPositionedInlineElements(root);
-            CorrectBlockInsideInline(root);
-            CorrectInlineBoxesParent(root);
-            CollapseWhitespaceAcrossInlineBoundaries(root);
-            CorrectAnonymousTables(root);
-
-            return (root, displayContentsShells);
-        }
-
         #region Private methods
 
         /// <summary>
@@ -933,7 +658,15 @@ namespace PeachBrackets.Html.Parse
 
                         if (!isLoaded && fontFaceDefinition.Url is not null)
                         {
-                            isLoaded = await AsyncGuard.Require(renderContext.AddFontFamilyFromUrl(fontFamilyName, fontFaceDefinition.Url, fontFaceDefinition.Format, stylesheet.BaseUri ?? fallbackBaseUri, descriptors, unicodeRanges), synchronousOnly, "load the web font", fontFaceDefinition.Url);
+                            try
+                            {
+                                isLoaded = await AsyncGuard.Require(renderContext.AddFontFamilyFromUrl(fontFamilyName, fontFaceDefinition.Url, fontFaceDefinition.Format, stylesheet.BaseUri ?? fallbackBaseUri, descriptors, unicodeRanges), synchronousOnly, "load the web font", fontFaceDefinition.Url);
+                            }
+                            catch (PeachDrawing.Text.TypefaceFormatException)
+                            {
+                                // Data that is not a font is a source that failed to load: the next one is tried (CSS Fonts 4, "font-face-src").
+                                isLoaded = false;
+                            }
                         }
 
                         if (isLoaded) break;
@@ -1009,8 +742,8 @@ namespace PeachBrackets.Html.Parse
         /// <param name="box">the box to parse style data in</param>
         /// <param name="htmlContainer">
         /// the html container to use for reference resolve, or <see langword="null"/> when parsing an
-        /// <c>IContainer.Html(...)</c>-spliced fragment (<see cref="GenerateFragmentCssTree"/>), which has no
-        /// container yet to resolve a <c>&lt;link&gt;</c>'s network/relative URL through - a
+        /// <c>IContainer.Html(...)</c>-spliced fragment (a page's fragment is made into boxes when the page is loaded), where no
+        /// container is passed to resolve a <c>&lt;link&gt;</c>'s network/relative URL through - a
         /// <c>&lt;link rel=stylesheet&gt;</c> is silently skipped in that case (documented v1 limitation); a
         /// fragment's own <c>&lt;style&gt;</c> tag is unaffected, since it never needs <paramref name="htmlContainer"/>.
         /// </param>
@@ -1043,7 +776,7 @@ namespace PeachBrackets.Html.Parse
                     // CSS contains a '<' (e.g. an @property `syntax: "<color>"` descriptor, or content: "<"),
                     // producing several child text boxes. They are one stylesheet and must be concatenated
                     // before parsing — parsing each fragment separately splits declarations mid-value.
-                    var styleText = string.Concat(box.Boxes.Select(child => child.Text));
+                    var styleText = box.HtmlTag.Node?.SheetOverrideText ?? string.Concat(box.Boxes.Select(child => child.Text));
                     if (htmlContainer?.StylePolicy is not { } policy || policy.AllowsStyleElement(styleText, box.HtmlTag.TryGetAttribute("nonce")))
                         await _cssParser.ParseStyleSheet(cssData, styleText);
                 }
@@ -1065,7 +798,7 @@ namespace PeachBrackets.Html.Parse
         /// value - false when the declarative document-building API's own <c>IPageDescriptor.MarginLeft</c>
         /// call already set it explicitly (see <c>PdfGenerator.AddDeclarativePage</c>), so an
         /// explicit builder call always outranks a document-level stylesheet's base <c>@page</c> rule, the
-        /// same precedence <see cref="ApplyDeclarativeStylesheet"/> gives an ordinary property. True (every
+        /// same precedence an inline style gives an ordinary property. True (every
         /// declared value applies) for the ordinary whole-document HTML path, which has no such override to
         /// protect.
         /// </param>
@@ -1451,176 +1184,152 @@ namespace PeachBrackets.Html.Parse
                 : length.ToPixels(context.EmPt, context.RemPt, context.HundredPercentPt);
         }
 
-        /// <summary>
-        /// Self-check for the inherited-only style cache, for tests: while a counter is set, a cache hit runs the cascade anyway,
-        /// throws if the style it makes is not the cached one, and counts the hit.
-        /// </summary>
-        internal static readonly System.Threading.AsyncLocal<SharedStyleCheck?> VerifySharedStyles = new();
+        /// <summary>Attribute changes the elements are matched under besides the host's, for the cascade in progress (see <c>RecascadeForState</c>).</summary>
+        private static readonly System.Threading.AsyncLocal<IReadOnlyDictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>>?> ExtraMatchingOverrides = new();
 
-        /// <summary>
-        /// Whether <paramref name="shared"/> and the style the cascade just made for <paramref name="box"/> read the same, property by
-        /// property. Their own equality is not the question: the cascade makes a fresh list or gradient for each box that declares
-        /// one, which that compares by reference, and the shared style holds the first box's.
-        /// </summary>
-        private static bool StylesEquivalent(ComputedStyle? shared, CssBox box)
+        // The host's attribute changes with the ones a cascade in progress is run under, as the one map matching and the tags read.
+        private static IReadOnlyDictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>>? MatchingOverridesOf(HtmlContainerInt container)
         {
-            if (shared is null) return false;
+            var host = container.AttributeOverrides;
+            var extra = ExtraMatchingOverrides.Value;
+            if (extra is not { Count: > 0 })
+                return host;
 
-            var made = box.ComputedStyle;
-            if (Equals(shared, made)) return true;
-
-            var madeProperties = CssUtils.SnapshotProperties(box);
-            var madeCustom = CssUtils.SnapshotCustomProperties(box);
-
-            box.AdoptComputedStyle(shared);
-            var sharedProperties = CssUtils.SnapshotProperties(box);
-            var sharedCustom = CssUtils.SnapshotCustomProperties(box);
-            box.AdoptComputedStyle(made);
-
-            return madeProperties.Count == sharedProperties.Count
-                && madeProperties.All(pair => sharedProperties.TryGetValue(pair.Key, out var value) && value == pair.Value)
-                && (madeCustom?.Count ?? 0) == (sharedCustom?.Count ?? 0)
-                && (madeCustom is null || madeCustom.All(pair => sharedCustom!.TryGetValue(pair.Key, out var value) && value == pair.Value));
-        }
-
-
-        /// <summary>What a verifying cascade found: how many cached styles it compared.</summary>
-        internal sealed class SharedStyleCheck
-        {
-            internal int Verified;
-
-            /// <summary>How many of them were an element's, shared with a sibling (<see cref="Verified"/> counts the text and anonymous boxes').</summary>
-            internal int VerifiedElements;
-
-            /// <summary>How many of them an element took from the matched-properties cache (<see cref="MatchedPropertiesCache"/>).</summary>
-            internal int VerifiedMatched;
-
-            /// <summary>The names of the tags whose elements took a style from the matched-properties cache.</summary>
-            internal HashSet<string> MatchedTags { get; } = [with(StringComparer.OrdinalIgnoreCase)];
-        }
-
-        /// <summary>Makes every element apply its own declarations, as before a style could be taken from the matched-properties cache. For tests that check the two agree.</summary>
-        internal static readonly System.Threading.AsyncLocal<bool> DisableMatchedPropertiesCache = new();
-
-        /// <summary>
-        /// Whether the style <paramref name="box"/> ends up with is a function of what <see cref="MatchedPropertiesCache"/> keys on. Not when it has an inline
-        /// style (parsed per element), custom properties above or on it (each box takes its own copy), is animated, is foreign content (case-sensitive attribute
-        /// names), is generated, or is a <c>table</c>, <c>td</c> or <c>th</c> (presentational hints read the table's attributes and legacy <c>center</c> ancestors).
-        /// </summary>
-        private static bool CanUseMatchedProperties(CssBox box, HtmlTag tag, CssBox parent)
-        {
-            if (DisableMatchedPropertiesCache.Value || box.IsPseudoElement || box.IsWithinForeignContent) return false;
-            if (tag.HasAttribute("style")) return false;
-            if (parent.ComputedStyle.CustomProperties is { Count: > 0 }) return false;
-
-            var container = box.HtmlContainer;
-            if (container?.AnimationProgress is not null || container?.AnimationClock is not null) return false;
-
-            return !(tag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase)
-                || tag.Name.Equals(HtmlConstants.Td, StringComparison.OrdinalIgnoreCase)
-                || tag.Name.Equals(HtmlConstants.Th, StringComparison.OrdinalIgnoreCase));
-        }
-
-        /// <summary>Makes every element take its own cascade, as before siblings could share a style. For tests that check the two agree.</summary>
-        internal static readonly System.Threading.AsyncLocal<bool> DisableSiblingStyleSharing = new();
-
-        /// <summary>
-        /// The styles the children of one box have been given so far, by what they were given them for: tag, attributes, box type and
-        /// the style the box came into the cascade with. Lives for the loop over that box's children and no longer.
-        /// </summary>
-        private sealed class SiblingStyles
-        {
-            // A parent with this many different kinds of child is not a table row or a list; stop looking rather than scan.
-            private const int Limit = 8;
-
-            private List<SiblingStyle>? _entries;
-
-            internal SiblingStyle? Find(HtmlTag tag, Type boxType, ComputedStyle before)
+            var merged = new Dictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>>();
+            if (host is not null)
             {
-                if (_entries is null) return null;
-
-                foreach (var entry in _entries)
-                {
-                    if (ReferenceEquals(entry.Before, before) && entry.BoxType == boxType && entry.Tag.HasSameSignature(tag)) return entry;
-                }
-
-                return null;
+                foreach (var (element, changes) in host)
+                    merged[element] = new Dictionary<string, string?>(changes);
             }
 
-            internal SiblingStyle? Add(HtmlTag tag, Type boxType, ComputedStyle before, bool eligible)
+            foreach (var (element, changes) in extra)
             {
-                _entries ??= [];
-                if (_entries.Count >= Limit) return null;
+                if (!merged.TryGetValue(element, out var into))
+                    merged[element] = into = [];
 
-                var entry = new SiblingStyle(tag, boxType, before, eligible);
-                _entries.Add(entry);
-                return entry;
+                foreach (var (name, value) in changes)
+                    into[name] = value;
+            }
+
+            return merged;
+        }
+
+        /// <summary>The element cascade the walk of the box cascade in progress takes styles from; null when it makes them itself.</summary>
+        private static readonly System.Threading.AsyncLocal<ElementCascade?> ActiveElementCascade = new();
+
+        // Gives the box of an element the style its element computed to (before box generation adjusts it) and what making that style found out: the pseudo-elements the element has, the
+        // interaction state some rule it could match reads, and whether a declaration read its place among its siblings.
+        private static void AdoptElementStyle(CssValueParser valueParser, CssBox box, ElementCascade cascade, PeachBrackets.Dom.Element element)
+        {
+            var style = cascade.CascadedStyleOf(element);
+            box.AdoptComputedStyle(style);
+            box.AdoptLogicalState(cascade.BuilderOf(element));
+            (box.LineHeightDeclared, box.FontSizeDeclared, box.MathDepthDeclared) = cascade.DeclaredOf(element);
+            RecordElementStyle(box, style);
+            box.UsesSiblingPosition = cascade.UsesSiblingPositionOf(element);
+            if (element.HasStatefulCandidates)
+                box.CopyStatefulCandidatesFrom(true, element.HasRelationalStatefulCandidates);
+
+            if (element.PseudoElements is { } pseudoElements)
+            {
+                foreach (var pseudo in pseudoElements)
+                    CssData.CreatePseudoElementBox(box, pseudo.Name, pseudo);
             }
         }
 
-        private sealed class SiblingStyle(HtmlTag tag, Type boxType, ComputedStyle before, bool eligible)
+        // Gives the box of a pseudo-element the style its virtual child computes to (see ElementCascade.StyleOfPseudo) and what making it found out, as AdoptElementStyle does for an element's.
+        private static void AdoptPseudoElementStyle(CssBox box, ElementCascade cascade)
         {
-            internal HtmlTag Tag { get; } = tag;
+            var source = box.PseudoSource!;
+            var element = source.Originating;
 
-            internal Type BoxType { get; } = boxType;
+            // The pseudo-element of a pseudo-element (the marker of a ::before that is a list item) inherits from the one it hangs on.
+            if (source.Via is { } via)
+            {
+                var nestedBuilder = cascade.StyleOfNestedPseudo(via, source.Name);
+                var nested = via.AddNested(source.Name);
+                box.AdoptComputedStyle(nested.CascadedStyle!);
+                box.AdoptLogicalState(nestedBuilder);
+                (box.LineHeightDeclared, box.FontSizeDeclared, box.MathDepthDeclared) = cascade.DeclaredOfPseudo(nested);
+                box.UsesSiblingPosition = nestedBuilder.UsesSiblingPosition;
+                if (nested.HasStatefulCandidates)
+                    box.CopyStatefulCandidatesFrom(true, nested.HasRelationalStatefulCandidates);
 
-            internal ComputedStyle Before { get; } = before;
+                return;
+            }
 
-            /// <summary>Whether siblings like it may share its style at all; decided once, for the first.</summary>
-            internal bool Eligible { get; } = eligible;
+            // What it inherits from: the element its box is a child of, which is its originating element but for a ::first-letter split off the text of a descendant.
+            StyleBuilder? inheritFrom = null;
+            for (var ancestor = box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
+            {
+                if (ancestor.HtmlTag?.Node is not { } parentElement)
+                    continue;
 
-            /// <summary>Whether a rule that reads the interaction state is among the candidates of siblings like it (see <see cref="CssBox.HasStatefulCandidates"/>).</summary>
-            internal bool Stateful { get; set; }
+                if (!ReferenceEquals(parentElement, element))
+                    inheritFrom = cascade.StyleOf(parentElement);
 
-            internal bool StatefulRelational { get; set; }
+                break;
+            }
 
-            /// <summary>The style the first of them ended up with, once it has one worth sharing.</summary>
-            internal ComputedStyle? Style { get; set; }
+            var builder = cascade.StyleOfPseudo(element, source.Name, inheritFrom);
+            var pseudo = element.PseudoElementNamed(source.Name)!;
+            box.PseudoSource = pseudo;
 
-            /// <summary>What blockification found out about the first of them (<see cref="CssBox.WasBlockLevelBeforeBlockification"/>), which is not in the style it shares.</summary>
-            internal bool? WasBlockLevel { get; set; }
+            var style = pseudo.CascadedStyle!;
+            box.AdoptComputedStyle(style);
+            box.AdoptLogicalState(builder);
+            (box.LineHeightDeclared, box.FontSizeDeclared, box.MathDepthDeclared) = cascade.DeclaredOfPseudo(pseudo);
+            box.UsesSiblingPosition = builder.UsesSiblingPosition;
+            if (pseudo.HasStatefulCandidates)
+                box.CopyStatefulCandidatesFrom(true, pseudo.HasRelationalStatefulCandidates);
         }
 
-        // The cross-boundary rules for a box, in the lists the cascade applies in ascending precedence. CSS Scoping 1 / Cascade 5 §6.4.1 order by context, not
-        // by specificity: for normal declarations the outer context wins, for !important the inner one does. The shadow tree's own rules (:host, ::slotted()) are
-        // the inner context to the tree of the box they style; the rules a ::part() is in are the outer one to the box.
-        private static (List<CssData.LayeredStyleRule> Normal, List<CssData.LayeredStyleRule> Important) AddShadowRules(
-            MediaQueryContext media, CssBox box, CssData documentData, ContainerQuerySizes? containerSizes,
+        /// <summary>
+        /// The rules that cross a shadow tree's boundary for an element: the rules that reach across a shadow tree's boundary to it, found from the DOM's own shadow roots and slot assignment - its
+        /// host's <c>:host</c> rules, the <c>::slotted()</c> rules of the slot it is assigned to, and the <c>::part()</c> rules of the trees outside the one it is in.
+        /// </summary>
+        internal static (List<CssData.LayeredStyleRule> Normal, List<CssData.LayeredStyleRule> Important) AddShadowRulesOfElement(
+            MediaQueryContext media, PeachBrackets.Dom.Element element, CssData documentData, ContainerQuerySizes? containerSizes,
             List<CssData.LayeredStyleRule> normal, List<CssData.LayeredStyleRule> important)
         {
-            if (box.ShadowRoot is { StyleData: { } hostData } shadow)
+            if (element.AttachedShadowRoot?.LayoutScope is { StyleData: { } hostData } shadow)
             {
-                var (hostNormal, hostImportant) = hostData.GetShadowRulesForCascade(media, box, ShadowStyleMatching.SubjectKinds.Host, new ShadowMatchState { RuleScope = shadow }, containerSizes);
+                var (hostNormal, hostImportant) = hostData.GetShadowRulesForCascade(media, element, ShadowStyleMatching.SubjectKinds.Host, new ShadowMatchState { RuleScope = shadow }, containerSizes);
                 if (hostNormal.Count > 0) normal = [.. hostNormal, .. normal];
                 if (hostImportant.Count > 0) important = [.. important, .. hostImportant];
             }
 
-            if (box.AssignedSlot is { TreeScope: { StyleData: { } slotData } slotScope } slot)
+            if (element.AssignedSlot is { } slot && ShadowStyleMatching.TreeScopeOf(slot) is { StyleData: { } slotData } slotScope)
             {
-                var (slottedNormal, slottedImportant) = slotData.GetShadowRulesForCascade(media, slot, ShadowStyleMatching.SubjectKinds.Slotted, new ShadowMatchState { RuleScope = slotScope, Slotted = box }, containerSizes);
+                var (slottedNormal, slottedImportant) = slotData.GetShadowRulesForCascade(media, slot, ShadowStyleMatching.SubjectKinds.Slotted, new ShadowMatchState { RuleScope = slotScope, Slotted = element }, containerSizes);
                 if (slottedNormal.Count > 0) normal = [.. slottedNormal, .. normal];
                 if (slottedImportant.Count > 0) important = [.. important, .. slottedImportant];
             }
 
-            if (box.TreeScope is { } scope && box.HtmlTag?.HasAttribute("part") == true)
+            if (ShadowStyleMatching.TreeScopeOf(element) is { } scope && element.HasAttribute("part"))
             {
-                var names = ShadowStyleMatching.PartNamesOf(box);
-                while (scope is not null && names.Count > 0)
+                var names = ShadowStyleMatching.PartNamesOf(element);
+                while (scope is not null && names.Count > 0 && scope.DomRoot?.Host is { } host)
                 {
-                    var host = scope.Host;
-                    var outer = host.TreeScope;
+                    var outer = ShadowStyleMatching.TreeScopeOf(host);
                     var outerData = outer?.StyleData ?? documentData;
-                    var (partNormal, partImportant) = outerData.GetShadowRulesForCascade(media, host, ShadowStyleMatching.SubjectKinds.Part, new ShadowMatchState { RuleScope = outer, PartTarget = box, PartNames = names }, containerSizes);
+                    var (partNormal, partImportant) = outerData.GetShadowRulesForCascade(media, host, ShadowStyleMatching.SubjectKinds.Part, new ShadowMatchState { RuleScope = outer, PartTarget = element, PartNames = names }, containerSizes);
                     if (partNormal.Count > 0) normal = [.. normal, .. partNormal];
                     if (partImportant.Count > 0) important = [.. partImportant, .. important];
 
-                    // A host in a shadow tree passes some of the names on through exportparts, for the tree it is in to style by.
                     names = ShadowStyleMatching.ExportedNames(host, names);
                     scope = outer;
                 }
             }
 
             return (normal, important);
+        }
+
+        // Keeps what an element computes to (before box generation adjusts it) on the element.
+        private static void RecordElementStyle(CssBox box, ComputedStyle? style)
+        {
+            if (style is not null && !box.IsPseudoElement && box.HtmlTag?.Node is { } element)
+                element.CascadedStyle = style;
         }
 
         /// <summary>
@@ -1638,266 +1347,55 @@ namespace PeachBrackets.Html.Parse
         /// order (this walk is pre-order), for <see cref="FlattenDisplayContents"/>. Null for a cascade of one
         /// synthesized box (a marker, a footnote call, a placeholder, a first-letter box), none of which can be
         /// spliced - <see cref="ResolveDisplayContents"/> computes such a box's <c>contents</c> to <c>inline</c>.</param>
-        /// <param name="siblings">The styles the box's earlier siblings were given, which it may share when it is the same element as
-        /// one of them (see <see cref="SiblingStyles"/>); null for a box cascaded on its own.</param>
         /// <param name="documentData">The style sheets of the document's own tree, which a box not in a shadow tree is styled by when it is under one that is;
         /// null on the call from the root, where <paramref name="cssData"/> is them.</param>
-        private static void CascadeApplyStyles(CssValueParser valueParser, CssBox box, CssData cssData, MediaQueryContext media, ContainerQuerySizes? containerSizes = null, List<CssBox>? displayContentsShells = null, SiblingStyles? siblings = null, CssData? documentData = null)
+        private static void CascadeApplyStyles(CssValueParser valueParser, CssBox box, CssData cssData, MediaQueryContext media, ContainerQuerySizes? containerSizes = null, List<CssBox>? displayContentsShells = null, CssData? documentData = null)
         {
-            // A box cascaded on its own does not know the path above it, so the filter it passes down says nothing and rules out no rule.
-            var unknownPath = default(AncestorBloomFilter);
-            CascadeApplyStylesAlongPath(valueParser, box, cssData, media, ref unknownPath, containerSizes, displayContentsShells, siblings, documentData);
+            // An element's box cascaded on its own (a restyle in place, a part of the tree made again) takes its style from the element cascade too, which starts from the styles of the boxes above it.
+            var savedElementCascade = ActiveElementCascade.Value;
+            var savedDirection = PeachBrackets.Dom.Element.ResolveDirectionForMatching;
+            var savedOverrides = PeachBrackets.Dom.Element.MatchingOverrides;
+            var started = false;
+            if (savedElementCascade is null && box.HtmlContainer is { } container)
+            {
+                var cascade = new ElementCascade(container, valueParser, cssData, media, containerSizes);
+
+                // A box that is no element's (the root of the boxes, a wrapper, a run of text) styles the elements under it from the DOM as the load does.
+                var ownsNoElement = box.HtmlTag?.Node is null && box.PseudoSource is null;
+                if (ownsNoElement || cascade.CanStyle(box))
+                {
+                    if (!ownsNoElement) cascade.SeedAncestorsOf(box);
+                    ActiveElementCascade.Value = cascade;
+                    PeachBrackets.Dom.Element.ResolveDirectionForMatching = true;
+                    PeachBrackets.Dom.Element.MatchingOverrides = MatchingOverridesOf(container);
+                    started = true;
+                }
+            }
+
+            try
+            {
+                CascadeApplyStylesAlongPath(valueParser, box, cssData, media, containerSizes, displayContentsShells, documentData);
+            }
+            finally
+            {
+                if (started)
+                {
+                    ActiveElementCascade.Value = savedElementCascade;
+                    PeachBrackets.Dom.Element.ResolveDirectionForMatching = savedDirection;
+                    PeachBrackets.Dom.Element.MatchingOverrides = savedOverrides;
+                }
+            }
         }
 
-        // CascadeApplyStyles with the path above the box: "ancestors" holds the tag, id and class names of the boxes above it on the way down from the
-        // root, kept as the walk enters and leaves a box, so a rule that needs an ancestor the path does not have is dropped without a walk up the tree.
-        private static void CascadeApplyStylesAlongPath(CssValueParser valueParser, CssBox box, CssData cssData, MediaQueryContext media, ref AncestorBloomFilter ancestors, ContainerQuerySizes? containerSizes = null, List<CssBox>? displayContentsShells = null, SiblingStyles? siblings = null, CssData? documentData = null)
+        /// <summary>
+        /// Steps 3 to 9 of the cascade, which write the style an element computes to: the user-agent rules, the presentational hints, the author rules, the <c>style</c> attribute,
+        /// the animation origin, the important declarations of each origin, and the <c>var()</c> references once every custom property is final. It reads and writes the style
+        /// <paramref name="box"/> carries and the element's tag and attributes, and nothing of the box tree, so a carrier that is no box's can be cascaded the same way.
+        /// A declarative page has no attributes that mean a style (a <c>td</c>'s <c>width</c> is not one), which <c>presentationalHints: false</c> says.
+        /// </summary>
+        internal static void ApplyDeclarations(CssValueParser valueParser, StyleCarrier box, CssData cssData, List<IStyleRule> uaRules,
+            List<CssData.LayeredStyleRule> authorNormal, List<CssData.LayeredStyleRule> authorImportant, PendingVarMap pendingVarProperties, bool presentationalHints = true)
         {
-            PeachBrackets.Utilities.StackGuard.Ensure();
-
-            // A text or anonymous box is not an element: no rule or attribute reaches it (CSS Cascade 4 §1.1/§7.2: it only inherits),
-            // so what the steps below make of it is a function of the style it comes in with and its parent's. Every text box under
-            // a parent of one style gets the same result, which the cascade of a long table was recomputing for each of them. A
-            // parent with custom properties is left out (each child takes its own copy of the dictionary), as is a document being
-            // animated (the sampled values are applied per box).
-            var inheritedOnly = box.HtmlTag is null && !box.IsPseudoElement
-                && box.ParentBox is { } styleParent && styleParent.ComputedStyle.CustomProperties is not { Count: > 0 }
-                && box.HtmlContainer?.AnimationProgress is null && box.HtmlContainer?.LiveOverridesActive != true;
-            var inheritedOnlyKey = inheritedOnly ? (box.ComputedStyle, box.ParentBox!.ComputedStyle) : default;
-            var verifyingInheritedOnly = false;
-            ComputedStyle? sharedStyle = null;
-            if (inheritedOnly && valueParser.InheritedOnlyStyles.TryGetValue(inheritedOnlyKey, out sharedStyle))
-            {
-                if (VerifySharedStyles.Value is not null) verifyingInheritedOnly = true;
-                else
-                {
-                    box.AdoptComputedStyle(sharedStyle);
-                    goto styleSettled;
-                }
-            }
-
-            // An element is cascaded once per box, but the next element under the same parent with the same tag and attributes - the
-            // next cell of a row, the next row of a body - is usually given the same style by the same rules. When no rule that could
-            // reach it depends on anything else about it (CssData.CanShareStyleAmongSiblings: its position among its siblings, what it
-            // contains, a box or mark that matching it would add), it adopts the one the first of them ended up with and skips the
-            // matching and applying. The same things as for a text box are left out; so is foreign content, whose attribute names are
-            // case-sensitive. The check is made for the first of them, once.
-            SiblingStyle? sibling = null;
-            var verifyingSibling = false;
-            var boxesBefore = 0;
-            var shellsBefore = 0;
-            var firstLetterBefore = false;
-            if (!inheritedOnly && siblings is not null && box.HtmlTag is { } elementTag && !box.IsWithinForeignContent
-                && box.ShadowRoot is null && box.AssignedSlot is null && !box.IsShadowSlot && !elementTag.HasAttribute("part")
-                && !DisableSiblingStyleSharing.Value
-                && box.ParentBox is { } elementParent && elementParent.ComputedStyle.CustomProperties is not { Count: > 0 }
-                && box.HtmlContainer?.AnimationProgress is null && box.HtmlContainer?.LiveOverridesActive != true)
-            {
-                sibling = siblings.Find(elementTag, box.GetType(), box.ComputedStyle);
-                if (sibling is null)
-                {
-                    sibling = siblings.Add(elementTag, box.GetType(), box.ComputedStyle, cssData.CanShareStyleAmongSiblings(box));
-
-                    // The siblings that adopt its style see the same candidate rules, so they have the same stateful ones.
-                    if (sibling is not null) (sibling.Stateful, sibling.StatefulRelational) = (box.HasStatefulCandidates, box.HasRelationalStatefulCandidates);
-                }
-                else if (sibling.Style is { } siblingStyle)
-                {
-                    if (VerifySharedStyles.Value is not null)
-                    {
-                        verifyingSibling = true;
-                        sharedStyle = siblingStyle;
-                    }
-                    else
-                    {
-                        box.AdoptComputedStyle(siblingStyle);
-                        box.WasBlockLevelBeforeBlockification = sibling.WasBlockLevel;
-                        box.CopyStatefulCandidatesFrom(sibling.Stateful, sibling.StatefulRelational);
-                        goto styleSettled;
-                    }
-                }
-
-                boxesBefore = box.Boxes.Count;
-                shellsBefore = displayContentsShells?.Count ?? 0;
-                firstLetterBefore = box.MatchesFirstLetterSelector;
-            }
-
-            // 1. Defaulting (CSS Cascade & Inheritance 4 §2.1): every property starts at its initial value,
-            //    drawn from the single initial-value store. The cascade phases below then override, and the
-            //    inherited properties are overwritten from the parent in step 2 — matching the spec's
-            //    "specified value = cascaded value, else inherited (if inherited) else initial".
-            //
-            //    Exception — an anonymous box (no source element) is not laid out from the element tree: its
-            //    display is assigned structurally by box generation (CSS Display 3 §1.1 "the box tree";
-            //    CSS2 §9.2.1.1 anonymous block boxes; §17.2.1 anonymous table objects; CSS Flexbox §4 anonymous
-            //    flex items), NOT by cascading display's initial value. So don't overwrite an element-less
-            //    box's structural display with the 'inline' initial.
-            //
-            //    Fast path: a box whose ComputedStyle is still the shared Default singleton hasn't had
-            //    ANY property touched yet - and every area's own Default is itself sourced from this same
-            //    CssDefaults store (see ComputedStyleAreas.cs), so re-asserting a property's initial value
-            //    on such a box is a guaranteed no-op for every property except the ones audited below:
-            //    FontFamily (kept null as a "not yet resolved" sentinel - see FontArea); GridTemplateColumns/
-            //    Rows (the parsed GridTemplate half of "none" isn't the literal null ComputedStyle.Default's
-            //    own initializer uses - see GridArea); and Direction/UnicodeBidi/WritingMode (each a
-            //    CssProperty<T>-typed reference value with no equality override, so re-parsing the same
-            //    initial-value string always produces a new, reference-distinct instance - see TextArea).
-            //    This also correctly still runs the full loop (with its Display-for-anonymous-box exception
-            //    above) for any box that HAS already diverged from Default - e.g. an anonymous box whose
-            //    Display was assigned structurally before this runs, which is exactly what keeps that
-            //    exception meaningful. Verified exhaustively against every CssDefaults entry - see
-            //    ComputedStyleTests.CascadeDefaultingLoop_OnAFreshBox_OnlyKnownExceptionsAreNotNoOps.
-            if (!ReferenceEquals(box.ComputedStyle, ComputedStyle.Default))
-            {
-                // Re-pointing at ComputedStyle.Default IS the all-initial state this loop reconstructs,
-                // so for an anonymous box the loop is several hundred property parses to reach a state
-                // one assignment away. Every area is copy-on-write, so restoring the display below forks
-                // it straight back.
-                //
-                // WHY THIS IS SAFE, and it is not "because the only divergence is a structural display
-                // write" - that was the original justification here and it is wrong. Instrumenting the
-                // branch over a 26-document corpus: of 2,031 boxes reaching it, 2,005 still hold the
-                // INITIAL display. They are pseudo-elements (1,971 ::before/::after, 34 ::marker) that
-                // CssData's synthesis forked by calling InheritStyle on them, out of band, before their
-                // own cascade pass ever ran.
-                //
-                // It is safe for a broader reason: this is a full state overwrite, equivalent to the old
-                // loop for ANY prior divergence rather than for one known cause. The loop discarded every
-                // non-display property unconditionally too, and box.InheritStyle() re-runs immediately
-                // below regardless of which branch is taken, so whatever an out-of-band write left behind
-                // is re-derived either way. An element-backed box still takes the loop: it has author
-                // declarations to apply over the top.
-                if (box.HtmlTag is null)
-                {
-                    var structuralDisplay = box.Display;
-                    box.ResetComputedStyleToInitial();
-                    box.Display = structuralDisplay;
-                }
-                else
-                {
-                    foreach (var (name, initial) in CssDefaults.InitialValues)
-                    {
-                        if (initial is null) continue;
-                        CssUtils.SetPropertyValue(valueParser, box, name, initial);
-                    }
-                }
-            }
-
-            // The three properties whose Default-singleton state is NOT what re-parsing their initial
-            // value produces (see the audit above) - now needed on the reset path too, which lands a box
-            // in exactly the same state a never-touched one is in.
-            if (ReferenceEquals(box.ComputedStyle, ComputedStyle.Default) || box.HtmlTag is null)
-            {
-                CssUtils.SetPropertyValue(valueParser, box, PropertyNames.FontFamily, CssDefaults.GetInitialValue(PropertyNames.FontFamily)!);
-                CssUtils.SetPropertyValue(valueParser, box, PropertyNames.GridTemplateColumns, CssDefaults.GetInitialValue(PropertyNames.GridTemplateColumns)!);
-                CssUtils.SetPropertyValue(valueParser, box, PropertyNames.GridTemplateRows, CssDefaults.GetInitialValue(PropertyNames.GridTemplateRows)!);
-            }
-
-            // 2. Inherit inheritable properties from parent
-            box.InheritStyle();
-
-            // HTML Standard, rendering: "User agents are expected to have a rule in their user agent
-            // style sheet that matches th elements that have a parent node whose computed value for the
-            // 'text-align' property is its initial value, whose declaration block consists of just a
-            // single declaration that sets the 'text-align' property to the value 'center'." This is not
-            // a flat `th { text-align: center }` UA rule - that would override an ancestor's own
-            // text-align (even one that merely re-asserts the initial value) the same way it overrides
-            // an unset one, which is exactly backwards (wpt css-tables/th-text-align). Applied here,
-            // right after inheritance and before any UA/author/inline declaration, at exactly the
-            // CssProperty state inheritance alone would have left the th in - so a real declaration on
-            // the th itself (even `text-align: inherit`) still overrides it normally in the phases below.
-            if (box.HtmlTag is { } thTag && thTag.Name.Equals(HtmlConstants.Th, StringComparison.OrdinalIgnoreCase)
-                && box.ComputedStyle.Text.TextAlignAll.Value == HorizontalAlignment.Start
-                && box.ComputedStyle.Text.TextAlignLast.Value == TextAlignLast.Auto)
-            {
-                // "text-align" itself is a shorthand (expanded to these two longhands only by the CSS-OM
-                // parsing layer, PeachBrackets.Css.TextAlignProperty) - CssUtils.SetPropertyValue only
-                // ever reaches a registered longhand, so the shorthand name here would silently no-op.
-                CssUtils.SetPropertyValue(valueParser, box, PropertyNames.TextAlignAll, Keywords.Center);
-                CssUtils.SetPropertyValue(valueParser, box, PropertyNames.TextAlignLast, Keywords.Auto);
-            }
-
-            // Quirks Mode Standard 3.12: in quirks mode a table that nothing gives a color takes the body's color, not its parent's, so a table in a
-            // colored div is not that color. What the rules below declare (the user-agent sheet's too) still replaces it.
-            if (box.HtmlTag is { } quirkTag && quirkTag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase)
-                && box.HtmlContainer?.DocumentMode == DocumentMode.Quirks)
-            {
-                for (var ancestor = box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
-                {
-                    if (ancestor.HtmlTag is { } ancestorTag && ancestorTag.Name.Equals("body", StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (CssUtils.GetPropertyValue(ancestor, PropertyNames.Color) is { } bodyColor)
-                            CssUtils.SetPropertyValue(valueParser, box, PropertyNames.Color, bodyColor);
-                        break;
-                    }
-                }
-            }
-
-            // Regular property declarations whose value contains var(...) are deferred here and resolved
-            // once, after the whole cascade (all phases below) has finished, so var() sees this box's
-            // FINAL custom property values regardless of which phase declared them.
-            var pendingVarProperties = new PendingVarMap();
-
-            // Matched rules are already sorted by CssData (specificity ascending, then true source
-            // order) - materialize each origin once so both the normal and important passes below
-            // reuse the same matched/sorted list instead of re-querying CssData twice per origin.
-            List<IStyleRule> uaRules;
-            (List<CssData.LayeredStyleRule> Normal, List<CssData.LayeredStyleRule> Important) authorRules;
-            using (CssData.BeginAncestorMask(ancestors.MaskForMatching))
-            {
-                uaRules = cssData.GetUserAgentStyleRules(media, box, containerSizes);
-                // Author rules come in BOTH the normal-declaration order and the reversed !important layer
-                // order (CSS Cascade 5 §6.4.2), matched once; each rule carries its @layer rank so the
-                // author passes below can band rules by layer for revert-layer.
-                authorRules = cssData.GetAuthorStyleRulesForCascade(media, box, containerSizes);
-            }
-
-            var (authorNormal, authorImportant) = authorRules;
-
-            // The rules that reach across a shadow tree's boundary: its host's :host rules, the ::slotted() rules of the slot it is assigned to, and the
-            // ::part() rules of the trees outside the one it is in.
-            if (box.HtmlTag is not null && (box.ShadowRoot is not null || box.AssignedSlot is not null || box.TreeScope is not null))
-                (authorNormal, authorImportant) = AddShadowRules(media, box, documentData ?? cssData, containerSizes, authorNormal, authorImportant);
-
-            // The style an element gets is made from the rules that matched it, its tag and attributes, the style it came in with and whether its parent lays out items: when
-            // an element anywhere in the document had the same of each, it ended up with the style that one got, and applying the declarations again
-            // would only make it again (MatchedPropertiesCache). What the apply steps below read of other boxes - a table's attributes for a cell, a
-            // legacy <center> for a table - is the reason those tags are left out; CanUseMatchedProperties lists the rest.
-            MatchedPropertiesCache.Entry? matchedEntry = null;
-            ComputedStyle? matchedBefore = null;
-            var matchedParentIsItemContainer = false;
-            var matchedHash = 0;
-            var matchedEligible = false;
-            var verifyingMatched = false;
-            var matchedBoxes = 0;
-            var matchedShells = 0;
-            var matchedFirstLetter = false;
-            if (box.HtmlTag is { } matchedTag && box.ParentBox is { } matchedParent && box.ShadowRoot is null && box.AssignedSlot is null && box.TreeScope is null && CanUseMatchedProperties(box, matchedTag, matchedParent))
-            {
-                matchedEligible = true;
-                matchedBefore = box.ComputedStyle;
-                matchedParentIsItemContainer = IsFlexOrGridContainer(matchedParent);
-                matchedHash = MatchedPropertiesCache.HashOf(matchedTag, box.GetType(), matchedBefore, matchedParentIsItemContainer, uaRules, authorNormal);
-                matchedEntry = valueParser.MatchedProperties.Find(matchedHash, matchedTag, box.GetType(), matchedBefore, matchedParentIsItemContainer, uaRules, authorNormal);
-                if (matchedEntry is not null)
-                {
-                    if (VerifySharedStyles.Value is not null || CssData.VerifyIndexedRuleSet)
-                    {
-                        verifyingMatched = true;
-                    }
-                    else
-                    {
-                        box.AdoptComputedStyle(matchedEntry.Style);
-                        box.WasBlockLevelBeforeBlockification = matchedEntry.WasBlockLevel;
-                        goto styleSettled;
-                    }
-                }
-
-                matchedBoxes = box.Boxes.Count;
-                matchedShells = displayContentsShells?.Count ?? 0;
-                matchedFirstLetter = box.MatchesFirstLetterSelector;
-            }
-
             // Inline style is parsed up front - parsing is pure text -> rule with no cascade side
             // effects, so hoisting it here (ahead of TranslateAttributes, which still runs at its
             // original point below) doesn't change behavior, and lets RulesUseRevertKeyword below
@@ -1913,9 +1411,9 @@ namespace PeachBrackets.Html.Parse
             // this rule's Selector/SelectorText, so the constructor's default "match everything" selector
             // is simply unused, not incorrect.
             IStyleRule? inlineRule = null;
-            if (box.HtmlTag != null && box.HtmlTag.HasAttribute("style") && (box.HtmlContainer?.StylePolicy is not { } stylePolicy || stylePolicy.AllowsStyleAttribute(box.HtmlTag.TryGetAttribute("style")!)))
+            if (box.ElementTag != null && box.ElementTag.HasAttribute("style") && (box.HtmlContainer?.StylePolicy is not { } stylePolicy || stylePolicy.AllowsStyleAttribute(box.ElementTag.TryGetAttribute("style")!)))
             {
-                var styleAttributeText = box.HtmlTag.TryGetAttribute("style")!;
+                var styleAttributeText = box.ElementTag.TryGetAttribute("style")!;
                 // Machine-generated markup often repeats the same style="..." text across many
                 // elements (e.g. every cell in a table), so the parsed rule is cached by its raw
                 // attribute text on valueParser rather than re-tokenized per box.
@@ -1958,9 +1456,9 @@ namespace PeachBrackets.Html.Parse
             // rule - only an inline style could win - which is exactly backwards. Captured after
             // uaSnapshot deliberately: `revert` in an author rule rolls back past the hints, since the
             // hints are themselves author-origin.
-            if (box.HtmlTag != null)
+            if (presentationalHints && box.ElementTag != null)
             {
-                TranslateAttributes(box.HtmlTag, box, valueParser);
+                TranslateAttributes(box.ElementTag, box, valueParser);
                 TranslateTableCellAttributes(box);
             }
 
@@ -2033,94 +1531,138 @@ namespace PeachBrackets.Html.Parse
 
             // 9. Resolve var() references now that every custom property's final cascaded value is known
             ResolveDeferredVarProperties(valueParser, box, pendingVarProperties);
+        }
 
-            // 10. Blockify an absolutely/fixed-positioned box (CSS 2.1 §9.7 / CSS Display 3 §2.7), whose `float`
-            // also computes to `none`: its
-            // computed display's inline-level outer type is coerced to the block-level equivalent. Without
-            // this a box whose display is (or defaults to) inline — e.g. a `::before` with no explicit
-            // display — would stay inline+in-flow even with `position: absolute`, so it never becomes
-            // out-of-flow and its left/top/width/height never apply (the Charts.css area/line `td::before`
-            // fill relies on exactly this blockification).
-            LegacyBox.Resolve(box);
-            BlockifyPositionedBox(box);
-
-            // 11. Normalize a flex/grid item's own computed style (css-flexbox-1 §4 / css-grid-2 §6):
-            // blockify its display (layout-internal and inline-level alike; an anonymous text run is left
-            // alone), and drop `float`, which has no effect on an item. The
-            // parent's own cascade — including step 10 above — has already finished by the time this box is
-            // reached, so its display is final and can be asked about here.
-            NormalizeFlexOrGridItem(box);
-
-            // 11b. A fixed box inside a box that layout or paint containment applies to has that box, not the page, as its containing block
-            // (css-contain-2 §3.2, §3.4), which is what an absolute box has.
-            NormalizeFixedInContainment(box);
-
-            // 12. display: contents (CSS Display 3 §2.5): record the element for the splice that follows
-            // the cascade, or compute it to something a box can actually be.
-            ResolveDisplayContents(box, displayContentsShells);
-
-            // Correct current color
-            CssUtils.ApplyCurrentColor(box, valueParser);
-
-            ResolveRelativeFontWeight(valueParser, box);
-
-            // line-height computes to an absolute length here, once font-size is final (CSS 2.1 §10.8.1).
-            box.ResolveDeclaredLineHeight();
-
-            if (verifyingMatched)
+        /// <summary>
+        /// Steps 1 and 2 of the cascade: the style an element starts from, before a declaration is applied. Every property takes its initial value, the inherited ones are
+        /// handed down from the parent, and the two rules of the HTML rendering section and the quirks mode standard that are not declarations (a <c>th</c>'s centered text, a
+        /// table's color in quirks mode) are applied, unless <c>htmlRules</c> is false (a declarative page has neither). It reads the style and the parent <paramref name="box"/> carries, and nothing of the box tree.
+        /// </summary>
+        internal static void StartStyle(CssValueParser valueParser, StyleCarrier box, bool htmlRules = true)
+        {
+            if (!ReferenceEquals(box.ComputedStyle, ComputedStyle.Default))
             {
-                if (!StylesEquivalent(matchedEntry!.Style, box) || box.Boxes.Count != matchedBoxes
-                    || (displayContentsShells?.Count ?? 0) != matchedShells || box.MatchesFirstLetterSelector != matchedFirstLetter
-                    || box.WasBlockLevelBeforeBlockification != matchedEntry.WasBlockLevel)
-                    throw new InvalidOperationException($"A style taken from the matched-properties cache differs from the one the cascade made: tag {box.HtmlTag?.Name} boxes {matchedBoxes}->{box.Boxes.Count} shells {matchedShells}->{displayContentsShells?.Count ?? 0}");
-                if (VerifySharedStyles.Value is { } matchedCheck)
+                // Re-pointing at ComputedStyle.Default IS the all-initial state this loop reconstructs,
+                // so for an anonymous box the loop is several hundred property parses to reach a state
+                // one assignment away. Every area is copy-on-write, so restoring the display below forks
+                // it straight back.
+                //
+                // WHY THIS IS SAFE, and it is not "because the only divergence is a structural display
+                // write" - that was the original justification here and it is wrong. Instrumenting the
+                // branch over a 26-document corpus: of 2,031 boxes reaching it, 2,005 still hold the
+                // INITIAL display. They are pseudo-elements (1,971 ::before/::after, 34 ::marker) that
+                // CssData's synthesis forked by calling InheritStyle on them, out of band, before their
+                // own cascade pass ever ran.
+                //
+                // It is safe for a broader reason: this is a full state overwrite, equivalent to the old
+                // loop for ANY prior divergence rather than for one known cause. The loop discarded every
+                // non-display property unconditionally too, and box.InheritStyle() re-runs immediately
+                // below regardless of which branch is taken, so whatever an out-of-band write left behind
+                // is re-derived either way. An element-backed box still takes the loop: it has author
+                // declarations to apply over the top.
+                if (box.ElementTag is null)
                 {
-                    matchedCheck.VerifiedMatched++;
-                    matchedCheck.MatchedTags.Add(box.HtmlTag!.Name);
+                    var structuralDisplay = box.Display;
+                    box.ResetComputedStyleToInitial();
+                    box.Display = structuralDisplay;
+                }
+                else
+                {
+                    foreach (var (name, initial) in CssDefaults.InitialValues)
+                    {
+                        if (initial is null) continue;
+                        CssUtils.SetPropertyValue(valueParser, box, name, initial);
+                    }
                 }
             }
-            else if (matchedEligible && matchedEntry is null && box.Boxes.Count == matchedBoxes
-                && (displayContentsShells?.Count ?? 0) == matchedShells && box.MatchesFirstLetterSelector == matchedFirstLetter
-                && box.CustomProperties is not { Count: > 0 } && !box.HasLogicalProperties && box.Position.Value != PositionMode.Fixed
-                && !box.UsesSiblingPosition)
+
+            // The three properties whose Default-singleton state is NOT what re-parsing their initial
+            // value produces (see the audit above) - now needed on the reset path too, which lands a box
+            // in exactly the same state a never-touched one is in.
+            if (ReferenceEquals(box.ComputedStyle, ComputedStyle.Default) || box.ElementTag is null)
             {
-                // Not kept for a box whose result is not all in its style: custom properties (a copy of the dictionary per box), a logical longhand
-                // (turned physical after the cascade), a fixed box (whose containing block is an ancestor's containment, NormalizeFixedInContainment),
-                // or a declaration that read the element's place among its siblings (sibling-index(), sibling-count()): the rules that matched say
-                // nothing of that, so two elements the same rules matched get different values from the same declarations.
-                valueParser.MatchedProperties.Add(matchedHash, box.HtmlTag!, box.GetType(), matchedBefore!, matchedParentIsItemContainer, uaRules, authorNormal, box.ComputedStyle, box.WasBlockLevelBeforeBlockification);
+                CssUtils.SetPropertyValue(valueParser, box, PropertyNames.FontFamily, CssDefaults.GetInitialValue(PropertyNames.FontFamily)!);
+                CssUtils.SetPropertyValue(valueParser, box, PropertyNames.GridTemplateColumns, CssDefaults.GetInitialValue(PropertyNames.GridTemplateColumns)!);
+                CssUtils.SetPropertyValue(valueParser, box, PropertyNames.GridTemplateRows, CssDefaults.GetInitialValue(PropertyNames.GridTemplateRows)!);
             }
 
-            if (verifyingInheritedOnly)
+            // 2. Inherit inheritable properties from parent
+            box.InheritStyle();
+
+            // HTML Standard, rendering: "User agents are expected to have a rule in their user agent
+            // style sheet that matches th elements that have a parent node whose computed value for the
+            // 'text-align' property is its initial value, whose declaration block consists of just a
+            // single declaration that sets the 'text-align' property to the value 'center'." This is not
+            // a flat `th { text-align: center }` UA rule - that would override an ancestor's own
+            // text-align (even one that merely re-asserts the initial value) the same way it overrides
+            // an unset one, which is exactly backwards (wpt css-tables/th-text-align). Applied here,
+            // right after inheritance and before any UA/author/inline declaration, at exactly the
+            // CssProperty state inheritance alone would have left the th in - so a real declaration on
+            // the th itself (even `text-align: inherit`) still overrides it normally in the phases below.
+            if (htmlRules && box.ElementTag is { } thTag && thTag.Name.Equals(HtmlConstants.Th, StringComparison.OrdinalIgnoreCase)
+                && box.ComputedStyle.Text.TextAlignAll.Value == HorizontalAlignment.Start
+                && box.ComputedStyle.Text.TextAlignLast.Value == TextAlignLast.Auto)
             {
-                if (!StylesEquivalent(sharedStyle, box))
-                    throw new InvalidOperationException("A shared inherited-only style differs from the one the cascade made.");
-                VerifySharedStyles.Value!.Verified++;
-            }
-            else if (inheritedOnly)
-            {
-                valueParser.InheritedOnlyStyles[inheritedOnlyKey] = box.ComputedStyle;
-            }
-            else if (verifyingSibling)
-            {
-                if (!StylesEquivalent(sharedStyle, box) || box.Boxes.Count != boxesBefore
-                    || (displayContentsShells?.Count ?? 0) != shellsBefore || box.MatchesFirstLetterSelector != firstLetterBefore)
-                    throw new InvalidOperationException("A style shared between siblings differs from the one the cascade made: " + $" boxes {boxesBefore}->{box.Boxes.Count} shells {shellsBefore}->{displayContentsShells?.Count ?? 0} firstLetter {firstLetterBefore}->{box.MatchesFirstLetterSelector} tag {box.HtmlTag?.Name}");
-                VerifySharedStyles.Value!.VerifiedElements++;
-            }
-            else if (sibling is { Eligible: true, Style: null } && box.Boxes.Count == boxesBefore
-                && (displayContentsShells?.Count ?? 0) == shellsBefore && box.MatchesFirstLetterSelector == firstLetterBefore
-                && box.CustomProperties is not { Count: > 0 } && !box.UsesSiblingPosition
-                && !box.HasLogicalProperties)
-            {
-                // A logical longhand (`inline-size`, `margin-inline-start`...) is kept on the box and turned into its physical property after the cascade, once the writing
-                // mode is known (ResolveLogicalProperties), so what the style this box ends with holds is not all it was given: a sibling that adopted it would have
-                // the physical result of the first one's cascade only where that resolution had run, and never the logical values themselves.
-                sibling.Style = box.ComputedStyle;
-                sibling.WasBlockLevel = box.WasBlockLevelBeforeBlockification;
+                // "text-align" itself is a shorthand (expanded to these two longhands only by the CSS-OM
+                // parsing layer, PeachBrackets.Css.TextAlignProperty) - CssUtils.SetPropertyValue only
+                // ever reaches a registered longhand, so the shorthand name here would silently no-op.
+                CssUtils.SetPropertyValue(valueParser, box, PropertyNames.TextAlignAll, Keywords.Center);
+                CssUtils.SetPropertyValue(valueParser, box, PropertyNames.TextAlignLast, Keywords.Auto);
             }
 
-        styleSettled:
+            // Quirks Mode Standard 3.12: in quirks mode a table that nothing gives a color takes the body's color, not its parent's, so a table in a
+            // colored div is not that color. What the rules below declare (the user-agent sheet's too) still replaces it.
+            if (htmlRules && box.ElementTag is { } quirkTag && quirkTag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase)
+                && box.HtmlContainer?.DocumentMode == DocumentMode.Quirks)
+            {
+                for (var ancestor = box.ParentCarrier; ancestor is not null; ancestor = ancestor.ParentCarrier)
+                {
+                    if (ancestor.ElementTag is { } ancestorTag && ancestorTag.Name.Equals("body", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (CssUtils.GetPropertyValue(ancestor, PropertyNames.Color) is { } bodyColor)
+                            CssUtils.SetPropertyValue(valueParser, box, PropertyNames.Color, bodyColor);
+                        break;
+                    }
+                }
+            }
+        }
+
+        // CascadeApplyStyles with the path above the box: "ancestors" holds the tag, id and class names of the boxes above it on the way down from the
+        // root, kept as the walk enters and leaves a box, so a rule that needs an ancestor the path does not have is dropped without a walk up the tree.
+        private static void CascadeApplyStylesAlongPath(CssValueParser valueParser, CssBox box, CssData cssData, MediaQueryContext media, ContainerQuerySizes? containerSizes = null, List<CssBox>? displayContentsShells = null, CssData? documentData = null)
+        {
+            PeachBrackets.Utilities.StackGuard.Ensure();
+
+            if (ActiveElementCascade.Value is { } elementCascade && elementCascade.CanStyle(box))
+            {
+                // The box of an element (or of a pseudo-element of one) has the style its element (or virtual child) computed to, plus what box generation makes of it.
+                if (box.IsPseudoElement) AdoptPseudoElementStyle(box, elementCascade);
+                else AdoptElementStyle(valueParser, box, elementCascade, box.HtmlTag!.Node!);
+                FinishStyle(valueParser, box, displayContentsShells);
+            }
+            else
+            {
+                // A text or anonymous box is not an element: no rule or attribute reaches it (CSS Cascade 4 §1.1/§7.2: it only inherits), so its style is
+                // what it inherits from its parent box plus what box generation makes of it (FinishStyle). That is a function of the style it comes in
+                // with and its parent's, so every text box under a parent of one style gets the same result, which is made once.
+                var inheritedOnly = box.ParentBox is not null;
+                var inheritedOnlyKey = inheritedOnly ? (box.ComputedStyle, box.ParentBox!.ComputedStyle) : default;
+                if (inheritedOnly && valueParser.InheritedOnlyStyles.TryGetValue(inheritedOnlyKey, out var inheritedStyle))
+                {
+                    box.AdoptComputedStyle(inheritedStyle);
+                }
+                else
+                {
+                    StartStyle(valueParser, box);
+                    FinishStyle(valueParser, box, displayContentsShells);
+                    if (inheritedOnly) valueParser.InheritedOnlyStyles[inheritedOnlyKey] = box.ComputedStyle;
+                }
+            }
+
+            // What the children inherit is the one set every box with these values shares, not a copy of it.
+            if (!ReferenceEquals(box.CustomProperties, box.ParentBox?.CustomProperties))
+                box.ShareCustomProperties();
+
             if (!box.PlaceholderStyleProcessed)
             {
                 box.PlaceholderStyleProcessed = true;
@@ -2131,6 +1673,7 @@ namespace PeachBrackets.Html.Parse
             // longhands cascaded onto this box (CssBox.LogicalProperties.cs) to their physical edge, now
             // that this box's own Direction/WritingMode are fully resolved.
             box.ResolveLogicalProperties();
+            box.CascadeResult = box.ComputedStyle;
 
             if (!box.FirstLineProcessed)
             {
@@ -2154,25 +1697,12 @@ namespace PeachBrackets.Html.Parse
                 mathBox.SettleSource(cssData, media, containerSizes);
             }
 
-            var childSiblings = box.Boxes.Count > 1 ? new SiblingStyles() : null;
-
-            // The box is an ancestor of everything below it. The same captured identifiers are counted in and out, so the filter stays balanced
-            // whatever happens to the tag in between.
-            var idents = box.HtmlTag?.Idents;
-            if (idents is not null) ancestors.Enter(idents.TagHash, idents.IdHash, idents.ClassHashes);
-            try
+            // A box is styled by the sheets of the tree it is in: the document's, or those of the shadow tree (see ShadowRootInfo.StyleData). The
+            // document's are the ones this was called with from the root.
+            documentData ??= cssData;
+            foreach (var childBox in box.Boxes)
             {
-                // A box is styled by the sheets of the tree it is in: the document's, or those of the shadow tree (see ShadowRootInfo.StyleData). The
-                // document's are the ones this was called with from the root.
-                documentData ??= cssData;
-                foreach (var childBox in box.Boxes)
-                {
-                    CascadeApplyStylesAlongPath(valueParser, childBox, childBox.TreeScope?.StyleData ?? documentData, media, ref ancestors, containerSizes, childShells, childSiblings, documentData);
-                }
-            }
-            finally
-            {
-                if (idents is not null) ancestors.Leave(idents.TagHash, idents.IdHash, idents.ClassHashes);
+                CascadeApplyStylesAlongPath(valueParser, childBox, childBox.TreeScope?.StyleData ?? documentData, media, containerSizes, childShells, documentData);
             }
         }
 
@@ -2182,126 +1712,14 @@ namespace PeachBrackets.Html.Parse
         /// Resolving it here, once, on the box that declared it, keeps a text box (or any descendant)
         /// from inheriting the keyword and stepping it a second time.
         /// </summary>
-        private static void ResolveRelativeFontWeight(CssValueParser valueParser, CssBox box)
+        private static void ResolveRelativeFontWeight(CssValueParser valueParser, StyleCarrier box)
         {
             var weight = box.FontWeight.Value;
             if (weight.Keyword is not (FontWeightKeyword.Bolder or FontWeightKeyword.Lighter)) return;
 
-            var parentWeight = box.ParentBox?.ActualNumericWeight ?? 400;
+            var parentWeight = box.ParentCarrier?.DerivedStyle.ActualNumericWeight ?? 400;
             var resolved = FontWeightResolver.Resolve(weight, parentWeight);
             CssUtils.SetPropertyValue(valueParser, box, PropertyNames.FontWeight, resolved.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        }
-
-        /// <summary>
-        /// Tags whose <c>display: contents</c> computes to <c>none</c>: replaced elements and form controls,
-        /// whose rendering is not entirely controlled by CSS
-        /// (<see href="https://www.w3.org/TR/css-display-3/#unbox">CSS Display 3 Appendix B</see>).
-        /// <c>button</c>, <c>details</c>, <c>fieldset</c> and <c>legend</c> are deliberately absent: the spec
-        /// lets <c>contents</c> simply remove their principal box.
-        /// </summary>
-        private static readonly FrozenSet<string> DisplayContentsComputesToNoneTags = new[]
-        {
-            "br", "wbr", "meter", "progress", "canvas", "embed", "object", "audio", "iframe", "img", "video",
-            "frame", "frameset", "input", "textarea", "select", "svg", "math"
-        }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
-
-        // MathML Core 3.1.3: an element of a formula that is display: contents computes to none, as it takes no part in the formula's layout.
-        private static bool InsideFormula(CssBox box)
-        {
-            if (!box.IsWithinForeignContent)
-                return false;
-
-            for (var parent = box.ParentBox; parent is not null; parent = parent.ParentBox)
-            {
-                if (parent is CssBoxMath)
-                    return true;
-            }
-
-            return false;
-        }
-
-        /// <summary>
-        /// Settles a box whose computed <c>display</c> is <c>contents</c> (CSS Display 3 §2.5): an element
-        /// Appendix B lists computes to <c>none</c>, the root element to <c>block</c> (§2.8), and any other
-        /// element is recorded so <see cref="FlattenDisplayContents"/> can lift its children into its parent
-        /// once the passes that need it in the tree have run. A box that is not an element in the document
-        /// (a pseudo-element - which has no children to lift, the spec is silent on it, and an inline box
-        /// keeps its generated text - or a box cascaded with nowhere to record it) computes to <c>inline</c>.
-        /// </summary>
-        private static void ResolveDisplayContents(CssBox box, List<CssBox>? shells)
-        {
-            if (box.Display.Value != DisplayMode.Contents) return;
-
-            if (box is CssBoxImage or CssBoxFrame or CssBoxCanvas or CssBoxSvg or CssBoxMath or CssBoxObject or CssBoxVideo or CssBoxFormField
-                || (box.HtmlTag is { } tag && DisplayContentsComputesToNoneTags.Contains(tag.Name))
-                || InsideFormula(box))
-            {
-                box.Display = CssProperty<DisplayMode>.FromValue(Keywords.None, DisplayMode.None);
-                return;
-            }
-
-            // The root element - the <html> element, or a declarative page's own content root (§2.8 does not
-            // care which box the document happens to be rooted at).
-            if (box.ParentBox is null || (box.HtmlTag is { } htmlTag && htmlTag.Name.Equals("html", StringComparison.OrdinalIgnoreCase)))
-            {
-                box.Display = CssProperty<DisplayMode>.FromValue(Keywords.Block, DisplayMode.Block);
-                return;
-            }
-
-            if (shells is null || box.HtmlTag is null || box.IsPseudoElement)
-            {
-                box.Display = CssProperty<DisplayMode>.FromValue(Keywords.Inline, DisplayMode.Inline);
-                return;
-            }
-
-            if (box.IsDisplayContentsShell) return;
-
-            box.IsDisplayContentsShell = true;
-            shells.Add(box);
-        }
-
-        /// <summary>
-        /// Splices every recorded <c>display: contents</c> element's children into its parent
-        /// (<see cref="CssBox.LiftDisplayContentsChildren"/>). Not a tree walk: the cascade already visited
-        /// every box and recorded these in document order, so the list is iterated <b>in reverse</b> - an
-        /// inner shell is lifted into its still-attached outer shell first, which then lifts it along with
-        /// its own children. Each lifted child is re-normalized against its new parent: css-flexbox-1 §4 and
-        /// css-grid-2 §6 blockify an item by its nearest ancestor "skipping display:contents ancestors", and
-        /// the cascade normalized it against the one it had.
-        /// </summary>
-        internal static void FlattenDisplayContents(IReadOnlyList<CssBox> shells, CssValueParser valueParser)
-        {
-            for (var i = shells.Count - 1; i >= 0; i--)
-            {
-                // Already spliced by an earlier splice of the same tree (an IContainer.Html fragment is
-                // flattened before it is grafted into the declarative document that lists it here).
-                if (shells[i].DisplayContentsLiftedChildren is not null) continue;
-
-                if (shells[i].HtmlTag?.Name.Equals("body", StringComparison.OrdinalIgnoreCase) == true)
-                    DropBoxModel(valueParser, shells[i]);
-
-                foreach (var child in shells[i].LiftDisplayContentsChildren())
-                    NormalizeFlexOrGridItem(child);
-            }
-        }
-
-        private static readonly string[] BoxModelLonghands =
-        [
-            "border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
-            "padding-top", "padding-right", "padding-bottom", "padding-left",
-            "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius"
-        ];
-
-        /// <summary>
-        /// An element with no box has no border, padding or corner radius. Nothing lays a shell out, but
-        /// one thing still paints one: a <c>&lt;body&gt;</c>'s background on the canvas
-        /// (<see cref="HtmlContainerInt.CanvasBackgroundBox"/>), whose origin and clip are measured from
-        /// those edges - so only that shell is normalized.
-        /// </summary>
-        private static void DropBoxModel(CssValueParser valueParser, CssBox shell)
-        {
-            foreach (var name in BoxModelLonghands)
-                CssUtils.SetPropertyValue(valueParser, shell, name, name.EndsWith("-style", StringComparison.Ordinal) ? Keywords.None : "0");
         }
 
         /// <summary>
@@ -2316,198 +1734,13 @@ namespace PeachBrackets.Html.Parse
 
             var placeholderBox = new CssBox(box, null)
             {
-                IsPlaceholderPseudoElement = true
+                IsPlaceholderPseudoElement = true,
+                PseudoSource = box.HtmlTag?.Node?.AddPseudoElement(PseudoElementNames.Placeholder)
             };
             box.Boxes.Remove(placeholderBox);
 
             CascadeApplyStyles(valueParser, placeholderBox, cssData, media, containerSizes);
             box.ResolvedPlaceholderStyle = placeholderBox;
-        }
-
-        /// <summary>
-        /// Runs <see cref="BlockifyPositionedBox"/> over a declaratively built tree: the declarative path never runs the HTML cascade, so step 10 of
-        /// it (blockify an absolutely or fixed positioned box and compute its <c>float</c> to <c>none</c>) is applied once its styles are final.
-        /// A box flagged <see cref="CssBox.IsFragmentStyled"/> went through a real cascade of its own and is skipped, but its children are visited.
-        /// </summary>
-        internal static void BlockifyPositionedBoxes(CssBox box)
-        {
-            if (!box.IsFragmentStyled) BlockifyPositionedBox(box);
-
-            foreach (var child in box.Boxes)
-                BlockifyPositionedBoxes(child);
-        }
-
-        /// <summary>
-        /// Blockifies an absolutely/fixed-positioned box (CSS 2.1 §9.7 / CSS Display 3 §2.7): its inline-level
-        /// outer display type is coerced to the block-level equivalent (<c>inline</c>/<c>inline-block</c> →
-        /// <c>block</c>, <c>inline-flex</c> → <c>flex</c>, <c>inline-table</c> → <c>table</c>, a table-internal
-        /// display such as <c>table-row</c> or <c>table-cell</c> → <c>block</c>), and its <c>float</c> is
-        /// computed to <c>none</c> (§9.7, <see cref="ComputeFloatToNone"/>). Only
-        /// <c>position: absolute</c>/<c>fixed</c> are handled here; the <c>display</c> of a floated box is also
-        /// blockified per spec but is left as-is (PeachPDF's float layout already treats a float block-like, and
-        /// changing that is out of scope).
-        /// </summary>
-        private static void BlockifyPositionedBox(CssBox box)
-        {
-            if (box.Position.Value is not (PositionMode.Absolute or PositionMode.Fixed)) return;
-
-            // Decided once, from the display the author gave: a second blockification would see the first one's result.
-            box.WasBlockLevelBeforeBlockification ??= box.Display.Value is not (DisplayMode.Inline or DisplayMode.InlineBlock or DisplayMode.InlineFlex
-                or DisplayMode.InlineGrid or DisplayMode.InlineGridLanes or DisplayMode.InlineTable);
-
-            box.Display = box.Display.Value switch
-            {
-                // css-display-3 §2.7: a layout-internal display (a table part) blockifies to flow. Left as
-                // it was, the box reached the table engine with no table around it, and a cell-less
-                // row threw out of LayoutBodyRows.
-                DisplayMode.TableRow or DisplayMode.TableRowGroup or DisplayMode.TableHeaderGroup
-                    or DisplayMode.TableFooterGroup or DisplayMode.TableCell or DisplayMode.TableColumn
-                    or DisplayMode.TableColumnGroup or DisplayMode.TableCaption =>
-                    CssProperty<DisplayMode>.FromValue(Keywords.Block, DisplayMode.Block),
-                _ => BlockifyInlineLevel(box.Display)
-            };
-
-            // CSS 2.1 §9.7: `float` computes to `none` on an absolutely or fixed positioned box. A box that was out of flow by position and
-            // still answered "I float" was found by the float scans: the lines beside it were narrowed for a box that takes no room in them
-            // (text at x=100 beside an absolutely positioned box with `float: left`, where a browser has x=0; a right float with no insets
-            // pushed the text below it), and a page-float value (`float: top`) reserved its height at the top of the page.
-            ComputeFloatToNone(box);
-        }
-
-        /// <summary>
-        /// Computes <c>float</c> to <c>none</c> for a box it has no effect on: an absolutely or fixed positioned box (CSS 2.1 §9.7) or a flex or
-        /// grid item (css-flexbox-1 §4). Coerced in the computed style rather than ignored by one reader, because IsFloated/IsPageFloated are read
-        /// all over layout - CssLayoutEngine.FloatBox, sibling walks, line-box wrap-around - and a box that is out of the flow for its own
-        /// reason and still answers "yes, I float" gets both treatments. Covers every IsFloated/IsPageFloated value
-        /// (left/right/inside/outside/inline-start/inline-end/top/bottom/top-bottom/snap) for that reason, not just left/right.
-        /// </summary>
-        /// <remarks>
-        /// <see cref="Floating.Footnote"/> is deliberately not touched: it is not a layout float but the marker <c>DetachFootnoteBodies</c> acts
-        /// on after the cascade, replacing the footnote source with its inline call and moving the body to the note area. An absolutely
-        /// positioned box is never a footnote source (<c>IsFootnoteSource</c> refuses it), so for one the stored value changes nothing; a flex
-        /// or grid item that is a footnote source is the container's item through that call.
-        /// </remarks>
-        private static void ComputeFloatToNone(CssBox box)
-        {
-            if (box.IsFloated || box.IsPageFloated)
-            {
-                box.Float = CssProperty<Floating>.FromValue(Keywords.None, Floating.None);
-            }
-        }
-
-        /// <summary>
-        /// The block-level equivalent of an inline-level <c>display</c> (CSS Display 3 §2.7):
-        /// <c>inline</c>/<c>inline-block</c> → <c>block</c>, <c>inline-flex</c> → <c>flex</c>,
-        /// <c>inline-grid</c> → <c>grid</c>, <c>inline-table</c> → <c>table</c>; anything else is returned
-        /// unchanged. Shared by <see cref="BlockifyPositionedBox"/> and <see cref="NormalizeFlexOrGridItem"/>
-        /// so the table lives in one place.
-        /// </summary>
-        private static CssProperty<DisplayMode> BlockifyInlineLevel(CssProperty<DisplayMode> display) =>
-            display.Value switch
-            {
-                DisplayMode.Inline or DisplayMode.InlineBlock =>
-                    CssProperty<DisplayMode>.FromValue(Keywords.Block, DisplayMode.Block),
-                DisplayMode.InlineFlex =>
-                    CssProperty<DisplayMode>.FromValue(Keywords.Flex, DisplayMode.Flex),
-                DisplayMode.InlineGrid =>
-                    CssProperty<DisplayMode>.FromValue(Keywords.Grid, DisplayMode.Grid),
-                DisplayMode.InlineGridLanes =>
-                    CssProperty<DisplayMode>.FromValue(Keywords.GridLanes, DisplayMode.GridLanes),
-                DisplayMode.InlineTable =>
-                    CssProperty<DisplayMode>.FromValue(Keywords.Table, DisplayMode.Table),
-                _ => display
-            };
-
-        /// <summary>
-        /// Makes a <c>position: fixed</c> box absolute when an ancestor has layout or paint containment applied, since that ancestor is then its containing
-        /// block (css-contain-2 §3.2, §3.4) and the engine's absolute placement already resolves against an ancestor. The ancestors' own cascade has finished
-        /// by the time this box is reached.
-        /// </summary>
-        private static void NormalizeFixedInContainment(CssBox box)
-        {
-            if (box.Position.Value is not PositionMode.Fixed) return;
-
-            for (var ancestor = box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
-            {
-                if (!DomUtils.AppliesLayoutOrPaintContainment(ancestor)) continue;
-
-                box.Position = CssProperty<PositionMode>.FromValue(Keywords.Absolute, PositionMode.Absolute);
-                box.FixedInContainment = true;
-                return;
-            }
-        }
-
-        /// <summary>
-        /// Brings an in-flow child of a flex or grid container — a flex/grid item — into the shape those
-        /// formatting contexts require of one: a blockified <c>display</c>
-        /// (<see href="https://www.w3.org/TR/css-display-3/#blockify">CSS Display 3 §2.7</see>, as required
-        /// by <see href="https://www.w3.org/TR/css-flexbox-1/#flex-items">css-flexbox-1 §4</see> and
-        /// css-grid-2 §6) and no <c>float</c>.
-        /// </summary>
-        /// <remarks>
-        /// <para>
-        /// The <c>display</c> half follows css-display-3 §2.7 for every in-flow item: the
-        /// <b>layout-internal</b> set (§2.6's table-internal displays) and the inline-level set
-        /// (<c>inline</c>/<c>inline-block</c> → <c>block</c>, <c>inline-flex</c> → <c>flex</c>,
-        /// <c>inline-grid</c> → <c>grid</c>, <c>inline-table</c> → <c>table</c>, the same arms
-        /// <see cref="BlockifyPositionedBox"/> uses). A <c>table-row</c> child of a flex container is not a
-        /// table part, it is a flex item, and leaving it as one meant the box was handed to a table engine
-        /// that never ran over it — its whole subtree laid out at the origin and its text was silently
-        /// dropped. A <c>&lt;tbody style="display:flex"&gt;</c> of ordinary <c>&lt;tr&gt;</c>s rendered
-        /// completely blank.
-        /// </para>
-        /// <para>
-        /// Doing this in the cascade rather than at layout time is what makes it stick: the anonymous
-        /// block/inline restructuring passes further down <c>GenerateCssTree</c> run afterwards and read
-        /// this value.
-        /// </para>
-        /// <para>
-        /// Out-of-flow children are skipped: they are not items at all, and
-        /// <see cref="BlockifyPositionedBox"/> has already blockified them for their own reason.
-        /// </para>
-        /// <para>
-        /// A <b>replaced</b> item (<c>&lt;img&gt;</c>, inline <c>&lt;svg&gt;</c>) takes its size from the
-        /// phantom word carrying its content, which only reaches the box through inline flow. A
-        /// <c>display:block</c> replaced box is normally wrapped in a synthetic block with the replaced box
-        /// demoted back to inline (<see cref="CorrectReplacedElementBoxes"/>), which supplies that; as a
-        /// flex/grid item the wrapper would become the item and the replaced box a bare inline inside it,
-        /// losing the item's own alignment and sizing. So <see cref="CorrectReplacedElementBoxes"/> skips
-        /// the wrapper for a direct child of a flex/grid container, and the item stays the replaced box
-        /// itself — the shape <c>CssLayoutEngineFlex.PerformLayoutBlockified</c> already measured it in
-        /// before the computed value was blockified. Blockifying without that skip regressed six tests
-        /// (centred and stretched replaced items, items relocated across a page break).
-        /// </para>
-        /// </remarks>
-        private static void NormalizeFlexOrGridItem(CssBox box)
-        {
-            if (box.ParentBox is not { } parent) return;
-
-            // The HTML a MathML token holds is blockified as the items of a flex or grid container are: the token's display is a math one (MathML Core 3.1.3, css-display-3 2.7).
-            if (!IsFlexOrGridContainer(parent) && !CssBox.IsMathTextIntegrationPoint(parent, box.HtmlTag)) return;
-
-            if (box.Position.Value is PositionMode.Absolute or PositionMode.Fixed) return;
-
-            // A text run is not an element and carries no cascaded display of its own: it stays inline
-            // and WrapFlexOrGridTextSequences gathers a contiguous run into one anonymous item. Only a
-            // display:contents lift reaches here with one (the cascade never visits a text box).
-            if (IsAnonymousTextRun(box)) return;
-
-            box.Display = box.Display.Value switch
-            {
-                DisplayMode.TableCaption or DisplayMode.TableCell
-                    or DisplayMode.TableColumn or DisplayMode.TableColumnGroup
-                    or DisplayMode.TableFooterGroup or DisplayMode.TableHeaderGroup
-                    or DisplayMode.TableRow or DisplayMode.TableRowGroup =>
-                    CssProperty<DisplayMode>.FromValue(Keywords.Block, DisplayMode.Block),
-                _ => BlockifyInlineLevel(box.Display)
-            };
-
-            // `float` has no effect on a flex/grid item (css-flexbox-1 §4). A box that is an item *and* still answers "yes, I float" got both
-            // treatments: the item was collected, then displaced by the float machinery, landing on its own row with a hole beside it (or, for a
-            // page-float value, simply dropped - IsPageFloated is folded into IsOutOfFlow the same way IsFloated is, so the item-collection
-            // filter excludes it and nothing else lays it out). A footnote source is the container's item through its inline call
-            // (DetachFootnoteBodies), which is why Floating.Footnote is left alone.
-            ComputeFloatToNone(box);
         }
 
         /// <summary>
@@ -2520,7 +1753,7 @@ namespace PeachBrackets.Html.Parse
         /// applies just those declarations, in the same UA-normal / author-normal / author-important /
         /// UA-important order <see cref="CascadeApplyStyles"/> itself uses, to a throwaway shadow
         /// <see cref="CssBox"/> seeded from <paramref name="box"/>'s own already-resolved style via
-        /// <see cref="CssBox.InheritStyle(CssBox?, bool)"/>. Unlike the real cascade, <c>revert</c>/
+        /// <see cref="StyleCarrier.InheritStyle(StyleCarrier?, bool)"/>. Unlike the real cascade, <c>revert</c>/
         /// <c>revert-layer</c> targets aren't tracked here (accepted as an unlikely-to-matter
         /// simplification for what's already a narrow combination); everything else reuses the exact
         /// same declaration-application machinery as the real cascade. No inline-style handling either -
@@ -2533,8 +1766,19 @@ namespace PeachBrackets.Html.Parse
             // instead of paying for two full selector walks just to learn the answer is "no rules".
             if (!cssData.HasFirstLineRules) return;
 
-            var firstLineUaRules = cssData.GetFirstLineStyleRules(media, box, userAgentOnly: true, containerSizes).ToList();
-            var firstLineAuthorRules = cssData.GetFirstLineStyleRules(media, box, userAgentOnly: false, containerSizes).ToList();
+            // An element's box takes the style of the ::first-line of its element, the virtual child of the element cascade; a box with no element (an anonymous block) is matched as a node with no name,
+            // which only a rule naming no element (a bare ::first-line) reaches. A pseudo-element's box has no ::first-line.
+            if (ActiveElementCascade.Value is { } elementCascade && box.HtmlTag?.Node is { } owner && elementCascade.CanStyle(box))
+            {
+                box.ResolvedFirstLineStyle = PseudoSubjectCarrier(elementCascade, box, owner, PseudoElementNames.FirstLine, seedVerticalAlign: true, documentSheets: false);
+                return;
+            }
+
+            if (box.HtmlTag is not null || box.IsPseudoElement) return;
+
+            var anonymous = AnonymousBoxNode.For(box);
+            var firstLineUaRules = cssData.GetFirstLineStyleRules(media, anonymous, userAgentOnly: true, containerSizes).ToList();
+            var firstLineAuthorRules = cssData.GetFirstLineStyleRules(media, anonymous, userAgentOnly: false, containerSizes).ToList();
 
             if (firstLineUaRules.Count == 0 && firstLineAuthorRules.Count == 0) return;
 
@@ -2551,15 +1795,38 @@ namespace PeachBrackets.Html.Parse
             // defaulted to baseline while box didn't.
             shadowBox.VerticalAlign = box.VerticalAlign;
 
-            var pendingVarProperties = new PendingVarMap();
-            AssignCssBlocks(valueParser, shadowBox, firstLineUaRules, importantPass: false, null, null, null, null, pendingVarProperties);
-            AssignCssBlocks(valueParser, shadowBox, firstLineAuthorRules, importantPass: false, null, null, null, null, pendingVarProperties);
-            AssignCssBlocks(valueParser, shadowBox, firstLineAuthorRules, importantPass: true, null, null, null, null, pendingVarProperties);
-            AssignCssBlocks(valueParser, shadowBox, firstLineUaRules, importantPass: true, null, null, null, null, pendingVarProperties);
-            ResolveDeferredVarProperties(valueParser, shadowBox, pendingVarProperties);
-            CssUtils.ApplyCurrentColor(shadowBox, valueParser);
+            ApplyPseudoSubjectDeclarations(valueParser, shadowBox, firstLineUaRules, firstLineAuthorRules);
 
             box.ResolvedFirstLineStyle = shadowBox;
+        }
+
+        /// <summary>
+        /// The declarations of the rules that name a pseudo-element with no box of its own (<c>::first-line</c>, <c>::selection</c>, <c>::highlight()</c>), applied to its style in the cascade's order -
+        /// user-agent normal, author normal, author important, user-agent important - with the <c>var()</c> references resolved and <c>currentcolor</c> settled. <c>revert</c> reads no earlier origin here.
+        /// </summary>
+        internal static void ApplyPseudoSubjectDeclarations(CssValueParser valueParser, StyleCarrier target, List<IStyleRule> uaRules, List<IStyleRule> authorRules)
+        {
+            var pendingVarProperties = new PendingVarMap();
+            AssignCssBlocks(valueParser, target, uaRules, importantPass: false, null, null, null, null, pendingVarProperties);
+            AssignCssBlocks(valueParser, target, authorRules, importantPass: false, null, null, null, null, pendingVarProperties);
+            AssignCssBlocks(valueParser, target, authorRules, importantPass: true, null, null, null, null, pendingVarProperties);
+            AssignCssBlocks(valueParser, target, uaRules, importantPass: true, null, null, null, null, pendingVarProperties);
+            ResolveDeferredVarProperties(valueParser, target, pendingVarProperties);
+            CssUtils.ApplyCurrentColor(target, valueParser);
+        }
+
+        // The style of a pseudo-element with no box (::first-line, ::selection, ::highlight()) as its virtual child computes it, in a box that is its carrier: the layout and the painter read a style off a box.
+        // Null when no rule names the pseudo-element for the element.
+        private static CssBox? PseudoSubjectCarrier(ElementCascade cascade, CssBox ownerBox, PeachBrackets.Dom.Element element, string name, bool seedVerticalAlign, bool documentSheets)
+        {
+            if (cascade.StyleOfPseudoSubject(element, name, seedVerticalAlign, documentSheets) is not { } made)
+                return null;
+
+            var carrier = new CssBox(ownerBox, null);
+            ownerBox.Boxes.Remove(carrier); // a detached resolution helper, never a real tree member
+            carrier.AdoptComputedStyle(made.ComputedStyle);
+            carrier.AdoptLogicalState(made);
+            return carrier;
         }
 
         /// <summary>
@@ -2583,11 +1850,11 @@ namespace PeachBrackets.Html.Parse
             shadowBox.InheritStyle(parentStyle);
 
             // A run of text and an anonymous box are not elements: nothing matches them, they only inherit.
-            if (box.HtmlTag is not null || box.IsPseudoElement)
+            if ((box.IsPseudoElement ? (ICssDomNode?)box.PseudoSource : box.HtmlTag?.Node) is { } matchNode)
             {
                 var pendingVarProperties = new PendingVarMap();
-                var uaRules = cssData.GetUserAgentStyleRules(media, box, containerSizes);
-                var (authorNormal, authorImportant) = cssData.GetAuthorStyleRulesForCascade(media, box, containerSizes);
+                var uaRules = cssData.GetUserAgentStyleRules(media, matchNode, containerSizes);
+                var (authorNormal, authorImportant) = cssData.GetAuthorStyleRulesForCascade(media, matchNode, containerSizes);
 
                 IStyleRule? inlineRule = null;
                 if (box.HtmlTag is { } tag && tag.HasAttribute("style") && (box.HtmlContainer?.StylePolicy is not { } shadowPolicy || shadowPolicy.AllowsStyleAttribute(tag.TryGetAttribute("style")!)))
@@ -2610,9 +1877,197 @@ namespace PeachBrackets.Html.Parse
         }
 
         /// <summary>
+        /// Collects the document's style sheets again from the tree as it is now (after a script added, took out or changed a <c>style</c> or <c>link</c> element), with what
+        /// the load reads from them: the fonts, the page rules and the registries. The caller styles the boxes again with what this returns.
+        /// </summary>
+        internal async ValueTask<CssData> RecollectStyleSheetsAsync(HtmlContainerInt container)
+        {
+            var root = container.Root!;
+            var cssData = await PrepareStyleSheetsAsync(root, container, await container.ScopeBaseDataAsync(), hasShadowTrees: false);
+            var htmlBox = DomUtils.GetBoxByTagName(root, "html");
+            container.RootWritingMode = htmlBox?.WritingMode.Value ?? WritingMode.HorizontalTb;
+            if (htmlBox is not null && !container.Continuous)
+            {
+                var rootFontPt = htmlBox.GetEmHeight();
+                if (container.PageLengthContext is not { } captured || Math.Abs(captured.RemPt - rootFontPt) > 0.001)
+                    CascadeApplyPageStyles(container, root, cssData, rootFontPt: rootFontPt);
+            }
+
+            return cssData;
+        }
+
+        /// <summary>
+        /// Collects the document's style sheets (and each shadow tree's) from the tree and everything that is read from them before a box is styled: the content security policy,
+        /// the fonts, the page rules and the registries of <c>@property</c>, <c>@keyframes</c> and the like. The load runs it once; a script that changed the sheets runs it again.
+        /// </summary>
+        /// <param name="root">the root of the tree, in which the elements that hold the sheets are</param>
+        /// <param name="htmlContainer">the document</param>
+        /// <param name="cssData">the sheets the document starts from (the user agent's and the host's), not those it has collected</param>
+        /// <param name="hasShadowTrees">whether some element of the tree has a shadow root</param>
+        /// <returns>the starting sheets with the document's added</returns>
+        internal async ValueTask<CssData> PrepareStyleSheetsAsync(CssBox root, HtmlContainerInt htmlContainer, CssData cssData, bool hasShadowTrees)
+        {
+            const bool cssDataChanged = false;
+
+            // What a shadow tree's own style sheets are added to: the user agent's and the host's, not the document's author sheets, which do not reach into it.
+            var scopeBaseData = cssData;
+            var shadowRoots = hasShadowTrees ? ShadowTrees.Roots(root) : [];
+            foreach (var shadowRoot in shadowRoots)
+                shadowRoot.StyleData = scopeBaseData;
+
+            htmlContainer.StylePolicy = FindContentSecurityPolicy(root);
+
+            // PdfGenerateConfig.IgnoreAuthorStyleSheets (--no-author-style): skip collecting the
+            // document's own <style>/<link> author sheets entirely, so only the UA default styles and
+            // any caller-supplied cssData apply. Inline style="" attributes are unaffected (they're
+            // applied later in CascadeApplyStyles, not here).
+            if (!htmlContainer.IgnoreAuthorStyleSheets)
+            {
+                // Root is only assigned once this method returns, so the tree being built is handed to the container for the length of the
+                // collection: a <link>/@import stylesheet resolves against the document's <base href>, not only the host's base address.
+                htmlContainer.ParsingRoot = root;
+                try
+                {
+                    using (EngineTelemetry.Source.StartActivity("css.collect"))
+                        await PrefetchStylesheetsAsync(root, htmlContainer);
+                    (cssData, _) = await CascadeParseStyles(root, htmlContainer, cssData, cssDataChanged);
+
+                    // Each shadow tree's own <style> and <link> elements are its style sheets, collected from the tree as the DOM has it.
+                    foreach (var shadowRoot in shadowRoots)
+                        (shadowRoot.StyleData, _) = await CascadeParseStyles(shadowRoot.Root, htmlContainer, scopeBaseData, cssDataChanged: false);
+
+                    // Constructed style sheets a script adopted come after the ones the tree holds.
+                    if (root.AdoptedCss is { Count: > 0 } adoptedDocument)
+                    {
+                        cssData = cssData.Clone();
+                        foreach (var text in adoptedDocument)
+                            await _cssParser.ParseStyleSheet(cssData, text);
+                    }
+
+                    foreach (var shadowRoot in shadowRoots)
+                    {
+                        if (shadowRoot.Root.AdoptedCss is not { Count: > 0 } adopted)
+                            continue;
+
+                        var data = shadowRoot.StyleData!.Clone();
+                        foreach (var text in adopted)
+                            await _cssParser.ParseStyleSheet(data, text);
+
+                        shadowRoot.StyleData = data;
+                    }
+                }
+                finally
+                {
+                    htmlContainer.ParsingRoot = null;
+                }
+            }
+
+            var mediaType = string.IsNullOrEmpty(htmlContainer.Media) ? "print" : htmlContainer.Media;
+            var media = MediaQueryContext.FromContainer(htmlContainer, mediaType);
+
+            // Every selector in the sheets, the ones written inside another rule (`.card { &:hover { } }`) as well as the top-level ones.
+            var scanActivity = EngineTelemetry.Source.StartActivity("css.scan");
+            var selectors = new List<string>();
+            void CollectSelectors(IEnumerable<IRule> rules)
+            {
+                foreach (var rule in rules)
+                {
+                    if (rule is not IStyleRule styleRule)
+                        continue;
+
+                    selectors.Add(styleRule.SelectorText);
+                    if (styleRule.NestedRules.Count > 0)
+                        CollectSelectors(cssData.FlattenRules(styleRule.NestedRules));
+                }
+            }
+
+            CollectSelectors(cssData.EnumerateRulesRecursive());
+            foreach (var shadowData in shadowRoots.Select(shadow => shadow.StyleData!).Where(data => !ReferenceEquals(data, scopeBaseData)).Distinct())
+                CollectSelectors(shadowData.EnumerateRulesRecursive());
+            htmlContainer.PointerPseudoClassesInUse = selectors.Any(text =>
+                text.Contains(":hover", StringComparison.OrdinalIgnoreCase) || text.Contains(":active", StringComparison.OrdinalIgnoreCase));
+            htmlContainer.FocusPseudoClassesInUse = selectors.Any(text => text.Contains(":focus", StringComparison.OrdinalIgnoreCase));
+            htmlContainer.FormStatePseudoClassesInUse = selectors.Any(text =>
+                text.Contains(":checked", StringComparison.OrdinalIgnoreCase) || text.Contains(":disabled", StringComparison.OrdinalIgnoreCase)
+                || text.Contains(":enabled", StringComparison.OrdinalIgnoreCase) || text.Contains(":required", StringComparison.OrdinalIgnoreCase)
+                || text.Contains(":optional", StringComparison.OrdinalIgnoreCase) || text.Contains(":read-only", StringComparison.OrdinalIgnoreCase)
+                || text.Contains(":read-write", StringComparison.OrdinalIgnoreCase));
+            scanActivity?.Dispose();
+
+            var cssValueParser = new CssValueParser(htmlContainer.RenderContext);
+
+            // The tree is not the container's Root yet; expose it so a <base href> is part of the document base the inline sheets' fonts resolve against.
+            htmlContainer.ParsingRoot = root;
+            Uri? documentBaseUri;
+            try
+            {
+                documentBaseUri = htmlContainer.DocumentBaseUri;
+            }
+            finally
+            {
+                htmlContainer.ParsingRoot = null;
+            }
+
+            using (EngineTelemetry.Source.StartActivity("fonts"))
+            {
+                await CascadeApplyStyleFonts(cssData, htmlContainer.RenderContext, htmlContainer.SynchronousOnly, documentBaseUri);
+
+                // A face a shadow tree's sheet declares is the document's: font families are not scoped.
+                foreach (var shadowData in shadowRoots.Select(shadow => shadow.StyleData!).Where(data => !ReferenceEquals(data, scopeBaseData)).Distinct())
+                    await CascadeApplyStyleFonts(shadowData, htmlContainer.RenderContext, htmlContainer.SynchronousOnly, documentBaseUri);
+            }
+
+            // Screen media has no pages: @page (size, margins, borders, named pages, margin boxes) only describes a page box, which a
+            // continuous surface does not have, and browsers ignore it there. The container keeps no page rules, so every page
+            // lookup falls back to the geometry the host configured.
+            if (!htmlContainer.Continuous)
+            {
+                CascadeApplyPageStyles(htmlContainer, root, cssData);
+                htmlContainer.PageRules = [.. cssData.EnumerateRulesRecursive().OfType<PageRule>()];
+            }
+
+            // Collect @property registrations before the cascade runs — InheritStyle (step 2) and var()
+            // resolution both consult the registry. (Shared with the standalone-SVG loader via BuildRegistry.)
+            htmlContainer.RegisteredProperties = RegisteredProperty.BuildRegistry(cssData, cssValueParser);
+
+            // Collect @font-palette-values registrations (consulted when resolving font-palette:<dashed-ident>).
+            htmlContainer.FontPaletteValues = RegisteredFontPalette.BuildRegistry(cssData, cssValueParser);
+
+            // Collect @keyframes (read by AnimationApplier mid-cascade); nothing consults them unless animations
+            // are being sampled, so a document pays nothing for them otherwise.
+            htmlContainer.Keyframes = htmlContainer.AnimationProgress is not null || htmlContainer.AnimationsEnabled
+                ? RegisteredKeyframes.BuildRegistry(cssData, media)
+                : [with(StringComparer.Ordinal)];
+            htmlContainer.KeyframesUseRevert = htmlContainer.Keyframes.Values.Any(set => set.UsesRevert);
+
+            // Collect @counter-style rules (consulted when formatting a counter()/list marker).
+            htmlContainer.CounterStyles = CounterStyles.CounterStyleRegistry.BuildRegistry(cssData);
+
+            // Collect @font-feature-values registrations (consulted when resolving font-variant-alternates
+            // functions like styleset(<ident>)).
+            htmlContainer.FontFeatureValues = RegisteredFontFeatureValues.BuildRegistry(cssData);
+
+            // What a shadow tree's sheets register is the document's: @property, @keyframes and the like are not scoped. A name the document registers keeps its
+            // own definition. (@counter-style is not merged: see the accepted gap.)
+            foreach (var shadowData in shadowRoots.Select(shadow => shadow.StyleData!).Where(data => !ReferenceEquals(data, scopeBaseData)).Distinct())
+            {
+                htmlContainer.RegisteredProperties = MergeRegistry(htmlContainer.RegisteredProperties, RegisteredProperty.BuildRegistry(shadowData, cssValueParser));
+                htmlContainer.FontPaletteValues = MergeRegistry(htmlContainer.FontPaletteValues, RegisteredFontPalette.BuildRegistry(shadowData, cssValueParser));
+                htmlContainer.FontFeatureValues = MergeRegistry(htmlContainer.FontFeatureValues, RegisteredFontFeatureValues.BuildRegistry(shadowData));
+                if (htmlContainer.AnimationProgress is not null || htmlContainer.AnimationsEnabled)
+                    htmlContainer.Keyframes = MergeRegistry(htmlContainer.Keyframes, RegisteredKeyframes.BuildRegistry(shadowData, media));
+            }
+
+            htmlContainer.KeyframesUseRevert = htmlContainer.Keyframes.Values.Any(set => set.UsesRevert);
+
+            return cssData;
+        }
+
+        /// <summary>
         /// Cascades <paramref name="box"/> and everything under it again, against the document's style sheets, as it stands in the tree now. A
         /// structural edit (splitting a paragraph, joining two) changes which structural selectors (<c>:first-child</c>, <c>:last-child</c>,
         /// <c>:nth-child()</c>, sibling combinators) match the boxes around it, and a box copied from another only has the style the other had.
+        /// The edit has changed the DOM with the boxes (see <c>TextEditor</c>), so an element's box takes its style from its element as it does when the document loads.
         /// </summary>
         /// <returns>false, with nothing changed, when the document keeps no style sheets to cascade against</returns>
         internal static bool RecascadeSubtree(HtmlContainerInt container, CssBox box)
@@ -2626,17 +2081,215 @@ namespace PeachBrackets.Html.Parse
         }
 
         /// <summary>
-        /// Cascades <paramref name="box"/> and everything under it again for a change of the interaction state, against the sizes the last layout
-        /// pass left the size containers at. Matching adds no pseudo-element box and marks no element: the caller has already checked that the
-        /// change does not call for one (see <see cref="CssData.CompareStatefulMatches"/>).
+        /// Makes the boxes under <paramref name="owner"/> again from the DOM the document is made from, by the passes the load runs, run over them alone. What is above
+        /// and beside them is as it was: the caller has checked that nothing there reads what they are (see <c>HtmlDocument.TryApplyChangesAsync</c>).
         /// </summary>
-        internal static void RecascadeForState(HtmlContainerInt container, CssBox box)
+        /// <param name="container">the document</param>
+        /// <param name="owner">the box of the element, whose children are made again</param>
+        internal async ValueTask RebuildContentsAsync(HtmlContainerInt container, CssBox owner)
         {
             var cssData = container.CssData!;
             var media = MediaQueryContext.FromContainer(container, container.Media);
             var valueParser = new CssValueParser(container.RenderContext);
             var sizes = container.PreviousPassContainerSizes;
-            CssData.WithoutPseudoElementCreation(() => CascadeApplyStyles(valueParser, box, cssData, media, sizes));
+
+            owner.Boxes.Clear();
+            container.BuildContentsFromSource(owner.HtmlTag!.Node!, owner);
+
+            foreach (var child in owner.Boxes)
+                SeedTextAreaValues(child);
+
+            // A shadow tree in what is made has the style sheets of its own tree, collected as the load collects them, and is flattened before anything is styled.
+            var shadowRoots = ShadowTrees.Roots(owner);
+            if (shadowRoots.Count > 0)
+            {
+                var scopeBase = await container.ScopeBaseDataAsync();
+                foreach (var shadowRoot in shadowRoots)
+                    shadowRoot.StyleData = scopeBase;
+
+                foreach (var shadowRoot in shadowRoots)
+                {
+                    (shadowRoot.StyleData, _) = await CascadeParseStyles(shadowRoot.Root, container, scopeBase, cssDataChanged: false);
+                    if (shadowRoot.Root.AdoptedCss is { Count: > 0 } adopted)
+                    {
+                        var data = shadowRoot.StyleData!.Clone();
+                        foreach (var text in adopted)
+                            await _cssParser.ParseStyleSheet(data, text);
+
+                        shadowRoot.StyleData = data;
+                    }
+                }
+
+                var documentBaseUri = container.DocumentBaseUri;
+                foreach (var shadowData in shadowRoots.Select(shadow => shadow.StyleData!).Where(data => !ReferenceEquals(data, scopeBase)).Distinct())
+                {
+                    await CascadeApplyStyleFonts(shadowData, container.RenderContext, container.SynchronousOnly, documentBaseUri);
+                    container.RegisteredProperties = MergeRegistry(container.RegisteredProperties, RegisteredProperty.BuildRegistry(shadowData, valueParser));
+                    container.FontPaletteValues = MergeRegistry(container.FontPaletteValues, RegisteredFontPalette.BuildRegistry(shadowData, valueParser));
+                    container.FontFeatureValues = MergeRegistry(container.FontFeatureValues, RegisteredFontFeatureValues.BuildRegistry(shadowData));
+                    if (container.AnimationProgress is not null || container.AnimationsEnabled)
+                        container.Keyframes = MergeRegistry(container.Keyframes, RegisteredKeyframes.BuildRegistry(shadowData, media));
+                }
+
+                ShadowTrees.Flatten(owner);
+            }
+
+            foreach (var child in owner.Boxes.ToArray())
+                ResolveAutoDirectionality(child);
+
+            // The shells of what was here are the caller's to have taken out of the list; the ones recorded from here are lifted as the load lifts them.
+            var shellsBefore = container.DisplayContentsShells.Count;
+            foreach (var child in owner.Boxes.ToArray())
+                CascadeApplyStyles(valueParser, child, cssData, media, sizes, container.DisplayContentsShells, cssData);
+
+            EnsureListItemMarkers(valueParser, owner, cssData, media, sizes);
+            CssBidiParagraphResolver.AssignBidiLevels(owner);
+            FlattenDisplayContents(container.DisplayContentsShells.Skip(shellsBefore).ToList(), valueParser);
+            RunCorrectionPasses(owner);
+
+            // The page floats are found again over the tree, as nothing about one is kept but where it is.
+            container.PageFloats.Clear();
+            if (container.Root is { } documentRoot)
+                CollectPageFloats(documentRoot, container);
+        }
+
+        // The passes that make the boxes of the load right, in the order the load runs them, over the children of one box.
+        private static void RunCorrectionPasses(CssBox owner)
+        {
+            SkipHiddenContents(owner);
+            CorrectTextBoxes(owner);
+            WrapDetailsContents(owner);
+            CorrectReplacedElementBoxes(owner);
+            CorrectLineBreaksBlocks(owner);
+            CorrectInlineBoxesParent(owner);
+            CorrectAbsolutelyPositionedInlineElements(owner);
+            CorrectBlockInsideInline(owner);
+            CorrectInlineBoxesParent(owner);
+            CollapseWhitespaceAcrossInlineBoundaries(owner);
+            CorrectAnonymousTables(owner);
+            HoistNestedColumnSpanners(owner);
+            CorrectForeignObjectContent(owner);
+            CorrectMathTokenContent(owner);
+        }
+
+        /// <summary>
+        /// Makes the boxes of children an element was given among the ones its box holds, and styles them, leaving what is there as it is. The caller has checked that the ones that
+        /// are there are block-level boxes of elements that no rule that depends on position (<c>CssData.SiblingRulesMayReach</c>) can match, so the new boxes cannot change how they are
+        /// styled or arranged, and that the new ones hold no shadow tree.
+        /// </summary>
+        /// <param name="container">the document</param>
+        /// <param name="owner">the box of the element, which holds the boxes that are there and, at the end, those just built</param>
+        /// <param name="oldCount">how many boxes it held before the new ones</param>
+        /// <param name="insertAt">where among those the new ones go</param>
+        /// <param name="expected">how many elements the DOM has in the new boxes, which the boxes made must come to</param>
+        /// <returns>how many elements are in the new boxes, or -1 when they are not of a kind that can be put among the others (the owner is then as it was before them)</returns>
+        internal int InsertContents(HtmlContainerInt container, CssBox owner, int oldCount, int insertAt, int expected)
+        {
+            var cssData = container.CssData!;
+            var media = MediaQueryContext.FromContainer(container, container.Media);
+            var valueParser = new CssValueParser(container.RenderContext);
+            var sizes = container.PreviousPassContainerSizes;
+
+            var all = owner.Boxes.ToList();
+            var oldBoxes = all.GetRange(0, oldCount);
+
+            // White space between the new elements makes boxes the passes drop between blocks; where it is kept it is not dropped, and that is another case.
+            var collapses = owner.WhiteSpaceCollapse.Value == PeachBrackets.Css.WhiteSpaceCollapse.Collapse;
+            var added = all.GetRange(oldCount, all.Count - oldCount);
+            if (collapses)
+                added.RemoveAll(box => box.HtmlTag is null && string.IsNullOrWhiteSpace(box.Text) && box.Boxes.Count == 0);
+
+            // In the place they go, so that a rule that looks at what is before an element reads it from its parent.
+            void Place(IReadOnlyList<CssBox> middle)
+            {
+                owner.Boxes.Clear();
+                owner.Boxes.AddRange(oldBoxes.GetRange(0, insertAt));
+                owner.Boxes.AddRange(middle);
+                owner.Boxes.AddRange(oldBoxes.GetRange(insertAt, oldBoxes.Count - insertAt));
+            }
+
+            int Refuse()
+            {
+                foreach (var box in added)
+                {
+                    if (box.HtmlTag?.Node is { } node && ReferenceEquals(node.PrimaryBox, box))
+                        node.PrimaryBox = null;
+                }
+
+                owner.Boxes.Clear();
+                owner.Boxes.AddRange(oldBoxes);
+                return -1;
+            }
+
+            if (added.Count == 0 || added.Any(box => box.HtmlTag is null || ShadowTrees.Roots(box).Count > 0))
+                return Refuse();
+
+            var made = 0;
+            foreach (var box in added)
+            {
+                made += CountElementBoxes(box);
+                SeedTextAreaValues(box);
+            }
+
+            if (made != expected)
+                return Refuse();
+
+            foreach (var box in added.ToArray())
+                ResolveAutoDirectionality(box);
+
+            Place(added);
+            var shellsBefore = container.DisplayContentsShells.Count;
+            foreach (var box in added)
+                CascadeApplyStyles(valueParser, box, cssData, media, sizes, container.DisplayContentsShells, cssData);
+
+            // Among the others as a block-level box, the way they stand: an inline-level one would run into the text around it or need a block made around it, and a shell is lifted
+            // into the owner's own children.
+            if (container.DisplayContentsShells.Count != shellsBefore || added.Any(box => box.IsInline || box.IsDisplayContentsShell || box.IsPseudoElement || box.DerivedStyle.ActualDisplay == Keywords.ListItem))
+            {
+                container.DisplayContentsShells.RemoveRange(shellsBefore, container.DisplayContentsShells.Count - shellsBefore);
+                return Refuse();
+            }
+
+            // The passes run over the new boxes alone, as they do over everything in the load: the owner holds only them while they do.
+            owner.Boxes.Clear();
+            owner.Boxes.AddRange(added);
+            EnsureListItemMarkers(valueParser, owner, cssData, media, sizes);
+            CssBidiParagraphResolver.AssignBidiLevels(owner);
+            RunCorrectionPasses(owner);
+            Place(owner.Boxes.ToList());
+
+            container.PageFloats.Clear();
+            if (container.Root is { } documentRoot)
+                CollectPageFloats(documentRoot, container);
+
+            return made;
+        }
+
+        /// <summary>
+        /// Cascades <paramref name="box"/> and everything under it again for a change of the interaction state, against the sizes the last layout
+        /// pass left the size containers at. Matching adds no pseudo-element box and marks no element: the caller has already checked that the
+        /// change does not call for one (see <see cref="CssData.CompareStatefulMatches"/>). The boxes of elements take their style from the element cascade, which matches the DOM, the host's attribute
+        /// changes and the interaction state of the document: the cascade for the state the document is in.
+        /// </summary>
+        /// <param name="container">the document</param>
+        /// <param name="box">the box to cascade again, with everything under it</param>
+        /// <param name="attributes">attribute changes to match the elements under, over the host's: what an edit about to be written to the tags will say</param>
+        internal static void RecascadeForState(HtmlContainerInt container, CssBox box, IReadOnlyDictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>>? attributes = null)
+        {
+            var cssData = container.CssData!;
+            var media = MediaQueryContext.FromContainer(container, container.Media);
+            var valueParser = new CssValueParser(container.RenderContext);
+            var sizes = container.PreviousPassContainerSizes;
+            var savedExtra = ExtraMatchingOverrides.Value;
+            ExtraMatchingOverrides.Value = attributes;
+            try
+            {
+                CascadeApplyStyles(valueParser, box, cssData, media, sizes);
+            }
+            finally
+            {
+                ExtraMatchingOverrides.Value = savedExtra;
+            }
         }
 
         /// <summary>
@@ -2667,7 +2320,10 @@ namespace PeachBrackets.Html.Parse
                         if (!string.IsNullOrEmpty(child.Text)) child.ParseToWords();
                     }
 
-                    Refresh(child);
+                    // The load does not go into a box that has text (CorrectTextBoxes parses it into words and stops): a generated list item's own marker is not given its
+                    // content there, and is not here.
+                    if (child.Text is null)
+                        Refresh(child);
                 }
             }
         }
@@ -2734,25 +2390,32 @@ namespace PeachBrackets.Html.Parse
                 return Store(inherited);
 
             var media = MediaQueryContext.FromContainer(container, container.Media);
-            var uaRules = cssData.GetSelectionStyleRules(media, element, userAgentOnly: true, pseudoName).ToList();
-            var authorRules = cssData.GetSelectionStyleRules(media, element, userAgentOnly: false, pseudoName).ToList();
-            if (uaRules.Count == 0 && authorRules.Count == 0)
-                return Store(inherited);
-
             var valueParser = new CssValueParser(container.RenderContext);
-            var shadowBox = new CssBox(element, null);
-            element.Boxes.Remove(shadowBox); // a detached resolution helper, never a real tree member
-            // Seeded from the element's own style: a property the rules do not declare then reads as the element's own (so the text colour
-            // stays the element's unless a rule changes it). The style's ParentBox is the element, which is what the painter compares against.
-            shadowBox.InheritStyle(element);
+            CssBox? shadowBox;
+            if (HighlightOnElement(container, element, pseudoName, media, out var onElement))
+            {
+                // The ::selection (::highlight()) virtual child of the element computed the style.
+                if (onElement is null)
+                    return Store(inherited);
 
-            var pendingVarProperties = new PendingVarMap();
-            AssignCssBlocks(valueParser, shadowBox, uaRules, importantPass: false, null, null, null, null, pendingVarProperties);
-            AssignCssBlocks(valueParser, shadowBox, authorRules, importantPass: false, null, null, null, null, pendingVarProperties);
-            AssignCssBlocks(valueParser, shadowBox, authorRules, importantPass: true, null, null, null, null, pendingVarProperties);
-            AssignCssBlocks(valueParser, shadowBox, uaRules, importantPass: true, null, null, null, null, pendingVarProperties);
-            ResolveDeferredVarProperties(valueParser, shadowBox, pendingVarProperties);
-            CssUtils.ApplyCurrentColor(shadowBox, valueParser);
+                shadowBox = onElement;
+            }
+            else
+            {
+                ICssDomNode matchNode = (ICssDomNode?)element.HtmlTag?.Node ?? AnonymousBoxNode.For(element);
+                var uaRules = cssData.GetSelectionStyleRules(media, matchNode, userAgentOnly: true, pseudoName).ToList();
+                var authorRules = cssData.GetSelectionStyleRules(media, matchNode, userAgentOnly: false, pseudoName).ToList();
+                if (uaRules.Count == 0 && authorRules.Count == 0)
+                    return Store(inherited);
+
+                shadowBox = new CssBox(element, null);
+                element.Boxes.Remove(shadowBox); // a detached resolution helper, never a real tree member
+                // Seeded from the element's own style: a property the rules do not declare then reads as the element's own (so the text colour
+                // stays the element's unless a rule changes it). The style's ParentBox is the element, which is what the painter compares against.
+                shadowBox.InheritStyle(element);
+
+                ApplyPseudoSubjectDeclarations(valueParser, shadowBox, uaRules, authorRules);
+            }
 
             // A highlight inherits from its parent's highlight (CSS Pseudo-Elements 4 section 3.2), not only from its own element: an inherited property
             // the ancestor's rules declared, and these rules did not, takes the ancestor's value. "Declared" is read as "differs from the element's own".
@@ -2767,6 +2430,36 @@ namespace PeachBrackets.Html.Parse
             }
 
             return Store(shadowBox);
+        }
+
+        // Resolves a highlight pseudo-element of an element's box through the element cascade: true when it did (the carrier is null when no rule names the pseudo-element for the element), false when the box
+        // has to be cascaded as before (no element behind it, or a document the element cascade does not style).
+        private static bool HighlightOnElement(HtmlContainerInt container, CssBox elementBox, string pseudoName, MediaQueryContext media, out CssBox? carrier)
+        {
+            carrier = null;
+            if (elementBox.HtmlTag?.Node is not { } element)
+                return false;
+
+            var cascade = new ElementCascade(container, new CssValueParser(container.RenderContext), container.CssData!, media, null);
+            if (!cascade.CanStyle(elementBox))
+                return false;
+
+            var savedDirection = PeachBrackets.Dom.Element.ResolveDirectionForMatching;
+            var savedOverrides = PeachBrackets.Dom.Element.MatchingOverrides;
+            PeachBrackets.Dom.Element.ResolveDirectionForMatching = true;
+            PeachBrackets.Dom.Element.MatchingOverrides = MatchingOverridesOf(container);
+            try
+            {
+                // The element is inherited from as the box has it now, not as its element computed to.
+                cascade.SeedAncestorsOf(elementBox, includeSelf: true);
+                carrier = PseudoSubjectCarrier(cascade, elementBox, element, pseudoName, seedVerticalAlign: false, documentSheets: true);
+                return true;
+            }
+            finally
+            {
+                PeachBrackets.Dom.Element.ResolveDirectionForMatching = savedDirection;
+                PeachBrackets.Dom.Element.MatchingOverrides = savedOverrides;
+            }
         }
 
         /// <summary>
@@ -2787,7 +2480,7 @@ namespace PeachBrackets.Html.Parse
         {
             if (box.DerivedStyle.ActualDisplay == Keywords.ListItem && !box.Boxes.Any(b => b.IsMarkerPseudoElement))
             {
-                var markerBox = new CssBoxMarker(box);
+                var markerBox = new CssBoxMarker(box) { PseudoSource = box.PseudoSource is { } hangsOn ? hangsOn.AddNested(PseudoElementNames.Marker) : box.HtmlTag?.Node?.AddPseudoElement(PseudoElementNames.Marker) };
                 box.Boxes.Remove(markerBox);
                 box.Boxes.Insert(0, markerBox);
                 // No InheritStyle() call here: CascadeApplyStyles below unconditionally re-defaults
@@ -3032,6 +2725,7 @@ namespace PeachBrackets.Html.Parse
             // EnsureListItemMarkers above both already use. The source itself is detached below, once the
             // call has taken its place.
             var callBox = new CssBoxFootnoteCall(callParent, sourceBox);
+            callBox.PseudoSource = sourceBox.HtmlTag?.Node?.AddPseudoElement(PseudoElementNames.FootnoteCall);
             callParent.Boxes.Remove(callBox);
             callParent.Boxes.Insert(callIndex, callBox);
 
@@ -3055,9 +2749,10 @@ namespace PeachBrackets.Html.Parse
             // MarginBoxContentFragmentBuilder included - actually reads) would stay at their unset default
             // forever otherwise. Forcing Block here is safe: the source has already been fully detached
             // and never renders at its original inline position again.
-            sourceBox.Display = CssProperty<DisplayMode>.FromValue(Keywords.Block, DisplayMode.Block);
+            sourceBox.SetGeneratedDisplay(CssProperty<DisplayMode>.FromValue(Keywords.Block, DisplayMode.Block));
 
             var markerBox = new CssBoxFootnoteMarker(sourceBox, callBox);
+            markerBox.PseudoSource = sourceBox.HtmlTag?.Node?.AddPseudoElement(PseudoElementNames.FootnoteMarker);
             sourceBox.Boxes.Remove(markerBox);
             sourceBox.Boxes.Insert(0, markerBox);
 
@@ -3137,7 +2832,7 @@ namespace PeachBrackets.Html.Parse
         /// to <paramref name="originatingBox"/> (<c>E</c>, the element the <c>::first-letter</c>
         /// selector actually matched) purely for selector re-matching. Gives the new box a full,
         /// independent <see cref="CascadeApplyStyles"/> pass of its own - not just
-        /// <see cref="CssBox.InheritStyle(CssBox?, bool)"/> - so author <c>E::first-letter</c>
+        /// <see cref="StyleCarrier.InheritStyle(StyleCarrier?, bool)"/> - so author <c>E::first-letter</c>
         /// declarations actually apply on top of that inherited baseline, the same as
         /// <see cref="EnsureListItemMarkers"/> does for its own synthesized marker box.
         /// </summary>
@@ -3168,6 +2863,7 @@ namespace PeachBrackets.Html.Parse
             var firstLetterBox = new CssBox(parentBox, null)
             {
                 IsFirstLetterPseudoElement = true,
+                PseudoSource = originatingBox.HtmlTag?.Node?.AddPseudoElement(PseudoElementNames.FirstLetter),
                 FirstLetterOriginatingBox = originatingBox,
                 Text = firstLetterText
             };
@@ -3176,6 +2872,7 @@ namespace PeachBrackets.Html.Parse
             parentBox.Boxes.Insert(insertIndex, firstLetterBox);
 
             textBox.Text = remainder;
+            if (textBox.TextOrigin is { } origin) origin.Offset += idx;
 
             // No InheritStyle() call here: CascadeApplyStyles below unconditionally re-defaults (its
             // own step 1) and re-inherits (step 2, box.InheritStyle()) as soon as it starts, so a
@@ -3252,18 +2949,17 @@ namespace PeachBrackets.Html.Parse
         /// </summary>
         private static void AssignCssBlocks(
             CssValueParser valueParser,
-            CssBox box,
+            StyleCarrier box,
             IEnumerable<IStyleRule> rules,
             bool importantPass,
             IReadOnlyDictionary<string, string?>? revertTarget,
             IReadOnlyDictionary<string, string?>? revertLayerTarget,
             IReadOnlyDictionary<string, string>? customPropertyRevertTarget,
             IReadOnlyDictionary<string, string>? customPropertyRevertLayerTarget,
-            PendingVarMap pendingVarProperties,
-            IReadOnlySet<string>? skipPropertyNames = null)
+            PendingVarMap pendingVarProperties)
         {
             foreach (var rule in rules)
-                AssignCssBlock(valueParser, box, rule, importantPass, revertTarget, revertLayerTarget, customPropertyRevertTarget, customPropertyRevertLayerTarget, pendingVarProperties, skipPropertyNames);
+                AssignCssBlock(valueParser, box, rule, importantPass, revertTarget, revertLayerTarget, customPropertyRevertTarget, customPropertyRevertLayerTarget, pendingVarProperties);
         }
 
         /// <summary>
@@ -3279,14 +2975,13 @@ namespace PeachBrackets.Html.Parse
         /// </summary>
         private static void ApplyAuthorRulesInLayerBands(
             CssValueParser valueParser,
-            CssBox box,
+            StyleCarrier box,
             IReadOnlyList<CssData.LayeredStyleRule> rules,
             bool importantPass,
             IReadOnlyDictionary<string, string?>? revertTarget,
             IReadOnlyDictionary<string, string>? customPropertyRevertTarget,
             bool captureLayerBands,
-            PendingVarMap pendingVarProperties,
-            IReadOnlySet<string>? skipPropertyNames = null)
+            PendingVarMap pendingVarProperties)
         {
             var revertLayerTarget = revertTarget;
             var customPropertyRevertLayerTarget = customPropertyRevertTarget;
@@ -3301,7 +2996,7 @@ namespace PeachBrackets.Html.Parse
                     customPropertyRevertLayerTarget = CssUtils.SnapshotCustomProperties(box);
                 }
 
-                AssignCssBlock(valueParser, box, layered.Rule, importantPass, revertTarget, revertLayerTarget, customPropertyRevertTarget, customPropertyRevertLayerTarget, pendingVarProperties, skipPropertyNames);
+                AssignCssBlock(valueParser, box, layered.Rule, importantPass, revertTarget, revertLayerTarget, customPropertyRevertTarget, customPropertyRevertLayerTarget, pendingVarProperties);
             }
         }
 
@@ -3322,7 +3017,7 @@ namespace PeachBrackets.Html.Parse
         /// </summary>
         private static bool PreApplyImportantForAnimation(
             CssValueParser valueParser,
-            CssBox box,
+            StyleCarrier box,
             IReadOnlyList<CssData.LayeredStyleRule> authorImportant,
             IStyleRule? inlineRule,
             PendingVarMap pendingVarProperties,
@@ -3339,7 +3034,7 @@ namespace PeachBrackets.Html.Parse
             return colorIsImportant;
         }
 
-        private static bool PreApplyImportantDeclarations(CssValueParser valueParser, CssBox box, IStyleRule rule, PendingVarMap pendingVarProperties, HashSet<string> importantCustomProperties)
+        private static bool PreApplyImportantDeclarations(CssValueParser valueParser, StyleCarrier box, IStyleRule rule, PendingVarMap pendingVarProperties, HashSet<string> importantCustomProperties)
         {
             var colorIsImportant = false;
 
@@ -3364,8 +3059,8 @@ namespace PeachBrackets.Html.Parse
                 // for the rest (the animation properties).
                 var value = prop.Value switch
                 {
-                    Keywords.Inherit when box.ParentBox != null => CssUtils.GetPropertyValue(box.ParentBox, prop.Name),
-                    Keywords.Unset when CssDefaults.InheritedProperties.Contains(prop.Name) && box.ParentBox != null => CssUtils.GetPropertyValue(box.ParentBox, prop.Name),
+                    Keywords.Inherit when box.ParentCarrier != null => CssUtils.GetPropertyValue(box.ParentCarrier!, prop.Name),
+                    Keywords.Unset when CssDefaults.InheritedProperties.Contains(prop.Name) && box.ParentCarrier != null => CssUtils.GetPropertyValue(box.ParentCarrier!, prop.Name),
                     Keywords.Inherit or Keywords.Initial or Keywords.Unset => CssDefaults.GetInitialValue(prop.Name),
                     Keywords.Revert or Keywords.RevertLayer => null,
                     _ => prop.Value
@@ -3465,25 +3160,16 @@ namespace PeachBrackets.Html.Parse
         /// <param name="customPropertyRevertTarget">Case-sensitive custom-property snapshot for <c>revert</c></param>
         /// <param name="customPropertyRevertLayerTarget">Case-sensitive custom-property snapshot for <c>revert-layer</c></param>
         /// <param name="pendingVarProperties">Accumulates regular declarations whose value contains var(...), keyed by property name</param>
-        /// <param name="skipPropertyNames">
-        /// Property names to leave untouched during a non-<c>!important</c> pass - used only by the
-        /// declarative document-building API's <see cref="ApplyDeclarativeStylesheet"/> to protect a value
-        /// <see cref="Utils.CssPropertyFactory.Set(CssBox, string, string)"/> already assigned directly, the
-        /// same precedence an inline <c>style=""</c> attribute would have over an author stylesheet. An <c>!important</c>
-        /// declaration always applies regardless (matches real CSS: <c>!important</c> beats inline). Null
-        /// for every ordinary HTML cascade call.
-        /// </param>
         private static void AssignCssBlock(
             CssValueParser valueParser,
-            CssBox box,
+            StyleCarrier box,
             IStyleRule stylesheetRule,
             bool importantPass,
             IReadOnlyDictionary<string, string?>? revertTarget,
             IReadOnlyDictionary<string, string?>? revertLayerTarget,
             IReadOnlyDictionary<string, string>? customPropertyRevertTarget,
             IReadOnlyDictionary<string, string>? customPropertyRevertLayerTarget,
-            PendingVarMap pendingVarProperties,
-            IReadOnlySet<string>? skipPropertyNames = null)
+            PendingVarMap pendingVarProperties)
         {
             // color-scheme decides which arm of a light-dark() the other declarations of this rule take (a gradient's colour stops are read as the
             // declaration is applied), whichever order the rule writes them in, so a plain value of it is applied first. It is applied again in its
@@ -3500,9 +3186,6 @@ namespace PeachBrackets.Html.Parse
                 if (prop.IsImportant != importantPass)
                     continue;
 
-                if (!importantPass && skipPropertyNames is { Count: > 0 } && skipPropertyNames.Contains(prop.Name))
-                    continue;
-
                 if (PropertyFactory.IsCustomPropertyName(prop.Name))
                 {
                     AssignCustomPropertyDeclaration(box, prop, customPropertyRevertTarget, customPropertyRevertLayerTarget);
@@ -3510,23 +3193,23 @@ namespace PeachBrackets.Html.Parse
                 }
 
                 // background-image holds parsed layers, not text, so it has no string getter for the generic inherit below to read: copy the parent's layers.
-                if (prop.Value == Keywords.Inherit && box.ParentBox != null && prop.Name.Equals("background-image", StringComparison.OrdinalIgnoreCase))
+                if (prop.Value == Keywords.Inherit && box.ParentCarrier != null && prop.Name.Equals("background-image", StringComparison.OrdinalIgnoreCase))
                 {
                     pendingVarProperties.NotePlain(prop.Name);
-                    box.BackgroundImages = box.ParentBox.BackgroundImages?.Select(image => image?.CopyForInheritance()).ToList();
+                    box.BackgroundImages = box.ParentCarrier.BackgroundImages?.Select(image => image?.CopyForInheritance()).ToList();
                     continue;
                 }
 
                 var value = prop.Value switch
                 {
-                    Keywords.Inherit when box.ParentBox != null
-                        => CssUtils.GetPropertyValue(box.ParentBox, prop.Name),
+                    Keywords.Inherit when box.ParentCarrier != null
+                        => CssUtils.GetPropertyValue(box.ParentCarrier!, prop.Name),
                     Keywords.Inherit
                         => CssDefaults.GetInitialValue(prop.Name),
                     Keywords.Initial
                         => CssDefaults.GetInitialValue(prop.Name),
-                    Keywords.Unset when CssDefaults.InheritedProperties.Contains(prop.Name) && box.ParentBox != null
-                        => CssUtils.GetPropertyValue(box.ParentBox, prop.Name),
+                    Keywords.Unset when CssDefaults.InheritedProperties.Contains(prop.Name) && box.ParentCarrier != null
+                        => CssUtils.GetPropertyValue(box.ParentCarrier!, prop.Name),
                     Keywords.Unset
                         => CssDefaults.GetInitialValue(prop.Name),
                     Keywords.Revert
@@ -3586,7 +3269,7 @@ namespace PeachBrackets.Html.Parse
         /// which is what makes multi-hop var() graph resolution correct regardless of declaration order.
         /// </summary>
         private static void AssignCustomPropertyDeclaration(
-            CssBox box,
+            StyleCarrier box,
             IProperty prop,
             IReadOnlyDictionary<string, string>? customPropertyRevertTarget,
             IReadOnlyDictionary<string, string>? customPropertyRevertLayerTarget)
@@ -3594,16 +3277,16 @@ namespace PeachBrackets.Html.Parse
             var rawValue = prop.Value switch
             {
                 Keywords.Inherit // explicit inherit always takes the parent's value
-                    => box.ParentBox?.CustomProperties != null &&
-                       box.ParentBox.CustomProperties.TryGetValue(prop.Name, out var pv)
+                    => box.ParentCarrier?.CustomProperties != null &&
+                       box.ParentCarrier.CustomProperties.TryGetValue(prop.Name, out var pv)
                         ? pv
                         : null,
                 // unset = inherit if the property inherits (the default, and every unregistered custom
                 // property), else initial (=> absent here, then resolved to its initial-value via @property).
                 Keywords.Unset
                     => CustomPropertyInherits(box, prop.Name) &&
-                       box.ParentBox?.CustomProperties != null &&
-                       box.ParentBox.CustomProperties.TryGetValue(prop.Name, out var uv)
+                       box.ParentCarrier?.CustomProperties != null &&
+                       box.ParentCarrier.CustomProperties.TryGetValue(prop.Name, out var uv)
                         ? uv
                         : null,
                 Keywords.Initial
@@ -3621,11 +3304,12 @@ namespace PeachBrackets.Html.Parse
                 _ => prop.Value
             };
 
-            box.CustomProperties ??= [];
             if (rawValue is not null)
-                box.CustomProperties[prop.Name] = rawValue;
+                box.CustomPropertiesForWrite()[prop.Name] = rawValue;
+            else if (box.CustomProperties is { } held && held.ContainsKey(prop.Name))
+                box.CustomPropertiesForWrite().Remove(prop.Name);
             else
-                box.CustomProperties.Remove(prop.Name);
+                box.CustomProperties ??= [];
         }
 
         /// <summary>
@@ -3633,7 +3317,7 @@ namespace PeachBrackets.Html.Parse
         /// and for one registered via <c>@property</c> with <c>inherits: true</c>; false only when registered
         /// with <c>inherits: false</c>.
         /// </summary>
-        private static bool CustomPropertyInherits(CssBox box, string name)
+        private static bool CustomPropertyInherits(StyleCarrier box, string name)
         {
             return box.HtmlContainer?.RegisteredProperties is not { } registered
                    || !registered.TryGetValue(name, out var reg)
@@ -3654,7 +3338,7 @@ namespace PeachBrackets.Html.Parse
         /// <param name="only">When given, resolves just the entries whose property name it accepts and removes them
         /// from <paramref name="pendingVarProperties"/>; the animation step uses this to settle the properties it is
         /// about to animate, so their underlying value is real and nothing resolves over the animated value later.</param>
-        internal static void ResolveDeferredVarProperties(CssValueParser valueParser, CssBox box, PendingVarMap pendingVarProperties, Func<string, bool>? only = null)
+        internal static void ResolveDeferredVarProperties(CssValueParser valueParser, StyleCarrier box, PendingVarMap pendingVarProperties, Func<string, bool>? only = null)
         {
             if (pendingVarProperties.Count == 0) return;
 
@@ -3678,7 +3362,7 @@ namespace PeachBrackets.Html.Parse
             {
                 var position = pendingVarProperties.OrderOf(name);
                 if (CssVarResolver.UsesSiblingPosition(rawValue)) box.UsesSiblingPosition = true;
-                var result = CssVarResolver.Substitute(box, rawValue, resolvedCache, resolving, cyclic, context);
+                var result = CssVarResolver.Substitute(box.SelectorNode, rawValue, resolvedCache, resolving, cyclic, context);
                 var finalValue = result.Success ? result.Value : GetGuaranteedInvalidFallback(box, name);
 
                 if (finalValue is not null)
@@ -3704,7 +3388,7 @@ namespace PeachBrackets.Html.Parse
         /// because they can't be split into per-longhand slices until their var() references are resolved,
         /// which has only just happened here.
         /// </summary>
-        private static void ApplyResolvedPropertyValue(CssValueParser valueParser, CssBox box, string name, string value, PendingVarMap pending, int position)
+        private static void ApplyResolvedPropertyValue(CssValueParser valueParser, StyleCarrier box, string name, string value, PendingVarMap pending, int position)
         {
             // Re-parse through the real Layer A converter for every var()-resolved declaration, not just
             // shorthands, so calc()-family (and any other) expressions are validated and canonicalized the
@@ -3755,10 +3439,10 @@ namespace PeachBrackets.Html.Parse
         /// The value a property falls back to when a var() reference in it is guaranteed-invalid — reuses
         /// the exact same expression as the `unset` keyword arm in <see cref="AssignCssBlock"/>, for consistency.
         /// </summary>
-        private static string? GetGuaranteedInvalidFallback(CssBox box, string propName)
+        private static string? GetGuaranteedInvalidFallback(StyleCarrier box, string propName)
         {
-            return CssDefaults.InheritedProperties.Contains(propName) && box.ParentBox != null
-                ? CssUtils.GetPropertyValue(box.ParentBox, propName)
+            return CssDefaults.InheritedProperties.Contains(propName) && box.ParentCarrier is { } parentCarrier
+                ? CssUtils.GetPropertyValue(parentCarrier, propName)
                 : CssDefaults.GetInitialValue(propName);
         }
 
@@ -3782,7 +3466,7 @@ namespace PeachBrackets.Html.Parse
         /// <param name="tag">The source element whose attributes are translated.</param>
         /// <param name="box">The box receiving the translated presentational values.</param>
         /// <param name="valueParser">Used to resolve <c>face</c> against installed font families via <see cref="CssValueParser.GetFontFamilyByName"/>.</param>
-        private static void TranslateAttributes(HtmlTag tag, CssBox box, CssValueParser valueParser)
+        private static void TranslateAttributes(HtmlTag tag, StyleCarrier box, CssValueParser valueParser)
         {
             CenterTableInLegacyCenteredParent(tag, box);
             StopTableInheritingLegacyTextAlign(tag, box);
@@ -3792,7 +3476,7 @@ namespace PeachBrackets.Html.Parse
 
             // HTML's presentational attributes (color, face, size, bgcolor, width...) are not MathML's: Core 2.1.5 maps only its own, and the deprecated
             // MathML 3 ones (color, fontfamily, background...) to nothing.
-            if (box.IsWithinForeignContent && IsInsideMath(box))
+            if (box.InForeignContent && IsInsideMath(box))
             {
                 TranslateMathAttributes(tag, box, valueParser);
                 return;
@@ -3893,11 +3577,17 @@ namespace PeachBrackets.Html.Parse
             }
         }
 
-        private static bool IsInsideMath(CssBox box)
+        /// <summary>
+        /// Whether <paramref name="box"/> is foreign content of a formula. Inline SVG is foreign content too, and its elements take part in the sharing: what a rule can tell of
+        /// an element is the same for them (the rules that matched are part of what a shared style is found by, and the signature compares names exactly), and what
+        /// is read of an SVG box's style afterwards is read from the style itself. A formula's elements are laid out from attributes (and text) the style does not hold.
+        /// </summary>
+
+        private static bool IsInsideMath(StyleCarrier box)
         {
-            for (var ancestor = box; ancestor is not null; ancestor = ancestor.ParentBox)
+            for (var ancestor = box; ancestor is not null; ancestor = ancestor.ParentCarrier)
             {
-                if (ancestor is CssBoxMath) return true;
+                if (ancestor.IsFormulaBox) return true;
             }
 
             return false;
@@ -3908,7 +3598,7 @@ namespace PeachBrackets.Html.Parse
         /// <c>color</c> and <c>background-color</c>, and <c>mathsize</c> (a length or percentage) for <c>font-size</c>. A value that is not valid maps to
         /// nothing. (Core 2.1.4: <c>dir</c> reaches <c>direction</c> through the user-agent sheet.)
         /// </summary>
-        private static void TranslateMathAttributes(HtmlTag tag, CssBox box, CssValueParser valueParser)
+        private static void TranslateMathAttributes(HtmlTag tag, StyleCarrier box, CssValueParser valueParser)
         {
             foreach (var (name, raw) in tag.Attributes!)
             {
@@ -3939,7 +3629,7 @@ namespace PeachBrackets.Html.Parse
         /// (case-sensitive), <c>disc</c>/<c>circle</c>/<c>square</c> on <c>ul</c> and <c>li</c> (ASCII case-insensitive).
         /// An unrecognized value leaves the box alone.
         /// </summary>
-        private static void TranslateListType(HtmlTag tag, CssBox box, string value)
+        private static void TranslateListType(HtmlTag tag, StyleCarrier box, string value)
         {
             var isOl = tag.Name.Equals("ol", StringComparison.OrdinalIgnoreCase);
             var isUl = tag.Name.Equals("ul", StringComparison.OrdinalIgnoreCase);
@@ -3983,13 +3673,13 @@ namespace PeachBrackets.Html.Parse
         /// table's cells stays at the start edge. A <c>text-align</c> from a style rule is still inherited: the nearest ancestor that gives the value is
         /// looked for, and only one that is such an element resets it.
         /// </summary>
-        private static void StopTableInheritingLegacyTextAlign(HtmlTag tag, CssBox box)
+        private static void StopTableInheritingLegacyTextAlign(HtmlTag tag, StyleCarrier box)
         {
             if (!tag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase)) return;
 
-            for (var ancestor = box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
+            for (var ancestor = box.ParentCarrier; ancestor is not null; ancestor = ancestor.ParentCarrier)
             {
-                if (ancestor.HtmlTag is { } source
+                if (ancestor.ElementTag is { } source
                     && (source.Name.Equals("center", StringComparison.OrdinalIgnoreCase)
                         || (!source.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase)
                             && source.HasAttributes() && source.Attributes!.ContainsKey(HtmlConstants.Align))))
@@ -3999,7 +3689,7 @@ namespace PeachBrackets.Html.Parse
                 }
 
                 // The ancestor that sets the value differently from its own parent is where it comes from; if that is not a legacy element, it is inherited.
-                if (ancestor.ParentBox is { } up && !Equals(ancestor.TextAlignAll.Value, up.TextAlignAll.Value)) return;
+                if (ancestor.ParentCarrier is { } up && !Equals(ancestor.TextAlignAll.Value, up.TextAlignAll.Value)) return;
             }
         }
 
@@ -4012,7 +3702,7 @@ namespace PeachBrackets.Html.Parse
         /// other attribute translation, so an author rule on the group itself still overrides it (wpt
         /// css-tables/rules-groups, whose own override rules target exactly these logical properties).
         /// </summary>
-        private static void TranslateTableRulesAttribute(HtmlTag tag, CssBox box)
+        private static void TranslateTableRulesAttribute(HtmlTag tag, StyleCarrier box)
         {
             if (tag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase))
             {
@@ -4026,9 +3716,9 @@ namespace PeachBrackets.Html.Parse
                 && !tag.Name.Equals(HtmlConstants.Tbody, StringComparison.OrdinalIgnoreCase))
                 return;
 
-            for (var ancestor = box.ParentBox; ancestor is not null; ancestor = ancestor.ParentBox)
+            for (var ancestor = box.ParentCarrier; ancestor is not null; ancestor = ancestor.ParentCarrier)
             {
-                if (ancestor.HtmlTag is not { } tableTag || !tableTag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase))
+                if (ancestor.ElementTag is not { } tableTag || !tableTag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase))
                     continue;
 
                 if (tableTag.TryGetAttribute("rules") is { } rules && rules.Trim().Equals("groups", StringComparison.OrdinalIgnoreCase))
@@ -4046,10 +3736,10 @@ namespace PeachBrackets.Html.Parse
         /// (the HTML Standard's rendering section maps these to <c>-webkit-center</c>, which centres a block-level table, not only the text in it).
         /// It is a presentational hint: a table's own <c>align</c> or any author margin wins over it.
         /// </summary>
-        private static void CenterTableInLegacyCenteredParent(HtmlTag tag, CssBox box)
+        private static void CenterTableInLegacyCenteredParent(HtmlTag tag, StyleCarrier box)
         {
             if (!tag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase)
-                || box.ParentBox?.HtmlTag is not { } parent
+                || box.ParentCarrier?.ElementTag is not { } parent
                 || (tag.HasAttributes() && tag.Attributes!.ContainsKey(HtmlConstants.Align)))
                 return;
 
@@ -4064,7 +3754,7 @@ namespace PeachBrackets.Html.Parse
         /// Translates <c>&lt;br clear&gt;</c>: the HTML Standard's rendering section maps the obsolete attribute to the <c>clear</c> property of the
         /// element, <c>all</c> being <c>both</c>. Any other value maps to nothing.
         /// </summary>
-        private static void TranslateBrClear(CssBox box, CssValueParser valueParser, string value)
+        private static void TranslateBrClear(StyleCarrier box, CssValueParser valueParser, string value)
         {
             var keyword = value.Trim().ToLowerInvariant() switch
             {
@@ -4083,7 +3773,7 @@ namespace PeachBrackets.Html.Parse
         /// same vertical-align keyword mapping <c>valign</c> uses, for a horizontally-invalid value historically
         /// seen in the wild).
         /// </summary>
-        private static void TranslateAlign(HtmlTag tag, CssBox box, string value)
+        private static void TranslateAlign(HtmlTag tag, StyleCarrier box, string value)
         {
             if (tag.Name.Equals(HtmlConstants.Img, StringComparison.OrdinalIgnoreCase))
                 TranslateImgAlign(box, value);
@@ -4107,7 +3797,7 @@ namespace PeachBrackets.Html.Parse
         /// UA sheet's own <c>margin-inline: auto</c> to centre the rule. Physical, not logical: <c>left</c> is the
         /// left in an <c>rtl</c> block too.
         /// </remarks>
-        private static void TranslateHrAlign(CssBox box, string value)
+        private static void TranslateHrAlign(StyleCarrier box, string value)
         {
             string left, right;
 
@@ -4137,7 +3827,7 @@ namespace PeachBrackets.Html.Parse
         /// <c>text-align</c> came from such an attribute or from CSS, so a CSS <c>text-align: center</c> on the parent
         /// is reset too, as it always was for a table with an <c>align</c> attribute.
         /// </remarks>
-        private static void TranslateTableAlign(CssBox box, string value)
+        private static void TranslateTableAlign(StyleCarrier box, string value)
         {
             if (value.Equals(HtmlConstants.Left, StringComparison.OrdinalIgnoreCase))
                 box.Float = CssProperty<Floating>.FromValue(Keywords.Left, Floating.Left);
@@ -4151,7 +3841,7 @@ namespace PeachBrackets.Html.Parse
             box.TextAlignAll = CssProperty<HorizontalAlignment>.FromCssText(Keywords.Start, Map.HorizontalAlignments, HorizontalAlignment.Start);
         }
 
-        private static void SetHorizontalMargins(CssBox box, string left, string right)
+        private static void SetHorizontalMargins(StyleCarrier box, string left, string right)
         {
             box.MarginLeft = CssKeywordOrValueParser.FromCssText<AutoKeyword, LengthOrCalc>(
                 left, Map.AutoKeywords, CssValueParser.TryParseLengthOrCalc, AutoKeyword.Auto);
@@ -4166,7 +3856,7 @@ namespace PeachBrackets.Html.Parse
             CssProperty<CssKeywordOrValue<VerticalAlignment, LengthOrCalc>>.FromValue(
                 cssText, new CssKeywordOrValue<VerticalAlignment, LengthOrCalc>(keyword, null));
 
-        private static void TranslateImgAlign(CssBox box, string value)
+        private static void TranslateImgAlign(StyleCarrier box, string value)
         {
             switch (value)
             {
@@ -4190,7 +3880,7 @@ namespace PeachBrackets.Html.Parse
             }
         }
 
-        private static void TranslateGenericAlign(CssBox box, string value)
+        private static void TranslateGenericAlign(StyleCarrier box, string value)
         {
             // Compare case-insensitively - legacy markup commonly authors align="LEFT"/"CENTER" etc., and a
             // case-sensitive miss here used to fall into the vertical-align branch below and clobber it.
@@ -4213,7 +3903,7 @@ namespace PeachBrackets.Html.Parse
         /// style) on the element itself. For a <c>table</c>, the per-cell 1px solid border cascade
         /// (<see cref="TranslateTableCellAttributes"/>) is applied from each cell's own cascade, not here.
         /// </summary>
-        private static void TranslateBorder(HtmlTag tag, CssBox box, string value)
+        private static void TranslateBorder(HtmlTag tag, StyleCarrier box, string value)
         {
             if (!string.IsNullOrEmpty(value) && value != "0")
                 box.BorderLeftStyle = box.BorderTopStyle = box.BorderRightStyle = box.BorderBottomStyle = SolidBorderStyle;
@@ -4227,11 +3917,11 @@ namespace PeachBrackets.Html.Parse
 
         /// <summary>
         /// Translates the legacy <c>face</c> attribute (e.g. <c>&lt;font face="Arial, sans-serif"&gt;</c>)
-        /// into the same <see cref="CssBox.FontFamily"/>/<see cref="CssBox.FontFamilyList"/> multi-field
+        /// into the same <see cref="StyleCarrier.FontFamily"/>/<see cref="StyleCarrier.FontFamilyList"/> multi-field
         /// write the CSS <c>font-family</c> property's own custom setter performs, resolving against
         /// installed fonts via <see cref="CssValueParser.GetFontFamilyByName"/>.
         /// </summary>
-        private static void TranslateFace(CssBox box, CssValueParser valueParser, string value)
+        private static void TranslateFace(StyleCarrier box, CssValueParser valueParser, string value)
         {
             box.FontFamily = valueParser.GetFontFamilyByName(value);
             box.FontFamilyList = value;
@@ -4241,7 +3931,7 @@ namespace PeachBrackets.Html.Parse
         /// Translates the <c>size</c> attribute - meaning differs by element: an <c>hr</c>'s <c>size</c>
         /// is its total height, a <c>font</c>'s <c>size</c> is its legacy 1-7 (or relative) font-size scale.
         /// </summary>
-        private static void TranslateSize(HtmlTag tag, CssBox box, string value)
+        private static void TranslateSize(HtmlTag tag, StyleCarrier box, string value)
         {
             if (tag.Name.Equals(HtmlConstants.Hr, StringComparison.OrdinalIgnoreCase))
                 TranslateHrSize(box, value);
@@ -4263,7 +3953,7 @@ namespace PeachBrackets.Html.Parse
         /// value as "no hint"; a document authored against a browser sees the Chrome behaviour, which is what
         /// is reproduced here.
         /// </remarks>
-        private static void TranslateHrSize(CssBox box, string value)
+        private static void TranslateHrSize(StyleCarrier box, string value)
         {
             var size = ParseLeadingInteger(value);
 
@@ -4299,7 +3989,7 @@ namespace PeachBrackets.Html.Parse
             return negative ? -result : result;
         }
 
-        private static void TranslateFontSize(CssBox box, string value)
+        private static void TranslateFontSize(StyleCarrier box, string value)
         {
             // HTML's legacy <font size> is a "1"-"7" (or "+N"/"-N" relative) scale, never
             // a CSS keyword or length - there is no translation table for it here, so a
@@ -4345,7 +4035,7 @@ namespace PeachBrackets.Html.Parse
         /// a &lt;bdi&gt; element whose <c>dir</c> attribute is present but invalid (unlike every other
         /// element, whose invalid-value default state is <c>ltr</c>, &lt;bdi&gt;'s is <c>auto</c>).
         /// </summary>
-        private static bool NeedsAutoDirectionalityResolution(HtmlTag tag)
+        internal static bool NeedsAutoDirectionalityResolution(HtmlTag tag)
         {
             var dirAttr = tag.TryGetAttribute(HtmlConstants.Dir);
             var isBdi = tag.Name.Equals(HtmlConstants.Bdi, StringComparison.OrdinalIgnoreCase);
@@ -4376,7 +4066,7 @@ namespace PeachBrackets.Html.Parse
         /// Whether <paramref name="tag"/> is a <c>td</c> or <c>th</c> of a document in quirks mode whose <c>width</c> attribute parses (HTML Standard
         /// 2.3.4.4, "rules for parsing dimension values") to a length rather than a percentage or an error.
         /// </summary>
-        private static bool IsQuirksCellWithLengthWidth(HtmlTag tag, CssBox box)
+        private static bool IsQuirksCellWithLengthWidth(HtmlTag tag, StyleCarrier box)
         {
             if (!(tag.Name.Equals("td", StringComparison.OrdinalIgnoreCase) || tag.Name.Equals("th", StringComparison.OrdinalIgnoreCase))
                 || box.HtmlContainer?.DocumentMode != DocumentMode.Quirks)
@@ -4405,19 +4095,19 @@ namespace PeachBrackets.Html.Parse
         /// what was written - issue #636); from the cell's own cascade the defaulting step has already run.
         /// A <c>th</c> counts as a cell, like a <c>td</c>.
         /// </remarks>
-        private static void TranslateTableCellAttributes(CssBox cell)
+        private static void TranslateTableCellAttributes(StyleCarrier cell)
         {
-            if (cell.HtmlTag is not { } tag
+            if (cell.ElementTag is not { } tag
                 || !(tag.Name.Equals(HtmlConstants.Td, StringComparison.OrdinalIgnoreCase)
                     || tag.Name.Equals(HtmlConstants.Th, StringComparison.OrdinalIgnoreCase)))
                 return;
 
-            var table = cell.ParentBox;
+            var table = cell.ParentCarrier;
             while (table is not null
-                && !(table.HtmlTag is { } tableTag && tableTag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase)))
-                table = table.ParentBox;
+                && !(table.ElementTag is { } tableTag && tableTag.Name.Equals(HtmlConstants.Table, StringComparison.OrdinalIgnoreCase)))
+                table = table.ParentCarrier;
 
-            if (table?.HtmlTag is not { } tableElement) return;
+            if (table?.ElementTag is not { } tableElement) return;
 
             var border = tableElement.TryGetAttribute(HtmlConstants.Border);
             if (!string.IsNullOrEmpty(border) && border != "0")
@@ -4442,6 +4132,8 @@ namespace PeachBrackets.Html.Parse
         /// <param name="box">the current box to correct its sub-tree</param>
         private static void CorrectTextBoxes(CssBox box)
         {
+            PeachBrackets.Utilities.StackGuard.Ensure();
+
             var children = box.Boxes;
 
             // Boxes this pass drops are only marked: List.RemoveAt shifts the whole tail each time, which for a parent with
@@ -4601,7 +4293,7 @@ namespace PeachBrackets.Html.Parse
                     var block = CssBox.CreateBlock(childBox.ParentBox!, null, childBox);
                     block.IsReplacedBlockWrapper = true;
                     childBox.ParentBox = block;
-                    childBox.Display = CssProperty<DisplayMode>.FromValue(Keywords.Inline, DisplayMode.Inline);
+                    childBox.SetGeneratedDisplay(CssProperty<DisplayMode>.FromValue(Keywords.Inline, DisplayMode.Inline));
                 }
                 else
                 {
@@ -4773,7 +4465,7 @@ namespace PeachBrackets.Html.Parse
             if (box.DerivedStyle.ActualDisplay == Keywords.Inline)
             {
                 box.IsInlineBoxSplitByBlock = true;
-                box.Display = CssProperty<DisplayMode>.FromValue(Keywords.Block, DisplayMode.Block);
+                box.SetGeneratedDisplay(CssProperty<DisplayMode>.FromValue(Keywords.Block, DisplayMode.Block));
             }
 
             if (box.Boxes.Count > 1 || box.Boxes[0].Boxes.Count > 1)
@@ -4805,7 +4497,7 @@ namespace PeachBrackets.Html.Parse
             else if (box.Boxes[0].DerivedStyle.ActualDisplay == Keywords.Inline)
             {
                 box.Boxes[0].IsInlineBoxSplitByBlock = true;
-                box.Boxes[0].Display = CssProperty<DisplayMode>.FromValue(Keywords.Block, DisplayMode.Block);
+                box.Boxes[0].SetGeneratedDisplay(CssProperty<DisplayMode>.FromValue(Keywords.Block, DisplayMode.Block));
             }
 
             return null;
@@ -4875,7 +4567,7 @@ namespace PeachBrackets.Html.Parse
             {
                 splitBox.SetBeforeBox(parentBox.Boxes[1]);
                 if (splitBox.HtmlTag is { Name: "br" } && (leftbox != null || leftBlock.Boxes.Count > 1))
-                    splitBox.Display = CssProperty<DisplayMode>.FromValue(Keywords.Inline, DisplayMode.Inline);
+                    splitBox.SetGeneratedDisplay(CssProperty<DisplayMode>.FromValue(Keywords.Inline, DisplayMode.Inline));
             }
         }
 
@@ -4910,7 +4602,7 @@ namespace PeachBrackets.Html.Parse
                 // the element's place in the source; every other document shows all of it.
                 if (!skipped && visibility.Equals(Keywords.Auto, StringComparison.OrdinalIgnoreCase)
                     && box.HtmlContainer is { SkipOffscreenContent: true } container && box.HtmlTag is { } tag
-                    && !container.RelevantAutoOrdinals.Contains(tag.SourceOrdinal))
+                    && !(tag.Node is { } autoNode && container.RelevantAutoElements.Contains(autoNode)))
                 {
                     skipped = true;
                     box.AutoSkipped = true;
@@ -4919,7 +4611,7 @@ namespace PeachBrackets.Html.Parse
                 if (skipped)
                 {
                     foreach (var child in box.Boxes)
-                        child.Display = CssProperty<DisplayMode>.FromValue(Keywords.None, DisplayMode.None);
+                        child.SetGeneratedDisplay(CssProperty<DisplayMode>.FromValue(Keywords.None, DisplayMode.None));
 
                     return;
                 }
@@ -4946,7 +4638,7 @@ namespace PeachBrackets.Html.Parse
                     {
                         child.ParentBox = slot;
                         if (closed)
-                            child.Display = CssProperty<DisplayMode>.FromValue(Keywords.None, DisplayMode.None);
+                            child.SetGeneratedDisplay(CssProperty<DisplayMode>.FromValue(Keywords.None, DisplayMode.None));
                     }
                 }
             }
@@ -5355,6 +5047,7 @@ namespace PeachBrackets.Html.Parse
             box.UseCategories = box.UseCategories?[count..];
             box.KhmerCategories = box.KhmerCategories?[count..];
             box.Text = text[count..];
+            if (box.TextOrigin is { } origin) origin.Offset += count;
             box.LeadingWhitespaceCollapsed = true;
             box.ParseToWords();
 
@@ -5378,13 +5071,13 @@ namespace PeachBrackets.Html.Parse
                 blockBox.Height = box.Height;
                 blockBox.TextAlignAll = box.TextAlignAll;
 
-                box.Position = CssProperty<PositionMode>.FromValue(Keywords.Static, PositionMode.Static);
+                box.SetGeneratedPosition(CssProperty<PositionMode>.FromValue(Keywords.Static, PositionMode.Static));
 
                 // An absolutely positioned box is blockified (CSS 2.1 section 9.7): the element is not a piece of a line, so its own vertical-align
                 // (Tailwind's preflight gives every image `vertical-align: middle`) must not lift it off the top of the wrapper that stands for it.
                 if (box is CssBoxImage)
                 {
-                    box.Display = CssProperty<DisplayMode>.FromValue(Keywords.Block, DisplayMode.Block);
+                    box.SetGeneratedDisplay(CssProperty<DisplayMode>.FromValue(Keywords.Block, DisplayMode.Block));
                     box.VerticalAlign = CssProperty<CssKeywordOrValue<VerticalAlignment, LengthOrCalc>>.FromValue(
                         Keywords.Baseline, new CssKeywordOrValue<VerticalAlignment, LengthOrCalc>(VerticalAlignment.Baseline, null));
                 }
@@ -5590,7 +5283,7 @@ namespace PeachBrackets.Html.Parse
                     if (EngineTrace.Enabled) Console.WriteLine($"dom: set child box {childBox.Id} of table-column parent {box.Id} to display: none");
 #endif
 
-                    childBox.Display = CssProperty<DisplayMode>.FromValue(Keywords.None, DisplayMode.None);
+                    childBox.SetGeneratedDisplay(CssProperty<DisplayMode>.FromValue(Keywords.None, DisplayMode.None));
                 }
             }
 
@@ -5601,7 +5294,7 @@ namespace PeachBrackets.Html.Parse
                 if (EngineTrace.Enabled) Console.WriteLine($"dom: set child box {box.Id} to display:none if parent is table-column-group and child is not table-column");
 #endif
 
-                box.Display = CssProperty<DisplayMode>.FromValue(Keywords.None, DisplayMode.None);
+                box.SetGeneratedDisplay(CssProperty<DisplayMode>.FromValue(Keywords.None, DisplayMode.None));
             }
 
             // 1.3 This is handled via CorrectTextBoxes above

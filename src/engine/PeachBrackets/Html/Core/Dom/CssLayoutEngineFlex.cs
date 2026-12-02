@@ -95,7 +95,7 @@ namespace PeachBrackets.Html.Dom
             {
                 await new CssLayoutEngineFlex(flexBox).Layout(g, resume);
             }
-            catch (Exception ex) when (ex is not SynchronousOnlyViolationException)
+            catch (Exception ex) when (HtmlContainerInt.IsWrappableFailure(ex))
             {
                 if (flexBox.HtmlContainer is { } container)
                     throw container.RenderError(HtmlRenderErrorType.Layout, "Failed flex layout", ex);
@@ -297,8 +297,12 @@ namespace PeachBrackets.Html.Dom
 
             // An item pinned by an earlier generation's commit pass must be measured from what the author
             // wrote, not from that pin - see ItemContentCommit.UnpinIfPinned.
+            // The size an earlier generation resolved for an item is no more known than the pin: a percentage height inside it would otherwise resolve against it.
             foreach (var rawItem in rawItems)
+            {
                 ItemContentCommit.UnpinIfPinned(rawItem);
+                rawItem.AlgorithmicDefiniteHeight = null;
+            }
 
             // A wrapping row can only know which page a line lands on once it has been laid out, and the
             // page a line lands on decides the measure it should have been laid out against - so the

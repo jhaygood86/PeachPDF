@@ -40,9 +40,9 @@ namespace PeachBrackets.Html.Animation
         private readonly HtmlContainerInt _container;
         private readonly CssValueParser _parser;
         private readonly List<BoxState> _states = [];
-        private readonly Dictionary<CssBox, BoxState> _byBox = [];
-        private readonly Dictionary<(int Ordinal, string Name, int Index), (AnimationApplier.LiveTrack Track, CssBox Box)> _carried = [];
-        private readonly Dictionary<(int Ordinal, string Property), TransitionRun> _transitions = [];
+        private readonly Dictionary<StyleCarrier, BoxState> _byBox = [];
+        private readonly Dictionary<(PeachBrackets.Dom.Element Element, string Name, int Index), (AnimationApplier.LiveTrack Track, CssBox Box)> _carried = [];
+        private readonly Dictionary<(PeachBrackets.Dom.Element Element, string Property), TransitionRun> _transitions = [];
         private readonly List<Image> _images = [];
 
         // The video boxes that have a media session: each step takes the session's current picture.
@@ -88,13 +88,29 @@ namespace PeachBrackets.Html.Animation
         /// Writes the values this clock last gave <paramref name="box"/> onto it. The cascade calls this where the animation origin sits, for a box it cascades
         /// again while an animation runs (an inherited property animating, such as <c>font-size</c>, is cascaded down the boxes under the animated one).
         /// </summary>
-        public void ApplyLiveValues(CssValueParser parser, CssBox box)
+        public void ApplyLiveValues(CssValueParser parser, StyleCarrier box)
         {
-            if (!_byBox.TryGetValue(box, out var state) || state.Written.Count == 0) return;
+            if (StateOf(box) is not { } state || state.Written.Count == 0) return;
             foreach (var (property, value) in state.Written)
             {
                 if (value is not null) WriteProperty(parser, box, property, value);
             }
+        }
+
+        // The state of the animated box a style is made for: a box's own, or, for the style an element cascade makes of an element (or of a pseudo-element of one) with no box
+        // to hand, that of the box the element (or the pseudo-element) has.
+        private BoxState? StateOf(StyleCarrier carrier)
+        {
+            if (_byBox.TryGetValue(carrier, out var known)) return known;
+            if (carrier is not StyleBuilder builder) return null;
+
+            foreach (var state in _states)
+            {
+                if (ReferenceEquals(builder.Source, state.Element) && state.Element is not null) return state;
+                if (builder.Source is PeachBrackets.Dom.PseudoElement pseudo && ReferenceEquals(state.Box.PseudoSource, pseudo)) return state;
+            }
+
+            return null;
         }
 
         /// <summary>Whether the painter should keep <paramref name="box"/>'s paint as a retained layer.</summary>
@@ -125,7 +141,7 @@ namespace PeachBrackets.Html.Animation
         private sealed class BoxState
         {
             public required CssBox Box { get; init; }
-            public int Ordinal { get; init; } = -1;
+            public PeachBrackets.Dom.Element? Element { get; init; }
             public List<AnimationApplier.LiveTrack> Tracks { get; set; } = [];
             public List<TransitionRun> Transitions { get; } = [];
             public Dictionary<string, string?> Base { get; } = [with(StringComparer.OrdinalIgnoreCase)];
@@ -147,7 +163,7 @@ namespace PeachBrackets.Html.Animation
         internal sealed class TransitionRun
         {
             public required CssBox Box { get; set; }
-            public required int Ordinal { get; init; }
+            public required PeachBrackets.Dom.Element Element { get; init; }
             public required string Property { get; init; }
             public required string From { get; init; }
             public required string To { get; init; }
@@ -201,10 +217,10 @@ namespace PeachBrackets.Html.Animation
             var delays = AnimationApplier.SplitList(box.TransitionDelay);
             var timings = AnimationApplier.SplitList(box.TransitionTimingFunction);
             var behaviors = AnimationApplier.SplitList(box.TransitionBehavior);
-            var ordinal = box.HtmlTag?.SourceOrdinal ?? -1;
+            var element = box.HtmlTag?.Node;
 
             // A box with no source element (a pseudo-element, an anonymous box) has nothing to follow across a reload and no key of its own: its changes show at once.
-            if (ordinal < 0) return;
+            if (element is null) return;
 
             var layoutWritten = false;
             foreach (var (property, oldValue, newValue) in changes)
@@ -224,7 +240,7 @@ namespace PeachBrackets.Html.Animation
                 if (!paintOnly && !(layoutCapable && (isDisplay || (InteractionRestyler.IsLiveAnimatable(property) && !InteractionRestyler.InheritsToDescendants(property))))) continue;
 
                 // A running animation of the property decides its value, not a transition (CSS Transitions 1 §3).
-                if (ordinal >= 0 && AnimatesProperty(ordinal, property)) continue;
+                if (AnimatesProperty(element, property)) continue;
 
                 // The index of the entry that names the property (`all`, the property itself or a shorthand that covers it), taken from the last one
                 // that does (the later entry wins).
@@ -245,7 +261,7 @@ namespace PeachBrackets.Html.Animation
                 var delay = AnimationApplier.LiveSeconds(AnimationApplier.LiveCycle(delays, index));
                 if (duration + Math.Max(delay, 0) <= 0) continue;
 
-                var key = (ordinal, property);
+                var key = (element, property);
                 var reversingStart = oldValue;
                 var factor = 1.0;
                 if (_transitions.TryGetValue(key, out var superseded))
@@ -274,7 +290,7 @@ namespace PeachBrackets.Html.Animation
                 var created = _transitions[key] = new TransitionRun
                 {
                     Box = box,
-                    Ordinal = ordinal,
+                    Element = element,
                     Property = property,
                     From = oldValue,
                     To = newValue,
@@ -312,7 +328,7 @@ namespace PeachBrackets.Html.Animation
         }
 
         // The dictionary is shared by boxes that were given the same style, so a changed one is a copy.
-        private static bool WriteProperty(CssValueParser parser, CssBox box, string property, string value)
+        private static bool WriteProperty(CssValueParser parser, StyleCarrier box, string property, string value)
         {
             if (!PropertyFactory.IsCustomPropertyName(property)) return CssPropertyRegistry.TrySet(parser, box, property, value);
 
@@ -341,12 +357,12 @@ namespace PeachBrackets.Html.Animation
             entry.Equals(property, StringComparison.OrdinalIgnoreCase) || entry.Equals("all", StringComparison.OrdinalIgnoreCase)
             || (PropertyFactory.Instance.IsShorthand(entry) && Array.Exists(PropertyFactory.Instance.GetLonghands(entry), longhand => longhand.Equals(property, StringComparison.OrdinalIgnoreCase)));
 
-        // Whether a running animation of the element with this source ordinal animates the property.
-        private bool AnimatesProperty(int ordinal, string property)
+        // Whether a running animation of the element animates the property.
+        private bool AnimatesProperty(PeachBrackets.Dom.Element element, string property)
         {
             foreach (var state in _states)
             {
-                if (state.Ordinal != ordinal) continue;
+                if (!ReferenceEquals(state.Element, element)) continue;
                 foreach (var track in state.Tracks)
                 {
                     if (!track.Finished && track.HasProperty(property)) return true;
@@ -793,7 +809,7 @@ namespace PeachBrackets.Html.Animation
             }
 
             // A transition that has reached its end has written its final value above; it is done.
-            List<(int, string)>? done = null;
+            List<(PeachBrackets.Dom.Element, string)>? done = null;
             foreach (var (key, run) in _transitions)
             {
                 if (run.Elapsed >= run.DelaySeconds + run.DurationSeconds || (run.PlaybackRate < 0 && run.Elapsed <= 0))
@@ -1283,9 +1299,9 @@ namespace PeachBrackets.Html.Animation
                 _carried.Clear();
                 foreach (var state in _states)
                 {
-                    if (state.Ordinal < 0) continue;
+                    if (state.Element is not { } carriedElement) continue;
                     foreach (var track in state.Tracks)
-                        _carried[(state.Ordinal, track.Name, track.Index)] = (track, state.Box);
+                        _carried[(carriedElement, track.Name, track.Index)] = (track, state.Box);
                 }
 
                 foreach (var state in _states) state.Entry.Discard();
@@ -1330,7 +1346,7 @@ namespace PeachBrackets.Html.Animation
         private void DropOrphanedTransitions()
         {
             if (_transitions.Count == 0) return;
-            List<(int, string)>? orphaned = null;
+            List<(PeachBrackets.Dom.Element, string)>? orphaned = null;
             foreach (var (key, run) in _transitions)
             {
                 if (!(_byBox.TryGetValue(run.Box, out var state) && state.Transitions.Contains(run))) (orphaned ??= []).Add(key);
@@ -1373,15 +1389,15 @@ namespace PeachBrackets.Html.Animation
 
             if (!AnimationApplier.IsNone(box.AnimationName) || HasTransition(box) || box is CssBoxSvg { TimeVarying: true } || PlayerOf(box) is not null)
             {
-                var ordinal = box.HtmlTag?.SourceOrdinal ?? -1;
-                var state = new BoxState { Box = box, Ordinal = ordinal };
+                var element = box.HtmlTag?.Node;
+                var state = new BoxState { Box = box, Element = element };
                 var tracks = AnimationApplier.BuildLiveTracks(_parser, box);
 
-                if (rebuilt && ordinal >= 0)
+                if (rebuilt && element is not null)
                 {
                     foreach (var track in tracks)
                     {
-                        if (_carried.Remove((ordinal, track.Name, track.Index), out var carried)) CarryState(carried.Track, track, box);
+                        if (_carried.Remove((element, track.Name, track.Index), out var carried)) CarryState(carried.Track, track, box);
                     }
                 }
 
@@ -1391,7 +1407,7 @@ namespace PeachBrackets.Html.Animation
                 // Transition runs that survived a reload belong to the same element.
                 foreach (var (key, run) in _transitions)
                 {
-                    if (key.Ordinal == ordinal && ordinal >= 0)
+                    if (element is not null && ReferenceEquals(key.Element, element))
                     {
                         run.Box = box;
                         state.Transitions.Add(run);
@@ -1410,11 +1426,10 @@ namespace PeachBrackets.Html.Animation
         private bool HasTransition(CssBox box)
         {
             if (_transitions.Count == 0) return false;
-            var ordinal = box.HtmlTag?.SourceOrdinal ?? -1;
-            if (ordinal < 0) return false;
+            if (box.HtmlTag?.Node is not { } element) return false;
             foreach (var key in _transitions.Keys)
             {
-                if (key.Ordinal == ordinal) return true;
+                if (ReferenceEquals(key.Element, element)) return true;
             }
 
             return false;
@@ -1427,7 +1442,7 @@ namespace PeachBrackets.Html.Animation
             // Transition runs bound to this element follow its (possibly new) box.
             foreach (var (key, run) in _transitions)
             {
-                if (key.Ordinal == state.Ordinal && state.Ordinal >= 0 && !state.Transitions.Contains(run))
+                if (state.Element is not null && ReferenceEquals(key.Element, state.Element) && !state.Transitions.Contains(run))
                 {
                     run.Box = state.Box;
                     if (run.Handle is { } handle) handle.Element = new DocumentElement(state.Box);
@@ -1489,15 +1504,15 @@ namespace PeachBrackets.Html.Animation
 
         #region Control (DocumentAnimation)
 
-        /// <summary>The animations and transitions that are running on the document, or on the element with <paramref name="ordinal"/>, as objects to look at and control.</summary>
-        internal List<DocumentAnimation> GetAnimations(int? ordinal)
+        /// <summary>The animations and transitions that are running on the document, or on the given element, as objects to look at and control.</summary>
+        internal List<DocumentAnimation> GetAnimations(PeachBrackets.Dom.Element? element)
         {
             Bind();
 
             var result = new List<DocumentAnimation>();
             foreach (var state in _states)
             {
-                if (ordinal is { } wanted && state.Ordinal != wanted) continue;
+                if (element is not null && !ReferenceEquals(state.Element, element)) continue;
 
                 foreach (var track in state.Tracks)
                 {

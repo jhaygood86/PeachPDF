@@ -19,12 +19,20 @@ namespace PeachPDF.SourceGenerators.Model
         public IReadOnlyList<PropertyEntry> Entries { get; }
         public IReadOnlyList<ModelDiagnostic> Diagnostics { get; }
 
-        public ParsedDocument(string path, string sourceText, IReadOnlyList<PropertyEntry> entries, IReadOnlyList<ModelDiagnostic> diagnostics)
+        /// <summary>The shorthand properties the <c>properties</c> array does not hold (the document's top-level <c>shorthands</c> array of names).</summary>
+        public IReadOnlyList<string> Shorthands { get; }
+
+        /// <summary>The longhands the <c>properties</c> array does not hold (the document's top-level <c>otherLonghands</c> array of names).</summary>
+        public IReadOnlyList<string> OtherLonghands { get; }
+
+        public ParsedDocument(string path, string sourceText, IReadOnlyList<PropertyEntry> entries, IReadOnlyList<ModelDiagnostic> diagnostics, IReadOnlyList<string>? shorthands = null, IReadOnlyList<string>? otherLonghands = null)
         {
+            OtherLonghands = otherLonghands ?? System.Array.Empty<string>();
             Path = path;
             SourceText = sourceText;
             Entries = entries;
             Diagnostics = diagnostics;
+            Shorthands = shorthands ?? System.Array.Empty<string>();
         }
 
         public static ParsedDocument Parse(string path, string sourceText)
@@ -38,7 +46,22 @@ namespace PeachPDF.SourceGenerators.Model
             }
 
             var (entries, diagnostics2) = PropertyModelParser.Parse(root!);
-            return new ParsedDocument(path, sourceText, entries, diagnostics2);
+            return new ParsedDocument(path, sourceText, entries, diagnostics2, NamesOf(root!, "shorthands"), NamesOf(root!, "otherLonghands"));
+        }
+
+        private static List<string> NamesOf(JsonValue root, string property)
+        {
+            var names = new List<string>();
+            if (root.IsObject && root.TryGetProperty(property, out var values) && values.IsArray)
+            {
+                foreach (var item in values.ArrayItems)
+                {
+                    if (item.IsString && item.StringValue is { Length: > 0 } name)
+                        names.Add(name);
+                }
+            }
+
+            return names;
         }
 
         public bool Equals(ParsedDocument? other) =>

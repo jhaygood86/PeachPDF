@@ -1,4 +1,4 @@
-using PeachBrackets.Accessibility;
+﻿using PeachBrackets.Accessibility;
 using PeachBrackets.Annotations;
 using PeachBrackets.Building;
 using PeachBrackets.Css;
@@ -85,17 +85,25 @@ public sealed partial class HtmlDocument : IDisposable
     /// <returns>the loaded document</returns>
     /// <exception cref="ArgumentNullException"><paramref name="html"/> or <paramref name="renderContext"/> is null</exception>
     public static ValueTask<HtmlDocument> LoadAsync(string html, RenderContext renderContext, HtmlDocumentOptions? options = null) =>
-        LoadWithOverridesAsync(html, renderContext, options, attributeOverrides: null);
+        LoadWithOverridesAsync(html, renderContext, options, overridesFor: null);
 
-    // A tree is the document when one is given (a copy of it is what is styled; see HtmlContainerInt.SetTree): html is then not read.
+    // A DOM is the document when one is given (its boxes are made from it; see HtmlContainerInt.SetDocument): html is then not read. A markup copy is the DOM the markup
+    // would be parsed into (a copy of the page's own, for the twin of a disclosure): the load then does not parse, and overridesFor names what the host changed by its elements.
+    // Without one the markup is parsed and overridesFor is asked once that has made a DOM.
     private static async ValueTask<HtmlDocument> LoadWithOverridesAsync(
-        string html, RenderContext renderContext, HtmlDocumentOptions? options, IReadOnlyDictionary<int, Dictionary<string, string?>>? attributeOverrides, CssBox? tree = null, Func<CssBox, (double Width, double Height)?>? placeholderSizeOf = null)
+        string html, RenderContext renderContext, HtmlDocumentOptions? options, Func<PeachBrackets.Dom.Document, IReadOnlyDictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>>>? overridesFor,
+        PeachBrackets.Dom.Document? tree = null, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>? placeholderSizeOf = null, PeachBrackets.Dom.Document? markupCopy = null)
     {
         ArgumentNullException.ThrowIfNull(html);
         ArgumentNullException.ThrowIfNull(renderContext);
 
         options ??= new HtmlDocumentOptions();
         var unitsPerPoint = renderContext.LayoutUnitsPerPoint;
+
+        // One for each document made: a scripted page is one, whatever its scripts read of the layout or change.
+        using var loading = EngineTelemetry.Source.StartActivity("document.load");
+        loading?.SetTag("source", tree is not null ? "(tree)" : html.Length > 400 ? html[..400] : html);
+        loading?.SetTag("context", System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(renderContext));
 
         var container = new HtmlContainerInt(renderContext);
         var document = new HtmlDocument(container, renderContext);
@@ -146,28 +154,17 @@ public sealed partial class HtmlDocument : IDisposable
             {
                 // What a script's layout reads are answered from: the document as it is then, loaded and laid out once more without the scripts.
                 var probeOptions = options.CloneWithoutScripts();
-                container.ScriptProbe = async (tree, focusedOrdinal, placeholderSizeOf) =>
+                container.HostDocument = document;
+                container.ScriptHostProbe = (tree, focused, placeholderSizeOf) => document.ProbeHostAsync(tree, focused, placeholderSizeOf, canvasFactory);
+                container.ScriptProbe = async (tree, focused, placeholderSizeOf) =>
                 {
-                    var probe = await LoadWithOverridesAsync(string.Empty, renderContext, probeOptions, attributeOverrides: null, tree, placeholderSizeOf);
+                    var probe = await LoadWithOverridesAsync(string.Empty, renderContext, probeOptions, overridesFor: null, tree, placeholderSizeOf);
                     using var canvas = canvasFactory();
                     await probe.LayoutAsync(canvas);
 
                     // The element a script gave the focus matches :focus in the style a script reads.
-                    if (focusedOrdinal >= 0)
-                        await probe.ApplyProbeFocusAsync(focusedOrdinal, canvas);
-                    return probe;
-                };
-                var renderOptions = probeOptions.CloneWithoutScripts();
-                renderOptions.HideCrossOriginImages = true;
-
-                // A picture of an element shows its videos too: the copy plays them from where the live element is (the markup says where), paused.
-                renderOptions.MediaProvider = options.MediaProvider;
-                renderOptions.AnimationsEnabled = false;
-                container.ScriptRenderProbe = async markup =>
-                {
-                    var probe = await LoadAsync(markup, renderContext, renderOptions);
-                    using var canvas = canvasFactory();
-                    await probe.LayoutAsync(canvas);
+                    if (focused is not null)
+                        await probe.ApplyProbeFocusAsync(focused, canvas);
                     return probe;
                 };
             }
@@ -193,9 +190,19 @@ public sealed partial class HtmlDocument : IDisposable
             document._source = tree is null ? html : null;
             document._hasReloadSource = true;
             document._options = options;
-            container.AttributeOverrides = attributeOverrides;
+            if (markupCopy is not null && tree is null)
+            {
+                container.RetainMarkupDocument(html, markupCopy);
+                if (overridesFor is not null)
+                    container.AttributeOverrides = overridesFor(markupCopy);
+            }
+            else
+            {
+                container.AttributeOverridesResolver = overridesFor;
+            }
+
             if (tree is not null)
-                await container.SetTree(tree, userStyles, placeholderSizeOf: placeholderSizeOf);
+                await container.SetDocument(tree, userStyles, placeholderSizeOf: placeholderSizeOf);
             else
                 await container.SetHtml(html, userStyles);
 
@@ -255,7 +262,6 @@ public sealed partial class HtmlDocument : IDisposable
         var properties = page.Context.Properties;
         var overrides = page.Overrides;
 
-        ResolvePendingAutoDirections(page.Root.Box, properties);
 
         var container = new HtmlContainerInt(renderContext);
         var document = new HtmlDocument(container, renderContext);
@@ -284,13 +290,13 @@ public sealed partial class HtmlDocument : IDisposable
             container.PageNumberOffset = options.PageNumberOffset;
             container.TotalPagesOverride = options.TotalPagesOverride;
             document.ApplyTextOptions(options);
-            await container.SetDeclarativeRoot(page.Root.Box, options.DefaultLanguage, styleSheet?.Data, properties.DisplayContentsShells);
+            await container.SetDeclarativeRoot(page.Root.Box, options.DefaultLanguage, styleSheet?.Data, page.Dom);
 
             if (styleSheet is not null)
             {
                 // A document-level style sheet's own base @page rule may still adjust whole-page geometry, but only for an edge or size the page
                 // itself left unset. Run after the root is set (it needs the container for em/rem-relative margin resolution).
-                DomParser.CascadeApplyPageStyles(container, page.Root.Box, styleSheet.Data,
+                DomParser.CascadeApplyPageStyles(container, container.Root!, styleSheet.Data,
                     allowMarginLeft: !overrides.HasFlag(PageGeometryOverrides.MarginLeft),
                     allowMarginTop: !overrides.HasFlag(PageGeometryOverrides.MarginTop),
                     allowMarginRight: !overrides.HasFlag(PageGeometryOverrides.MarginRight),
@@ -318,18 +324,6 @@ public sealed partial class HtmlDocument : IDisposable
             document.Dispose();
             throw;
         }
-    }
-
-    private static void ResolvePendingAutoDirections(CssBox root, CssPropertyFactory properties)
-    {
-        if (root.PendingAutoDirection)
-        {
-            properties.Set(root, "direction", BidiDirectionalityResolver.ScanForStrongDirection(root) ?? Keywords.Ltr);
-            root.PendingAutoDirection = false;
-        }
-
-        foreach (var child in root.Boxes)
-            ResolvePendingAutoDirections(child, properties);
     }
 
     /// <summary>
@@ -410,14 +404,10 @@ public sealed partial class HtmlDocument : IDisposable
     }
 
     // What a script host is told about a layout; the boxes are described only if it asks.
-    private PeachBrackets.ScriptHosting.ScriptLayout MakeScriptLayout(PeachBrackets.ScriptHosting.ScriptDocument live, int pass)
+    private PeachBrackets.ScriptHosting.ScriptLayout MakeScriptLayout(PeachBrackets.ScriptHosting.ScriptHostServices live, int pass)
     {
         var fragmentainers = _container.FragmentTree?.Fragmentainers ?? [];
-        return new PeachBrackets.ScriptHosting.ScriptLayout(_pages!.Count, pass, () =>
-        {
-            var elements = live.ElementsInOrder();
-            return Html.Boxes.BoxReportCollector.Collect(_container, fragmentainers, ordinal => ordinal >= 0 && ordinal < elements.Count ? elements[ordinal] : null);
-        });
+        return new PeachBrackets.ScriptHosting.ScriptLayout(_pages!.Count, pass, () => Html.Boxes.BoxReportCollector.Collect(_container, fragmentainers));
     }
 
     // A script host that kept the document live is told it has been laid out. When it changes the document the markup is taken from its tree and the
@@ -433,25 +423,43 @@ public sealed partial class HtmlDocument : IDisposable
         {
             var version = live.Version;
             var layout = MakeScriptLayout(live, pass);
-            var more = await host.LayoutCompletedAsync(live, layout, token);
-            foreach (var api in live.Apis)
-                api.NoteLayoutCompleted(layout);
+            BeginLiveScriptPhase(live);
+            bool more;
+            try
+            {
+                more = await host.LayoutCompletedAsync(live, layout, token);
+                foreach (var api in live.Apis)
+                    api.NoteLayoutCompleted(layout);
+            }
+            catch
+            {
+                await EndLiveScriptPhaseAsync(live, live.Version != version, measuringCanvas);
+                throw;
+            }
 
             var changed = live.Version != version;
             if ((!changed && !more) || (limit > 0 && pass >= limit))
-                break;
-
-            if (changed)
             {
-                _container.AdoptScriptedTree(live);
-                await ReloadAsync(measuringCanvas);
+                // Not laid out again, as it never was: what the scripts changed in the last pass stays in the tree for the next one.
+                await EndLiveScriptPhaseAsync(live, false, measuringCanvas);
+                break;
             }
+
+            await EndLiveScriptPhaseAsync(live, changed, measuringCanvas);
         }
 
         var final = MakeScriptLayout(live, 0);
-        await host.LayoutFinishedAsync(live, final, token);
-        foreach (var api in live.Apis)
-            api.NoteLayoutFinished(final);
+        live.BeginFrozenPhase();
+        try
+        {
+            await host.LayoutFinishedAsync(live, final, token);
+            foreach (var api in live.Apis)
+                api.NoteLayoutFinished(final);
+        }
+        finally
+        {
+            live.EndLivePhase();
+        }
 
         await SyncScriptFocusAsync(live, measuringCanvas);
     }
@@ -460,11 +468,12 @@ public sealed partial class HtmlDocument : IDisposable
     public bool AcceptsScriptInput => _container.ScriptHost is not null && _container.LiveScriptDocument is not null;
 
     // The element a script focused has the focus of the document, so the rules of the :focus family paint on it.
-    private async ValueTask SyncScriptFocusAsync(PeachBrackets.ScriptHosting.ScriptDocument live, Canvas measuringCanvas)
+    private async ValueTask SyncScriptFocusAsync(PeachBrackets.ScriptHosting.ScriptHostServices live, Canvas measuringCanvas)
     {
-        var ordinal = live.FocusedElement is { IsConnected: true } focused ? live.OrdinalOf(focused) : -1;
-        if (ordinal != _focused)
-            await ApplyStateAsync(_pointerChain, _pressed, ordinal, _focusVisible, measuringCanvas);
+        // The boxes are made of the DOM the scripts hold, so the element a script focused is the one the document focuses.
+        var focused = live.FocusedElement is { IsConnected: true } element ? element : null;
+        if (!ReferenceEquals(focused, _focused))
+            await ApplyStateAsync(_pointerChain, _pressed, focused, _focusVisible, measuringCanvas);
     }
 
     /// <summary>
@@ -484,11 +493,12 @@ public sealed partial class HtmlDocument : IDisposable
         if (_container.ScriptHost is not { } host || _container.LiveScriptDocument is not { } live || _options is null)
             throw new InvalidOperationException("The document has no live script host. Load it with a script host that keeps the document alive.");
 
-        var node = target is { Box.HtmlTag.SourceOrdinal: var ordinal and >= 0 } && ordinal < live.ElementsInOrder().Count ? live.ElementsInOrder()[ordinal] : null;
+        var node = target?.Box.HtmlTag?.Node is { } targetNode && ReferenceEquals(targetNode.OwnerDocument, live.Dom) ? targetNode : null;
         var version = live.Version;
         var navigations = new List<PeachBrackets.ScriptHosting.ScriptNavigation>();
         live.NavigationRequested += navigations.Add;
         bool allowed;
+        BeginLiveScriptPhase(live);
         try
         {
             allowed = await host.DispatchInputAsync(live, node, input, _container.ScriptCancellation);
@@ -499,11 +509,7 @@ public sealed partial class HtmlDocument : IDisposable
         }
 
         var changed = live.Version != version;
-        if (changed)
-        {
-            _container.AdoptScriptedTree(live);
-            await ReloadAsync(measuringCanvas);
-        }
+        await EndLiveScriptPhaseAsync(live, changed, measuringCanvas);
 
         await SyncScriptFocusAsync(live, measuringCanvas);
         return new PeachBrackets.ScriptHosting.ScriptInputResult(allowed, changed, navigations);
@@ -570,6 +576,7 @@ public sealed partial class HtmlDocument : IDisposable
         _container.MaxSize = Utils.ToPixels(new Size(pageSize.Width, 0), _unitsPerPoint);
 
         _disclosures = null;
+        ReleaseTwin();
         int? resumedSlot = null;
         if (changed is not null)
             resumedSlot = await _container.TryResumeLayoutAt(changed, measuringCanvas);
@@ -608,7 +615,7 @@ public sealed partial class HtmlDocument : IDisposable
     /// <see cref="SetViewport"/>: it looks at the elements that have the value, and nothing else.
     /// </summary>
     public bool ContentVisibilityNeedsUpdate =>
-        _container.SkipOffscreenContent && _pages is not null && !_container.RelevantAutoOrdinals.SetEquals(DesiredRelevantAutoOrdinals());
+        _container.SkipOffscreenContent && _pages is not null && !_container.RelevantAutoElements.SetEquals(DesiredRelevantAutoElements());
 
     /// <summary>
     /// Skips the contents of the <c>content-visibility: auto</c> elements that are no longer relevant to the user and shows those that have become so
@@ -649,21 +656,21 @@ public sealed partial class HtmlDocument : IDisposable
 
             // What was relevant when this began stays so unless the host moved the viewport; what this makes relevant on the way, by showing the contents of
             // those that were near, may turn out not to be after the sizes settle, and goes again.
-            var initial = new HashSet<int>(_container.RelevantAutoOrdinals);
+            var initial = new HashSet<PeachBrackets.Dom.Element>(_container.RelevantAutoElements);
 
             // What the viewport top was over, so that content above it growing or shrinking leaves the host looking at the same thing.
             var anchor = _viewport is not null ? ScrollAnchorAt(_viewport.Value.Y * _unitsPerPoint) : null;
 
             for (var pass = 0; pass < MaxContentVisibilityPasses; pass++)
             {
-                var desired = DesiredRelevantAutoOrdinals();
+                var desired = DesiredRelevantAutoElements();
                 if (!allowRemoval)
                     desired.UnionWith(initial);
 
-                if (_container.RelevantAutoOrdinals.SetEquals(desired)) break;
+                if (_container.RelevantAutoElements.SetEquals(desired)) break;
 
                 RememberAutoSizes();
-                _container.RelevantAutoOrdinals = desired;
+                _container.RelevantAutoElements = desired;
 
                 // The text runs are different afterwards (skipped text has none), so a selection and the highlights are carried over by the element
                 // each run belongs to rather than by its index.
@@ -691,16 +698,16 @@ public sealed partial class HtmlDocument : IDisposable
 
     // The deepest element under the line `top` (layout units), not inside the contents of an auto element (an auto element itself counts, as it keeps its
     // size when its contents are skipped), with how far below its top the line is.
-    private (int Ordinal, double Offset)? ScrollAnchorAt(double top)
+    private (PeachBrackets.Dom.Element Element, double Offset)? ScrollAnchorAt(double top)
     {
-        (int Ordinal, double Offset)? found = null;
+        (PeachBrackets.Dom.Element Element, double Offset)? found = null;
         var box = _container.Root;
 
         while (box is not null)
         {
-            if (box.HtmlTag is { } tag && box.Bounds.Y <= top && top < box.Bounds.Bottom)
+            if (box.HtmlTag is { Node: { } node } && box.Bounds.Y <= top && top < box.Bounds.Bottom)
             {
-                found = (tag.SourceOrdinal, top - box.Bounds.Y);
+                found = (node, top - box.Bounds.Y);
 
                 if (box.ContentVisibility is { Length: > 0 } visibility && visibility.Equals(Keywords.Auto, StringComparison.OrdinalIgnoreCase))
                     break;
@@ -723,9 +730,9 @@ public sealed partial class HtmlDocument : IDisposable
     }
 
     // Moves the viewport so the line it had over `anchor` is over the same place in that element again.
-    private void KeepViewportOver((int Ordinal, double Offset) anchor)
+    private void KeepViewportOver((PeachBrackets.Dom.Element Element, double Offset) anchor)
     {
-        if (_viewport is not { } viewport || FindByOrdinal(_container.Root, anchor.Ordinal) is not { } box) return;
+        if (_viewport is not { } viewport || BoxOfElement(anchor.Element) is not { } box) return;
 
         var newTop = (box.Bounds.Y + anchor.Offset) / _unitsPerPoint;
         if (Math.Abs(newTop - viewport.Y) < 0.001) return;
@@ -736,10 +743,10 @@ public sealed partial class HtmlDocument : IDisposable
 
     // The element each text run belongs to and which of that element's runs it is, which stays the same when other parts of the document gain or lose
     // runs; null for a run with no element to name (it cannot be carried).
-    private static (int Ordinal, int Occurrence)?[] RunKeys(IReadOnlyList<TextRun> runs)
+    private static (PeachBrackets.Dom.Element Element, int Occurrence)?[] RunKeys(IReadOnlyList<TextRun> runs)
     {
-        var keys = new (int, int)?[runs.Count];
-        var counts = new Dictionary<int, int>();
+        var keys = new (PeachBrackets.Dom.Element, int)?[runs.Count];
+        var counts = new Dictionary<PeachBrackets.Dom.Element, int>();
 
         for (var i = 0; i < runs.Count; i++)
         {
@@ -747,18 +754,18 @@ public sealed partial class HtmlDocument : IDisposable
             while (owner is not null && owner.HtmlTag is null)
                 owner = owner.ParentBox;
 
-            if (owner?.HtmlTag is not { } tag) continue;
+            if (owner?.HtmlTag is not { Node: { } node }) continue;
 
-            counts.TryGetValue(tag.SourceOrdinal, out var seen);
-            counts[tag.SourceOrdinal] = seen + 1;
-            keys[i] = (tag.SourceOrdinal, seen);
+            counts.TryGetValue(node, out var seen);
+            counts[node] = seen + 1;
+            keys[i] = (node, seen);
         }
 
         return keys;
     }
 
     private sealed record CarriedTextState(
-        (int Ordinal, int Occurrence)?[] Keys, TextRange[] Selected, List<(string Name, int Priority, int Order, TextRange[] Ranges)> Highlights,
+        (PeachBrackets.Dom.Element Element, int Occurrence)?[] Keys, TextRange[] Selected, List<(string Name, int Priority, int Order, TextRange[] Ranges)> Highlights,
         TextPosition? Anchor, TextPosition? Focus);
 
     // What the selection, the highlights and the document's own selection are over, if there is any; null when there is none to carry.
@@ -775,7 +782,7 @@ public sealed partial class HtmlDocument : IDisposable
         if (carried is null) return;
 
         var newRuns = TextRuns;
-        var index = new Dictionary<(int, int), int>();
+        var index = new Dictionary<(PeachBrackets.Dom.Element, int), int>();
         var newKeys = RunKeys(newRuns);
         for (var i = 0; i < newKeys.Length; i++)
         {
@@ -820,31 +827,31 @@ public sealed partial class HtmlDocument : IDisposable
 
     // The elements with content-visibility: auto whose boxes meet the viewport grown by half its height each way, or that hold the focus. Without a
     // viewport (the host has not said, and gave no height) nothing can be told to be away from it, so every one is relevant.
-    private HashSet<int> DesiredRelevantAutoOrdinals()
+    private HashSet<PeachBrackets.Dom.Element> DesiredRelevantAutoElements()
     {
-        var desired = new HashSet<int>();
+        var desired = new HashSet<PeachBrackets.Dom.Element>();
         var viewport = ViewportForContentVisibility();
 
-        var selected = SelectedAncestorOrdinals();
+        var selected = SelectedAncestorElements();
 
         foreach (var box in AutoBoxes(_container.Root))
         {
-            if (box.HtmlTag is not { } tag) continue;
+            if (box.HtmlTag is not { Node: { } node } tag) continue;
 
-            var focused = _container.Interaction is { } interaction && (interaction.Focused == tag.SourceOrdinal || interaction.FocusWithin.Contains(tag.SourceOrdinal));
-            if (viewport is null || focused || selected.Contains(tag.SourceOrdinal) || box.Bounds.IntersectsWith(viewport.Value))
-                desired.Add(tag.SourceOrdinal);
+            var focused = _container.Interaction is { } interaction && (interaction.IsFocused(tag.Node) || (tag.Node is { } focusNode && interaction.FocusWithin.Contains(focusNode)));
+            if (viewport is null || focused || selected.Contains(node) || box.Bounds.IntersectsWith(viewport.Value))
+                desired.Add(node);
         }
 
         return desired;
     }
 
-    // The ordinals of the elements that contain selected text (the selection, or the document's own selection): the contents of an element that holds
+    // The elements that contain selected text (the selection, or the document's own selection): the contents of an element that holds
     // what the user selected are relevant to them. Empty unless runs are recorded.
-    private HashSet<int> SelectedAncestorOrdinals()
+    private HashSet<PeachBrackets.Dom.Element> SelectedAncestorElements()
     {
-        var ordinals = new HashSet<int>();
-        if (!_recordTextRuns || (_selectedRanges.Count == 0 && !(_selection?.HasSelection ?? false))) return ordinals;
+        var elements = new HashSet<PeachBrackets.Dom.Element>();
+        if (!_recordTextRuns || (_selectedRanges.Count == 0 && !(_selection?.HasSelection ?? false))) return elements;
 
         var runs = TextRuns;
         var ranges = _selectedRanges.ToList();
@@ -859,12 +866,12 @@ public sealed partial class HtmlDocument : IDisposable
             {
                 for (var box = runs[i].Owner; box is not null; box = box.ParentBox)
                 {
-                    if (box.HtmlTag is { } tag && !ordinals.Add(tag.SourceOrdinal)) break;
+                    if (box.HtmlTag is { Node: { } node } && !elements.Add(node)) break;
                 }
             }
         }
 
-        return ordinals;
+        return elements;
     }
 
     private Rect? ViewportForContentVisibility()
@@ -914,12 +921,12 @@ public sealed partial class HtmlDocument : IDisposable
     {
         foreach (var box in AutoBoxes(_container.Root))
         {
-            if (box.AutoSkipped || box.HtmlTag is not { } tag) continue;
+            if (box.AutoSkipped || box.HtmlTag is not { Node: { } node }) continue;
 
             var width = box.ActualRight - box.Location.X - box.ActualPaddingLeft - box.ActualPaddingRight - box.ActualBorderLeftWidth - box.ActualBorderRightWidth;
             var height = box.ActualBottom - box.Location.Y - box.ActualPaddingTop - box.ActualPaddingBottom - box.ActualBorderTopWidth - box.ActualBorderBottomWidth;
 
-            _container.RememberedAutoSizes[tag.SourceOrdinal] = (Math.Max(0, width), Math.Max(0, height));
+            _container.RememberedAutoSizes[node] = (Math.Max(0, width), Math.Max(0, height));
         }
     }
 
@@ -1508,9 +1515,9 @@ public sealed partial class HtmlDocument : IDisposable
     private bool _hasReloadSource;
     private HtmlDocumentOptions? _options;
     private bool _textEdited;
-    private HashSet<int> _pointerChain = [];
+    private HashSet<PeachBrackets.Dom.Element> _pointerChain = [];
     private bool _pressed;
-    private int _focused = -1;
+    private PeachBrackets.Dom.Element? _focused;
     private bool _focusVisible;
     private InteractionState _interaction = new();
 
@@ -1715,7 +1722,7 @@ public sealed partial class HtmlDocument : IDisposable
         while (box.HtmlTag is null && box.ParentBox is { } parent)
             box = parent;
 
-        return box.HtmlTag is null ? null : new DocumentElement(box);
+        return box.HtmlTag is null ? null : Wrap(box);
     }
 
     /// <summary>
@@ -1756,8 +1763,8 @@ public sealed partial class HtmlDocument : IDisposable
     }
 
     // Gives the probe the focus a script gave an element, so the style a script reads has :focus applied.
-    internal ValueTask<UpdateResult> ApplyProbeFocusAsync(int ordinal, Canvas measuringCanvas) =>
-        ApplyStateAsync(_pointerChain, _pressed, ordinal, false, measuringCanvas, reloadInFull: true);
+    internal ValueTask<UpdateResult> ApplyProbeFocusAsync(PeachBrackets.Dom.Element element, Canvas measuringCanvas) =>
+        ApplyStateAsync(_pointerChain, _pressed, element, false, measuringCanvas, reloadInFull: true);
 
     /// <summary>
     /// Moves focus to an element (<c>null</c> takes it away), so the rules that use <c>:focus</c>, <c>:focus-visible</c> and <c>:focus-within</c>
@@ -1773,8 +1780,8 @@ public sealed partial class HtmlDocument : IDisposable
         ArgumentNullException.ThrowIfNull(measuringCanvas);
         _ = Pages;
         // An inert element cannot take focus.
-        var ordinal = element is { Box.IsInert: false } ? element.Box.HtmlTag?.SourceOrdinal ?? -1 : -1;
-        return ApplyStateAsync(_pointerChain, _pressed, ordinal, ordinal >= 0 && focusVisible, measuringCanvas);
+        var node = element is { Box.IsInert: false } ? element.Box.HtmlTag?.Node : null;
+        return ApplyStateAsync(_pointerChain, _pressed, node, node is not null && focusVisible, measuringCanvas);
     }
 
     /// <summary>
@@ -1782,7 +1789,7 @@ public sealed partial class HtmlDocument : IDisposable
     /// and <see cref="MoveFocusAsync"/>), or null if none does or the element is not in the tree.
     /// </summary>
     /// <exception cref="InvalidOperationException">the document has not been laid out</exception>
-    public AccessibilityNode? FocusedNode => _focused >= 0 ? GetAccessibilityTree().FindById("e" + _focused.ToString(System.Globalization.CultureInfo.InvariantCulture)) : null;
+    public AccessibilityNode? FocusedNode => _focused is not null && BoxOfElement(_focused) is not null ? GetAccessibilityTree().FindById(_container.AccessibilityIdOf(_focused)) : null;
 
     /// <summary>
     /// Gives the focus to a node of the accessibility tree, as <see cref="SetFocusAsync(DocumentElement?, bool, Canvas)"/> does for an element, so
@@ -1798,14 +1805,12 @@ public sealed partial class HtmlDocument : IDisposable
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(measuringCanvas);
         _ = Pages;
-        if (!node.IsFocusable || node.Id.Length < 2 || node.Id[0] != 'e'
-            || !int.TryParse(node.Id.AsSpan(1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var ordinal)
-            || FindByOrdinal(_container.Root, ordinal) is not { } box)
+        if (!node.IsFocusable || _container.ElementOfAccessibilityId(node.Id) is not { } element || BoxOfElement(element) is not { } box)
         {
             return ValueTask.FromResult(UpdateResult.NotApplied("The node is not an element that can take the focus."));
         }
 
-        return SetFocusAsync(new DocumentElement(box), focusVisible, measuringCanvas);
+        return SetFocusAsync(Wrap(box), focusVisible, measuringCanvas);
     }
 
     /// <summary>
@@ -1831,23 +1836,23 @@ public sealed partial class HtmlDocument : IDisposable
     }
 
     // The source positions of an element and of the elements that contain it.
-    private static HashSet<int> ChainOf(CssBox box)
+    private static HashSet<PeachBrackets.Dom.Element> ChainOf(CssBox box)
     {
-        var chain = new HashSet<int>();
+        var chain = new HashSet<PeachBrackets.Dom.Element>();
         for (var current = box; current is not null; current = current.ParentBox)
         {
-            if (current.HtmlTag is { SourceOrdinal: >= 0 } tag)
-                chain.Add(tag.SourceOrdinal);
+            if (current.HtmlTag is { Node: { } node })
+                chain.Add(node);
         }
 
         return chain;
     }
 
-    private async ValueTask<UpdateResult> ApplyStateAsync(HashSet<int> pointerChain, bool pressed, int focused, bool focusVisible, Canvas measuringCanvas, bool reloadInFull = false)
+    private async ValueTask<UpdateResult> ApplyStateAsync(HashSet<PeachBrackets.Dom.Element> pointerChain, bool pressed, PeachBrackets.Dom.Element? focused, bool focusVisible, Canvas measuringCanvas, bool reloadInFull = false)
     {
         ThrowIfDisposed();
-        var focusWithin = new HashSet<int>();
-        if (focused >= 0 && FindByOrdinal(_container.Root, focused) is { } focusedBox)
+        var focusWithin = new HashSet<PeachBrackets.Dom.Element>();
+        if (focused is not null && BoxOfElement(focused) is { } focusedBox)
             focusWithin = ChainOf(focusedBox);
 
         var next = new InteractionState
@@ -1867,7 +1872,7 @@ public sealed partial class HtmlDocument : IDisposable
 
         // Only a kind of state some rule reads is worth a reload: pointer state for :hover/:active, focus for the :focus family.
         var pointerChanged = !_interaction.Hover.SetEquals(next.Hover) || !_interaction.Active.SetEquals(next.Active);
-        var focusChanged = _interaction.Focused != next.Focused || _interaction.FocusVisible != next.FocusVisible || !_interaction.FocusWithin.SetEquals(next.FocusWithin);
+        var focusChanged = !ReferenceEquals(_interaction.Focused, next.Focused) || _interaction.FocusVisible != next.FocusVisible || !_interaction.FocusWithin.SetEquals(next.FocusWithin);
         var affectsStyle = (pointerChanged && _container.PointerPseudoClassesInUse) || (focusChanged && _container.FocusPseudoClassesInUse);
 
         if (affectsStyle && _textEdited)
@@ -1886,12 +1891,15 @@ public sealed partial class HtmlDocument : IDisposable
             return new UpdateResult(true, null, []);
 
         // A form change waiting for its restyle is not in the tags the cascade would read until the source is loaded again.
-        if (!reloadInFull && _options.IncrementalRestyle && !FullRestyleForced && _restyleOrdinals.Count == 0 && _container.FragmentTree is { } tree)
+        if (!reloadInFull && _options.IncrementalRestyle && !FullRestyleForced && _restyleElements.Count == 0 && _container.FragmentTree is { } tree)
         {
             // The attempt restyles boxes in place before it finds out it cannot keep the change (a property that moves something), which is then loaded again:
             // what the elements looked like is taken before, for the transitions that load starts.
             _styleSnapshot = _container.AnimationsEnabled ? SnapshotStyles(_container.Root) : null;
+            // A document that checks its restyles in place against a load also checks that the cascade results it keeps are what running the cascade again under the old state gives.
+            InteractionRestyler.VerifyStoredBaselines.Value = VerifyIncrementalRestyle;
             var outcome = InteractionRestyler.TryApply(_container, previous, next, changed, tree.Fragmentainers);
+            InteractionRestyler.VerifyStoredBaselines.Value = false;
             LastRestyleFallbackReason = outcome.Reason;
             if (!outcome.Applied)
                 PeachBrackets.Html.Paint.PaintStatistics.Note($"restyle not applied in place: {outcome.Reason}");
@@ -1901,7 +1909,7 @@ public sealed partial class HtmlDocument : IDisposable
                 _styleSnapshot = null;
 
                 // Nothing was loaded again: whatever form change was waiting for a restyle has its answer, as it has after a reload.
-                _restyleOrdinals.Clear();
+                _restyleElements.Clear();
                 if (VerifyIncrementalRestyle)
                     await VerifyAgainstFullRestyleAsync(measuringCanvas);
 
@@ -1951,9 +1959,21 @@ public sealed partial class HtmlDocument : IDisposable
         {
             var values = CssUtils.SnapshotProperties(box);
             var text = new System.Text.StringBuilder();
-            text.Append(box.HtmlTag?.Name ?? (box.IsPseudoElement ? "::pseudo" : "#box")).Append('#').Append(box.HtmlTag?.SourceOrdinal ?? -1).Append(':');
+            text.Append(box.HtmlTag?.Name ?? (box.IsPseudoElement ? "::pseudo" : "#box")).Append(':');
             foreach (var name in values.Keys.OrderBy(n => n, StringComparer.Ordinal))
                 text.Append(name).Append('=').Append(values[name]).Append(';');
+
+            // What the element computes to is kept on it, and every way of restyling in place has to leave that as a load would: it is the baseline of the next restyle.
+            if (box.HtmlTag?.Node is { CascadedStyle: { } cascaded } element && ReferenceEquals(element.PrimaryBox, box))
+            {
+                var own = box.ComputedStyle;
+                box.AdoptComputedStyle(cascaded);
+                var computed = CssUtils.SnapshotProperties(box);
+                box.AdoptComputedStyle(own);
+                text.Append("|cascaded:");
+                foreach (var name in computed.Keys.OrderBy(n => n, StringComparer.Ordinal))
+                    text.Append(name).Append('=').Append(computed[name]).Append(';');
+            }
 
             dump.Add(text.ToString());
             foreach (var child in box.Boxes)
@@ -1968,10 +1988,10 @@ public sealed partial class HtmlDocument : IDisposable
 
     // Loads the source again with the document's current state and reports what to repaint: every page from the first whose geometry moved, or
     // else the regions of the elements that changed.
-    private async ValueTask<UpdateResult> RestyleAsync(HashSet<int> changed, Canvas measuringCanvas)
+    private async ValueTask<UpdateResult> RestyleAsync(HashSet<PeachBrackets.Dom.Element> changed, Canvas measuringCanvas)
     {
         // Whatever form changes were waiting for a restyle are in this one.
-        _restyleOrdinals.Clear();
+        _restyleElements.Clear();
         var geometryBefore = GeometrySignature();
         // The text the selection and highlights were built over (the runs are computed on demand, so they may not be there yet).
         var textBefore = _recordTextRuns && (_selectedRanges.Count > 0 || _highlights.Count > 0 || (_selection?.HasSelection ?? false)) ? TextSignature(TextRuns) : null;
@@ -2033,7 +2053,137 @@ public sealed partial class HtmlDocument : IDisposable
     private static Size ResolveSheet(HtmlContainerInt container, Size scaledSheet, bool readRuleSize = true) =>
         readRuleSize && container.CssPageSize is { } cssSheet ? cssSheet : scaledSheet;
 
-    private async ValueTask ReloadAsync(Canvas measuringCanvas)
+    // Whether this document is answering a script's layout reads while the scripts first run (see ProbeHostAsync); its boxes are then the scripts', not yet the document's.
+    private bool _hostPhase;
+
+    internal bool InHostPhase => _hostPhase;
+
+    /// <summary>Whether the document has been laid out.</summary>
+    internal bool IsLaidOut => _pages is not null;
+
+    // Whether the scripts of a document that is shown are running (an input, a hook after a layout): its layout reads are answered from its own boxes, which they change in place.
+    private bool _livePhase;
+    private Dictionary<PeachBrackets.Dom.Element, StyleSnapshot>? _liveBefore;
+
+    private void BeginLiveScriptPhase(PeachBrackets.ScriptHosting.ScriptHostServices live)
+    {
+        if (_container.MeasuringCanvasFactory is null)
+            return;
+
+        _livePhase = true;
+        _liveBefore = _container.AnimationsEnabled ? SnapshotStyles(_container.Root) : null;
+        live.BeginLivePhase();
+    }
+
+    // What the scripts of a live document changed is in the document's own boxes when they answered the layout reads (and now is); otherwise the boxes are made again from the tree
+    // the scripts left. Either way the document is laid out once, and a change is reported as the caller has always seen one.
+    private async ValueTask EndLiveScriptPhaseAsync(PeachBrackets.ScriptHosting.ScriptHostServices live, bool changed, Canvas measuringCanvas)
+    {
+        var started = _livePhase;
+        _livePhase = false;
+        try
+        {
+            if (!changed)
+                return;
+
+            if (started && live.SyncHostTree())
+            {
+                live.EndLivePhase();
+
+                // The new styles are in; the boxes have not been laid out, so a property that starts at its old value is laid out at it.
+                if (_liveBefore is not null)
+                    StartTransitionsFrom(_liveBefore);
+
+                ResetAfterTreeChange();
+                await LayOutAsync(measuringCanvas);
+                ProbeLayoutStale = false;
+                return;
+            }
+
+            // What the boxes hold was made for the scripts (or they could not be kept up to date): they are made again from the tree, which the document is made from.
+            if (started)
+                live.EndLivePhase();
+
+            _container.AdoptScriptedTree(live);
+            await ReloadAsync(measuringCanvas);
+        }
+        finally
+        {
+            _liveBefore = null;
+            _recordTextRuns = _options?.RecordTextRuns ?? false;
+            _textRuns = null;
+            if (started)
+                live.EndLivePhase();
+        }
+    }
+
+    // What a document holds of the boxes it was laid out with, which a change to them makes wrong.
+    private void ResetAfterTreeChange()
+    {
+        _container.ClipReport.Words.Clear();
+        _container.SelectionModel = null;
+        _container.HighlightLayers = [];
+        _textRuns = null;
+        _container.ResetSemanticTree();
+        _annotations = null;
+        _index.Invalidate();
+    }
+
+    /// <summary>
+    /// Makes the boxes of this document itself from the DOM the scripts are running over, and lays them out, for the layout a script reads while they first run: the document is
+    /// then loaded once, from the tree they leave, and not again when they are done (see <c>ScriptHostServices.EndHostProbe</c>). It records the text runs a reader of text needs and
+    /// starts no transitions between the boxes made one after the other.
+    /// </summary>
+    internal async ValueTask<HtmlDocument> ProbeHostAsync(PeachBrackets.Dom.Document tree, PeachBrackets.Dom.Element? focused, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>? placeholderSizeOf, Func<Canvas> canvasFactory)
+    {
+        _hostPhase = !_livePhase;
+        _recordTextRuns = true;
+
+        // A reload keeps the state of the document; what the scripts have focused is applied below, so none is kept from an earlier answer. What the pointer is over is the
+        // user's and stays for a document that is shown.
+        _focused = null;
+        _focusVisible = false;
+        _interaction = new InteractionState { Hover = _interaction.Hover, Active = _interaction.Active };
+        _container.Interaction = _interaction;
+        _container.AdoptHostTree(tree, placeholderSizeOf);
+        ProbeLayoutStale = false;
+        using var canvas = canvasFactory();
+        await ReloadAsync(canvas, startTransitions: false);
+
+        // The element a script gave the focus matches :focus in the style a script reads.
+        if (focused is not null)
+            await ApplyProbeFocusAsync(focused, canvas);
+
+        return this;
+    }
+
+    /// <summary>
+    /// Hands the document back as one that has been loaded and not laid out, which the boxes the scripts' layout reads were answered from are made to be: what the document holds
+    /// of them (the pages, the text runs, a selection) is dropped, and the boxes are laid out when the caller lays the document out.
+    /// </summary>
+    internal void FinishHostPhase()
+    {
+        if (!_hostPhase)
+            return;
+
+        _hostPhase = false;
+        _recordTextRuns = _options?.RecordTextRuns ?? false;
+        ProbeLayoutStale = false;
+        _pages = null;
+        _painter?.Dispose();
+        _painter = null;
+        _disclosures = null;
+        ReleaseTwin();
+        _container.ClipReport.Words.Clear();
+        _container.SelectionModel = null;
+        _container.HighlightLayers = [];
+        _textRuns = null;
+        _container.ResetSemanticTree();
+        _annotations = null;
+        _index.Invalidate();
+    }
+
+    private async ValueTask ReloadAsync(Canvas measuringCanvas, bool startTransitions = true)
     {
         var options = _options!;
         var units = _unitsPerPoint;
@@ -2050,11 +2200,11 @@ public sealed partial class HtmlDocument : IDisposable
         _container.CssPageSize = null;
 
         // What each element looked like, so that a property whose value is different afterwards can run to it (CSS Transitions 1 §3: a style change event).
-        var before = _styleSnapshot ?? (_container.AnimationsEnabled ? SnapshotStyles(_container.Root) : null);
+        var before = !startTransitions ? null : _styleSnapshot ?? (_container.AnimationsEnabled ? SnapshotStyles(_container.Root) : null);
         _styleSnapshot = null;
 
         // A reload makes new boxes; a scroll container is found again by its place in the source, so it stays where it was scrolled to.
-        var scrolled = _container.View.TakeScrollByOrdinal();
+        var scrolled = _container.View.TakeScrollByElement();
 
         _container.AttributeOverrides = AttributeOverridesForReload();
         await _container.ReparseAsync();
@@ -2077,35 +2227,19 @@ public sealed partial class HtmlDocument : IDisposable
         _container.ResetSemanticTree();
         _annotations = null;
         await LayOutAsync(measuringCanvas);
-        _container.View.RestoreScrollByOrdinal(_container, scrolled);
+        _container.View.RestoreScrollByElement(_container, scrolled);
     }
 
-    private static CssBox? FindByOrdinal(CssBox? box, int ordinal)
-    {
-        if (box is null)
-            return null;
+    private readonly ElementIndex _index = new();
 
-        if (box.HtmlTag is { } tag && tag.SourceOrdinal == ordinal)
-            return box;
+    // A handle to an element of this document: it stays the element's when the document is made again.
+    private DocumentElement Wrap(CssBox box) => new(box, this);
 
-        foreach (var child in box.Boxes)
-        {
-            if (FindByOrdinal(child, ordinal) is { } found)
-                return found;
-        }
+    private static HashSet<PeachBrackets.Dom.Element> ElementsOf(HtmlTag tag) => tag.Node is { } node ? [node] : [];
 
-        // A formula took its elements out of its children when it laid them out.
-        if (box is PeachBrackets.Html.Dom.CssBoxMath math)
-        {
-            foreach (var child in math.ElementBoxes)
-            {
-                if (FindByOrdinal(child, ordinal) is { } found)
-                    return found;
-            }
-        }
+    internal CssBox? BoxTreeRoot => _container.Root;
 
-        return null;
-    }
+    internal CssBox? BoxOf(PeachBrackets.Dom.Element element) => BoxOfElement(element);
 
     private static string TextSignature(IReadOnlyList<TextRun> runs) => string.Join('\n', runs.Select(run => run.Text));
 
@@ -2151,7 +2285,7 @@ public sealed partial class HtmlDocument : IDisposable
     public DocumentElement? GetElement(string elementId)
     {
         ArgumentNullException.ThrowIfNull(elementId);
-        return DomUtils.GetBoxById(_container.Root, elementId) is { } box ? new DocumentElement(box) : null;
+        return DomUtils.GetBoxById(_container.Root, elementId) is { } box ? Wrap(box) : null;
     }
 
     /// <summary>
@@ -2168,7 +2302,7 @@ public sealed partial class HtmlDocument : IDisposable
     {
         ThrowIfNotAPage(pageIndex);
         var fragmentainers = _container.FragmentTree?.Fragmentainers ?? [];
-        return (uint)pageIndex < (uint)fragmentainers.Count && StyleUpdater.ElementAt(_container, fragmentainers[pageIndex], x, y) is { } box ? new DocumentElement(box) : null;
+        return (uint)pageIndex < (uint)fragmentainers.Count && StyleUpdater.ElementAt(_container, fragmentainers[pageIndex], x, y) is { } box ? Wrap(box) : null;
     }
 
     /// <summary>
@@ -2207,13 +2341,13 @@ public sealed partial class HtmlDocument : IDisposable
         if (changed.Count == 0)
             return new UpdateResult(true, null, []);
 
-        var ordinals = new HashSet<int>();
+        var elements = new HashSet<PeachBrackets.Dom.Element>();
         foreach (var image in changed)
         {
-            if (image.HtmlTag is { } tag) ordinals.Add(tag.SourceOrdinal);
+            if (image.HtmlTag is { Node: { } node }) elements.Add(node);
         }
 
-        return new UpdateResult(true, null, StyleUpdater.DirtyRegionsFor(_container, ordinals, _container.FragmentTree?.Fragmentainers ?? []));
+        return new UpdateResult(true, null, StyleUpdater.DirtyRegionsFor(_container, elements, _container.FragmentTree?.Fragmentainers ?? []));
     }
 
     /// <summary>
@@ -2425,6 +2559,9 @@ public sealed partial class HtmlDocument : IDisposable
 
         _textEdited = true;
 
+        // The edit may have made or removed boxes of elements, which the index of boxes by element would not know.
+        _index.Invalidate();
+
         // What the old layout looked like, to say where the new one differs.
         var signature = Signature(before, pagesBefore);
 
@@ -2453,7 +2590,7 @@ public sealed partial class HtmlDocument : IDisposable
         if (caret is { } position) selection.Collapse(position);
         else selection.RemoveAllRanges();
 
-        var block = createdBlock?.Invoke() is { } box ? new DocumentElement(box) : null;
+        var block = createdBlock?.Invoke() is { } box ? Wrap(box) : null;
         int? resumedPage = null;
         if (resumedSlot is { } slot)
         {
@@ -2741,11 +2878,11 @@ public sealed partial class HtmlDocument : IDisposable
     {
         ArgumentNullException.ThrowIfNull(element);
         ThrowIfDisposed();
-        if (!_container.AnimationsEnabled || element.Box.HtmlTag is not { SourceOrdinal: >= 0 } tag)
+        if (!_container.AnimationsEnabled || element.Box.HtmlTag is not { Node: { } node })
             return [];
 
         _container.AnimationClock ??= new PeachBrackets.Html.Animation.AnimationClock(_container);
-        return _container.AnimationClock.GetAnimations(tag.SourceOrdinal);
+        return _container.AnimationClock.GetAnimations(node);
     }
 
     /// <summary>Releases the document's cached images and layout state.</summary>
@@ -2756,8 +2893,7 @@ public sealed partial class HtmlDocument : IDisposable
 
         _disposed = true;
         _painter?.Dispose();
-        foreach (var twin in _disclosureTwins)
-            twin.Dispose();
+        ReleaseTwin();
         _container.Dispose();
     }
 

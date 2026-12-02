@@ -84,20 +84,24 @@ internal sealed partial class ScriptRuntime
             InstallReflected(prototype, ReflectedFor(name));
             if (name == "HTMLSlotElement")
                 InstallSlotElement(prototype);
+            if (name == "HTMLDialogElement")
+                InstallDialog(prototype);
+            if (name == "HTMLStyleElement")
+                Js.Accessor(Engine, prototype, "sheet", self => CssFaceOf(En(self).Sheet));
             if (name == "HTMLTemplateElement")
-                Js.Accessor(Engine, prototype, "content", self => WrapOrNull(Sn(self).TemplateContent));
+                Js.Accessor(Engine, prototype, "content", self => WrapOrNull(En(self).Content));
         }
 
         return prototype;
     }
 
     // The window an iframe's document has: its document and the interfaces a page reaches through it.
-    private readonly Dictionary<ScriptDocument, ObjectInstance> _windows = [];
+    private readonly Dictionary<DomDocument, ObjectInstance> _windows = [];
 
     // The address a document's relative references resolve against: its first base element's href resolved against the document's address, else the address.
-    private static string BaseOf(ScriptDocument document)
+    private string BaseOf(DomDocument document)
     {
-        var address = document.BaseUri?.AbsoluteUri ?? "about:blank";
+        var address = ServicesOf(document).BaseUri?.AbsoluteUri ?? "about:blank";
         var element = document.QuerySelector("base[href]");
         if (element?.GetAttribute("href") is { } href)
         {
@@ -105,7 +109,7 @@ internal sealed partial class ScriptRuntime
             if (System.Text.RegularExpressions.Regex.IsMatch(href, "^[A-Za-z][A-Za-z0-9+.-]*:"))
                 return href.Trim();
 
-            if (Uri.TryCreate(document.BaseUri ?? new Uri("about:blank"), href, out var resolved))
+            if (Uri.TryCreate(ServicesOf(document).BaseUri ?? new Uri("about:blank"), href, out var resolved))
                 return resolved.AbsoluteUri;
         }
 
@@ -113,24 +117,23 @@ internal sealed partial class ScriptRuntime
     }
 
     // The document a document object stands for.
-    private ScriptDocument D(JsValue self) => Sn(self).OwnerDocument;
+    private DomDocument D(JsValue self) => DocumentOf(Sn(self));
 
-    private JsValue ImportNode(ScriptDocument into, ScriptNode node, bool deep)
+    private JsValue ImportNode(DomDocument into, DomNode node, bool deep)
     {
-        if (node.Kind is ScriptNodeKind.Document or ScriptNodeKind.ShadowRoot)
+        if (node is DomDocument or DomShadowRoot)
             throw DomError("NotSupportedError", "This node cannot be imported.");
 
         var copy = node.CloneNode(deep);
         into.AdoptNode(copy);
-        CopyNamespaces(node, copy, deep);
         return Wrap(copy);
     }
 
-    private JsValue AdoptNode(ScriptDocument into, ScriptNode node)
+    private JsValue AdoptNode(DomDocument into, DomNode node)
     {
-        if (node.Kind == ScriptNodeKind.Document)
+        if (node is DomDocument)
             throw DomError("NotSupportedError", "A document cannot be adopted.");
-        if (node.Kind == ScriptNodeKind.ShadowRoot)
+        if (node is DomShadowRoot)
             throw DomError("HierarchyRequestError", "A shadow root cannot be adopted.");
 
         into.AdoptNode(node);
@@ -139,9 +142,11 @@ internal sealed partial class ScriptRuntime
 
     private NodeObject Node(JsValue self) => self as NodeObject ?? throw TypeError("Illegal invocation");
 
-    private ScriptNode Sn(JsValue self) => Node(self).Node;
+    private DomNode Sn(JsValue self) => Node(self).Node;
 
-    private ScriptNode NodeArg(JsValue[] args, int index) =>
+    private DomElement En(JsValue self) => Node(self).Node as DomElement ?? throw TypeError("Illegal invocation");
+
+    private DomNode NodeArg(JsValue[] args, int index) =>
         Js.Arg(args, index) is NodeObject node ? node.Node : throw TypeError("The argument is not a Node.");
 
     private void InstallPrototypes()
@@ -179,8 +184,8 @@ internal sealed partial class ScriptRuntime
         DocumentTypePrototype = new JsObject(Engine);
         DocumentTypePrototype.Prototype = NodePrototype;
         Js.Accessor(Engine, DocumentTypePrototype, "name", self => Js.Str(Sn(self).Name));
-        Js.Accessor(Engine, DocumentTypePrototype, "publicId", self => Js.Str(Sn(self).PublicId));
-        Js.Accessor(Engine, DocumentTypePrototype, "systemId", self => Js.Str(Sn(self).SystemId));
+        Js.Accessor(Engine, DocumentTypePrototype, "publicId", self => Js.Str((Sn(self) as DomDocumentType)?.PublicId));
+        Js.Accessor(Engine, DocumentTypePrototype, "systemId", self => Js.Str((Sn(self) as DomDocumentType)?.SystemId));
 
         FragmentPrototype = new JsObject(Engine);
         FragmentPrototype.Prototype = NodePrototype;
@@ -213,45 +218,36 @@ internal sealed partial class ScriptRuntime
         foreach (var (name, value) in new[] { ("ELEMENT_NODE", 1), ("ATTRIBUTE_NODE", 2), ("TEXT_NODE", 3), ("CDATA_SECTION_NODE", 4), ("ENTITY_REFERENCE_NODE", 5), ("ENTITY_NODE", 6), ("PROCESSING_INSTRUCTION_NODE", 7), ("COMMENT_NODE", 8), ("DOCUMENT_NODE", 9), ("DOCUMENT_TYPE_NODE", 10), ("DOCUMENT_FRAGMENT_NODE", 11), ("NOTATION_NODE", 12) })
             p.FastSetProperty(name, new PropertyDescriptor(Js.Num(value), PropertyFlag.AllForbidden));
 
-        Js.Accessor(Engine, p, "nodeType", self => Js.Num(Sn(self).Kind switch
+        Js.Accessor(Engine, p, "nodeType", self => Js.Num((int)Sn(self).NodeType));
+        Js.Accessor(Engine, p, "nodeName", self => Js.Str(Sn(self) switch
         {
-            ScriptNodeKind.Element => 1,
-            ScriptNodeKind.Text => Sn(self).IsCDataSection ? 4 : 3,
-            ScriptNodeKind.ProcessingInstruction => 7,
-            ScriptNodeKind.Comment => 8,
-            ScriptNodeKind.Document => 9,
-            ScriptNodeKind.DocumentType => 10,
-            _ => 11,
-        }));
-        Js.Accessor(Engine, p, "nodeName", self => Js.Str(Sn(self).Kind switch
-        {
-            ScriptNodeKind.Element => QualifiedName(Node(self)),
-            ScriptNodeKind.Text => Sn(self).IsCDataSection ? "#cdata-section" : "#text",
-            ScriptNodeKind.Comment => "#comment",
-            ScriptNodeKind.ProcessingInstruction or ScriptNodeKind.DocumentType => Sn(self).Name ?? string.Empty,
-            ScriptNodeKind.Document => "#document",
+            DomElement => QualifiedName(Node(self)),
+            DomText text => text is PeachBrackets.Dom.CDataSection ? "#cdata-section" : "#text",
+            DomComment => "#comment",
+            DomProcessingInstruction or DomDocumentType => Sn(self).Name ?? string.Empty,
+            DomDocument => "#document",
             _ => "#document-fragment",
         }));
         Js.Accessor(Engine, p, "nodeValue", self => Sn(self).Data is { } data ? Js.Str(data) : JsValue.Null,
             (self, value) => { if (Sn(self).Data is not null) Sn(self).Data = Js.IsNullish(value) ? string.Empty : Js.AsText(value); });
-        Js.Accessor(Engine, p, "parentNode", self => WrapOrNull(Sn(self).Parent));
-        Js.Accessor(Engine, p, "parentElement", self => Sn(self).Parent is { Kind: ScriptNodeKind.Element } parent ? Wrap(parent) : JsValue.Null);
-        Js.Accessor(Engine, p, "childNodes", self => Node(self).ChildNodesList ??= WrapLive(Sn(self).OwnerDocument, () => Sn(self).Children, false));
+        Js.Accessor(Engine, p, "parentNode", self => WrapOrNull(Sn(self).ParentNode));
+        Js.Accessor(Engine, p, "parentElement", self => Sn(self).ParentNode is DomElement parent ? Wrap(parent) : JsValue.Null);
+        Js.Accessor(Engine, p, "childNodes", self => Node(self).ChildNodesList ??= WrapLive(DocumentOf(Sn(self)), () => Sn(self).ChildNodes, false));
         Js.Accessor(Engine, p, "firstChild", self => WrapOrNull(Sn(self).FirstChild));
         Js.Accessor(Engine, p, "lastChild", self => WrapOrNull(Sn(self).LastChild));
         Js.Accessor(Engine, p, "previousSibling", self => WrapOrNull(Sn(self).PreviousSibling));
         Js.Accessor(Engine, p, "nextSibling", self => WrapOrNull(Sn(self).NextSibling));
         Js.Accessor(Engine, p, "isConnected", self => Js.Bool(Sn(self).IsConnected));
-        Js.Accessor(Engine, p, "baseURI", self => Js.Str(BaseOf(Sn(self).OwnerDocument)));
-        Js.Accessor(Engine, p, "ownerDocument", self => Sn(self).Kind == ScriptNodeKind.Document ? JsValue.Null : Wrap(Sn(self).OwnerDocument.Root));
+        Js.Accessor(Engine, p, "baseURI", self => Js.Str(BaseOf(DocumentOf(Sn(self)))));
+        Js.Accessor(Engine, p, "ownerDocument", self => Sn(self) is DomDocument ? JsValue.Null : Wrap(DocumentOf(Sn(self))));
         Js.Accessor(Engine, p, "textContent",
-            self => Sn(self).Kind is ScriptNodeKind.Document or ScriptNodeKind.DocumentType ? JsValue.Null : Js.Str(Sn(self).TextContent),
+            self => Sn(self) is DomDocument or DomDocumentType ? JsValue.Null : Js.Str(Sn(self).TextContent),
             (self, value) =>
             {
-                if (Sn(self).Kind is not (ScriptNodeKind.Document or ScriptNodeKind.DocumentType)) Sn(self).TextContent = Js.IsNullish(value) ? string.Empty : Js.AsText(value);
+                if (Sn(self) is not (DomDocument or DomDocumentType)) Sn(self).TextContent = Js.IsNullish(value) ? string.Empty : Js.AsText(value);
             });
 
-        Js.Method(Engine, p, "hasChildNodes", 0, (self, _) => Js.Bool(Sn(self).Children.Count > 0));
+        Js.Method(Engine, p, "hasChildNodes", 0, (self, _) => Js.Bool(Sn(self).ChildNodes.Count > 0));
         Js.Method(Engine, p, "appendChild", 1, (self, args) => Wrap(Guard(() => Sn(self).AppendChild(NodeArg(args, 0)))));
         Js.Method(Engine, p, "insertBefore", 2, (self, args) =>
             Wrap(Guard(() => Sn(self).InsertBefore(NodeArg(args, 0), Js.IsNullish(Js.Arg(args, 1)) ? null : NodeArg(args, 1)))));
@@ -259,30 +255,36 @@ internal sealed partial class ScriptRuntime
         Js.Method(Engine, p, "replaceChild", 2, (self, args) => Wrap(Guard(() => Sn(self).ReplaceChild(NodeArg(args, 0), NodeArg(args, 1)))));
         Js.Method(Engine, p, "cloneNode", 0, (self, args) =>
         {
-            if (Sn(self).Kind == ScriptNodeKind.ShadowRoot)
+            if (Sn(self) is DomShadowRoot)
                 throw DomError("NotSupportedError", "A shadow root cannot be cloned.");
-            var copy = Sn(self).CloneNode(TypeConverter.ToBoolean(Js.Arg(args, 0)));
-            CopyNamespaces(Sn(self), copy, TypeConverter.ToBoolean(Js.Arg(args, 0)));
-            return Wrap(copy);
+            var deep = TypeConverter.ToBoolean(Js.Arg(args, 0));
+            if (Sn(self) is DomDocument document)
+            {
+                var holder = document.CreateDocumentFragment();
+                if (deep)
+                {
+                    foreach (var child in document.ChildNodes)
+                        holder.AppendChild(child.CloneNode(deep: true));
+                }
+
+                return Wrap(holder);
+            }
+
+            return Wrap(Sn(self).CloneNode(deep));
         });
         Js.Method(Engine, p, "contains", 1, (self, args) =>
         {
             if (Js.Arg(args, 0) is not NodeObject other) return JsBoolean.False;
-            for (var node = other.Node; node is not null; node = node.Parent)
-            {
-                if (ReferenceEquals(node, Sn(self))) return JsBoolean.True;
-            }
-
-            return JsBoolean.False;
+            return Js.Bool(Sn(self).Contains(other.Node));
         });
         Js.Method(Engine, p, "normalize", 0, (_, _) => JsValue.Undefined);
         Js.Method(Engine, p, "isEqualNode", 1, (self, args) =>
-            Js.Bool(Js.Arg(args, 0) is NodeObject other && other.Node.OuterHtml == Sn(self).OuterHtml));
+            Js.Bool(Js.Arg(args, 0) is NodeObject other && Sn(self).IsEqualNode(other.Node)));
         Js.Method(Engine, p, "isSameNode", 1, (self, args) => Js.Bool(ReferenceEquals(Js.Arg(args, 0), self)));
         Js.Method(Engine, p, "getRootNode", 0, (self, _) =>
         {
             var node = Sn(self);
-            while (node.Parent is { } parent) node = parent;
+            while (node.ParentNode is { } parent) node = parent;
             return Wrap(node);
         });
     }
@@ -294,6 +296,10 @@ internal sealed partial class ScriptRuntime
         {
             return operation();
         }
+        catch (PeachBrackets.Dom.DomException error)
+        {
+            throw DomError(error.Name, error.Message);
+        }
         catch (InvalidOperationException error)
         {
             throw DomError(error.Message.Contains("not a child", StringComparison.Ordinal) ? "NotFoundError" : "HierarchyRequestError", error.Message);
@@ -303,28 +309,28 @@ internal sealed partial class ScriptRuntime
     // The operations that document, fragments and elements share: children, queries, append and prepend.
     private void InstallParentOperations(ObjectInstance p)
     {
-        Js.Accessor(Engine, p, "children", self => Node(self).ChildrenList ??= WrapLive(Sn(self).OwnerDocument, () => Sn(self).ChildElements, true));
-        Js.Accessor(Engine, p, "childElementCount", self => Js.Num(Sn(self).ChildElements.Count));
-        Js.Accessor(Engine, p, "firstElementChild", self => WrapOrNull(Sn(self).ChildElements.FirstOrDefault()));
-        Js.Accessor(Engine, p, "lastElementChild", self => WrapOrNull(Sn(self).ChildElements.LastOrDefault()));
+        Js.Accessor(Engine, p, "children", self => Node(self).ChildrenList ??= WrapLive(DocumentOf(Sn(self)), () => Sn(self).ChildElementList(), true));
+        Js.Accessor(Engine, p, "childElementCount", self => Js.Num(Sn(self).ChildElementList().Count));
+        Js.Accessor(Engine, p, "firstElementChild", self => WrapOrNull(Sn(self).ChildElementList().FirstOrDefault()));
+        Js.Accessor(Engine, p, "lastElementChild", self => WrapOrNull(Sn(self).ChildElementList().LastOrDefault()));
         Js.Method(Engine, p, "querySelector", 1, (self, args) =>
             WrapOrNull(QueryGuard(() => Sn(self).QuerySelector(Js.AsText(Js.Arg(args, 0))))));
         Js.Method(Engine, p, "querySelectorAll", 1, (self, args) =>
             WrapList(QueryGuard(() => Sn(self).QuerySelectorAll(Js.AsText(Js.Arg(args, 0))))!));
         Js.Method(Engine, p, "append", 1, (self, args) =>
         {
-            Sn(self).AppendChild(ToNode(Sn(self).OwnerDocument, args));
+            Sn(self).AppendChild(ToNode(DocumentOf(Sn(self)), args));
             return JsValue.Undefined;
         });
         Js.Method(Engine, p, "prepend", 1, (self, args) =>
         {
-            Sn(self).InsertBefore(ToNode(Sn(self).OwnerDocument, args), Sn(self).FirstChild);
+            Sn(self).InsertBefore(ToNode(DocumentOf(Sn(self)), args), Sn(self).FirstChild);
             return JsValue.Undefined;
         });
         Js.Method(Engine, p, "replaceChildren", 0, (self, args) =>
         {
-            foreach (var child in Sn(self).Children) Sn(self).RemoveChild(child);
-            if (args.Length > 0) Sn(self).AppendChild(ToNode(Sn(self).OwnerDocument, args));
+            foreach (var child in Sn(self).ChildNodes.ToArray()) Sn(self).RemoveChild(child);
+            if (args.Length > 0) Sn(self).AppendChild(ToNode(DocumentOf(Sn(self)), args));
             return JsValue.Undefined;
         });
     }
@@ -335,6 +341,10 @@ internal sealed partial class ScriptRuntime
         {
             return query();
         }
+        catch (PeachBrackets.Dom.DomException error)
+        {
+            throw DomError(error.Name, error.Message);
+        }
         catch (ArgumentException error)
         {
             throw DomError("SyntaxError", error.Message);
@@ -342,9 +352,9 @@ internal sealed partial class ScriptRuntime
     }
 
     // The nodes and strings of an append(...) call as one node: strings become text nodes.
-    private ScriptNode ToNode(ScriptDocument document, JsValue[] args)
+    private DomNode ToNode(DomDocument document, JsValue[] args)
     {
-        var fragment = document.CreateEmptyFragment();
+        var fragment = document.CreateDocumentFragment();
         foreach (var arg in args)
             fragment.AppendChild(arg is NodeObject node ? node.Node : document.CreateTextNode(Js.AsText(arg)));
 
@@ -357,76 +367,76 @@ internal sealed partial class ScriptRuntime
         InstallParentOperations(p);
 
         Js.Accessor(Engine, p, "tagName", self => Js.Str(QualifiedName(Node(self))));
-        Js.Accessor(Engine, p, "localName", self => Js.Str(Node(self).NamespaceInfo?.LocalName ?? (Sn(self).OwnerDocument.IsHtml && Sn(self).ForeignNamespace is null ? Sn(self).TagName!.ToLowerInvariant() : Sn(self).TagName)));
-        Js.Accessor(Engine, p, "namespaceURI", self => Js.Str(Node(self).NamespaceInfo is { } ns ? ns.Namespace : Sn(self).ForeignNamespace ?? HtmlNamespace));
+        Js.Accessor(Engine, p, "localName", self => Js.Str(Node(self).NamespaceInfo?.LocalName ?? (DocumentOf(En(self)).IsHtml && En(self).ForeignNamespace is null ? En(self).LocalName!.ToLowerInvariant() : En(self).LocalName)));
+        Js.Accessor(Engine, p, "namespaceURI", self => Js.Str(Node(self).NamespaceInfo is { } ns ? ns.Namespace : En(self).ForeignNamespace ?? HtmlNamespace));
         Js.Accessor(Engine, p, "prefix", self => Js.Str(Node(self).NamespaceInfo?.Prefix));
-        Js.Accessor(Engine, p, "id", self => Js.Str(Sn(self).Id), (self, value) => Sn(self).SetAttribute("id", Js.AsText(value)));
-        Js.Accessor(Engine, p, "className", self => Js.Str(Sn(self).GetAttribute("class") ?? string.Empty),
-            (self, value) => Sn(self).SetAttribute("class", Js.AsText(value)));
+        Js.Accessor(Engine, p, "id", self => Js.Str(En(self).Id), (self, value) => En(self).SetAttribute("id", Js.AsText(value)));
+        Js.Accessor(Engine, p, "className", self => Js.Str(En(self).GetAttribute("class") ?? string.Empty),
+            (self, value) => En(self).SetAttribute("class", Js.AsText(value)));
         Js.Accessor(Engine, p, "classList", self =>
         {
             var node = Node(self);
             return node.ClassList ??= new TokenListObject(this, node.Node);
-        }, (self, value) => Sn(self).SetAttribute("class", Js.AsText(value)));
+        }, (self, value) => En(self).SetAttribute("class", Js.AsText(value)));
         Js.Accessor(Engine, p, "style", self =>
         {
             var node = Node(self);
-            return node.Style ??= new StyleObject(Engine, StylePrototype, node.Node);
-        }, (self, value) => new StyleObject(Engine, StylePrototype, Sn(self)).CssText = Js.AsText(value));
+            return node.Style ??= new StyleObject(Engine, StylePrototype, node.Element.Style);
+        }, (self, value) => En(self).Style.CssText = Js.AsText(value));
 
-        Js.Accessor(Engine, p, "innerHTML", self => Js.Str(Sn(self).InnerHtml), (self, value) => Sn(self).InnerHtml = value.IsNull() ? string.Empty : Js.AsText(value));
+        Js.Accessor(Engine, p, "innerHTML", self => Js.Str(En(self).InnerHtml), (self, value) => En(self).InnerHtml = value.IsNull() ? string.Empty : Js.AsText(value));
         Js.Accessor(Engine, p, "attributeStyleMap", self => TypedOm().Get("mapOf").Call(JsValue.Undefined, [self]));
-        Js.Accessor(Engine, p, "outerHTML", self => Js.Str(Sn(self).OuterHtml), (self, value) =>
+        Js.Accessor(Engine, p, "outerHTML", self => Js.Str(En(self).OuterHtml), (self, value) =>
         {
-            var element = Sn(self);
-            var parent = element.Parent;
+            var element = En(self);
+            var parent = element.ParentNode;
             if (parent is null)
                 return;
-            if (parent.Kind == ScriptNodeKind.Document)
+            if (parent is DomDocument)
                 throw DomError("NoModificationAllowedError", "The element's parent is a document.");
-            parent.ReplaceChild(element.OwnerDocument.CreateFragment(value.IsNull() ? string.Empty : Js.AsText(value)), element);
+            parent.ReplaceChild(CreateFragment(DocumentOf(element), value.IsNull() ? string.Empty : Js.AsText(value)), element);
         });
-        Js.Accessor(Engine, p, "innerText", self => Js.Str(Sn(self).TextContent), (self, value) => Sn(self).TextContent = Js.AsText(value));
+        Js.Accessor(Engine, p, "innerText", self => Js.Str(En(self).TextContent), (self, value) => En(self).TextContent = Js.AsText(value));
         Js.Accessor(Engine, p, "previousElementSibling", self => WrapOrNull(ElementSibling(Sn(self), -1)));
         Js.Accessor(Engine, p, "nextElementSibling", self => WrapOrNull(ElementSibling(Sn(self), 1)));
-        Js.Accessor(Engine, p, "attributes", self => Js.Array(Engine, [.. Sn(self).AttributeNames.Select(name => (JsValue)AttributeObject(Sn(self), name))]));
+        Js.Accessor(Engine, p, "attributes", self => Js.Array(Engine, [.. En(self).AttributeNames.Select(name => (JsValue)AttributeObject(En(self), name))]));
 
-        Js.Method(Engine, p, "getAttribute", 1, (self, args) => Js.Str(Sn(self).GetAttribute(Js.AsText(Js.Arg(args, 0)))));
+        Js.Method(Engine, p, "getAttribute", 1, (self, args) => Js.Str(En(self).GetAttribute(Js.AsText(Js.Arg(args, 0)))));
         Js.Method(Engine, p, "setAttribute", 2, (self, args) =>
         {
-            Sn(self).SetAttribute(Js.AsText(Js.Arg(args, 0)), Js.AsText(Js.Arg(args, 1)));
+            En(self).SetAttribute(Js.AsText(Js.Arg(args, 0)), Js.AsText(Js.Arg(args, 1)));
             return JsValue.Undefined;
         });
         Js.Method(Engine, p, "removeAttribute", 1, (self, args) =>
         {
-            Sn(self).RemoveAttribute(Js.AsText(Js.Arg(args, 0)));
+            En(self).RemoveAttribute(Js.AsText(Js.Arg(args, 0)));
             return JsValue.Undefined;
         });
-        Js.Method(Engine, p, "hasAttribute", 1, (self, args) => Js.Bool(Sn(self).HasAttribute(Js.AsText(Js.Arg(args, 0)))));
-        Js.Method(Engine, p, "hasAttributes", 0, (self, _) => Js.Bool(Sn(self).AttributeNames.Count > 0));
-        Js.Method(Engine, p, "getAttributeNames", 0, (self, _) => Js.Array(Engine, [.. Sn(self).AttributeNames.Select(Js.Str)]));
+        Js.Method(Engine, p, "hasAttribute", 1, (self, args) => Js.Bool(En(self).HasAttribute(Js.AsText(Js.Arg(args, 0)))));
+        Js.Method(Engine, p, "hasAttributes", 0, (self, _) => Js.Bool(En(self).AttributeNames.Count > 0));
+        Js.Method(Engine, p, "getAttributeNames", 0, (self, _) => Js.Array(Engine, [.. En(self).AttributeNames.Select(Js.Str)]));
         Js.Method(Engine, p, "toggleAttribute", 1, (self, args) =>
         {
             var name = Js.AsText(Js.Arg(args, 0));
             var force = Js.Arg(args, 1);
-            var has = Sn(self).HasAttribute(name);
+            var has = En(self).HasAttribute(name);
             var want = force.IsUndefined() ? !has : TypeConverter.ToBoolean(force);
-            if (want && !has) Sn(self).SetAttribute(name, string.Empty);
-            else if (!want && has) Sn(self).RemoveAttribute(name);
+            if (want && !has) En(self).SetAttribute(name, string.Empty);
+            else if (!want && has) En(self).RemoveAttribute(name);
             return Js.Bool(want);
         });
-        Js.Method(Engine, p, "matches", 1, (self, args) => Js.Bool(QueryGuard(() => Sn(self).Matches(Js.AsText(Js.Arg(args, 0))))));
-        Js.Method(Engine, p, "webkitMatchesSelector", 1, (self, args) => Js.Bool(QueryGuard(() => Sn(self).Matches(Js.AsText(Js.Arg(args, 0))))));
-        Js.Method(Engine, p, "closest", 1, (self, args) => WrapOrNull(QueryGuard(() => Sn(self).Closest(Js.AsText(Js.Arg(args, 0))))));
+        Js.Method(Engine, p, "matches", 1, (self, args) => Js.Bool(QueryGuard(() => En(self).Matches(Js.AsText(Js.Arg(args, 0))))));
+        Js.Method(Engine, p, "webkitMatchesSelector", 1, (self, args) => Js.Bool(QueryGuard(() => En(self).Matches(Js.AsText(Js.Arg(args, 0))))));
+        Js.Method(Engine, p, "closest", 1, (self, args) => WrapOrNull(QueryGuard(() => En(self).Closest(Js.AsText(Js.Arg(args, 0))))));
         Js.Method(Engine, p, "getElementsByTagName", 1, (self, args) =>
         {
             var name = Js.AsText(Js.Arg(args, 0));
-            return WrapLive(Sn(self).OwnerDocument, () => ElementsByTagName(Sn(self), name), true);
+            return WrapLive(DocumentOf(En(self)), () => ElementsByTagName(En(self), name), true);
         });
         Js.Method(Engine, p, "getElementsByClassName", 1, (self, args) =>
         {
             var names = Js.AsText(Js.Arg(args, 0));
-            return WrapLive(Sn(self).OwnerDocument, () => ElementsByClassName(Sn(self), names), true);
+            return WrapLive(DocumentOf(En(self)), () => ElementsByClassName(En(self), names), true);
         });
         Js.Method(Engine, p, "remove", 0, (self, _) =>
         {
@@ -435,42 +445,41 @@ internal sealed partial class ScriptRuntime
         });
         Js.Method(Engine, p, "before", 1, (self, args) =>
         {
-            Sn(self).Parent?.InsertBefore(ToNode(Sn(self).OwnerDocument, args), Sn(self));
+            Sn(self).ParentNode?.InsertBefore(ToNode(DocumentOf(Sn(self)), args), Sn(self));
             return JsValue.Undefined;
         });
         Js.Method(Engine, p, "after", 1, (self, args) =>
         {
-            Sn(self).Parent?.InsertBefore(ToNode(Sn(self).OwnerDocument, args), Sn(self).NextSibling);
+            Sn(self).ParentNode?.InsertBefore(ToNode(DocumentOf(Sn(self)), args), Sn(self).NextSibling);
             return JsValue.Undefined;
         });
         Js.Method(Engine, p, "replaceWith", 1, (self, args) =>
         {
-            Sn(self).Parent?.ReplaceChild(ToNode(Sn(self).OwnerDocument, args), Sn(self));
+            Sn(self).ParentNode?.ReplaceChild(ToNode(DocumentOf(Sn(self)), args), Sn(self));
             return JsValue.Undefined;
         });
         Js.Method(Engine, p, "insertAdjacentHTML", 2, (self, args) =>
         {
             // The markup is parsed for the element it goes into: the element itself, or its parent when it goes before or after it.
-            var element = Sn(self);
+            var element = En(self);
             var where = Js.AsText(Js.Arg(args, 0));
             var markup = Js.AsText(Js.Arg(args, 1));
-            var context = where.Equals("beforebegin", StringComparison.OrdinalIgnoreCase) || where.Equals("afterend", StringComparison.OrdinalIgnoreCase) ? element.Parent : element;
-            var fragment = context is { Kind: ScriptNodeKind.Element } enclosing
-                ? element.OwnerDocument.CreateFragment(markup, enclosing)
-                : element.OwnerDocument.CreateFragment(markup);
+            var context = where.Equals("beforebegin", StringComparison.OrdinalIgnoreCase) || where.Equals("afterend", StringComparison.OrdinalIgnoreCase) ? element.ParentNode : element;
+            var fragment = context is DomElement enclosing
+                ? CreateFragment(DocumentOf(element), markup, enclosing)
+                : CreateFragment(DocumentOf(element), markup);
             return InsertAdjacent(element, where, fragment, JsValue.Undefined, markup: true);
         });
-        Js.Method(Engine, p, "insertAdjacentElement", 2, (self, args) => InsertAdjacent(Sn(self), Js.AsText(Js.Arg(args, 0)), NodeArg(args, 1), Js.Arg(args, 1)));
-        Js.Method(Engine, p, "insertAdjacentText", 2, (self, args) => InsertAdjacent(Sn(self), Js.AsText(Js.Arg(args, 0)), Sn(self).OwnerDocument.CreateTextNode(Js.AsText(Js.Arg(args, 1))), JsValue.Undefined));
+        Js.Method(Engine, p, "insertAdjacentElement", 2, (self, args) => InsertAdjacent(En(self), Js.AsText(Js.Arg(args, 0)), NodeArg(args, 1), Js.Arg(args, 1)));
+        Js.Method(Engine, p, "insertAdjacentText", 2, (self, args) => InsertAdjacent(En(self), Js.AsText(Js.Arg(args, 0)), DocumentOf(En(self)).CreateTextNode(Js.AsText(Js.Arg(args, 1))), JsValue.Undefined));
         // click() sends the click a user would: a bubbling, cancelable mouse event, unless the element is a disabled control.
         Js.Method(Engine, p, "click", 0, (self, _) =>
         {
-            var node = Sn(self);
-            if (node.HasAttribute("disabled") && node.TagName?.ToLowerInvariant() is "button" or "input" or "select" or "textarea")
+            var node = En(self);
+            if (node.HasAttribute("disabled") && node.LocalName?.ToLowerInvariant() is "button" or "input" or "select" or "textarea")
                 return JsValue.Undefined;
 
             var click = (EventObject)Engine.Evaluate("(function () { return new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }); })").Call(JsValue.Undefined, []);
-            click.IsTrusted = false;
             DispatchEvent(Node(self), click);
             return JsValue.Undefined;
         });
@@ -480,16 +489,16 @@ internal sealed partial class ScriptRuntime
         foreach (var (property, attribute) in TextAttributes)
         {
             var (prop, attr) = (property, attribute);
-            Js.Accessor(Engine, p, prop, self => Js.Str(Sn(self).GetAttribute(attr) ?? string.Empty), (self, value) => Sn(self).SetAttribute(attr, Js.AsText(value)));
+            Js.Accessor(Engine, p, prop, self => Js.Str(En(self).GetAttribute(attr) ?? string.Empty), (self, value) => En(self).SetAttribute(attr, Js.AsText(value)));
         }
 
         foreach (var (property, attribute) in BooleanAttributes)
         {
             var (prop, attr) = (property, attribute);
-            Js.Accessor(Engine, p, prop, self => Js.Bool(Sn(self).HasAttribute(attr)), (self, value) =>
+            Js.Accessor(Engine, p, prop, self => Js.Bool(En(self).HasAttribute(attr)), (self, value) =>
             {
-                if (TypeConverter.ToBoolean(value)) Sn(self).SetAttribute(attr, string.Empty);
-                else Sn(self).RemoveAttribute(attr);
+                if (TypeConverter.ToBoolean(value)) En(self).SetAttribute(attr, string.Empty);
+                else En(self).RemoveAttribute(attr);
             });
         }
 
@@ -499,25 +508,25 @@ internal sealed partial class ScriptRuntime
         Js.Accessor(Engine, p, "dataset", self =>
         {
             var data = Js.NewObject(Engine);
-            foreach (var name in Sn(self).AttributeNames.Where(n => n.StartsWith("data-", StringComparison.OrdinalIgnoreCase)))
-                data.FastSetProperty(DataKey(name), new PropertyDescriptor(Js.Str(Sn(self).GetAttribute(name)), PropertyFlag.ConfigurableEnumerableWritable));
+            foreach (var name in En(self).AttributeNames.Where(n => n.StartsWith("data-", StringComparison.OrdinalIgnoreCase)))
+                data.FastSetProperty(DataKey(name), new PropertyDescriptor(Js.Str(En(self).GetAttribute(name)), PropertyFlag.ConfigurableEnumerableWritable));
 
             return data;
         });
 
-        Js.Method(Engine, p, "getBoundingClientRect", 0, (self, _) => RectObject(PageRectOf(Sn(self))));
-        Js.Method(Engine, p, "getClientRects", 0, (self, _) => Js.Array(Engine, [RectObject(PageRectOf(Sn(self)))]));
-        Js.Accessor(Engine, p, "offsetWidth", self => Js.Num(Math.Round(LayoutOf(Sn(self)).Width)));
-        Js.Accessor(Engine, p, "offsetHeight", self => Js.Num(Math.Round(LayoutOf(Sn(self)).Height)));
-        Js.Accessor(Engine, p, "offsetLeft", self => Js.Num(Math.Round(LayoutOf(Sn(self)).X)));
-        Js.Accessor(Engine, p, "offsetTop", self => Js.Num(Math.Round(LayoutOf(Sn(self)).Y)));
-        Js.Accessor(Engine, p, "clientWidth", self => Js.Num(Math.Round(LayoutOf(Sn(self)).Width)));
-        Js.Accessor(Engine, p, "clientHeight", self => Js.Num(Math.Round(LayoutOf(Sn(self)).Height)));
-        Js.Accessor(Engine, p, "scrollWidth", self => Js.Num(Math.Round(LayoutOf(Sn(self)).Width)));
-        Js.Accessor(Engine, p, "scrollHeight", self => Js.Num(Math.Round(LayoutOf(Sn(self)).Height)));
+        Js.Method(Engine, p, "getBoundingClientRect", 0, (self, _) => RectObject(PageRectOf(En(self))));
+        Js.Method(Engine, p, "getClientRects", 0, (self, _) => Js.Array(Engine, [RectObject(PageRectOf(En(self)))]));
+        Js.Accessor(Engine, p, "offsetWidth", self => Js.Num(Math.Round(LayoutOf(En(self)).Width)));
+        Js.Accessor(Engine, p, "offsetHeight", self => Js.Num(Math.Round(LayoutOf(En(self)).Height)));
+        Js.Accessor(Engine, p, "offsetLeft", self => Js.Num(Math.Round(LayoutOf(En(self)).X)));
+        Js.Accessor(Engine, p, "offsetTop", self => Js.Num(Math.Round(LayoutOf(En(self)).Y)));
+        Js.Accessor(Engine, p, "clientWidth", self => Js.Num(Math.Round(LayoutOf(En(self)).Width)));
+        Js.Accessor(Engine, p, "clientHeight", self => Js.Num(Math.Round(LayoutOf(En(self)).Height)));
+        Js.Accessor(Engine, p, "scrollWidth", self => Js.Num(Math.Round(LayoutOf(En(self)).Width)));
+        Js.Accessor(Engine, p, "scrollHeight", self => Js.Num(Math.Round(LayoutOf(En(self)).Height)));
         Js.Accessor(Engine, p, "scrollTop", _ => Js.Num(0), (_, _) => { });
         Js.Accessor(Engine, p, "scrollLeft", _ => Js.Num(0), (_, _) => { });
-        Js.Accessor(Engine, p, "offsetParent", self => WrapOrNull(Document.Body is { } body && !ReferenceEquals(body, Sn(self)) ? body : null));
+        Js.Accessor(Engine, p, "offsetParent", self => WrapOrNull(Document.Body is { } body && !ReferenceEquals(body, En(self)) ? body : null));
     }
 
     private static string DataKey(string attribute)
@@ -526,7 +535,7 @@ internal sealed partial class ScriptRuntime
         return parts[0] + string.Concat(parts.Skip(1).Select(p => p.Length == 0 ? p : char.ToUpperInvariant(p[0]) + p[1..]));
     }
 
-    private ObjectInstance AttributeObject(ScriptNode node, string name)
+    private ObjectInstance AttributeObject(DomNode node, string name)
     {
         var attribute = Js.NewObject(Engine);
         Js.Value(attribute, "name", Js.Str(name));
@@ -536,27 +545,25 @@ internal sealed partial class ScriptRuntime
         return attribute;
     }
 
-    private static ScriptNode? ElementSibling(ScriptNode node, int step)
+    private static DomNode? ElementSibling(DomNode node, int step)
     {
-        if (node.Parent is not { } parent)
+        if (node.ParentNode is not { } parent)
             return null;
 
-        var siblings = parent.ChildElements;
-        var index = siblings.ToList().IndexOf(node) + step;
-        return index >= 0 && index < siblings.Count ? siblings[index] : null;
+        return node is DomElement element ? (step < 0 ? element.PreviousElementSibling : element.NextElementSibling) : null;
     }
 
-    private JsValue InsertAdjacent(ScriptNode element, string where, ScriptNode node, JsValue result, bool markup = false)
+    private JsValue InsertAdjacent(DomNode element, string where, DomNode node, JsValue result, bool markup = false)
     {
-        if (markup && where.ToLowerInvariant() is "beforebegin" or "afterend" && (element.Parent is null || element.Parent.Kind == ScriptNodeKind.Document))
+        if (markup && where.ToLowerInvariant() is "beforebegin" or "afterend" && (element.ParentNode is null || element.ParentNode is DomDocument))
             throw DomError("NoModificationAllowedError", "The element has no parent that can take the markup.");
 
         switch (where.ToLowerInvariant())
         {
-            case "beforebegin": element.Parent?.InsertBefore(node, element); break;
+            case "beforebegin": element.ParentNode?.InsertBefore(node, element); break;
             case "afterbegin": element.InsertBefore(node, element.FirstChild); break;
             case "beforeend": element.AppendChild(node); break;
-            case "afterend": element.Parent?.InsertBefore(node, element.NextSibling); break;
+            case "afterend": element.ParentNode?.InsertBefore(node, element.NextSibling); break;
             default: throw DomError("SyntaxError", "The position '" + where + "' is not valid.");
         }
 
@@ -564,7 +571,7 @@ internal sealed partial class ScriptRuntime
     }
 
     // The encoding a document declares in a meta element (charset, or a Content-Type http-equiv), by its Encoding Standard name; the UTF-16 labels mean UTF-8 there.
-    private static string CharacterSetOf(ScriptDocument document)
+    private static string CharacterSetOf(DomDocument document)
     {
         if (!document.IsHtml)
             return "UTF-8";
@@ -594,7 +601,6 @@ internal sealed partial class ScriptRuntime
         Js.Accessor(Engine, p, "head", self => WrapOrNull(D(self).Head));
         Js.Accessor(Engine, p, "body", self => WrapOrNull(D(self).Body));
         Js.Accessor(Engine, p, "scrollingElement", self => WrapOrNull(D(self).DocumentElement));
-        Js.Accessor(Engine, p, "activeElement", self => WrapOrNull(D(self).Body));
         Js.Accessor(Engine, p, "title", self => Js.Str(D(self).Title), (self, value) =>
         {
             var title = D(self).GetElementsByTagName("title").FirstOrDefault();
@@ -609,22 +615,22 @@ internal sealed partial class ScriptRuntime
         Js.Accessor(Engine, p, "charset", self => Js.Str(CharacterSetOf(D(self))));
         Js.Accessor(Engine, p, "inputEncoding", self => Js.Str(CharacterSetOf(D(self))));
         Js.Accessor(Engine, p, "contentType", self => Js.Str(D(self).ContentType));
-        Js.Accessor(Engine, p, "URL", self => Js.Str(_blankDocuments.Contains(D(self)) ? "about:blank" : D(self).BaseUri?.AbsoluteUri ?? "about:blank"));
-        Js.Accessor(Engine, p, "documentURI", self => Js.Str(_blankDocuments.Contains(D(self)) ? "about:blank" : D(self).BaseUri?.AbsoluteUri ?? "about:blank"));
-        Js.Accessor(Engine, p, "baseURI", self => Js.Str(BaseOf(Sn(self).OwnerDocument)));
+        Js.Accessor(Engine, p, "URL", self => Js.Str(_blankDocuments.Contains(D(self)) ? "about:blank" : ServicesOf(D(self)).BaseUri?.AbsoluteUri ?? "about:blank"));
+        Js.Accessor(Engine, p, "documentURI", self => Js.Str(_blankDocuments.Contains(D(self)) ? "about:blank" : ServicesOf(D(self)).BaseUri?.AbsoluteUri ?? "about:blank"));
+        Js.Accessor(Engine, p, "baseURI", self => Js.Str(BaseOf(DocumentOf(Sn(self)))));
         Js.Accessor(Engine, p, "location", self => ReferenceEquals(D(self), Document) ? Engine.Global.Get("location") : _windows.TryGetValue(D(self), out var frame) && frame is ObjectInstance frameWindow ? frameWindow.Get("location") : JsValue.Null);
         Js.Accessor(Engine, p, "defaultView", self => ReferenceEquals(D(self), Document) ? Engine.Global : _windows.TryGetValue(D(self), out var window) ? window : JsValue.Null);
         Js.Accessor(Engine, p, "currentScript", self => WrapOrNull(CurrentScript));
         Js.Accessor(Engine, p, "visibilityState", self => Js.Str("visible"));
         Js.Accessor(Engine, p, "hidden", self => JsBoolean.False);
-        Js.Accessor(Engine, p, "cookie", self => Js.Str(string.Empty), (self, _) => { });
+        Js.Accessor(Engine, p, "cookie", self => Js.Str(ReadCookies(D(self))), (self, value) => WriteCookie(D(self), Js.AsText(value)));
+        Js.Accessor(Engine, p, "domain", self => Js.Str(ServicesOf(D(self)).BaseUri is { IsAbsoluteUri: true } domainUri && domainUri.Scheme is "http" or "https" ? domainUri.Host : string.Empty), (self, _) => { });
         Js.Accessor(Engine, p, "referrer", self => Js.Str(string.Empty));
-        Js.Accessor(Engine, p, "scripts", self => WrapLive(D(self), () => D(self).Scripts, true));
-        Js.Accessor(Engine, p, "forms", self => WrapLive(D(self), () => ElementsByTagName(D(self).Root, "form"), true));
-        Js.Accessor(Engine, p, "images", self => WrapLive(D(self), () => ElementsByTagName(D(self).Root, "img"), true));
+        Js.Accessor(Engine, p, "scripts", self => WrapLive(D(self), () => D(self).GetElementsByTagName("script"), true));
+        Js.Accessor(Engine, p, "forms", self => WrapLive(D(self), () => ElementsByTagName(D(self), "form"), true));
+        Js.Accessor(Engine, p, "images", self => WrapLive(D(self), () => ElementsByTagName(D(self), "img"), true));
         Js.Accessor(Engine, p, "links", self => WrapLive(D(self), () => D(self).QuerySelectorAll("a[href], area[href]"), true));
         Js.Accessor(Engine, p, "fonts", self => FontFaceSet());
-        Js.Accessor(Engine, p, "styleSheets", self => Js.Array(Engine, []));
         Js.Method(Engine, p, "createElement", 1, (self, args) =>
         {
             var name = Js.AsText(Js.Arg(args, 0));
@@ -634,7 +640,6 @@ internal sealed partial class ScriptRuntime
             // In an XML document that is not XHTML an element made by createElement has no namespace.
             if (!D(self).IsHtml && D(self).ContentType != "application/xhtml+xml")
             {
-                created.NamespaceInfo = new ElementNamespace(null, null, name);
                 created.Prototype = ElementPrototype;
             }
 
@@ -653,7 +658,7 @@ internal sealed partial class ScriptRuntime
                 throw DomError("InvalidCharacterError", "The data contains '?>'.");
             return Wrap(D(self).CreateProcessingInstruction(target, data));
         });
-        Js.Accessor(Engine, p, "doctype", self => WrapOrNull(D(self).DocumentType));
+        Js.Accessor(Engine, p, "doctype", self => WrapOrNull(D(self).Doctype));
         Js.Method(Engine, p, "createCDATASection", 1, (self, args) =>
         {
             if (D(self).IsHtml)
@@ -665,17 +670,17 @@ internal sealed partial class ScriptRuntime
 
             return Wrap(D(self).CreateCDataSection(data));
         });
-        Js.Method(Engine, p, "createDocumentFragment", 0, (self, _) => Wrap(D(self).CreateEmptyFragment()));
+        Js.Method(Engine, p, "createDocumentFragment", 0, (self, _) => Wrap(D(self).CreateDocumentFragment()));
         Js.Method(Engine, p, "getElementById", 1, (self, args) => WrapOrNull(D(self).GetElementById(Js.AsText(Js.Arg(args, 0)))));
         Js.Method(Engine, p, "getElementsByTagName", 1, (self, args) =>
         {
             var name = Js.AsText(Js.Arg(args, 0));
-            return WrapLive(D(self), () => ElementsByTagName(D(self).Root, name), true);
+            return WrapLive(D(self), () => ElementsByTagName(D(self), name), true);
         });
         Js.Method(Engine, p, "getElementsByClassName", 1, (self, args) =>
         {
             var names = Js.AsText(Js.Arg(args, 0));
-            return WrapLive(D(self), () => ElementsByClassName(D(self).Root, names), true);
+            return WrapLive(D(self), () => ElementsByClassName(D(self), names), true);
         });
         Js.Method(Engine, p, "getElementsByName", 1, (self, args) =>
         {
@@ -686,7 +691,7 @@ internal sealed partial class ScriptRuntime
         Js.Method(Engine, p, "adoptNode", 1, (self, args) => AdoptNode(D(self), NodeArg(args, 0)));
         Js.Method(Engine, p, "hasFocus", 0, (self, _) => JsBoolean.True);
         Js.Method(Engine, p, "elementFromPoint", 2, (self, args) =>
-            Document.CanMeasure ? WrapOrNull(ElementsAtPoint(Num(args, 0), Num(args, 1)).FirstOrDefault()) : WrapOrNull(D(self).Body));
+            Services.CanMeasure ? WrapOrNull(ElementsAtPoint(Num(args, 0), Num(args, 1)).FirstOrDefault()) : WrapOrNull(D(self).Body));
         Js.Method(Engine, p, "elementsFromPoint", 2, (self, args) => Js.Array(Engine, ElementsAtPoint(Num(args, 0), Num(args, 1)).Select(e => (JsValue)Wrap(e)).ToArray()));
         Js.Method(Engine, p, "createEvent", 1, (self, args) => CreateLegacyEvent(Js.AsText(Js.Arg(args, 0))));
         Js.Method(Engine, p, "write", 1, (self, args) => WriteToDocument(D(self), string.Concat(args.Select(Js.AsText))));
@@ -695,8 +700,8 @@ internal sealed partial class ScriptRuntime
         {
             // document.open() empties the document and starts collecting what is written until close().
             var document = D(self);
-            foreach (var child in document.Root.Children)
-                document.Root.RemoveChild(child);
+            foreach (var child in document.ChildNodes.ToArray())
+                document.RemoveChild(child);
 
             _openWrites[document] = new System.Text.StringBuilder();
             return self;
@@ -707,24 +712,24 @@ internal sealed partial class ScriptRuntime
             if (_openWrites.Remove(document, out var written))
             {
                 // What was written is parsed as a whole document, whose nodes become this document's.
-                var parsed = document.ParseDocument(written.ToString());
-                foreach (var child in parsed.Root.Children)
-                    document.Root.AppendChild(document.AdoptNode(child));
+                var parsed = ParseDocument(written.ToString());
+                foreach (var child in parsed.ChildNodes.ToArray())
+                    document.AppendChild(document.AdoptNode(child));
             }
 
             return JsValue.Undefined;
         });
     }
 
-    private readonly Dictionary<ScriptDocument, System.Text.StringBuilder> _openWrites = [];
+    private readonly Dictionary<DomDocument, System.Text.StringBuilder> _openWrites = [];
 
-    private JsValue WriteToDocument(ScriptDocument document, string text)
+    private JsValue WriteToDocument(DomDocument document, string text)
     {
         // After document.open() the text is collected until close(); otherwise, during a script, it adds to the body, which is the common intent.
         if (_openWrites.TryGetValue(document, out var written))
             written.Append(text);
         else if (document.Body is { } body)
-            body.AppendChild(document.CreateFragment(text));
+            body.AppendChild(CreateFragment(document, text));
 
         return JsValue.Undefined;
     }
@@ -766,6 +771,22 @@ internal sealed partial class ScriptRuntime
             return JsValue.Undefined;
         });
         Js.Method(Engine, p, "removeProperty", 1, (self, args) => Js.Str(Style(self).RemoveValue(Js.AsText(Js.Arg(args, 0)))));
+
+        // One attribute for each property the DOM's declaration has an accessor for (its table is generated from css-properties.json): the camel-cased name, the CSS name
+        // as written, and for a vendor property the capitalized one too (`webkitFoo`, `WebkitFoo`, `-webkit-foo`).
+        foreach (var property in PeachBrackets.Dom.CssPropertyNames.All)
+        {
+            var cssName = property.CssName;
+            var names = new HashSet<string>(StringComparer.Ordinal) { property.ScriptName, cssName };
+            if (cssName.StartsWith('-') && char.IsLower(property.ScriptName[0]))
+                names.Add(char.ToUpperInvariant(property.ScriptName[0]) + property.ScriptName[1..]);
+
+            foreach (var name in names)
+            {
+                Js.Accessor(Engine, p, name, self => Js.Str(Style(self).GetValue(cssName)),
+                    (self, value) => Style(self).SetValue(cssName, Js.IsNullish(value) ? string.Empty : Js.AsText(value), string.Empty));
+            }
+        }
     }
 
     private StyleObject Style(JsValue self) => self as StyleObject ?? throw TypeError("Illegal invocation");
@@ -773,23 +794,26 @@ internal sealed partial class ScriptRuntime
     /// <summary>A <c>DOMTokenList</c> over an element's classes, with indexed access.</summary>
     private sealed class TokenListObject : ObjectInstance
     {
-        public TokenListObject(ScriptRuntime runtime, ScriptNode node, string attribute = "class") : base(runtime.Engine)
+        public TokenListObject(ScriptRuntime runtime, DomNode node, string attribute = "class") : base(runtime.Engine)
         {
             Prototype = runtime.TokenListPrototype;
             Node = node;
             Attribute = attribute;
+            Core = ((DomElement)node).GetTokenList(attribute);
         }
 
-        public ScriptNode Node { get; }
+        public DomNode Node { get; }
 
         public string Attribute { get; }
+
+        /// <summary>The DOM's own list, which holds the tokens.</summary>
+        public PeachBrackets.Dom.DomTokenList Core { get; }
 
         public override JsValue Get(JsValue property, JsValue receiver)
         {
             if (property.IsString() && int.TryParse(property.AsString(), out var index))
             {
-                var classes = ParseTokens(Node.GetAttribute(Attribute));
-                return index >= 0 && index < classes.Count ? Js.Str(classes[index]) : JsValue.Undefined;
+                return Core.Item(index) is { } token ? Js.Str(token) : JsValue.Undefined;
             }
 
             return base.Get(property, receiver);
@@ -797,8 +821,8 @@ internal sealed partial class ScriptRuntime
     }
 
     // The place an element has on the page: filled from a layout when the host has one, otherwise empty.
-    private (double X, double Y, double Width, double Height) LayoutOf(ScriptNode node) =>
-        Document.GetLayoutBox(node) is { } box ? (box.X, box.Y, box.Width, box.Height) : (0, 0, 0, 0);
+    private (double X, double Y, double Width, double Height) LayoutOf(DomNode node) =>
+        Services.GetLayoutBox(node) is { } box ? (box.X, box.Y, box.Width, box.Height) : (0, 0, 0, 0);
 
     private JsValue RectObject((double X, double Y, double Width, double Height) rect) =>
         Engine.Evaluate("(function (x, y, w, h) { return new DOMRect(x, y, w, h); })").Call(JsValue.Undefined, [Js.Num(rect.X), Js.Num(rect.Y), Js.Num(rect.Width), Js.Num(rect.Height)]);

@@ -1,0 +1,7 @@
+# The public DOM (`PeachBrackets.Dom`) copies the DOM Standard on purpose
+
+The other public surfaces of this repo (`PeachDrawing.*`, `PeachBrackets` itself, `PeachImage`) are designed independently and kept apart from their nearest competitor's naming (see [core-public-api-must-not-mirror-a-competitor.md](core-public-api-must-not-mirror-a-competitor.md) and its siblings, after a SixLabors maintainer called PeachImage "too similar"). `PeachBrackets.Dom` is the exception: it is the [DOM Standard](https://dom.spec.whatwg.org/)'s interfaces, so its names, member set and semantics (including error names and pre-insertion validity) are the standard's, adapted to C# only where the language differs (PascalCase, properties, `IReadOnlyList<T>`, `null` for absent, `DomException`, a .NET event for `Mutated`).
+
+**Why:** a standard's names are shared vocabulary, not a competitor's design; a script author and a C# author should find the same member under the same name, and the WPT `dom/` and `shadow-dom/` suites are the proof of conformance.
+
+**How to apply:** a member the standard defines keeps the standard's name and behavior (check MDN and the spec, not another library). A member the standard does not define (layout access, host plumbing, box back-references) is ours: name it independently and keep it out of `Node`/`Element` unless it is genuinely DOM. `Text` collides with the `PeachBrackets.Text` namespace inside any `PeachBrackets.*` namespace: write `Dom.Text` there.

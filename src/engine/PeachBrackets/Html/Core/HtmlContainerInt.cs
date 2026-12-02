@@ -290,7 +290,7 @@ namespace PeachBrackets.Html
         /// </summary>
         private Uri? _documentBase;
 
-        private CssBox? _documentBaseRoot;
+        private object? _documentBaseRoot;
 
         #endregion
 
@@ -1256,7 +1256,7 @@ namespace PeachBrackets.Html
         /// to the CSS initial <see cref="WritingMode.HorizontalTb"/> when there is no document yet. Set
         /// once per document parse (<c>DomParser.GenerateCssTree</c>, alongside <see cref="DocumentLanguage"/>)
         /// rather than looked up on demand, since <c>vi</c>/<c>vb</c> unit resolution
-        /// (<see cref="Dom.CssBox.GetViewportUnitBasis"/>) reads this on effectively every CSS length
+        /// (<see cref="Dom.StyleCarrier.GetViewportUnitBasis"/>) reads this on effectively every CSS length
         /// parsed in the document - re-walking the DOM for it each time would be a real perf regression.
         /// </summary>
         internal WritingMode RootWritingMode { get; set; } = WritingMode.HorizontalTb;
@@ -1294,14 +1294,14 @@ namespace PeachBrackets.Html
                 // While the stylesheets are collected, Root is not assigned yet (it is only once SetHtml returns), so the tree being built is
                 // ParsingRoot: a <link>/@import stylesheet then resolves against the document's <base href> too. The early return is only a fast
                 // path - the memo key already handles a null tree, since the next read against a real one fails ReferenceEquals and re-walks.
-                var tree = Root ?? ParsingRoot;
+                object? tree = ParsingDocument ?? Root ?? (object?)ParsingRoot;
                 if (tree is null) return RenderContext.BaseUri;
 
                 if (!ReferenceEquals(_documentBaseRoot, tree))
                 {
                     // HTML "document base URL": the first <base> that has an href, resolved against the host's own base address (the fallback
                     // base URL). A href that does not make an absolute address is ignored rather than failing the render.
-                    var href = FirstBaseHref(tree);
+                    var href = tree is CssBox box ? FirstBaseHref(box) : FirstBaseHref((PeachBrackets.Dom.Node)tree);
                     _documentBase = href is not null && Uri.TryCreate(RenderContext.BaseUri, href, out var resolved) && resolved.IsAbsoluteUri ? resolved : null;
                     _documentBaseRoot = tree;
                 }
@@ -1312,6 +1312,83 @@ namespace PeachBrackets.Html
 
         /// <summary>The tree <see cref="DomParser.GenerateCssTree"/> is building while it collects the stylesheets, or null; see <see cref="DocumentBaseUri"/>.</summary>
         internal CssBox? ParsingRoot { get; set; }
+
+        /// <summary>The document the scripts are running over, or null: what <see cref="DocumentBaseUri"/> reads while they do.</summary>
+        internal PeachBrackets.Dom.Document? ParsingDocument { get; set; }
+
+        private readonly Dictionary<int, List<Dictionary<string, string>>> _customPropertySets = [];
+
+        /// <summary>
+        /// The set of custom properties an element ended up with, or the one an earlier element had when it is the same. A page that declares dozens of variables on every
+        /// element (a utility framework's reset does) would otherwise hold a dictionary of its own on each: they are made once and read-only after this, and a box that
+        /// changes its set copies it first (<see cref="StyleCarrier.CustomPropertiesForWrite"/>).
+        /// </summary>
+        internal Dictionary<string, string> InternCustomProperties(Dictionary<string, string> set)
+        {
+            var hash = set.Count;
+            foreach (var (name, value) in set)
+                hash += HashCode.Combine(name, value);
+
+            if (!_customPropertySets.TryGetValue(hash, out var candidates))
+                _customPropertySets[hash] = candidates = [];
+
+            foreach (var candidate in candidates)
+            {
+                if (ReferenceEquals(candidate, set) || SameCustomProperties(candidate, set))
+                    return candidate;
+            }
+
+            candidates.Add(set);
+            return set;
+        }
+
+        private static bool SameCustomProperties(Dictionary<string, string> a, Dictionary<string, string> b)
+        {
+            if (a.Count != b.Count)
+                return false;
+
+            foreach (var (name, value) in a)
+            {
+                if (!b.TryGetValue(name, out var other) || !string.Equals(value, other, StringComparison.Ordinal))
+                    return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>The document this container belongs to: what a script's layout reads are answered from while the scripts first run (see <c>HtmlDocument.ProbeHostAsync</c>).</summary>
+        internal HtmlDocument? HostDocument { get; set; }
+
+        /// <summary>Whether the boxes the scripts left are already made from their DOM, so the load that follows them need not make them again.</summary>
+        internal bool HostTreeReady { get; set; }
+
+        /// <summary>Makes the DOM the scripts are running over the source of this document, for the boxes to be made from it.</summary>
+        internal void AdoptHostTree(PeachBrackets.Dom.Document live, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>? placeholderSizeOf) => AdoptTree(live, placeholderSizeOf);
+
+        /// <summary>Takes the boxes and the source the scripts' layout reads were answered from out of the document, for it to be loaded as if they had not been made.</summary>
+        internal void DiscardHostTree()
+        {
+            HostTreeReady = false;
+            ReleaseDocumentSource();
+            Clear();
+        }
+
+        private static string? FirstBaseHref(PeachBrackets.Dom.Node node)
+        {
+            foreach (var child in node.ChildNodes)
+            {
+                if (child is PeachBrackets.Dom.Element element)
+                {
+                    if (element.LocalName == "base" && element.IsHtmlElement && element.GetAttribute("href") is { } href && !string.IsNullOrWhiteSpace(href))
+                        return href;
+
+                    if (FirstBaseHref(element) is { } inner)
+                        return inner;
+                }
+            }
+
+            return null;
+        }
 
         private static string? FirstBaseHref(CssBox box)
         {
@@ -1393,14 +1470,17 @@ namespace PeachBrackets.Html
         /// </summary>
         internal bool Continuous => MediaType == MediaType.Screen;
 
+        /// <summary>Whether the document is a declarative page (made by the builders in <c>PeachBrackets.Building</c>, not parsed from markup).</summary>
+        internal bool IsDeclarativePage { get; private set; }
+
         /// <summary>Whether a <c>content-visibility: auto</c> element's contents are skipped while it is not relevant to the user (<see cref="HtmlDocumentOptions.SkipOffscreenContent"/>).</summary>
         internal bool SkipOffscreenContent { get; set; }
 
-        /// <summary>The source ordinals of the <c>content-visibility: auto</c> elements that are relevant to the user, and so keep their contents. Read when the tree is built.</summary>
-        internal System.Collections.Generic.HashSet<int> RelevantAutoOrdinals { get; set; } = [];
+        /// <summary>The <c>content-visibility: auto</c> elements that are relevant to the user, and so keep their contents. Read when the tree is built.</summary>
+        internal System.Collections.Generic.HashSet<PeachBrackets.Dom.Element> RelevantAutoElements { get; set; } = [];
 
-        /// <summary>What each such element's content box last measured while its contents were shown, by source ordinal: what <c>contain-intrinsic-size: auto</c> stands for when they are skipped.</summary>
-        internal System.Collections.Generic.Dictionary<int, (double Width, double Height)> RememberedAutoSizes { get; } = [];
+        /// <summary>What each such element's content box last measured while its contents were shown, by element: what <c>contain-intrinsic-size: auto</c> stands for when they are skipped.</summary>
+        internal System.Collections.Generic.Dictionary<PeachBrackets.Dom.Element, (double Width, double Height)> RememberedAutoSizes { get; } = [];
 
         /// <summary>Where a continuous document's viewport is, and how far that displaces the fixed and sticky boxes from where layout put them.</summary>
         internal ViewportState View { get; } = new();
@@ -1552,13 +1632,44 @@ namespace PeachBrackets.Html
         internal int ImageGeneration { get; set; }
 
         /// <summary>
-        /// What a host changed on elements since the source was loaded (a control's state, a <c>details</c>' <c>open</c>), by the element's place in the
-        /// source: the parse applies them to the tags before the cascade, so every selector and the layout see the document as it is now. Null for none.
+        /// What a host changed on elements since the source was loaded (a control's state, a <c>details</c>' <c>open</c>), by element: the parse applies them to the tags
+        /// before the cascade, so every selector and the layout see the document as it is now. Null for none.
         /// </summary>
-        internal System.Collections.Generic.IReadOnlyDictionary<int, System.Collections.Generic.Dictionary<string, string?>>? AttributeOverrides { get; set; }
+        internal System.Collections.Generic.IReadOnlyDictionary<PeachBrackets.Dom.Element, System.Collections.Generic.Dictionary<string, string?>>? AttributeOverrides { get; set; }
 
-        /// <summary>How far each text area is scrolled up, by the source ordinal of the element, in layout units; the painter keeps the value inside the text.</summary>
-        internal System.Collections.Generic.Dictionary<int, double> TextAreaScroll { get; } = [];
+        /// <summary>
+        /// For a document that is another load of a page whose elements this one does not have (the twin of a disclosure, loaded from its source): what a host changed in the
+        /// first, given the DOM this one was made from once it has one. The result becomes <see cref="AttributeOverrides"/> before the cascade; it is asked for once.
+        /// </summary>
+        internal System.Func<PeachBrackets.Dom.Document, System.Collections.Generic.IReadOnlyDictionary<PeachBrackets.Dom.Element, System.Collections.Generic.Dictionary<string, string?>>>? AttributeOverridesResolver { get; set; }
+
+        /// <summary>Takes the host's changes from <see cref="AttributeOverridesResolver"/>, over the DOM the boxes under <paramref name="root"/> were made from, unless it was already asked or <see cref="AttributeOverrides"/> is set.</summary>
+        internal void ResolveAttributeOverrides(CssBox root)
+        {
+            if (AttributeOverridesResolver is not { } resolver || AttributeOverrides is not null)
+                return;
+
+            AttributeOverridesResolver = null;
+            if (FirstElement(root) is { OwnerDocument: { } document })
+                AttributeOverrides = resolver(document);
+
+            static PeachBrackets.Dom.Element? FirstElement(CssBox box)
+            {
+                if (box.HtmlTag?.Node is { } element)
+                    return element;
+
+                foreach (var child in box.Boxes)
+                {
+                    if (FirstElement(child) is { } found)
+                        return found;
+                }
+
+                return null;
+            }
+        }
+
+        /// <summary>How far each text area is scrolled up, by element, in layout units; the painter keeps the value inside the text.</summary>
+        internal System.Collections.Generic.Dictionary<PeachBrackets.Dom.Element, double> TextAreaScroll { get; } = [];
 
         /// <summary>Where the caret and selection of the text field being edited are.</summary>
         internal FormEditSession FormEdit { get; } = new();
@@ -1578,16 +1689,16 @@ namespace PeachBrackets.Html
         /// <summary>Parses and cascades the same source again, now that <see cref="Interaction"/> has changed.</summary>
         internal async ValueTask ReparseAsync()
         {
-            if (_lastHtmlSource is null && _treeSnapshot is null)
+            if (_lastHtmlSource is null && _documentSource is null)
                 return;
 
             await ReloadSourceAsync(PreviousPassContainerSizes);
         }
 
-        // Loads the document again from what it was last loaded from: the tree the scripts left when they changed the page (a copy of it, since the
-        // pipeline rebuilds the tree it is given), otherwise the markup.
+        // Loads the document again from what it was last loaded from: the DOM the scripts left when they changed the page (the boxes are made from it
+        // anew, so the pipeline never touches it), otherwise the markup.
         private ValueTask ReloadSourceAsync(ContainerQuerySizes? containerSizes) =>
-            _treeSnapshot is not null && _lastHtmlSource is null
+            _documentSource is not null && _lastHtmlSource is null
                 ? LoadTreeAsync(_lastBaseCssData, containerSizes)
                 : SetHtml(_lastHtmlSource!, _lastBaseCssData, containerSizes);
 
@@ -1614,15 +1725,25 @@ namespace PeachBrackets.Html
             // again, a container query's next pass) start from that and not from the page the author wrote.
             if (ScriptHost is { } scriptHost && !string.Equals(htmlSource, _scriptedFrom, StringComparison.Ordinal))
             {
-                ReleaseTreeSnapshot();
+                ReleaseDocumentSource();
                 _scriptedFrom = htmlSource;
                 await RunScriptsAsync(scriptHost, htmlSource);
             }
 
-            if (_treeSnapshot is not null)
+            if (_documentSource is not null)
             {
-                // Scripts changed the page: what they left is the document, so it is styled from a copy of that tree and not from the markup it came from.
+                // Scripts changed the page: what they left is the document, so its boxes are made from that DOM and not from the markup it came from.
                 _lastHtmlSource = null;
+
+                // Unless they are made already: the layout reads of the scripts were answered from them, and they were brought up to date with the DOM at the end.
+                if (HostTreeReady)
+                {
+                    HostTreeReady = false;
+                    _lastBaseCssData = baseCssData;
+                    PreviousPassContainerSizes = containerSizes;
+                    return;
+                }
+
                 await LoadTreeAsync(baseCssData, containerSizes);
                 return;
             }
@@ -1634,18 +1755,19 @@ namespace PeachBrackets.Html
         }
 
         /// <summary>
-        /// Makes a document of a tree that already exists, as <see cref="SetHtml"/> does of markup: <paramref name="source"/> is copied (it stays the
-        /// caller's, and a later load of this container copies the same snapshot again), so nothing the pipeline rebuilds is ever the caller's tree.
+        /// Makes a document of a DOM that already exists, as <see cref="SetHtml"/> does of markup: the boxes are made from <paramref name="source"/> (which stays the
+        /// caller's, and a later load of this container makes them from it again), so nothing the pipeline rebuilds is ever the caller's tree.
         /// </summary>
-        /// <param name="source">the root of the tree: a block box over the document's elements</param>
+        /// <param name="source">the document</param>
         /// <param name="baseCssData">optional: the stylesheet to init with, init default if not given</param>
         /// <param name="containerSizes">see <see cref="SetHtml"/></param>
         /// <param name="placeholderSizeOf">the size a canvas that stands in for an OffscreenCanvas is given, or null for a canvas that is not one</param>
-        internal ValueTask SetTree(CssBox source, CssData? baseCssData = null, ContainerQuerySizes? containerSizes = null, Func<CssBox, (double Width, double Height)?>? placeholderSizeOf = null)
+        internal ValueTask SetDocument(PeachBrackets.Dom.Document source, CssData? baseCssData = null, ContainerQuerySizes? containerSizes = null, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>? placeholderSizeOf = null)
         {
-            ReleaseTreeSnapshot();
-            _treeSnapshot = ScriptHosting.PipelineClone.Clone(source, LayoutCanvasSubtrees, placeholderSizeOf);
-            _treeMode = ScriptHosting.PipelineClone.ModeOf(source);
+            ReleaseDocumentSource();
+            _documentSource = source;
+            source.LayoutContainer = this;
+            _placeholderSizeOf = placeholderSizeOf;
             _lastHtmlSource = null;
             return LoadTreeAsync(baseCssData, containerSizes);
         }
@@ -1660,25 +1782,112 @@ namespace PeachBrackets.Html
 
             CssData = baseCssData ?? await DefaultCssDataCache.GetAsync(RenderContext);
 
+            var source = _documentSource!;
+            var boxes = Parse.LayoutTreeBuilder.Build(source, new Parse.LayoutTreeOptions { KeepTokenText = true, CanvasSubtrees = LayoutCanvasSubtrees, PlaceholderSizeOf = _placeholderSizeOf, Scripted = true, Xml = DocumentSyntax == DocumentSyntax.Xml });
+
             DomParser parser = new(CssParser);
-            (Root, CssData, DocumentMetadata) = await parser.GenerateCssTreeFromRoot(ScriptHosting.PipelineClone.Clone(_treeSnapshot!, LayoutCanvasSubtrees), _treeMode, this, CssData, containerSizes);
+            (Root, CssData, DocumentMetadata) = await parser.GenerateCssTreeFromRoot(boxes, Parse.LayoutTreeBuilder.ModeOf(source), this, CssData, containerSizes);
         }
 
-        // The tree the pipeline is styled from when the document is not what its markup says: a pristine copy, never handed to the pipeline itself.
-        private CssBox? _treeSnapshot;
-        private DocumentMode _treeMode;
+        /// <summary>Takes the style sheets the document was collected again from as the ones it is styled by.</summary>
+        internal void ReplaceCssData(CssData data) => CssData = data;
 
-        private void ReleaseTreeSnapshot()
+        /// <summary>The style sheets a shadow tree's own are added to: the user agent's and the host's, as the load had them before it collected the document's.</summary>
+        internal async ValueTask<CssData> ScopeBaseDataAsync() => _lastBaseCssData ?? await DefaultCssDataCache.GetAsync(RenderContext);
+
+        /// <summary>Makes the boxes of an element's children from the <paramref name="fromChild"/>-th to before the <paramref name="toChild"/>-th from the DOM this document is made from, as the load makes them.</summary>
+        internal void BuildContentsFromSource(PeachBrackets.Dom.Element element, CssBox box, int fromChild, int toChild) =>
+            Parse.LayoutTreeBuilder.BuildContentsFrom(element, box, fromChild, toChild, new Parse.LayoutTreeOptions { KeepTokenText = true, CanvasSubtrees = LayoutCanvasSubtrees, PlaceholderSizeOf = _placeholderSizeOf, Scripted = true, Xml = DocumentSyntax == DocumentSyntax.Xml });
+
+        /// <summary>Makes the boxes of an element's children from the DOM this document is made from, as the load makes them.</summary>
+        internal void BuildContentsFromSource(PeachBrackets.Dom.Element element, CssBox box) =>
+            Parse.LayoutTreeBuilder.BuildContents(element, box, new Parse.LayoutTreeOptions { KeepTokenText = true, CanvasSubtrees = LayoutCanvasSubtrees, PlaceholderSizeOf = _placeholderSizeOf, Scripted = true, Xml = DocumentSyntax == DocumentSyntax.Xml });
+
+        // The DOM the markup of the last load was parsed into (a page without scripts or XML syntax): a load of the same markup again makes its boxes from it, so an element is the same
+        // one across them.
+        private PeachBrackets.Dom.Document? _markupDocument;
+        private string? _markupDocumentSource;
+
+        internal PeachBrackets.Dom.Document? MarkupDocumentFor(string markup) => _markupDocument is not null && string.Equals(_markupDocumentSource, markup, StringComparison.Ordinal) ? _markupDocument : null;
+
+        // The id each element has in the accessibility tree. It is the element's place in its document (its index among the elements in document order, shadow
+        // trees and template content included) the first time the element is asked for, so a page that was not changed has the ids it always had, and does not
+        // change after: elements added or removed before it do not give it another one.
+        private readonly Dictionary<PeachBrackets.Dom.Element, string> _accessibilityIds = [];
+        private readonly Dictionary<string, PeachBrackets.Dom.Element> _accessibilityElements = [];
+        private int _highestAccessibilityId = -1;
+
+        /// <summary>The id of an element's node in the accessibility tree.</summary>
+        /// <param name="element">the element</param>
+        internal string AccessibilityIdOf(PeachBrackets.Dom.Element element)
         {
-            _treeSnapshot?.Dispose();
-            _treeSnapshot = null;
+            if (_accessibilityIds.TryGetValue(element, out var known))
+                return known;
+
+            var number = DocumentIndexOf(element);
+            if (number < 0 || _accessibilityElements.ContainsKey("e" + number.ToString(System.Globalization.CultureInfo.InvariantCulture)))
+                number = _highestAccessibilityId + 1;
+
+            _highestAccessibilityId = Math.Max(_highestAccessibilityId, number);
+            var id = "e" + number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            _accessibilityIds[element] = id;
+            _accessibilityElements[id] = element;
+            return id;
+        }
+
+        // The elements of a document by their index in document order, made again when the document has changed since.
+        private PeachBrackets.Dom.Document? _indexedDocument;
+        private int _indexedVersion = -1;
+        private readonly Dictionary<PeachBrackets.Dom.Element, int> _documentIndex = [];
+
+        private int DocumentIndexOf(PeachBrackets.Dom.Element element)
+        {
+            if (element.OwnerDocument is not { } document)
+                return -1;
+
+            if (!ReferenceEquals(document, _indexedDocument) || document.Version != _indexedVersion)
+            {
+                _documentIndex.Clear();
+                var index = 0;
+                foreach (var each in Parse.ElementPairing.InOrder(document, includeTemplateContent: true))
+                    _documentIndex[each] = index++;
+
+                _indexedDocument = document;
+                _indexedVersion = document.Version;
+            }
+
+            return _documentIndex.TryGetValue(element, out var found) ? found : -1;
+        }
+
+        /// <summary>The element a node of the accessibility tree is of, or null when the id names none.</summary>
+        /// <param name="id">the node's id</param>
+        internal PeachBrackets.Dom.Element? ElementOfAccessibilityId(string id) => _accessibilityElements.TryGetValue(id, out var element) ? element : null;
+
+        internal void RetainMarkupDocument(string markup, PeachBrackets.Dom.Document document)
+        {
+            _markupDocument = document;
+            document.LayoutContainer = this;
+            _markupDocumentSource = markup;
+        }
+
+        // The DOM the document is made from when it is not what its markup says: the one the scripts changed.
+        private PeachBrackets.Dom.Document? _documentSource;
+        private Func<PeachBrackets.Dom.Element, (double Width, double Height)?>? _placeholderSizeOf;
+
+        /// <summary>The size of the bitmap a canvas stands in for, when the page's canvas is a placeholder for one (the box a canvas gets is laid out at that size, whatever its attributes say).</summary>
+        internal Func<PeachBrackets.Dom.Element, (double Width, double Height)?>? PlaceholderSizeOf => _placeholderSizeOf;
+
+        private void ReleaseDocumentSource()
+        {
+            _documentSource = null;
+            _placeholderSizeOf = null;
         }
 
         /// <summary>Loads and lays out a copy of the document as it is, for the layout a script reads; null when the host gave no way to measure.</summary>
-        internal Func<CssBox, int, Func<CssBox, (double Width, double Height)?>?, ValueTask<HtmlDocument>>? ScriptProbe { get; set; }
+        internal Func<PeachBrackets.Dom.Document, PeachBrackets.Dom.Element?, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>?, ValueTask<HtmlDocument>>? ScriptProbe { get; set; }
 
-        /// <summary>The probe a picture of an element is drawn from (see <see cref="HideCrossOriginImages"/>).</summary>
-        internal Func<string, ValueTask<HtmlDocument>>? ScriptRenderProbe { get; set; }
+        /// <summary>Lays out this document itself from the DOM the scripts run over, for the layout a script reads while they first run; null when the host gave no way to measure.</summary>
+        internal Func<PeachBrackets.Dom.Document, PeachBrackets.Dom.Element?, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>?, ValueTask<HtmlDocument>>? ScriptHostProbe { get; set; }
 
         /// <summary>Whether images of another origin than the document's are not loaded: a picture of an element drawn for a script must not show what the script could not read.</summary>
         internal bool HideCrossOriginImages { get; set; }
@@ -1700,6 +1909,12 @@ namespace PeachBrackets.Html
         /// <summary>What plays the document's media elements, or null (<see cref="HtmlDocumentOptions.MediaProvider"/>).</summary>
         internal PeachBrackets.Media.IMediaProvider? MediaProvider { get; set; }
 
+        /// <summary>
+        /// Whether the scripts are running over the document's own boxes (the page's tree is then made for them: the children of a canvas are laid out so a script can measure
+        /// them). The boxes are made again when this ends if what they hold is not what the document needs.
+        /// </summary>
+        internal bool ScriptPhase { get; set; }
+
         // The markup the scripts ran for: SetHtml recognizes it and does not run them again.
         private string? _scriptedFrom;
 
@@ -1715,34 +1930,38 @@ namespace PeachBrackets.Html
         /// <summary>Whether a script's canvas keeps a bitmap of the host's backend (<see cref="HtmlDocumentOptions.CanvasSurfaces"/>).</summary>
         internal bool CanvasSurfaces { get; set; }
 
-        /// <summary>Whether a canvas whose children are drawable is a box that holds them (see <see cref="HtmlDocumentOptions.LayoutCanvasSubtrees"/>).</summary>
-        internal bool LayoutCanvasSubtrees { get; set; }
+        /// <summary>Whether a canvas whose children are drawable is a box that holds them (see <see cref="HtmlDocumentOptions.LayoutCanvasSubtrees"/>); always while the scripts run.</summary>
+        internal bool LayoutCanvasSubtrees
+        {
+            get => ScriptPhase || _layoutCanvasSubtrees;
+            set => _layoutCanvasSubtrees = value;
+        }
+
+        private bool _layoutCanvasSubtrees;
+
+        /// <summary>Whether the option says a canvas' children are laid out.</summary>
+        internal bool ConfiguredCanvasSubtrees => _layoutCanvasSubtrees;
 
         /// <summary>The box a picture is being drawn of (see <c>HtmlDocument.ProbeRenderAsync</c>), or null.</summary>
         internal CssBox? ProbeRenderRoot { get; set; }
 
-        /// <summary>What scripts drew on <c>canvas</c> elements, by the element's source ordinal.</summary>
-        internal System.Collections.Generic.Dictionary<int, ScriptHosting.ScriptCanvasPainting> CanvasPaintings { get; } = [];
+        /// <summary>What scripts drew on <c>canvas</c> elements, by element.</summary>
+        internal System.Collections.Generic.Dictionary<PeachBrackets.Dom.Element, ScriptHosting.ScriptCanvasPainting> CanvasPaintings { get; } = [];
 
         private bool _apisStarted;
 
-        /// <summary>The script document the host kept live after its scripts ran (see <see cref="ScriptDocument.KeepAlive"/>), or null.</summary>
-        internal ScriptDocument? LiveScriptDocument { get; private set; }
+        /// <summary>The script document the host kept live after its scripts ran (see <see cref="ScriptHostServices.KeepAlive"/>), or null.</summary>
+        internal ScriptHostServices? LiveScriptDocument { get; private set; }
 
-        private CssBox? _liveScriptRoot;
+        /// <summary>Makes the DOM of the live script document the source of this document, so the next load makes its boxes from what the scripts left.</summary>
+        internal void AdoptScriptedTree(ScriptHostServices live) => AdoptTree(live.Dom, live.PlaceholderSizeOf);
 
-        /// <summary>Makes the tree of the live script document the source of this document, so the next load styles what the scripts left.</summary>
-        internal void AdoptScriptedTree(ScriptDocument live) => AdoptTree(live.RootBox, live.PlaceholderSizeOf);
-
-        private void AdoptTree(CssBox liveRoot, Func<CssBox, (double Width, double Height)?>? placeholderSizeOf)
+        private void AdoptTree(PeachBrackets.Dom.Document live, Func<PeachBrackets.Dom.Element, (double Width, double Height)?>? placeholderSizeOf)
         {
-            // What the scripts left of an XML document is a tree of elements the HTML parser made, which is read as HTML from then on.
-            if (DocumentSyntax == DocumentSyntax.Xml)
-                DocumentSyntax = DocumentSyntax.Html;
-
-            ReleaseTreeSnapshot();
-            _treeSnapshot = ScriptHosting.PipelineClone.Clone(liveRoot, LayoutCanvasSubtrees, placeholderSizeOf);
-            _treeMode = ScriptHosting.PipelineClone.ModeOf(liveRoot);
+            ReleaseDocumentSource();
+            _documentSource = live;
+            live.LayoutContainer = this;
+            _placeholderSizeOf = placeholderSizeOf;
             _lastHtmlSource = null;
         }
 
@@ -1768,8 +1987,6 @@ namespace PeachBrackets.Html
             finally
             {
                 document.ReleaseProbe();
-                _liveScriptRoot?.Dispose();
-                _liveScriptRoot = null;
             }
         }
 
@@ -1785,17 +2002,19 @@ namespace PeachBrackets.Html
 
         private async ValueTask RunScriptsAsync(IScriptHost host, string htmlSource)
         {
-            var root = HtmlParser.ParseDocument(htmlSource, out var mode, document: true, scripting: true);
+            // An XHTML document is the DOM the XML parser makes (its elements are the ones the layout is made of when the scripts leave the page as it was).
+            var dom = DocumentSyntax == DocumentSyntax.Xml ? Parse.XhtmlDomParser.ParseDocument(htmlSource) : Parse.HtmlDomParser.ParseDocument(htmlSource, scripting: true);
             if (EnableTexMath)
-                Parse.TexMathRewriter.Rewrite(root, forScripts: true);
-            Parse.ShadowTrees.DetachTemplateContents(root);
-            var document = new ScriptDocument(this, root, DocumentModeOverride ?? mode);
+                Parse.TexMathRewriter.Rewrite(dom);
+            dom.Mode = DocumentModeOverride ?? dom.Mode;
+            var document = new ScriptHostServices(this, dom);
             document.Probe = ScriptProbe;
-            document.RenderProbeFactory = ScriptRenderProbe;
+            document.HostProbe = ScriptHostProbe;
+            document.BeginLivePhase();
             document.Apis = ScriptApis;
 
             EndScriptSession();
-            ParsingRoot = root;
+            ParsingDocument = dom;
             var keep = false;
             try
             {
@@ -1809,24 +2028,39 @@ namespace PeachBrackets.Html
 
                 document.PublishCanvasPaintings(CanvasPaintings);
 
-                // A page the scripts left as it was keeps its own source: copying the tree is not exact for every construct, and a page that
-                // changed nothing gains nothing from it.
+                // The boxes the layout reads were answered from are brought up to date with what the scripts left, if there are any.
+                var hostTree = document.EndHostProbe();
+
+                // A page the scripts left as it was keeps its own source, and its boxes are made from the DOM they ran over (the one markup load retains, see RetainMarkupDocument), so an element
+                // a script names is the one the layout has.
                 if (document.Version != 0)
-                    AdoptTree(root, document.PlaceholderSizeOf);
+                {
+                    AdoptTree(dom, document.PlaceholderSizeOf);
+                    HostTreeReady = hostTree;
+                }
+                else
+                {
+                    RetainMarkupDocument(htmlSource, dom);
+                    if (hostTree || Root is not null)
+                    {
+                        // Boxes the reads made of a page the scripts left as it was: it is made from its own markup, as one that was never read is.
+                        DiscardHostTree();
+                    }
+                }
+
                 keep = document.KeepAlive || ScriptApis.Any(api => api.ObservesLayout);
             }
             finally
             {
-                ParsingRoot = null;
+                ParsingDocument = null;
+                document.EndLivePhase();
                 if (keep)
                 {
                     LiveScriptDocument = document;
-                    _liveScriptRoot = root;
                 }
                 else
                 {
                     document.ReleaseProbe();
-                    root.Dispose();
                     host.DocumentClosed(document);
                 }
             }
@@ -1877,6 +2111,7 @@ namespace PeachBrackets.Html
             // id-tagged box of the disposed tree - plausibly the largest of these leaks, since any
             // document with ids anywhere builds one - until the next GetBoxById call for the new
             // document happens to rebuild it.
+            _customPropertySets.Clear();
             _idIndex = null;
             _idIndexRoot = null;
             // Read only by PdfGenerator during this same render's own paint phase, always after
@@ -1938,7 +2173,7 @@ namespace PeachBrackets.Html
         /// <param name="root">
         /// The already-built tree, rooted at a block-level <see cref="CssBox"/> constructed via
         /// <see cref="CssBox.CreateBlock()"/>/<see cref="CssBox.CreateBox(CssBox,HtmlTag?,CssBox?)"/> with
-        /// every box's own <see cref="CssBox.InheritStyle"/> already called in tree order. Text boxes must
+        /// every box's own <see cref="StyleCarrier.InheritStyle"/> already called in tree order. Text boxes must
         /// have their <see cref="CssBox.Text"/> set but must NOT have had <see cref="CssBox.ParseToWords"/>
         /// called yet - this method calls it, after bidi levels are assigned across the whole tree, so
         /// word-splitting sees the correct per-box level array (mirrors <c>DomParser.GenerateCssTree</c>'s
@@ -1952,35 +2187,27 @@ namespace PeachBrackets.Html
         /// </param>
         /// <param name="stylesheet">
         /// A document-level stylesheet attached via <c>Layout.IDocumentBuilder.Stylesheet</c>, or null
-        /// for a declarative document styled purely by direct
-        /// <see cref="Utils.CssPropertyFactory.Set(CssBox, string, string)"/> calls (the only behavior before
-        /// this parameter existed). When non-null: its <c>@font-face</c> rules are registered
+        /// for a declarative document with no style sheet of its own. When non-null: its <c>@font-face</c> rules are registered
         /// (<see cref="DomParser.CascadeApplyStyleFonts"/>), its <c>@property</c>/<c>@font-palette-values</c>
         /// rules populate <see cref="RegisteredProperties"/>/<see cref="FontPaletteValues"/>, and its
-        /// ordinary style rules are matched and applied against the whole <paramref name="root"/> tree
-        /// (<see cref="DomParser.ApplyDeclarativeStylesheet"/>) - all before bidi levels are assigned,
+        /// ordinary style rules are matched against the elements of the page's DOM by the element cascade
+        /// (<see cref="DomParser.ApplyDeclarativeDom"/>) - all before bidi levels are assigned,
         /// mirroring <see cref="DomParser.GenerateCssTree"/>'s own cascade-before-bidi ordering, so a
         /// stylesheet-set <c>direction</c> is visible to bidi assignment. Its own <c>@page</c> rules are
         /// handled separately by <c>PdfGenerator.AddDeclarativePage</c> (whole-document page geometry
         /// needs the page's own <c>PageSize</c>/margins already resolved, and this method runs before that).
         /// </param>
-        /// <param name="fragmentDisplayContentsShells">The <c>display: contents</c> elements
-        /// <c>IContainer.Html(...)</c> fragments already spliced out of their own trees while the document was
-        /// built (<see cref="Utils.CssPropertyFactory.DisplayContentsShells"/>); adopted into
-        /// <see cref="DisplayContentsShells"/> so they stay addressable.</param>
-        internal async ValueTask SetDeclarativeRoot(CssBox root, string? documentLanguage, CssData? stylesheet = null, IReadOnlyList<CssBox>? fragmentDisplayContentsShells = null)
+        /// <param name="dom">The DOM the page's builders kept beside the boxes (<see cref="Building.DeclarativeDom"/>), whose elements style the boxes through the element cascade
+        /// and whose shadow trees are the page's HTML fragments.</param>
+        internal async ValueTask SetDeclarativeRoot(CssBox root, string? documentLanguage, CssData? stylesheet, Building.DeclarativeDom dom)
         {
             Clear();
             CssBox.ClearCounter();
 
-            // Fragments spliced their own display: contents elements out before they were grafted in, so
-            // this is the only place left that still knows about them.
-            if (fragmentDisplayContentsShells is not null)
-                DisplayContentsShells.AddRange(fragmentDisplayContentsShells);
-
             root.IsRoot = true;
             root.HtmlContainer = this;
             Root = root;
+            IsDeclarativePage = true;
 
             // v1 scope: no vertical writing modes for the declarative API (a separate, much larger
             // feature than bidi/RTL, and orthogonal to it) - always the initial value, exactly as
@@ -2004,10 +2231,10 @@ namespace PeachBrackets.Html
                 FontPaletteValues = RegisteredFontPalette.BuildRegistry(CssData, cssValueParser);
                 CounterStyles = CounterStyleRegistry.BuildRegistry(CssData);
                 FontFeatureValues = RegisteredFontFeatureValues.BuildRegistry(CssData);
-
-                var media = MediaQueryContext.FromContainer(this, Media);
-                DomParser.ApplyDeclarativeStylesheet(root, CssData, media, RenderContext, DisplayContentsShells);
             }
+
+            var media = MediaQueryContext.FromContainer(this, Media);
+            await DomParser.ApplyDeclarativeDom(this, root, dom, CssData, media, DisplayContentsShells);
 
             // Step 10 of the HTML cascade, which this path never runs: a positioned box is blockified and its float computed to none once
             // the builder's and the stylesheet's styles are final.
@@ -2022,6 +2249,9 @@ namespace PeachBrackets.Html
             // once the passes that read the as-authored tree are done. A fragment's own shells were
             // already spliced when it was built, and are skipped.
             DomParser.FlattenDisplayContents(DisplayContentsShells, new CssValueParser(RenderContext));
+
+            // What an HTML fragment's boxes need once the page's passes are done: the load's own box corrections.
+            DomParser.CorrectDeclarativeFragments(dom);
 
             ParseToWordsRecursive(root);
         }
@@ -2377,7 +2607,7 @@ namespace PeachBrackets.Html
             const int maxRefinementPasses = 3;
             for (var pass = 0; pass < maxRefinementPasses; pass++)
             {
-                if (_lastHtmlSource is null && _treeSnapshot is null) break; // SetHtml was never actually called with real content
+                if (_lastHtmlSource is null && _documentSource is null) break; // SetHtml was never actually called with real content
 
                 await ReloadSourceAsync(previous);
                 await PerformLayoutOnePass(g);
@@ -2438,7 +2668,7 @@ namespace PeachBrackets.Html
         /// cross-pass key.</summary>
         private ContainerQuerySizes BuildContainerQuerySizes()
         {
-            var byId = new Dictionary<uint, ContainerQueryContext>();
+            var byId = new Dictionary<ContainerQuerySizes.ContainerKey, ContainerQueryContext>();
             var pixelsPerPoint = RenderContext?.LayoutUnitsPerPoint ?? 1.0;
 
             void Walk(CssBox box)
@@ -2454,7 +2684,7 @@ namespace PeachBrackets.Html
                     // orientation stay physical regardless (CSS Containment 3 §7.3).
                     var isVertical = box.WritingMode.Value.IsVertical();
 
-                    byId[box.Id] = new ContainerQueryContext(
+                    byId[ContainerQuerySizes.KeyOf(box)] = new ContainerQueryContext(
                         WidthPt: widthPt,
                         HeightPt: isSize ? heightPt : null,
                         InlineSizePt: isVertical ? heightPt : widthPt,
@@ -2864,6 +3094,7 @@ namespace PeachBrackets.Html
         /// </summary>
         private async ValueTask FinishLayout(Canvas g)
         {
+            using var finishActivity = EngineTelemetry.Source.StartActivity("layout.finish");
             // Recompute after layout in case pseudo-element reapplication added any out-of-flow boxes.
             // Every box's size is final now, so it's safe to also compute HasStackingHoistCandidates.
             (HasFloatedBoxes, HasOutOfFlowBoxes, HasStackingHoistCandidates) =
@@ -3487,6 +3718,7 @@ namespace PeachBrackets.Html
         /// </remarks>
         private async ValueTask LayoutDocument(Canvas g, FragmentEmitter? resumeEmitter = null, int resumeSlot = 0, BreakToken? resumeToken = null)
         {
+            using var passActivity = EngineTelemetry.Source.StartActivity("layout.pass");
             // A resumed layout (TryResumeLayoutAt) continues the one that is already there: the same emitter, whose slots before
             // resumeSlot are frozen and still describe the document, and the pass entries and stamps of the passes before it.
             var resuming = resumeEmitter is not null;
@@ -6382,6 +6614,16 @@ namespace PeachBrackets.Html
         }
 
         /// <summary>
+        /// Whether a failure caught while laying out or painting a box is one to wrap in an <see cref="HtmlRenderException"/>
+        /// naming that phase. A synchronous-only violation is a host contract breach that passes through untouched, and so
+        /// does the stack guard's own exception: the walks recurse once per nesting level and keep a catch at every
+        /// level, a catch that wraps re-throws from inside its handler, and so each level would nest one more exception
+        /// dispatch on top of a stack the guard has just found nearly exhausted. That used to overflow it while unwinding
+        /// (a coverage-instrumented run, whose dispatches are larger, crashed the test host).
+        /// </summary>
+        internal static bool IsWrappableFailure(Exception ex) => ex is not (SynchronousOnlyViolationException or PeachBrackets.Utilities.StackTooDeepException);
+
+        /// <summary>
         /// Builds the exception that fails the render — <paramref name="exception"/> (if any) wrapped in
         /// an <see cref="HtmlRenderException"/> naming the pipeline phase it was raised from. Always used
         /// as <c>throw container.RenderError(…)</c>.
@@ -6437,7 +6679,7 @@ namespace PeachBrackets.Html
             try
             {
                 EndScriptSession();
-                ReleaseTreeSnapshot();
+                ReleaseDocumentSource();
                 foreach (var painting in CanvasPaintings.Values)
                     painting.Owner?.Dispose();
 

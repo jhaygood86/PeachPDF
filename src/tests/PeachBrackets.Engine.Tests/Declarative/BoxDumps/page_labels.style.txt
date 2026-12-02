@@ -1,0 +1,36 @@
+## page 1
+full-sha256: EB12CE96C4A3D1A22D6132E5DE422C03
+CssBox -
+ column-rule-color: black
+ outline-color: black
+ CssBox div text="Front matter: the viewer labels this page i."
+  column-rule-color: black
+  display: inline
+  outline-color: black
+## page 2
+full-sha256: 5E74547FC9870BB18C0BD8DEC225033A
+CssBox -
+ column-rule-color: black
+ outline-color: black
+ CssBox div text="Body: the viewer labels this page 1 and the next 2."
+  column-rule-color: black
+  display: inline
+  outline-color: black
+## page 3
+full-sha256: 6E17A990D1F1ACBDD9C9B57CD8EE3FAD
+CssBox -
+ column-rule-color: black
+ outline-color: black
+ CssBox div text="Still the body: label 2."
+  column-rule-color: black
+  display: inline
+  outline-color: black
+## page 4
+full-sha256: 5223BC8588FC105792CDABDEA1E1B803
+CssBox -
+ column-rule-color: black
+ outline-color: black
+ CssBox div text="Appendix: the viewer labels this page A-1."
+  column-rule-color: black
+  display: inline
+  outline-color: black

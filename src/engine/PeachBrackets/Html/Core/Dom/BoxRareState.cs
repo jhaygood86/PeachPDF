@@ -43,10 +43,14 @@ namespace PeachBrackets.Html.Dom
         internal bool IsFootnoteCallPseudoElement;
         internal bool IsFootnoteMarkerPseudoElement;
         internal CssBox? FootnoteSourceBox;
+        internal PeachBrackets.Dom.PseudoElement? PseudoSource;
         internal bool IsFirstLetterPseudoElement;
         internal CssBox? FirstLetterOriginatingBox;
         internal bool FirstLetterProcessed;
         internal bool MatchesFirstLetterSelector;
+        internal CssProperty<DisplayMode>? CascadedDisplay;
+        internal CssProperty<PositionMode>? CascadedPosition;
+        internal CssProperty<Floating>? CascadedFloat;
         internal CssBox? ResolvedFirstLineStyle;
         internal CssBox? FirstLineInlineStyle;
         internal double HangingFirstWidth;
@@ -81,8 +85,6 @@ namespace PeachBrackets.Html.Dom
         internal double? StripInlineExtent;
         internal double? ColumnsFullInlineExtent;
         internal double? AlgorithmicDefiniteHeight;
-        internal HashSet<string>? BuilderSetProperties;
-        internal bool IsFragmentStyled;
         internal ShadowRootInfo? ShadowRoot;
         internal ShadowRootInfo? OwnedShadowRoot;
         internal ShadowRootInfo? TreeScope;
@@ -90,7 +92,6 @@ namespace PeachBrackets.Html.Dom
         internal CssBox? DomParentOverride;
         internal CssBox? AssignedSlot;
         internal bool IsShadowSlot;
-        internal CssBox? TemplateContent;
         internal List<string>? AdoptedCss;
         internal UseCategory[]? UseCategories;
         internal KhmerCategory[]? KhmerCategories;
@@ -206,5 +207,49 @@ namespace PeachBrackets.Html.Dom
         internal GridSubgridContext? SubgridContext;
         internal double RelativeOffsetX;
         internal double RelativeOffsetY;
+
+        /// <summary>Takes the logical-property declarations and the order they were made in from <paramref name="other"/> (null for none): what a style made on another carrier hands the box it is given to.</summary>
+        internal void CopyLogicalFrom(BoxRareState? other)
+        {
+            InlineSize = other?.InlineSize;
+            BlockSize = other?.BlockSize;
+            MinInlineSize = other?.MinInlineSize;
+            MinBlockSize = other?.MinBlockSize;
+            MaxInlineSize = other?.MaxInlineSize;
+            MaxBlockSize = other?.MaxBlockSize;
+            MarginBlockStart = other?.MarginBlockStart;
+            MarginBlockEnd = other?.MarginBlockEnd;
+            MarginInlineStart = other?.MarginInlineStart;
+            MarginInlineEnd = other?.MarginInlineEnd;
+            PaddingBlockStart = other?.PaddingBlockStart;
+            PaddingBlockEnd = other?.PaddingBlockEnd;
+            PaddingInlineStart = other?.PaddingInlineStart;
+            PaddingInlineEnd = other?.PaddingInlineEnd;
+            InsetBlockStart = other?.InsetBlockStart;
+            InsetBlockEnd = other?.InsetBlockEnd;
+            InsetInlineStart = other?.InsetInlineStart;
+            InsetInlineEnd = other?.InsetInlineEnd;
+            BorderBlockStartWidth = other?.BorderBlockStartWidth;
+            BorderBlockStartStyle = other?.BorderBlockStartStyle;
+            BorderBlockStartColor = other?.BorderBlockStartColor;
+            BorderBlockEndWidth = other?.BorderBlockEndWidth;
+            BorderBlockEndStyle = other?.BorderBlockEndStyle;
+            BorderBlockEndColor = other?.BorderBlockEndColor;
+            BorderInlineStartWidth = other?.BorderInlineStartWidth;
+            BorderInlineStartStyle = other?.BorderInlineStartStyle;
+            BorderInlineStartColor = other?.BorderInlineStartColor;
+            BorderInlineEndWidth = other?.BorderInlineEndWidth;
+            BorderInlineEndStyle = other?.BorderInlineEndStyle;
+            BorderInlineEndColor = other?.BorderInlineEndColor;
+            CornerStartStartShape = other?.CornerStartStartShape;
+            BorderStartStartRadius = other?.BorderStartStartRadius;
+            CornerStartEndShape = other?.CornerStartEndShape;
+            BorderStartEndRadius = other?.BorderStartEndRadius;
+            CornerEndStartShape = other?.CornerEndStartShape;
+            BorderEndStartRadius = other?.BorderEndStartRadius;
+            CornerEndEndShape = other?.CornerEndEndShape;
+            BorderEndEndRadius = other?.BorderEndEndRadius;
+            LogicalOrder = other?.LogicalOrder;
+        }
     }
 }

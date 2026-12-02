@@ -23,7 +23,7 @@ internal sealed partial class ScriptRuntime
         if (_blobReader is null)
             return null;
 
-        var absolute = Document.BaseUri is { } baseUri && Uri.TryCreate(baseUri, address, out var made) ? made.OriginalString : address;
+        var absolute = Services.BaseUri is { } baseUri && Uri.TryCreate(baseUri, address, out var made) ? made.OriginalString : address;
         if (_blobReader.Call(JsValue.Undefined, [Js.Str(absolute)]) is not ObjectInstance answer || !answer.Get("0").IsNumber() || answer.Get("0").AsNumber() != 200)
             return null;
 
@@ -50,28 +50,28 @@ internal sealed partial class ScriptRuntime
         public List<(JsValue Resolve, JsValue Reject)> Waiters { get; } = [];
     }
 
-    private readonly Dictionary<ScriptNode, ImageState> _images = [];
-    private readonly List<(Task<ScriptImageInfo?> Task, ScriptNode Node, int Token)> _pendingImages = [];
+    private readonly Dictionary<DomNode, ImageState> _images = [];
+    private readonly List<(Task<ScriptImageInfo?> Task, DomNode Node, int Token)> _pendingImages = [];
     private bool _initialImagesStarted;
 
-    private static bool IsImage(ScriptNode node) => node.Kind == ScriptNodeKind.Element && string.Equals(node.TagName, "img", StringComparison.OrdinalIgnoreCase);
+    private static bool IsImage(DomNode node) => node is DomElement && string.Equals(node.LocalName, "img", StringComparison.OrdinalIgnoreCase);
 
     private static readonly string[] ImageTypes = ["image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp", "image/svg+xml", "image/bmp", "image/avif", "image/apng", "image/x-icon", "image/vnd.microsoft.icon"];
 
     // The viewport each document's images are chosen for: the page's is the window's; a frame's is its frame's size.
-    private readonly Dictionary<ScriptDocument, ImageViewport> _viewports = [];
+    private readonly Dictionary<DomDocument, ImageViewport> _viewports = [];
 
-    private ImageViewport ViewportOf(ScriptDocument document) => _viewports.TryGetValue(document, out var viewport) ? viewport : new ImageViewport(800, 600);
+    private ImageViewport ViewportOf(DomDocument document) => _viewports.TryGetValue(document, out var viewport) ? viewport : new ImageViewport(800, 600);
 
     // The address an img element loads, by the HTML algorithm: a picture's first matching source, else the element's own srcset with its src.
-    private string? SelectImageSource(ScriptNode image)
+    private string? SelectImageSource(DomNode image)
     {
-        var viewport = ViewportOf(image.OwnerDocument);
-        if (image.Parent is { Kind: ScriptNodeKind.Element } parent && string.Equals(parent.TagName, "picture", StringComparison.OrdinalIgnoreCase))
+        var viewport = ViewportOf(DocumentOf(image));
+        if (image.ParentNode is DomElement parent && string.Equals(parent.LocalName, "picture", StringComparison.OrdinalIgnoreCase))
         {
-            foreach (var sibling in parent.ChildElements.TakeWhile(c => !ReferenceEquals(c, image)))
+            foreach (var sibling in parent.ChildElementList().TakeWhile(c => !ReferenceEquals(c, image)))
             {
-                if (!string.Equals(sibling.TagName, "source", StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(sibling.GetAttribute("srcset")))
+                if (!string.Equals(sibling.LocalName, "source", StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(sibling.GetAttribute("srcset")))
                     continue;
                 if (sibling.GetAttribute("type") is { } type && !ImageTypes.Contains(type.Trim().ToLowerInvariant()))
                     continue;
@@ -91,23 +91,23 @@ internal sealed partial class ScriptRuntime
     }
 
     // The source size of an img or picture source: its sizes attribute, where auto means the width the image is laid out at.
-    private static double SizeFor(ScriptNode holder, ScriptNode image, ImageViewport viewport)
+    private double SizeFor(DomNode holder, DomNode image, ImageViewport viewport)
     {
         var size = ImageSources.SourceSize(holder.GetAttribute("sizes"), viewport, out var auto);
         if (auto)
         {
             var lazy = string.Equals(image.GetAttribute("loading")?.Trim(), "lazy", StringComparison.OrdinalIgnoreCase);
-            size = lazy && image.OwnerDocument.GetLayoutBox(image) is { Width: > 0 } box ? box.Width : viewport.Width;
+            size = lazy && ServicesOf(image).GetLayoutBox(image) is { Width: > 0 } box ? box.Width : viewport.Width;
         }
 
         return size;
     }
 
-    private static bool IsPicture(ScriptNode? node) => node is { Kind: ScriptNodeKind.Element } && string.Equals(node.TagName, "picture", StringComparison.OrdinalIgnoreCase);
+    private static bool IsPicture(DomNode? node) => node is DomElement && string.Equals(node.LocalName, "picture", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsSource(ScriptNode node) => node.Kind == ScriptNodeKind.Element && string.Equals(node.TagName, "source", StringComparison.OrdinalIgnoreCase);
+    private static bool IsSource(DomNode node) => node is DomElement && string.Equals(node.LocalName, "source", StringComparison.OrdinalIgnoreCase);
 
-    private static bool HasSource(ScriptNode image) => image.GetAttribute("src") is not null || image.GetAttribute("srcset") is not null;
+    private static bool HasSource(DomNode image) => image.GetAttribute("src") is not null || image.GetAttribute("srcset") is not null;
 
     // The crossorigin attribute's state: none, anonymous (empty, anonymous or anything else), use-credentials.
     private static string CorsState(string? value) => value is null ? "none" : string.Equals(value, "use-credentials", StringComparison.OrdinalIgnoreCase) ? "credentials" : "anonymous";
@@ -117,22 +117,22 @@ internal sealed partial class ScriptRuntime
     private static string ReferrerState(string? value) => value is not null && ReferrerPolicies.Contains(value.ToLowerInvariant()) ? value.ToLowerInvariant() : string.Empty;
 
     // The img elements that come after a node among its parent's children, which a picture's sources before them change the choice of.
-    private static IEnumerable<ScriptNode> ImagesAfter(ScriptNode parent, ScriptNode? previous)
+    private static IEnumerable<DomNode> ImagesAfter(DomNode parent, DomNode? previous)
     {
-        var children = parent.ChildElements.ToList();
-        var from = previous is null ? 0 : children.IndexOf(previous) + 1;
+        var children = parent.ChildElementList().ToList();
+        var from = previous is null ? 0 : children.FindIndex(child => ReferenceEquals(child, previous)) + 1;
         return children.Skip(Math.Max(0, from)).Where(IsImage);
     }
 
     // The mutations that count as relevant to an img element (HTML, "relevant mutations"): its src, srcset and sizes; a crossorigin or referrerpolicy
     // change of state while it has a source; a picture's sources before it; the img entering or leaving a picture.
-    private void HandleImageMutation(ScriptMutation mutation)
+    private void HandleImageMutation(MutationRecord mutation)
     {
         HandleMediaMutation(mutation);
         HandleSvgImageMutation(mutation);
         HandleCanvasSubtreeMutation(mutation);
         var target = mutation.Target;
-        if (mutation.Kind == ScriptMutationKind.Attributes && mutation.AttributeName is { } name)
+        if (mutation.Kind == MutationKind.Attributes && mutation.AttributeName is { } name)
         {
             var lower = name.ToLowerInvariant();
             if (IsImage(target))
@@ -148,7 +148,7 @@ internal sealed partial class ScriptRuntime
                         break;
                 }
             }
-            else if (IsSource(target) && target.Parent is { } holder && IsPicture(holder) && lower is "srcset" or "sizes" or "media" or "type")
+            else if (IsSource(target) && target.ParentNode is { } holder && IsPicture(holder) && lower is "srcset" or "sizes" or "media" or "type")
             {
                 foreach (var following in ImagesAfter(holder, target))
                     QueueImageUpdate(following);
@@ -157,36 +157,36 @@ internal sealed partial class ScriptRuntime
             return;
         }
 
-        if (mutation.Kind != ScriptMutationKind.ChildList)
+        if (mutation.Kind != MutationKind.ChildList)
             return;
 
-        foreach (var added in mutation.Added ?? [])
+        foreach (var added in mutation.AddedNodes ?? [])
         {
             if (IsPicture(target) && IsImage(added))
                 QueueImageUpdate(added);
             else if (IsPicture(target) && IsSource(added))
                 foreach (var following in ImagesAfter(target, added)) QueueImageUpdate(following);
             else if (IsPicture(added))
-                foreach (var inside in added.ChildElements.Where(IsImage)) QueueImageUpdate(inside);
+                foreach (var inside in added.ChildElementList().Where(IsImage)) QueueImageUpdate(inside);
         }
 
-        foreach (var removed in mutation.Removed ?? [])
+        foreach (var removed in mutation.RemovedNodes ?? [])
         {
             if (IsPicture(target) && IsImage(removed))
                 QueueImageUpdate(removed);
             else if (IsPicture(target) && IsSource(removed))
-                foreach (var following in ImagesAfter(target, mutation.Previous)) QueueImageUpdate(following);
+                foreach (var following in ImagesAfter(target, mutation.PreviousSibling)) QueueImageUpdate(following);
             else if (IsPicture(removed))
-                foreach (var inside in removed.ChildElements.Where(IsImage)) QueueImageUpdate(inside);
+                foreach (var inside in removed.ChildElementList().Where(IsImage)) QueueImageUpdate(inside);
         }
     }
 
     // An SVG image element (<image> inside an svg): it loads the picture its href names when it is in the document, and says so with a load or an error event.
-    private static bool IsSvgImage(ScriptNode node) =>
-        node.Kind == ScriptNodeKind.Element && string.Equals(node.TagName, "image", StringComparison.OrdinalIgnoreCase);
+    private static bool IsSvgImage(DomNode node) =>
+        node is DomElement && string.Equals(node.LocalName, "image", StringComparison.OrdinalIgnoreCase);
 
     // The address an image element loads: an img's src, an SVG image's href (plain or in the xlink namespace).
-    private static string? ImageAddressOf(ScriptNode node) =>
+    private static string? ImageAddressOf(DomNode node) =>
         IsSvgImage(node) ? node.GetAttribute("href") ?? node.GetAttribute("xlink:href") : node.GetAttribute("src");
 
     // The scheme, host and port a script's page or a resource is of, or null for an address with no origin of its own (data:, blob:, a file).
@@ -201,38 +201,38 @@ internal sealed partial class ScriptRuntime
         {
             case BitmapObject bitmap:
                 return !bitmap.OriginClean;
-            case NodeObject { Node: { Kind: ScriptNodeKind.Element } element } when string.Equals(element.TagName, "canvas", StringComparison.OrdinalIgnoreCase):
+            case NodeObject { Node: DomElement element } when string.Equals(element.LocalName, "canvas", StringComparison.OrdinalIgnoreCase):
                 return _contexts.TryGetValue(element, out var context) && !context.Bitmap.OriginClean;
-            case NodeObject { Node: { Kind: ScriptNodeKind.Element } image } when IsImage(image) || IsSvgImage(image):
+            case NodeObject { Node: DomElement image } when IsImage(image) || IsSvgImage(image):
                 if (image.GetAttribute("crossorigin") is not null || !_images.TryGetValue(image, out var state) || state.Status != 2)
                     return false;
 
                 // A hop of the redirect chain from another origin taints it, whichever end that was: asked of another origin and sent back here, or asked of here and sent away.
-                return AnyOtherOrigin(image.OwnerDocument.BaseUri, state.CurrentSource, state.FinalSource);
-            case NodeObject { Node: { Kind: ScriptNodeKind.Element } video } when IsVideo(video):
+                return AnyOtherOrigin(ServicesOf(image).BaseUri, state.CurrentSource, state.FinalSource);
+            case NodeObject { Node: DomElement video } when IsVideo(video):
                 return VideoTainted(video);
             default:
                 return false;
         }
     }
 
-    private void HandleSvgImageMutation(ScriptMutation mutation)
+    private void HandleSvgImageMutation(MutationRecord mutation)
     {
-        if (mutation.Kind == ScriptMutationKind.Attributes && mutation.AttributeName is { } name && name.EndsWith("href", StringComparison.OrdinalIgnoreCase) && IsSvgImage(mutation.Target))
+        if (mutation.Kind == MutationKind.Attributes && mutation.AttributeName is { } name && name.EndsWith("href", StringComparison.OrdinalIgnoreCase) && IsSvgImage(mutation.Target))
         {
             StartSvgImageLoad(mutation.Target);
         }
-        else if (mutation.Kind == ScriptMutationKind.ChildList)
+        else if (mutation.Kind == MutationKind.ChildList)
         {
-            foreach (var added in mutation.Added ?? [])
+            foreach (var added in mutation.AddedNodes ?? [])
             {
-                foreach (var image in added.Kind == ScriptNodeKind.Element ? new[] { added }.Concat(added.QuerySelectorAll("image")).Where(IsSvgImage) : [])
+                foreach (var image in added is DomElement ? new[] { added }.Concat(added.QuerySelectorAll("image")).Where(IsSvgImage) : [])
                     StartSvgImageLoad(image);
             }
         }
     }
 
-    private void StartSvgImageLoad(ScriptNode image)
+    private void StartSvgImageLoad(DomNode image)
     {
         if (!image.IsConnected || string.IsNullOrEmpty(ImageAddressOf(image)))
             return;
@@ -244,14 +244,14 @@ internal sealed partial class ScriptRuntime
         state.Status = 1;
         state.Width = state.Height = 0;
         state.CurrentSource = ResolveAddress(image, ImageAddressOf(image)!);
-        _pendingImages.Add((image.OwnerDocument.LoadImageAsync(ImageAddressOf(image)!).AsTask(), image, state.Token));
+        _pendingImages.Add((ServicesOf(image).LoadImageAsync(ImageAddressOf(image)!).AsTask(), image, state.Token));
     }
 
-    private readonly HashSet<ScriptNode> _updateQueue = [];
+    private readonly HashSet<DomNode> _updateQueue = [];
     private bool _updateScheduled;
 
     // The relevant mutations ask for "update the image data", which runs once the current script is done (a stable state), in the order they were asked.
-    private void QueueImageUpdate(ScriptNode image)
+    private void QueueImageUpdate(DomNode image)
     {
         if (!_updateQueue.Add(image) || _updateScheduled)
             return;
@@ -270,7 +270,7 @@ internal sealed partial class ScriptRuntime
     }
 
     // The first time an img's state is asked for it is made, as the update that ran when the parser made the element would have.
-    private ImageState StateOf(ScriptNode image)
+    private ImageState StateOf(DomNode image)
     {
         if (!_images.TryGetValue(image, out var state))
         {
@@ -281,7 +281,7 @@ internal sealed partial class ScriptRuntime
         return state;
     }
 
-    private void StartImageLoad(ScriptNode image)
+    private void StartImageLoad(DomNode image)
     {
         if (!_images.TryGetValue(image, out var state))
             _images[image] = state = new ImageState();
@@ -311,7 +311,7 @@ internal sealed partial class ScriptRuntime
 
         state.Status = 1;
         state.CurrentSource = ResolveAddress(image, source);
-        _pendingImages.Add((image.OwnerDocument.LoadImageAsync(source).AsTask(), image, state.Token));
+        _pendingImages.Add((ServicesOf(image).LoadImageAsync(source).AsTask(), image, state.Token));
     }
 
     private void StartInitialImages()
@@ -385,8 +385,8 @@ internal sealed partial class ScriptRuntime
             await DeliverImagesAsync(immediate: true);
     }
 
-    private string ResolveAddress(ScriptNode node, string address) =>
-        node.OwnerDocument.BaseUri is { } baseUri && Uri.TryCreate(baseUri, address, out var absolute) ? absolute.AbsoluteUri : address;
+    private string ResolveAddress(DomNode node, string address) =>
+        ServicesOf(node).BaseUri is { } baseUri && Uri.TryCreate(baseUri, address, out var absolute) ? absolute.AbsoluteUri : address;
 
     private void InstallImages()
     {

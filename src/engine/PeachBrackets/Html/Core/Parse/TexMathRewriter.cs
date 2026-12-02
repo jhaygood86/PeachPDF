@@ -18,63 +18,42 @@ namespace PeachBrackets.Html.Parse
             "script", "style", "textarea", "pre", "code", "kbd", "samp", "noscript", "title", "option", "template", "svg", "math", "annotation", "tt",
         }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>Rewrites the tree in place.</summary>
-        /// <param name="root">the root of the parsed tree</param>
-        /// <param name="forScripts">whether a script host reads the tree, so the formulas hold their elements as nodes</param>
-        public static void Rewrite(CssBox root, bool forScripts)
-        {
-            var mathAsBoxes = HtmlParser.ParseMathAsBoxes.Value;
-            var keepText = HtmlParser.KeepMathTokenText.Value;
-            if (forScripts)
-            {
-                HtmlParser.ParseMathAsBoxes.Value = true;
-                HtmlParser.KeepMathTokenText.Value = true;
-            }
+        /// <summary>Rewrites a DOM in place: the formulas become MathML elements of the document, which the boxes are made from.</summary>
+        /// <param name="document">the parsed document</param>
+        public static void Rewrite(PeachBrackets.Dom.Document document) => VisitNode(document);
 
-            try
-            {
-                Visit(root);
-            }
-            finally
-            {
-                HtmlParser.ParseMathAsBoxes.Value = mathAsBoxes;
-                HtmlParser.KeepMathTokenText.Value = keepText;
-            }
-        }
-
-        private static void Visit(CssBox box)
+        private static void VisitNode(PeachBrackets.Dom.Node node)
         {
             PeachBrackets.Utilities.StackGuard.Ensure();
 
-            if (box.HtmlTag is { } tag)
+            if (node is PeachBrackets.Dom.Element element)
             {
-                if (Skipped.Contains(tag.Name) || box.IsWithinForeignContent)
+                if (Skipped.Contains(element.LocalName) || !element.IsHtmlElement)
                     return;
 
-                if (IsMathClass(tag) && (tag.Name.Equals("span", StringComparison.OrdinalIgnoreCase) || tag.Name.Equals("div", StringComparison.OrdinalIgnoreCase)) && ReplaceContents(box))
+                if (IsMathClassOf(element) && element.LocalName is "span" or "div" && ReplaceContentsOf(element))
                     return;
             }
 
-            foreach (var child in box.Boxes.ToArray())
+            foreach (var child in node.ChildNodes.ToArray())
             {
-                if (child.HtmlTag is null && child.Text is not null)
-                    RewriteText(child);
-                else
-                    Visit(child);
+                if (child is PeachBrackets.Dom.Text { NodeType: PeachBrackets.Dom.NodeType.Text } text)
+                    RewriteTextNode(text);
+                else if (child is PeachBrackets.Dom.Element)
+                    VisitNode(child);
             }
         }
 
-        private static bool IsMathClass(HtmlTag tag) =>
-            tag.TryGetAttribute("class") is { Length: > 0 } classes && classes.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Any(c => c.Equals("math", StringComparison.OrdinalIgnoreCase));
+        private static bool IsMathClassOf(PeachBrackets.Dom.Element element) =>
+            element.GetAttribute("class") is { Length: > 0 } classes && classes.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Any(c => c.Equals("math", StringComparison.OrdinalIgnoreCase));
 
-        // A Markdown processor's math element: its text, minus the delimiters, is the formula; it stands for it.
-        private static bool ReplaceContents(CssBox box)
+        private static bool ReplaceContentsOf(PeachBrackets.Dom.Element element)
         {
-            if (box.Boxes.Any(child => child.HtmlTag is not null))
+            if (element.ChildNodes.Any(child => child is PeachBrackets.Dom.Element))
                 return false;
 
-            var text = string.Concat(box.Boxes.Select(child => child.Text)).Trim();
-            var display = box.HtmlTag!.Name.Equals("div", StringComparison.OrdinalIgnoreCase);
+            var text = string.Concat(element.ChildNodes.OfType<PeachBrackets.Dom.Text>().Select(child => child.Data)).Trim();
+            var display = element.LocalName.Equals("div", StringComparison.OrdinalIgnoreCase);
             if (text.StartsWith("\\(") && text.EndsWith("\\)") && text.Length >= 4)
                 text = text[2..^2];
             else if (text.StartsWith("\\[") && text.EndsWith("\\]") && text.Length >= 4)
@@ -93,34 +72,24 @@ namespace PeachBrackets.Html.Parse
             if (text.Trim().Length == 0)
                 return false;
 
-            foreach (var child in box.Boxes.ToArray())
-            {
-                child.ParentBox = null;
-                child.Dispose();
-            }
-
-            var math = MathBoxFor(text, display);
-            math.ParentBox = box;
+            element.ReplaceAllChildren([MathElementFor(element.OwnerDocument!, text, display)]);
             return true;
         }
 
-        private static CssBox MathBoxFor(string tex, bool display)
+        private static PeachBrackets.Dom.Element MathElementFor(PeachBrackets.Dom.Document document, string tex, bool display)
         {
-            var parsed = HtmlParser.ParseDocument(TexToMathMl.Convert(tex.Trim(), display));
-            var math = parsed.Boxes.First(b => b.HtmlTag is not null);
-            math.ParentBox = null;
-            parsed.Dispose();
+            var holder = HtmlDomParser.ParseFragment(TexToMathMl.Convert(tex.Trim(), display), document, [], declarativeShadowRoots: false);
+            var math = holder.ChildNodes.OfType<PeachBrackets.Dom.Element>().First();
+            math.ParentNode!.RemoveChild(math);
             return math;
         }
 
-        // Math in running text: pieces of text and the formulas between delimiters.
-        private static void RewriteText(CssBox textBox)
+        private static void RewriteTextNode(PeachBrackets.Dom.Text textNode)
         {
-            var text = textBox.Text!;
-            if (textBox.ParentBox is null || text.IndexOfAny(['\\', '$']) < 0)
+            var text = textNode.Data;
+            if (textNode.ParentNode is not { } parent || text.IndexOfAny(['\\', '$']) < 0)
                 return;
 
-            var parent = textBox.ParentBox;
             var position = 0;
             var consumed = 0;
             while (position < text.Length)
@@ -129,11 +98,9 @@ namespace PeachBrackets.Html.Parse
                     break;
 
                 if (start > consumed)
-                    AddBefore(parent, textBox, text[consumed..start]);
+                    parent.InsertBefore(new PeachBrackets.Dom.Text(text[consumed..start]), textNode);
 
-                var math = MathBoxFor(tex, display);
-                math.ParentBox = parent;
-                math.SetBeforeBox(textBox);
+                parent.InsertBefore(MathElementFor(textNode.OwnerDocument!, tex, display), textNode);
                 consumed = end;
                 position = end;
             }
@@ -142,21 +109,9 @@ namespace PeachBrackets.Html.Parse
                 return;
 
             if (consumed >= text.Length)
-            {
-                textBox.ParentBox = null;
-                textBox.Dispose();
-            }
+                parent.RemoveChild(textNode);
             else
-            {
-                textBox.Text = text[consumed..];
-            }
-        }
-
-        private static void AddBefore(CssBox parent, CssBox before, string text)
-        {
-            var piece = CssBox.CreateBox(parent);
-            piece.Text = text;
-            piece.SetBeforeBox(before);
+                textNode.Data = text[consumed..];
         }
 
         // "$5 or" - an amount of money: digits (with separators) and then white space or the end.

@@ -90,11 +90,11 @@ public class ScriptApiTests
     [Fact]
     public async Task AHostFunctionCanBeCalledByTheScript_AndANodeCrossesBothWays()
     {
-        ScriptDocument? script = null;
+        ScriptHostServices? script = null;
         var api = new ScriptApi("Host")
             .AddMethod("twice", _ => ScriptValue.From(new ScriptCallback(args => args[0].AsNumber() * 2)))
-            .AddMethod("tag", args => args[0].AsNode()!.TagName)
-            .AddMethod("body", _ => ScriptValue.From(script!.Body!));
+            .AddMethod("tag", args => ((PeachBrackets.Dom.Element)args[0].AsNode()!).LocalName)
+            .AddMethod("body", _ => ScriptValue.From(script!.Document.Body!));
         api.ScriptsStarting += d => script = d;
 
         var (document, logger) = await RunAsync(
@@ -187,7 +187,7 @@ public class ScriptApiTests
     public async Task APostLayoutChangeAnApiMakes_IsLaidOutAgain()
     {
         var api = new ScriptApi("Host");
-        ScriptDocument? script = null;
+        ScriptHostServices? script = null;
         var done = false;
         api.ScriptsStarting += d => script = d;
         api.LayoutCompleted += _ =>
@@ -196,9 +196,9 @@ public class ScriptApiTests
                 return;
 
             done = true;
-            var more = script!.CreateElement("div");
+            var more = script!.Document.CreateElement("div");
             more.InnerHtml = string.Concat(Enumerable.Repeat("<p style='margin:0;height:50pt'>x</p>", 6));
-            script.Body!.AppendChild(more);
+            script.Document.Body!.AppendChild(more);
         };
 
         var (document, _) = await RunAsync("<p style='margin:0;height:50pt'>one</p>", api);

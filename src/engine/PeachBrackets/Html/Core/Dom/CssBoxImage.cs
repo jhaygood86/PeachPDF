@@ -42,6 +42,9 @@ namespace PeachBrackets.Html.Dom
         /// </summary>
         private ImageLoadHandler? _imageLoadHandler;
 
+        /// <summary>Whether the image was read from another origin than the document's, so a picture drawn for a script leaves it out.</summary>
+        internal bool IsCrossOrigin => _imageLoadHandler?.CrossOrigin == true;
+
         /// <summary>
         /// the parsed SVG scene graph, set instead of <see cref="Image"/> when the src was detected to
         /// be an SVG image (by file extension or <c>Content-Type: image/svg+xml</c>).

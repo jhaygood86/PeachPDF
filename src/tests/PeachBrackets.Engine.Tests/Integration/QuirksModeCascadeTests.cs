@@ -200,20 +200,6 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.Equal("rgb(4, 5, 6)", FindById(standards, "u")!.Color);
         }
 
-        [Fact]
-        public async Task OnlyTheQuirksBlockOfTheUserAgentSheetIsQuirksOnlyForStyleSharing()
-        {
-            // A document in standards mode must not lose the sharing of a style among siblings to the structural selectors of the quirks block.
-            var items = string.Concat(Enumerable.Repeat("<p>x</p>", 5));
-            var (standards, container) = await LayoutAsync($"{Doctype}<html><body>{items}</body></html>", margin: 0);
-            var paragraphs = Descendants(standards).Where(b => b.HtmlTag is { Name: "p" }).ToList();
-            var (quirks, quirksContainer) = await LayoutAsync($"<html><body>{items}</body></html>", margin: 0);
-            var quirkyParagraph = Descendants(quirks).First(b => b.HtmlTag is { Name: "p" });
-
-            Assert.True(container.CssData!.CanShareStyleAmongSiblings(paragraphs[1]));
-            Assert.False(quirksContainer.CssData!.CanShareStyleAmongSiblings(quirkyParagraph));
-        }
-
         [Theory]
         [InlineData(true)]
         [InlineData(false)]

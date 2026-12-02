@@ -13,7 +13,7 @@ public class ReflectionTests
         {
             MediaType = MediaType.Screen,
             PageWidthPoints = 400,
-            ScriptHost = new JintScriptHost(new JintScriptOptions { Logger = logger }),
+            ScriptHost = new JintScriptHost(new JintScriptOptions { Logger = logger, ScriptTimeout = TimeSpan.FromSeconds(30) }),
             MeasuringCanvasFactory = () => context.CreateCanvas(1, 1),
         };
         using var document = await HtmlDocument.LoadAsync(

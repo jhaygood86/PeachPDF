@@ -19,14 +19,14 @@ namespace PeachBrackets.Scripting.Internal;
 /// <summary>A <c>CanvasRenderingContext2D</c>: the drawing surface of one canvas element.</summary>
 internal sealed class ContextObject : ObjectInstance
 {
-    public ContextObject(Engine engine, ObjectInstance prototype, ScriptNode canvas, CanvasBitmap bitmap) : base(engine)
+    public ContextObject(Engine engine, ObjectInstance prototype, DomNode canvas, CanvasBitmap bitmap) : base(engine)
     {
         Prototype = prototype;
         Canvas = canvas;
         Bitmap = bitmap;
     }
 
-    public ScriptNode Canvas { get; }
+    public DomNode Canvas { get; }
 
     public CanvasBitmap Bitmap { get; set; }
 
@@ -84,7 +84,7 @@ internal sealed partial class ScriptRuntime
     private ObjectInstance Path2DPrototype = null!;
     private ObjectInstance GradientPrototype = null!;
     private ObjectInstance PatternPrototype = null!;
-    private readonly Dictionary<ScriptNode, ContextObject> _contexts = [];
+    private readonly Dictionary<DomNode, ContextObject> _contexts = [];
 
     // The rectangle with a positive width and height covering the same area: the origin moves to the corner a negative size reaches back from.
     private static Rect Normalized(Rect r) => new(r.Width < 0 ? r.X + r.Width : r.X, r.Height < 0 ? r.Y + r.Height : r.Y, Math.Abs(r.Width), Math.Abs(r.Height));
@@ -104,7 +104,7 @@ internal sealed partial class ScriptRuntime
     private ContextObject Cx(JsValue self) => self as ContextObject ?? throw TypeError("Illegal invocation");
 
     // Elements with an id are properties of the window (named access), unless the window has a property of that name.
-    private void NameElement(ScriptNode element)
+    private void NameElement(DomNode element)
     {
         if (element.GetAttribute("id") is not { Length: > 0 } id)
             return;
@@ -127,10 +127,10 @@ internal sealed partial class ScriptRuntime
 
     private readonly HashSet<string> _namedAccess = [];
 
-    private static (double Width, double Height) CanvasSize(ScriptNode element)
+    private static (double Width, double Height) CanvasSize(DomNode element)
     {
         double Read(string name, double fallback) =>
-            ScriptDocument.TryParseNonNegativeInteger(element.GetAttribute(name), out var value) && value <= int.MaxValue ? value : fallback;
+            ScriptHostServices.TryParseNonNegativeInteger(element.GetAttribute(name), out var value) && value <= int.MaxValue ? value : fallback;
 
         return (Read("width", 300), Read("height", 150));
     }
@@ -198,7 +198,7 @@ internal sealed partial class ScriptRuntime
                 throw TypeError("The offset is not finite.");
             if (!(offset >= 0 && offset <= 1))
                 throw DomError("IndexSizeError", "The offset must be between 0 and 1.");
-            if (!Document.TryParseColor(Js.AsText(Js.Arg(args, 1)), null, out var color, out var serialized))
+            if (!Services.TryParseColor(Js.AsText(Js.Arg(args, 1)), null, out var color, out var serialized))
                 throw DomError("SyntaxError", "The color cannot be parsed.");
 
             gradient.NonLegacy |= serialized is not null;
@@ -256,7 +256,7 @@ internal sealed partial class ScriptRuntime
     }
 
     // getContext of a canvas element (null for a kind of context it does not have) and of an OffscreenCanvas (a TypeError, as its context id is an enum).
-    private JsValue GetContext(ScriptNode node, JsValue[] args, bool offscreen)
+    private JsValue GetContext(DomNode node, JsValue[] args, bool offscreen)
     {
         var id = Js.AsText(Js.Arg(args, 0));
         if (_transferred.Contains(node))
@@ -272,7 +272,7 @@ internal sealed partial class ScriptRuntime
 
         var settings = renderer ? new ContextSettings() : ReadContextSettings(Js.Arg(args, 1));
         var (width, height) = CanvasSize(node);
-        var bitmap = new CanvasBitmap(node.OwnerDocument, width, height);
+        var bitmap = new CanvasBitmap(ServicesOf(node), width, height);
         bitmap.ConfigureColor(settings.ColorSpace, settings.ColorType == "float16");
         bitmap.UseSurface();
         if (!renderer && !settings.Alpha)
@@ -283,7 +283,7 @@ internal sealed partial class ScriptRuntime
             Settings = settings, DetachedLanguage = node.IsConnected ? null : InheritedLanguage(node), IsBitmapRenderer = renderer,
         };
         _contexts[node] = context;
-        node.OwnerDocument.SetCanvasPainting(node, context.Bitmap.Painting);
+        ServicesOf(node).SetCanvasPainting(node, context.Bitmap.Painting);
         return context;
     }
 
@@ -355,25 +355,25 @@ internal sealed partial class ScriptRuntime
     }
 
     // Setting width or height gives the canvas a new, empty bitmap.
-    private void ResetCanvas(ScriptNode node)
+    private void ResetCanvas(DomNode node)
     {
         if (!_contexts.TryGetValue(node, out var context))
             return;
 
         var (width, height) = CanvasSize(node);
         context.Bitmap.Dispose();
-        context.Bitmap = new CanvasBitmap(node.OwnerDocument, width, height);
+        context.Bitmap = new CanvasBitmap(ServicesOf(node), width, height);
         context.Bitmap.ConfigureColor(context.Settings.ColorSpace, context.Settings.ColorType == "float16");
         context.Bitmap.UseSurface();
         if (!context.IsBitmapRenderer && !context.Settings.Alpha)
             context.Bitmap.MakeOpaque();
 
-        node.OwnerDocument.SetCanvasPainting(node, context.Bitmap.Painting);
+        ServicesOf(node).SetCanvasPainting(node, context.Bitmap.Painting);
     }
 
     // ---- state: transform, styles, line and text settings
 
-    private PaintSource StyleFrom(JsValue value, PaintSource current, ScriptNode element)
+    private PaintSource StyleFrom(JsValue value, PaintSource current, DomNode element)
     {
         switch (value)
         {
@@ -385,7 +385,7 @@ internal sealed partial class ScriptRuntime
             {
                 // CSSHWB, CSSLab, CSSLCH, CSSOKLab, CSSOKLCH and CSSColor stand for CSS text, which is read as any color is and so reads back serialized.
                 var text = Js.AsText(toText.Call(typed, []));
-                return Document.TryParseColor(text, element, out var typedColor, out var typedText)
+                return Services.TryParseColor(text, element, out var typedColor, out var typedText)
                     ? ColorSourceOf(typedColor, typedText ?? CanvasBitmap.ColorText(typedColor), typedText ?? text)
                     : current;
             }
@@ -394,7 +394,7 @@ internal sealed partial class ScriptRuntime
         }
 
         var written = Js.AsText(value);
-        return Document.TryParseColor(written, element, out var color, out var serialized)
+        return Services.TryParseColor(written, element, out var color, out var serialized)
             ? ColorSourceOf(color, serialized ?? CanvasBitmap.ColorText(color), serialized ?? written)
             : current;
     }
@@ -562,7 +562,7 @@ internal sealed partial class ScriptRuntime
         Js.Accessor(Engine, p, "shadowColor", self => Js.Str(S(self).ShadowColorText), (self, value) =>
         {
             var written = Js.AsText(value);
-            if (Document.TryParseColor(written, Cx(self).Canvas, out var color, out var serialized))
+            if (Services.TryParseColor(written, Cx(self).Canvas, out var color, out var serialized))
             {
                 S(self).ShadowExtended = CanvasColorSpaces.TryParseExtended(serialized ?? written, out var extended) ? extended : null;
                 S(self).ShadowColor = color;
@@ -652,13 +652,13 @@ internal sealed partial class ScriptRuntime
         });
 
     // What the canvas element's relative units are relative to: its own computed font and line height, the root's font, the window.
-    private FontEnvironment FontEnvironmentOf(ScriptNode canvas)
+    private FontEnvironment FontEnvironmentOf(DomNode canvas)
     {
         if (!canvas.IsConnected)
             return FontEnvironment.Detached;
 
-        double Pixels(ScriptNode element, string property, double fallback) =>
-            Document.GetComputedValue(element, property) is { } text && CanvasFont.TryLength(text, FontEnvironment.Detached, out var value) ? value : fallback;
+        double Pixels(DomNode element, string property, double fallback) =>
+            Services.GetComputedValue(element, property) is { } text && CanvasFont.TryLength(text, FontEnvironment.Detached, out var value) ? value : fallback;
 
         var size = Pixels(canvas, "font-size", 16);
         var root = Document.DocumentElement is { } first ? Pixels(first, "font-size", 16) : 16;
@@ -674,11 +674,11 @@ internal sealed partial class ScriptRuntime
         var style = (spec.Weight >= 600 ? PaintFontStyle.Bold : PaintFontStyle.Regular) | (spec.Style != "normal" ? PaintFontStyle.Italic : PaintFontStyle.Regular);
         foreach (var family in spec.Families)
         {
-            if (context.Canvas.OwnerDocument.GetFont(family.Name, spec.SizePixels, style, spec.Weight) is { } font)
+            if (ServicesOf(context.Canvas).GetFont(family.Name, spec.SizePixels, style, spec.Weight) is { } font)
                 return font;
         }
 
-        return context.Canvas.OwnerDocument.GetFont("sans-serif", spec.SizePixels, style, spec.Weight);
+        return ServicesOf(context.Canvas).GetFont("sans-serif", spec.SizePixels, style, spec.Weight);
     }
 
     // ---- paths (shared by the context and Path2D)
@@ -988,24 +988,24 @@ internal sealed partial class ScriptRuntime
         Js.StrictMethod(Engine, p, "createLinearGradient", 4, (self, args) =>
         {
             if (!Finite(args, 4)) throw TypeError("The gradient coordinates are not finite.");
-            return NewGradient(new CanvasGradient("linear", [Num(args, 0), Num(args, 1), Num(args, 2), Num(args, 3)]) { Owner = Cx(self).Canvas, InterpolateInOklab = Document.InterpolateGradientStops });
+            return NewGradient(new CanvasGradient("linear", [Num(args, 0), Num(args, 1), Num(args, 2), Num(args, 3)]) { Owner = Cx(self).Canvas, InterpolateInOklab = Services.InterpolateGradientStops });
         });
         Js.StrictMethod(Engine, p, "createRadialGradient", 6, (self, args) =>
         {
             if (!Finite(args, 6)) throw TypeError("The gradient coordinates are not finite.");
             if (Num(args, 2) < 0 || Num(args, 5) < 0) throw DomError("IndexSizeError", "A radius is negative.");
-            return NewGradient(new CanvasGradient("radial", [Num(args, 0), Num(args, 1), Num(args, 2), Num(args, 3), Num(args, 4), Num(args, 5)]) { Owner = Cx(self).Canvas, InterpolateInOklab = Document.InterpolateGradientStops });
+            return NewGradient(new CanvasGradient("radial", [Num(args, 0), Num(args, 1), Num(args, 2), Num(args, 3), Num(args, 4), Num(args, 5)]) { Owner = Cx(self).Canvas, InterpolateInOklab = Services.InterpolateGradientStops });
         });
         Js.StrictMethod(Engine, p, "createConicGradient", 3, (self, args) =>
         {
             if (!Finite(args, 3)) throw TypeError("The gradient coordinates are not finite.");
-            return NewGradient(new CanvasGradient("conic", [Num(args, 0), Num(args, 1), Num(args, 2)]) { Owner = Cx(self).Canvas, InterpolateInOklab = Document.InterpolateGradientStops });
+            return NewGradient(new CanvasGradient("conic", [Num(args, 0), Num(args, 1), Num(args, 2)]) { Owner = Cx(self).Canvas, InterpolateInOklab = Services.InterpolateGradientStops });
         });
         Js.StrictMethod(Engine, p, "createPattern", 2, (self, args) =>
         {
             var source = Js.Arg(args, 0);
             Image? image;
-            if (source is NodeObject { Node: { Kind: ScriptNodeKind.Element } canvasNode } && string.Equals(canvasNode.TagName, "canvas", StringComparison.OrdinalIgnoreCase))
+            if (source is NodeObject { Node: DomElement canvasNode } && string.Equals(canvasNode.LocalName, "canvas", StringComparison.OrdinalIgnoreCase))
             {
                 if (CanvasSize(canvasNode) is var (canvasWidth, canvasHeight) && (canvasWidth == 0 || canvasHeight == 0))
                     throw DomError("InvalidStateError", "The canvas has no width or height.");
@@ -1016,7 +1016,7 @@ internal sealed partial class ScriptRuntime
             {
                 image = ImageOf(source) ?? throw DomError("InvalidStateError", "The image bitmap is closed.");
             }
-            else if (source is NodeObject { Node: { Kind: ScriptNodeKind.Element } picture } && (IsImage(picture) || picture.TagName?.ToLowerInvariant() is "image" or "video"))
+            else if (source is NodeObject { Node: DomElement picture } && (IsImage(picture) || picture.LocalName?.ToLowerInvariant() is "image" or "video"))
             {
                 if (IsImage(picture) && _images.TryGetValue(picture, out var state) && state.Status == 3)
                     throw DomError("InvalidStateError", "The image is broken.");
@@ -1056,7 +1056,7 @@ internal sealed partial class ScriptRuntime
                 return JsValue.Undefined;
             }
 
-            if (source is NodeObject { Node: { Kind: ScriptNodeKind.Element } element } && string.Equals(element.TagName, "canvas", StringComparison.OrdinalIgnoreCase))
+            if (source is NodeObject { Node: DomElement element } && string.Equals(element.LocalName, "canvas", StringComparison.OrdinalIgnoreCase))
             {
                 // A canvas with no width or height is not a picture to draw. One that has a size but no context holds nothing: transparent, so nothing is drawn.
                 var (canvasWidth, canvasHeight) = CanvasSize(element);
@@ -1095,14 +1095,14 @@ internal sealed partial class ScriptRuntime
 
             if (ImageOf(source) is not { } image)
             {
-                if (source is NodeObject { Node: { Kind: ScriptNodeKind.Element } img } && IsImage(img))
+                if (source is NodeObject { Node: DomElement img } && IsImage(img))
                 {
                     // Broken is an error; an image that is not loaded yet (or has nothing to load) is not an error but is not drawn either.
                     _images.TryGetValue(img, out var state);
                     if (state?.Status == 3)
                         throw DomError("InvalidStateError", "The image is broken.");
 
-                    if (state?.Status == 2 && img.GetAttribute("src") is { } svgAddress && Document.IsSvgImage(svgAddress))
+                    if (state?.Status == 2 && img.GetAttribute("src") is { } svgAddress && Services.IsSvgImage(svgAddress))
                     {
                         var (svgSx, svgSy, svgSw, svgSh) = numbers.Length == 8 ? (numbers[0], numbers[1], numbers[2], numbers[3]) : (0, 0, state.Width, state.Height);
                         var svgDestination = numbers.Length switch
@@ -1118,7 +1118,7 @@ internal sealed partial class ScriptRuntime
                 }
 
                 // A video with no picture yet draws nothing, and is no error.
-                if (source is NodeObject { Node: { Kind: ScriptNodeKind.Element } waiting } && IsVideo(waiting))
+                if (source is NodeObject { Node: DomElement waiting } && IsVideo(waiting))
                     return JsValue.Undefined;
 
                 throw TypeError("The image argument is not a drawable object.");
@@ -1169,11 +1169,11 @@ internal sealed partial class ScriptRuntime
     private sealed record TextLayout(string Text, TextRunMetrics Metrics, TextRunLayout? Run, ShapeSettings Shape, double LetterSpacing, double WordSpacing, double LineOffset, double Anchor, double Width, Font Font, string Align, string Baseline);
 
     // The language of a canvas in the page: the closest lang attribute of the element or an ancestor. One that is not in the page (an OffscreenCanvas among them) has the document element's.
-    private static string? InheritedLanguage(ScriptNode canvas)
+    private static string? InheritedLanguage(DomNode canvas)
     {
-        for (var node = canvas.IsConnected ? canvas : canvas.OwnerDocument.DocumentElement; node is not null; node = node.Parent)
+        for (var node = canvas.IsConnected ? canvas : DocumentOf(canvas).DocumentElement; node is not null; node = node.ParentNode)
         {
-            if (node.Kind == ScriptNodeKind.Element && node.GetAttribute("lang") is { Length: > 0 } language)
+            if (node is DomElement && node.GetAttribute("lang") is { Length: > 0 } language)
                 return language;
         }
 
@@ -1186,7 +1186,7 @@ internal sealed partial class ScriptRuntime
         if (direction != "inherit")
             return direction == "rtl";
 
-        return context.Canvas.IsConnected && Document.GetComputedValue(context.Canvas, "direction") == "rtl";
+        return context.Canvas.IsConnected && Services.GetComputedValue(context.Canvas, "direction") == "rtl";
     }
 
     // The text the context draws or measures: shaped with its kerning, caps and language, spaced by its letter and word spacing, and where its alignment and baseline put it.
@@ -1223,7 +1223,7 @@ internal sealed partial class ScriptRuntime
         TextRunLayout? run = null;
         try
         {
-            run = TextRunLayout.Create(font, text, rtl, letter, word, shape, rune => context.Canvas.OwnerDocument.GetFallbackFont(rune, font.Size, style, weight));
+            run = TextRunLayout.Create(font, text, rtl, letter, word, shape, rune => ServicesOf(context.Canvas).GetFallbackFont(rune, font.Size, style, weight));
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException)
         {
@@ -1268,12 +1268,12 @@ internal sealed partial class ScriptRuntime
 
     // The decoded picture an image element, a pattern source or drawImage argument stands for, or null while it is not loaded.
     // A canvas as a picture of what it shows now (a pattern keeps the pixels it was made from).
-    private Image? SnapshotOf(ScriptNode canvasNode)
+    private Image? SnapshotOf(DomNode canvasNode)
     {
         if (!_contexts.TryGetValue(canvasNode, out var context))
         {
             var (w, h) = CanvasSize(canvasNode);
-            return w <= 0 || h <= 0 ? null : canvasNode.OwnerDocument.DecodeImage(PngWriter.Encode((int)w, (int)h, new byte[(int)w * (int)h * 4]));
+            return w <= 0 || h <= 0 ? null : ServicesOf(canvasNode).DecodeImage(PngWriter.Encode((int)w, (int)h, new byte[(int)w * (int)h * 4]));
         }
 
         RequireNoOpenLayers(context.Bitmap);
@@ -1283,13 +1283,13 @@ internal sealed partial class ScriptRuntime
             return null;
 
         // A canvas in floating point is a picture of floats (which a floating-point canvas keeps whole); every canvas's picture says which space it is in.
-        if (bitmap.Wide && canvasNode.OwnerDocument.CreateWideImage((int)bitmap.Width, (int)bitmap.Height, bitmap.WidePixels()) is { } wide)
+        if (bitmap.Wide && ServicesOf(canvasNode).CreateWideImage((int)bitmap.Width, (int)bitmap.Height, bitmap.WidePixels()) is { } wide)
         {
             CanvasColorSpaces.Tag(wide, bitmap.ColorSpace, (float[])bitmap.WidePixels().Clone());
             return wide;
         }
 
-        var image = canvasNode.OwnerDocument.DecodeImage(PngWriter.Encode((int)bitmap.Width, (int)bitmap.Height, pixels));
+        var image = ServicesOf(canvasNode).DecodeImage(PngWriter.Encode((int)bitmap.Width, (int)bitmap.Height, pixels));
         if (image is not null)
             CanvasColorSpaces.Tag(image, bitmap.ColorSpace);
 
@@ -1301,12 +1301,12 @@ internal sealed partial class ScriptRuntime
         if (source is BitmapObject { Image: { } bitmapImage })
             return bitmapImage;
 
-        if (source is NodeObject { Node: { Kind: ScriptNodeKind.Element } video } && IsVideo(video))
+        if (source is NodeObject { Node: DomElement video } && IsVideo(video))
             return VideoFrameImage(video);
 
-        if (source is NodeObject { Node: { Kind: ScriptNodeKind.Element } element } && (IsImage(element) || IsSvgImage(element))
+        if (source is NodeObject { Node: DomElement element } && (IsImage(element) || IsSvgImage(element))
             && _images.TryGetValue(element, out var state) && state.Status == 2)
-            return element.OwnerDocument.GetLoadedImage(ImageAddressOf(element) ?? string.Empty);
+            return ServicesOf(element).GetLoadedImage(ImageAddressOf(element) ?? string.Empty);
 
         return null;
     }

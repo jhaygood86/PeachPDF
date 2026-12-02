@@ -4,8 +4,8 @@ A document with shadow trees has two views of one box tree (see [docs/architectu
 are its light children until `ShadowTrees.Flatten` runs, and its shadow tree hangs off `ShadowRoot.Root`) and the **flat tree** (afterwards a host's `Boxes` are its shadow tree's, a slot's the
 nodes assigned to it, and a light child no slot takes is in no list). A new whole-tree walk has to say which it wants, and what each choice costs:
 
-- **Before `Flatten`** (parse, `NumberElements`, `CascadeParseStyles`, `PipelineClone`): `Boxes` does not reach a shadow tree. Go through `box.ShadowRoot?.Root.Boxes` as well, in the order
-  an element, its shadow tree, its light children, or the ordinals stop agreeing with `ScriptDocument.OrdinalOf` and a layout read or an input event lands on the wrong element.
+- **Before `Flatten`** (parse, `CountElementBoxes`, `CascadeParseStyles`, `PipelineClone`): `Boxes` does not reach a shadow tree. Go through `box.ShadowRoot?.Root.Boxes` as well, in the order
+  an element, its shadow tree, its light children, or the walk disagrees with `ElementPairing.InOrder` and a pairing or an accessibility id lands on the wrong element.
 - **After `Flatten`** (cascade, layout, paint, accessibility): `Boxes` is the flat tree. An element the DOM has but the flat tree does not (an unassigned light child, a slot's fallback while
   something is assigned) is in `DomChildren` and nowhere else; it has no style and no geometry.
 - **Selectors and scripts** ask the DOM: use `DomChildrenOrBoxes` and `DomParentOverride ?? ParentBox` (`ICssDomNode.Parent`/`Children` already do). `ParentBox` of a slotted node is its slot.

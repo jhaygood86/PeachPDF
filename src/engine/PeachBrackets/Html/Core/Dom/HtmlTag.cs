@@ -24,14 +24,12 @@ namespace PeachBrackets.Html.Dom
         /// Init.
         /// </summary>
         /// <param name="name">the name of the html tag</param>
-        /// <param name="isSingle">if the tag is single placed; in other words it doesn't have a separate closing tag;</param>
         /// <param name="attributes">collection of attributes and their value the html tag has</param>
-        public HtmlTag(string name, bool isSingle, Dictionary<string, string>? attributes = null)
+        public HtmlTag(string name, Dictionary<string, string>? attributes = null)
         {
             ArgChecker.AssertArgNotNullOrEmpty(name, "name");
 
             Name = name;
-            IsSingle = isSingle;
             // The parser hands over a dictionary it built in the form kept here; copy only a caller's own.
             Attributes = attributes is null || ReferenceEquals(attributes.Comparer, StringComparer.OrdinalIgnoreCase)
                 ? attributes
@@ -105,17 +103,8 @@ namespace PeachBrackets.Html.Dom
         /// </summary>
         public Dictionary<string, string>? Attributes { get; private set; }
 
-        /// <summary>
-        /// The element's position in the source, in document order, numbered once the document is parsed (-1 before that and for an element the
-        /// parser did not read). It names the element across the re-parse that applies a change of <c>:hover</c>/<c>:focus</c> state.
-        /// </summary>
-        public int SourceOrdinal { get; internal set; } = -1;
-
-        /// <summary>
-        /// Gets if the tag is single placed; in other words it doesn't have a separate closing tag; <br/>
-        /// e.g. &lt;br&gt;
-        /// </summary>
-        public bool IsSingle { get; }
+        /// <summary>The element of the DOM this tag stands for, when the box tree was made from one (a box made by anything else has none).</summary>
+        internal PeachBrackets.Dom.Element? Node { get; set; }
 
         /// <summary>
         /// is the html tag has attributes.
@@ -158,7 +147,8 @@ namespace PeachBrackets.Html.Dom
         /// </summary>
         internal bool HasSameSignature(HtmlTag other)
         {
-            if (!string.Equals(Name, other.Name, StringComparison.OrdinalIgnoreCase)) return false;
+            // Exactly: the name of an HTML element is lowercased when it is made, and the name of an SVG element is case-sensitive (linearGradient is not lineargradient).
+            if (!string.Equals(Name, other.Name, StringComparison.Ordinal)) return false;
 
             var mine = Attributes;
             var theirs = other.Attributes;

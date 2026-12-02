@@ -54,14 +54,14 @@ namespace PeachBrackets.Html.Utils
         /// <param name="cssBox">the CSS box to get it's property value</param>
         /// <param name="propName">the name of the CSS property</param>
         /// <returns>the value of the property, null if no such property exists</returns>
-        public static string? GetPropertyValue(CssBox cssBox, string propName) =>
+        public static string? GetPropertyValue(StyleCarrier cssBox, string propName) =>
             CssPropertyRegistry.Get(cssBox, propName);
 
         /// <summary>
         /// Snapshots all known property values from a CssBox into a dictionary.
         /// Used to capture the revert target between cascade origin phases.
         /// </summary>
-        public static Dictionary<string, string?> SnapshotProperties(CssBox box)
+        public static Dictionary<string, string?> SnapshotProperties(StyleCarrier box)
         {
             var snapshot = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
             foreach (var name in CssPropertyRegistry.SnapshotPropertyNames)
@@ -74,7 +74,7 @@ namespace PeachBrackets.Html.Utils
         /// later cascade phase. Custom property names are case-sensitive, unlike <see cref="SnapshotProperties"/>'s
         /// known-property snapshot, so this uses a separate, ordinal-case-sensitive dictionary.
         /// </summary>
-        public static Dictionary<string, string>? SnapshotCustomProperties(CssBox box)
+        public static Dictionary<string, string>? SnapshotCustomProperties(StyleCarrier box)
         {
             return box.CustomProperties is { Count: > 0 } ? [with(box.CustomProperties)] : null;
         }
@@ -87,7 +87,7 @@ namespace PeachBrackets.Html.Utils
         /// <param name="cssBox">the CSS box to set it's property value</param>
         /// <param name="propName">the name of the CSS property</param>
         /// <param name="value">the value to set</param>
-        public static void SetPropertyValue(CssValueParser valueParser, CssBox cssBox, string propName, string value)
+        public static void SetPropertyValue(CssValueParser valueParser, StyleCarrier cssBox, string propName, string value)
         {
             // Screen media has no pages, so the values that name a page area do not exist there. No browser implements them, and an unknown value
             // drops the declaration, leaving the box as it would have been without it.
@@ -140,15 +140,15 @@ namespace PeachBrackets.Html.Utils
         /// Not yet subsumed by <see cref="CssPropertyRegistry"/>: the generator doesn't emit a typed fast path
         /// yet (only grid-template-columns/-rows have one, and only here) — see CLAUDE.md's generator section.
         /// </remarks>
-        public static bool TrySetTypedPropertyValue(CssBox cssBox, string propName, IPropertyValue declaredValue)
+        public static bool TrySetTypedPropertyValue(StyleCarrier cssBox, string propName, IPropertyValue declaredValue)
         {
             return declaredValue is not null
                    && _typedPropertySetters.TryGetValue(propName, out var setter)
                    && setter(cssBox, declaredValue);
         }
 
-        private static readonly FrozenDictionary<string, Func<CssBox, IPropertyValue, bool>> _typedPropertySetters =
-            new Dictionary<string, Func<CssBox, IPropertyValue, bool>>
+        private static readonly FrozenDictionary<string, Func<StyleCarrier, IPropertyValue, bool>> _typedPropertySetters =
+            new Dictionary<string, Func<StyleCarrier, IPropertyValue, bool>>
             {
                 ["grid-template-columns"] = (b, dv) =>
                 {
@@ -188,7 +188,7 @@ namespace PeachBrackets.Html.Utils
         /// that would notice the difference.
         /// </para>
         /// </remarks>
-        public static void ApplyCurrentColor(CssBox box, CssValueParser valueParser)
+        public static void ApplyCurrentColor(StyleCarrier box, CssValueParser valueParser)
         {
             var colorValue = GetPropertyValue(box, "color") ?? Keywords.Initial;
 
@@ -197,7 +197,7 @@ namespace PeachBrackets.Html.Utils
             ResolveCurrentColor(box, valueParser, "outline-color", colorValue);
         }
 
-        private static void ResolveCurrentColor(CssBox box, CssValueParser valueParser, string propertyName, string baseColor)
+        private static void ResolveCurrentColor(StyleCarrier box, CssValueParser valueParser, string propertyName, string baseColor)
         {
             var value = GetPropertyValue(box, propertyName);
 

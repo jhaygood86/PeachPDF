@@ -1,0 +1,12 @@
+global using DomNode = PeachBrackets.Dom.Node;
+global using DomElement = PeachBrackets.Dom.Element;
+global using DomDocument = PeachBrackets.Dom.Document;
+global using DomText = PeachBrackets.Dom.Text;
+global using DomComment = PeachBrackets.Dom.Comment;
+global using DomShadowRoot = PeachBrackets.Dom.ShadowRoot;
+global using DomFragment = PeachBrackets.Dom.DocumentFragment;
+global using DomDocumentType = PeachBrackets.Dom.DocumentType;
+global using DomProcessingInstruction = PeachBrackets.Dom.ProcessingInstruction;
+global using DomCharacterData = PeachBrackets.Dom.CharacterData;
+global using MutationRecord = PeachBrackets.Dom.MutationRecord;
+global using MutationKind = PeachBrackets.Dom.MutationKind;

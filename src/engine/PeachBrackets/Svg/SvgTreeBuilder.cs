@@ -150,7 +150,7 @@ namespace PeachBrackets.Svg
         /// against its own base) - null for a raster resource or an SVG with no fetchable nested images
         /// (issue #251).
         /// </summary>
-        internal readonly record struct SvgImageResource(byte[] Bytes, bool IsSvg, IReadOnlyDictionary<string, SvgImageResource>? NestedImages = null);
+        internal readonly record struct SvgImageResource(byte[] Bytes, bool IsSvg, IReadOnlyDictionary<string, SvgImageResource>? NestedImages = null, bool CrossOrigin = false);
 
         /// <summary>
         /// The inheritable SVG presentation properties (fill/stroke/stroke-width/stroke-miterlimit/
@@ -380,9 +380,8 @@ namespace PeachBrackets.Svg
             if (uri is not { IsAbsoluteUri: true })
                 return null;
 
-            // A picture of an element may not show what the page may not read: an image of another origin is left out.
-            if (container.HideCrossOriginImages && container.IsCrossOriginAddress(uri))
-                return null;
+            // A picture of an element may not show what the page may not read: an image of another origin is kept, and left out when such a picture is painted.
+            var crossOrigin = container.IsCrossOriginAddress(uri);
 
             try
             {
@@ -390,11 +389,8 @@ namespace PeachBrackets.Svg
                 if (response?.ResourceStream is not { } stream)
                     return null;
 
-                if (container.HideCrossOriginImages && response.FinalAddress is { } finalAddress && container.IsCrossOriginAddress(finalAddress))
-                {
-                    await stream.DisposeAsync();
-                    return null;
-                }
+                if (response.FinalAddress is { } finalAddress && container.IsCrossOriginAddress(finalAddress))
+                    crossOrigin = true;
 
                 byte[] bytes;
                 await using (stream)
@@ -413,7 +409,7 @@ namespace PeachBrackets.Svg
 
                 // A fetched SVG's own nested <image>s resolve relative to the SVG's own URL.
                 var nested = isSvg ? await PrefetchNestedSvgAsync(bytes, container, uri, depth) : null;
-                return new SvgImageResource(bytes, isSvg, nested);
+                return new SvgImageResource(bytes, isSvg, nested, crossOrigin);
             }
             catch (Exception ex) when (ex is not SynchronousOnlyViolationException)
             {
@@ -1336,6 +1332,7 @@ namespace PeachBrackets.Svg
             }
             else if (href is not null && _prefetchedImages is not null && _prefetchedImages.TryGetValue(href, out var resource))
             {
+                image.CrossOrigin = resource.CrossOrigin;
                 if (resource.IsSvg)
                     image.NestedDocument = BuildNestedSvgDocument(resource.Bytes, resource.NestedImages);
                 else

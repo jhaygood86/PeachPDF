@@ -59,7 +59,7 @@ namespace PeachPDF.SourceGenerators.Emit
             sb.AppendLine();
             sb.AppendLine("namespace PeachBrackets.Html.Dom");
             sb.AppendLine("{");
-            sb.AppendLine("    partial class CssBox");
+            sb.AppendLine("    partial class StyleCarrier");
             sb.AppendLine("    {");
 
             foreach (var entry in properties)
@@ -100,7 +100,7 @@ namespace PeachPDF.SourceGenerators.Emit
                 EmitValueComputation(sb, html.ValueComputation, entry);
             }
 
-            sb.AppendLine("                var transitions = HtmlContainer?.StyleTransitions;");
+            sb.AppendLine("                var transitions = Transitions;");
             sb.AppendLine($"                var area = _computedStyle.{areaField};");
             sb.AppendLine($"                var newArea = area.SetPropertyValueShared(transitions, area.{propertyPath}, {valueExpr}, static (a, v) => a with {{ {propertyPath} = v }});");
             sb.AppendLine($"                _computedStyle = _computedStyle.AdoptAreaShared(transitions, area, newArea, static (s, a) => s with {{ {areaField} = a }});");
@@ -108,7 +108,7 @@ namespace PeachPDF.SourceGenerators.Emit
             if (invalidates is { Count: > 0 })
             {
                 foreach (var method in invalidates)
-                    sb.AppendLine($"                if (!ReferenceEquals(_computedStyle, previousStyle)) DerivedStyle.{method}();");
+                    sb.AppendLine($"                if (!ReferenceEquals(_computedStyle, previousStyle)) Derived?.{method}();");
             }
 
             sb.AppendLine("            }");

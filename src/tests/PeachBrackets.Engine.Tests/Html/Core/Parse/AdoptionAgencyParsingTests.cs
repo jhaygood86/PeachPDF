@@ -176,7 +176,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
 
             var name = tag.Name.ToLowerInvariant();
             sb.Append('<').Append(name).Append('>');
-            if (tag.IsSingle) return;
+            if (PeachBrackets.Html.Utils.HtmlUtils.IsSingleTag(name) && box.Boxes.Count == 0) return;
 
             foreach (var child in box.Boxes)
                 Serialize(child, sb);

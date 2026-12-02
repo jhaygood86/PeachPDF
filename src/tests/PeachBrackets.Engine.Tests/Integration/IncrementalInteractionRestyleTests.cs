@@ -109,7 +109,7 @@ namespace PeachBrackets.Engine.Tests.Integration
             var media = PeachBrackets.Html.MediaQueryContext.FromContainer(container, "screen");
             var gen = DomUtils.GetBoxById(container.Root, "gen")!;
             var from = new InteractionState();
-            var to = new InteractionState { Hover = [gen.HtmlTag!.SourceOrdinal] };
+            var to = new InteractionState { Hover = [gen.HtmlTag!.Node!] };
 
             var verdict = container.CssData!.CompareStatefulMatches(media, gen, container.PreviousPassContainerSizes, container, from, to, ownStateChanged: true);
 

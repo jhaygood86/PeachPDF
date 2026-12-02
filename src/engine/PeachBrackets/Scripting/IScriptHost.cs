@@ -1,3 +1,4 @@
+using PeachBrackets.Dom;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -12,7 +13,7 @@ namespace PeachBrackets.ScriptHosting;
 /// </summary>
 /// <remarks>
 /// The host is called once for each document source, after the HTML is parsed and before any style sheet is applied. It changes the document through
-/// <see cref="ScriptDocument"/>; what the document is afterwards is what is styled, laid out and painted. A host that plays timers or animation
+/// <see cref="ScriptHostServices"/>; what the document is afterwards is what is styled, laid out and painted. A host that plays timers or animation
 /// frames does so inside <see cref="RunAsync"/> (a document made for a page has no wall clock of its own), so the document is complete when the call returns.
 /// </remarks>
 public interface IScriptHost
@@ -21,17 +22,17 @@ public interface IScriptHost
     /// <param name="document">the parsed document</param>
     /// <param name="cancellationToken">cancels the work</param>
     /// <returns>a task that completes when every script has run and the document is ready to be styled</returns>
-    ValueTask RunAsync(ScriptDocument document, CancellationToken cancellationToken = default);
+    ValueTask RunAsync(ScriptHostServices document, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Called after the document has been laid out, when the host asked to be (<see cref="ScriptDocument.KeepAlive"/>). The host may change the
+    /// Called after the document has been laid out, when the host asked to be (<see cref="ScriptHostServices.KeepAlive"/>). The host may change the
     /// document again: if it did, the engine lays it out again and calls this once more, up to <see cref="HtmlDocumentOptions.MaxLayoutPasses"/> times.
     /// </summary>
     /// <param name="document">the document the scripts ran in, still live</param>
     /// <param name="layout">what the layout came to</param>
     /// <param name="cancellationToken">cancels the work</param>
     /// <returns>true to be called again after this pass even if the document did not change (the host has more to do); false when it is done</returns>
-    ValueTask<bool> LayoutCompletedAsync(ScriptDocument document, ScriptLayout layout, CancellationToken cancellationToken = default) => ValueTask.FromResult(false);
+    ValueTask<bool> LayoutCompletedAsync(ScriptHostServices document, ScriptLayout layout, CancellationToken cancellationToken = default) => ValueTask.FromResult(false);
 
     /// <summary>
     /// Delivers input a user made on a screen (a click, a key) to the document's scripts as the event it is, and carries out what a browser does with it when no
@@ -43,7 +44,7 @@ public interface IScriptHost
     /// <param name="input">the input</param>
     /// <param name="cancellationToken">cancels the work</param>
     /// <returns>true when no script cancelled the event, so the host's own default action may go on</returns>
-    ValueTask<bool> DispatchInputAsync(ScriptDocument document, ScriptNode? target, ScriptInput input, CancellationToken cancellationToken = default) => ValueTask.FromResult(true);
+    ValueTask<bool> DispatchInputAsync(ScriptHostServices document, Node? target, ScriptInput input, CancellationToken cancellationToken = default) => ValueTask.FromResult(true);
 
     /// <summary>
     /// Called once, after the last layout pass: the document is final and about to be painted. A change the host makes now is not laid out.
@@ -52,21 +53,21 @@ public interface IScriptHost
     /// <param name="layout">what the final layout came to</param>
     /// <param name="cancellationToken">cancels the work</param>
     /// <returns>a task that completes when the host is done</returns>
-    ValueTask LayoutFinishedAsync(ScriptDocument document, ScriptLayout layout, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+    ValueTask LayoutFinishedAsync(ScriptHostServices document, ScriptLayout layout, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
 
     /// <summary>
     /// Calls a function the document's scripts registered for the CSS <c>prince-script(name, ...)</c> content item, while the document is laid out. The call
     /// must complete without waiting. A host that registers none keeps the default, which answers null.
     /// </summary>
-    /// <param name="document">the document the scripts ran in, kept live (<see cref="ScriptDocument.KeepAlive"/>)</param>
+    /// <param name="document">the document the scripts ran in, kept live (<see cref="ScriptHostServices.KeepAlive"/>)</param>
     /// <param name="name">the function's name</param>
     /// <param name="arguments">the text of each argument, resolved from the content items the style sheet gave</param>
     /// <returns>the text the function returned, or null when there is no function by that name</returns>
-    string? EvaluateFunction(ScriptDocument document, string name, IReadOnlyList<string> arguments) => null;
+    string? EvaluateFunction(ScriptHostServices document, string name, IReadOnlyList<string> arguments) => null;
 
     /// <summary>Called when the document is released: when it is disposed if it was kept alive, or as soon as its scripts have run if not. The host releases whatever it held for it.</summary>
     /// <param name="document">the document</param>
-    void DocumentClosed(ScriptDocument document)
+    void DocumentClosed(ScriptHostServices document)
     {
     }
 }
@@ -76,7 +77,7 @@ public sealed class ScriptLayout
 {
     private readonly Func<IReadOnlyList<BoxReport>>? _collect;
     private IReadOnlyList<BoxReport>? _pages;
-    private Dictionary<ScriptNode, List<BoxReport>>? _byElement;
+    private Dictionary<Element, List<BoxReport>>? _byElement;
 
     internal ScriptLayout(int pageCount, int pass, Func<IReadOnlyList<BoxReport>>? collect = null)
     {
@@ -94,12 +95,12 @@ public sealed class ScriptLayout
     /// <summary>The boxes an element made, one for each page it reaches and one for each piece an inline element is split into.</summary>
     /// <param name="element">the element</param>
     /// <returns>its boxes, in page order; empty when it made none (it is not displayed) or is not in the document</returns>
-    public IReadOnlyList<BoxReport> GetBoxes(ScriptNode element)
+    public IReadOnlyList<BoxReport> GetBoxes(Element element)
     {
         ArgumentNullException.ThrowIfNull(element);
         if (_byElement is null)
         {
-            _byElement = new Dictionary<ScriptNode, List<BoxReport>>(ReferenceEqualityComparer.Instance as IEqualityComparer<ScriptNode>);
+            _byElement = new Dictionary<Element, List<BoxReport>>(ReferenceEqualityComparer.Instance as IEqualityComparer<Element>);
             var pending = new Stack<BoxReport>(Pages.Reverse());
             while (pending.Count > 0)
             {

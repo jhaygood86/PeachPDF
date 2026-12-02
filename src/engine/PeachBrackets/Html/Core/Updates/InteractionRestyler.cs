@@ -99,7 +99,7 @@ namespace PeachBrackets.Html.Updates
 
         private static Outcome Fail(string reason) => new(false, reason, []);
 
-        public static Outcome TryApply(HtmlContainerInt container, InteractionState before, InteractionState after, HashSet<int> changed,
+        public static Outcome TryApply(HtmlContainerInt container, InteractionState before, InteractionState after, HashSet<PeachBrackets.Dom.Element> changed,
             IReadOnlyList<FragmentainerFragment> fragmentainers)
         {
             try
@@ -114,13 +114,13 @@ namespace PeachBrackets.Html.Updates
             }
         }
 
-        private static bool ChangedInsideAFormula(CssBox box, HashSet<int> changed)
+        private static bool ChangedInsideAFormula(CssBox box, HashSet<PeachBrackets.Dom.Element> changed)
         {
             if (box is CssBoxMath math)
             {
                 foreach (var (element, _) in math.ElementRectsInPaintOrder())
                 {
-                    if (element.HtmlTag is { SourceOrdinal: >= 0 } tag && changed.Contains(tag.SourceOrdinal))
+                    if (element.HtmlTag is { Node: { } node } && changed.Contains(node))
                         return true;
                 }
 
@@ -136,7 +136,7 @@ namespace PeachBrackets.Html.Updates
             return false;
         }
 
-        private static Outcome Restyle(HtmlContainerInt container, InteractionState before, InteractionState after, HashSet<int> changed,
+        private static Outcome Restyle(HtmlContainerInt container, InteractionState before, InteractionState after, HashSet<PeachBrackets.Dom.Element> changed,
             IReadOnlyList<FragmentainerFragment> fragmentainers)
         {
             if (container.Root is not { } root || container.CssData is not { } cssData)
@@ -177,7 +177,7 @@ namespace PeachBrackets.Html.Updates
                     while (origin.HtmlTag is null && origin.ParentBox is { } parent)
                         origin = parent;
 
-                    var own = origin.HtmlTag is { SourceOrdinal: >= 0 } tag && changed.Contains(tag.SourceOrdinal);
+                    var own = origin.HtmlTag is { Node: { } node } && changed.Contains(node);
 
                     // Rules on a box's own state match it differently only when its own state changed.
                     if (!own && !box.HasRelationalStatefulCandidates)
@@ -237,22 +237,21 @@ namespace PeachBrackets.Html.Updates
 
             // Cascading a box again does not redo what the load did to it after the cascade: an inline that holds blocks is made a block, an absolutely positioned
             // image is wrapped and left static in its wrapper, a flex item under a display: contents box is blockified when it is lifted. Run on its own the cascade
-            // would take those back and every such box would look changed. So the cascade is run under the old state first, and only what differs between the two
-            // runs is the state's doing; a box keeps what it has for every area the two runs agree on.
-            var baseline = new Dictionary<CssBox, ComputedStyle>(boxes.Count);
-            container.Interaction = before;
-            try
+            // would take those back and every such box would look changed. So what the cascade made of each box under the old state is the baseline, and only what
+            // differs between that and the new is the state's doing; a box keeps what it has for every area the two agree on.
+            var baseline = BaselineOf(boxes, () =>
             {
-                foreach (var box in roots)
-                    DomParser.RecascadeForState(container, box);
-
-                foreach (var box in boxes)
-                    baseline[box] = box.ComputedStyle;
-            }
-            finally
-            {
-                container.Interaction = after;
-            }
+                container.Interaction = before;
+                try
+                {
+                    foreach (var box in roots)
+                        DomParser.RecascadeForState(container, box);
+                }
+                finally
+                {
+                    container.Interaction = after;
+                }
+            });
 
             foreach (var box in roots)
                 DomParser.RecascadeForState(container, box);
@@ -345,7 +344,7 @@ namespace PeachBrackets.Html.Updates
         /// Collects into <paramref name="reached"/> the inline SVGs an element whose state changed can restyle an element of through a rule that reads state.
         /// False when one of them cannot be built again in place, which leaves the change to a full load.
         /// </summary>
-        private static bool TryCollectStatefulSvgsReached(CssBox root, HashSet<int> changed, List<CssBoxSvg> reached)
+        private static bool TryCollectStatefulSvgsReached(CssBox root, HashSet<PeachBrackets.Dom.Element> changed, List<CssBoxSvg> reached)
         {
             var svgs = new List<CssBox>();
             var changedBoxes = new List<CssBox>();
@@ -390,9 +389,9 @@ namespace PeachBrackets.Html.Updates
             return extents;
         }
 
-        private static void CollectSvgsAndChanged(CssBox box, HashSet<int> changed, List<CssBox> svgs, List<CssBox> changedBoxes)
+        private static void CollectSvgsAndChanged(CssBox box, HashSet<PeachBrackets.Dom.Element> changed, List<CssBox> svgs, List<CssBox> changedBoxes)
         {
-            if (box.HtmlTag is { SourceOrdinal: >= 0 } tag && changed.Contains(tag.SourceOrdinal)
+            if (box.HtmlTag is { Node: { } node } tag && changed.Contains(node)
                 && !tag.Name.Equals("html", StringComparison.OrdinalIgnoreCase) && !tag.Name.Equals("body", StringComparison.OrdinalIgnoreCase))
             {
                 changedBoxes.Add(box);
@@ -436,7 +435,7 @@ namespace PeachBrackets.Html.Updates
 
         // Says why the box's new style cannot be kept (null when it can), and which properties differ.
         // The properties whose value reads back differently under the two styles, with the value under the second.
-        private static List<(string Name, string? Value)> ChangedProperties(CssBox box, ComputedStyle first, ComputedStyle second)
+        internal static List<(string Name, string? Value)> ChangedProperties(CssBox box, ComputedStyle first, ComputedStyle second)
         {
             var current = box.ComputedStyle;
             Dictionary<string, string?> before, after;
@@ -462,9 +461,70 @@ namespace PeachBrackets.Html.Updates
             return changed;
         }
 
+        /// <summary>
+        /// When set, the stored cascade results a restyle takes as its baseline are checked against running the cascade again under the old state, which is what they stand
+        /// for: a difference throws. For tests.
+        /// </summary>
+        internal static readonly System.Threading.AsyncLocal<bool> VerifyStoredBaselines = new();
+
+        // The same for every restyle of the process, for a run of the whole test suite (PEACH_VERIFY_BASELINES=1).
+        private static readonly bool VerifyAllStoredBaselines = Environment.GetEnvironmentVariable("PEACH_VERIFY_BASELINES") == "1";
+
+        /// <summary>
+        /// What the cascade made of each box under the state or the sheets it last ran under: the style it kept (<see cref="CssBox.CascadeResult"/>), read before the cascade runs
+        /// again. A box the cascade has not reached has none, and then the cascade is run under the old state (<paramref name="runUnderOld"/>) and its results are read.
+        /// </summary>
+        /// <param name="boxes">the boxes to be restyled</param>
+        /// <param name="runUnderOld">runs the cascade over them under the state they were last cascaded under</param>
+        internal static Dictionary<CssBox, ComputedStyle> BaselineOf(IReadOnlyCollection<CssBox> boxes, Action runUnderOld)
+        {
+            var stored = new Dictionary<CssBox, ComputedStyle>(boxes.Count);
+            var complete = true;
+            foreach (var box in boxes)
+            {
+                if (box.CascadeResult is { } result)
+                    stored[box] = result;
+                else
+                    complete = false;
+            }
+
+            if (complete && !VerifyStoredBaselines.Value && !VerifyAllStoredBaselines)
+                return stored;
+
+            runUnderOld();
+            var ran = new Dictionary<CssBox, ComputedStyle>(boxes.Count);
+            foreach (var box in boxes)
+                ran[box] = box.ComputedStyle;
+
+            if (complete)
+            {
+                foreach (var box in boxes)
+                {
+                    if (!ReferenceEquals(stored[box], ran[box]) && !Equals(stored[box], ran[box]) && !SameProperties(box, stored[box], ran[box]))
+                        throw new InvalidOperationException($"The stored cascade result of a <{box.HtmlTag?.Name ?? (box.IsPseudoElement ? "::pseudo" : "#box")}> is not what the cascade makes of it under the state it ran under last.");
+                }
+            }
+
+            return ran;
+        }
+
+        private static bool SameProperties(CssBox box, ComputedStyle a, ComputedStyle b)
+        {
+            var own = box.ComputedStyle;
+            box.AdoptComputedStyle(a);
+            var left = CssUtils.SnapshotProperties(box);
+            var leftCustom = CssUtils.SnapshotCustomProperties(box);
+            box.AdoptComputedStyle(b);
+            var right = CssUtils.SnapshotProperties(box);
+            var rightCustom = CssUtils.SnapshotCustomProperties(box);
+            box.AdoptComputedStyle(own);
+            return left.Count == right.Count && left.All(pair => right.TryGetValue(pair.Key, out var value) && value == pair.Value)
+                && (leftCustom?.Count ?? 0) == (rightCustom?.Count ?? 0) && (leftCustom is null || leftCustom.All(pair => rightCustom!.TryGetValue(pair.Key, out var value) && value == pair.Value));
+        }
+
         // The style a box has after a change of state: the style the new state cascades to in every area that differs from what the old state cascades to,
         // and what the box already has everywhere else (the two text areas always: see the caller).
-        private static ComputedStyle StateDelta(ComputedStyle current, ComputedStyle underOldState, ComputedStyle underNewState)
+        internal static ComputedStyle StateDelta(ComputedStyle current, ComputedStyle underOldState, ComputedStyle underNewState)
         {
             static T Pick<T>(T have, T before, T after) => EqualityComparer<T>.Default.Equals(before, after) ? have : after;
 

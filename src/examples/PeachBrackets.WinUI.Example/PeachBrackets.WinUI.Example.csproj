@@ -19,6 +19,8 @@
 	</PropertyGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\..\views\PeachBrackets.WinUI\PeachBrackets.WinUI.csproj" />
+		<!-- The JavaScript host the ScriptHost knob turns on; the control itself does not reference it. -->
+		<ProjectReference Include="..\..\engine\PeachBrackets.Scripting\PeachBrackets.Scripting.csproj" />
 		<PackageReference Include="Microsoft.WindowsAppSDK" />
 		<PackageReference Include="Microsoft.Graphics.Win2D" />
 		<!-- Rewrites a fetched web page (its root classes and base address) before the control loads it; see PageRewriter. Demo only, not shipped. -->

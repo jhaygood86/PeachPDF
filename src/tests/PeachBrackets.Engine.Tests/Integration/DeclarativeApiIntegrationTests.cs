@@ -2071,9 +2071,9 @@ namespace PeachBrackets.Engine.Tests.Integration
             var parser = new CssValueParser(renderContext);
             var parent = DocumentBuilder.BuildPage(page => page.Content(c => c.Text("x")), new DocumentBuildContext(renderContext)).Page.Root.Box;
 
-            Assert.False(CssPropertyRegistry.TrySet(parser, CssBox.CreateBox(parent, new HtmlTag("div", false)), "text-align", "right"));
-            Assert.True(CssPropertyRegistry.TrySet(parser, CssBox.CreateBox(parent, new HtmlTag("div", false)), "text-align-all", "right"));
-            Assert.True(CssPropertyRegistry.TrySet(parser, CssBox.CreateBox(parent, new HtmlTag("div", false)), "text-align-last", "auto"));
+            Assert.False(CssPropertyRegistry.TrySet(parser, CssBox.CreateBox(parent, new HtmlTag("div")), "text-align", "right"));
+            Assert.True(CssPropertyRegistry.TrySet(parser, CssBox.CreateBox(parent, new HtmlTag("div")), "text-align-all", "right"));
+            Assert.True(CssPropertyRegistry.TrySet(parser, CssBox.CreateBox(parent, new HtmlTag("div")), "text-align-last", "auto"));
         }
 
         [Fact]
@@ -2089,8 +2089,6 @@ namespace PeachBrackets.Engine.Tests.Integration
 
             Assert.Equal(PeachBrackets.Css.HorizontalAlignment.Right, paragraph!.ActualTextAlignAll);
             Assert.Equal(PeachBrackets.Css.TextAlignLast.Auto, paragraph.ActualTextAlignLast);
-            // Recorded as builder-set, so a document-level stylesheet's plain rule cannot override it.
-            Assert.Contains("text-align-all", paragraph.BuilderSetProperties!);
         }
 
         [Theory]

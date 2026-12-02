@@ -1,0 +1,146 @@
+## page 1
+full-sha256: A7650ED13068CFB035C0287E1956A12B
+CssBox -
+ background-color: rgb(244, 239, 230)
+ column-rule-color: black
+ outline-color: black
+ padding-bottom: 16pt
+ padding-left: 16pt
+ padding-right: 16pt
+ padding-top: 16pt
+ CssBox div
+  column-rule-color: black
+  display: flex
+  flex-direction: column
+  outline-color: black
+  row-gap: 8pt
+  CssBox div
+   column-rule-color: black
+   display: inline
+   outline-color: black
+   CssBox div text="Regulations, sheet 1"
+    column-rule-color: black
+    display: inline
+    font-weight: 700
+    outline-color: black
+  CssBox div
+   column-rule-color: black
+   display: inline
+   outline-color: black
+   CssBox div text="A file the project ships, written once and dropped into every permit."
+    column-rule-color: black
+    display: inline
+    outline-color: black
+## page 2
+full-sha256: F9FD2932894D9F13A3E8285A6B93036B
+CssBox -
+ background-color: rgb(244, 239, 230)
+ column-rule-color: black
+ outline-color: black
+ padding-bottom: 16pt
+ padding-left: 16pt
+ padding-right: 16pt
+ padding-top: 16pt
+ CssBox div
+  column-rule-color: black
+  display: flex
+  flex-direction: column
+  outline-color: black
+  row-gap: 8pt
+  CssBox div
+   column-rule-color: black
+   display: inline
+   outline-color: black
+   CssBox div text="Regulations, sheet 2"
+    column-rule-color: black
+    display: inline
+    font-weight: 700
+    outline-color: black
+  CssBox div
+   column-rule-color: black
+   display: inline
+   outline-color: black
+   CssBox div text="A file the project ships, written once and dropped into every permit."
+    column-rule-color: black
+    display: inline
+    outline-color: black
+## page 3
+full-sha256: ABE398BE0BA014C0B1ECCD51C5EC629D
+CssBox -
+ column-rule-color: black
+ outline-color: black
+ CssBox div
+  column-rule-color: black
+  outline-color: black
+  position: running(peachpdf-footer)
+  CssBox div text="Page "
+   column-rule-color: black
+   display: inline
+   outline-color: black
+  CssBox div
+   column-rule-color: black
+   content: counter(page)
+   display: inline
+   outline-color: black
+  CssBox div text=" of "
+   column-rule-color: black
+   display: inline
+   outline-color: black
+  CssBox div
+   column-rule-color: black
+   content: counter(pages)
+   display: inline
+   outline-color: black
+ CssBox div
+  column-rule-color: black
+  display: flex
+  flex-direction: column
+  outline-color: black
+  CssBox div
+   column-rule-color: black
+   display: inline
+   outline-color: black
+   CssBox div text="The permit, generated on demand."
+    column-rule-color: black
+    display: inline
+    outline-color: black
+## page 4
+full-sha256: ABE398BE0BA014C0B1ECCD51C5EC629D
+CssBox -
+ column-rule-color: black
+ outline-color: black
+ CssBox div
+  column-rule-color: black
+  outline-color: black
+  position: running(peachpdf-footer)
+  CssBox div text="Page "
+   column-rule-color: black
+   display: inline
+   outline-color: black
+  CssBox div
+   column-rule-color: black
+   content: counter(page)
+   display: inline
+   outline-color: black
+  CssBox div text=" of "
+   column-rule-color: black
+   display: inline
+   outline-color: black
+  CssBox div
+   column-rule-color: black
+   content: counter(pages)
+   display: inline
+   outline-color: black
+ CssBox div
+  column-rule-color: black
+  display: flex
+  flex-direction: column
+  outline-color: black
+  CssBox div
+   column-rule-color: black
+   display: inline
+   outline-color: black
+   CssBox div text="The permit, generated on demand."
+    column-rule-color: black
+    display: inline
+    outline-color: black

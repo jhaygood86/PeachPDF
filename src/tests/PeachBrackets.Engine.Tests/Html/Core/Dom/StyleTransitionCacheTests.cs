@@ -222,7 +222,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Dom
         }
 
         [Fact]
-        public async Task CustomProperties_AreNeverSharedBetweenBoxes()
+        public async Task CustomProperties_AreSharedBetweenBoxesThatDeclareNone()
         {
             var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
                 "<div style='--x: 1'><p id='a'>one</p><p id='b'>two</p></div>"));
@@ -230,8 +230,31 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Dom
             var a = LayoutHarness.FindById(root, "a")!;
             var b = LayoutHarness.FindById(root, "b")!;
 
+            // Siblings that declare nothing hold the parent's dictionary itself; a box that writes one makes a copy first (CssBox.CustomPropertiesForWrite).
             Assert.NotNull(a.CustomProperties);
-            Assert.NotSame(a.CustomProperties, b.CustomProperties);
+            Assert.Same(a.CustomProperties, b.CustomProperties);
+        }
+
+        [Fact]
+        public async Task ElementsThatEndUpWithTheSameCustomProperties_ShareOneSet_AndAWriteCopiesIt()
+        {
+            // A utility framework's reset declares dozens of variables on every element; the sets are equal, so the page holds one.
+            var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                "<style>.t { --a: 1; --b: 2; --c: three }</style><p id='a' class='t'>x</p><div><span id='b' class='t'>y</span></div><p id='c' class='t' style='--a: 9'>z</p>"));
+
+            var a = LayoutHarness.FindById(root, "a")!;
+            var b = LayoutHarness.FindById(root, "b")!;
+            var c = LayoutHarness.FindById(root, "c")!;
+
+            Assert.Same(a.CustomProperties, b.CustomProperties);
+            Assert.NotSame(a.CustomProperties, c.CustomProperties);
+            Assert.Equal("9", c.CustomProperties!["--a"]);
+
+            // The first box to hold it must not be able to change it for the others.
+            var own = a.CustomPropertiesForWrite();
+            own["--a"] = "changed";
+            Assert.NotSame(own, b.CustomProperties);
+            Assert.Equal("1", b.CustomProperties!["--a"]);
         }
     }
 }

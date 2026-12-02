@@ -1,3 +1,4 @@
+using PeachBrackets.Dom;
 using PeachBrackets.ScriptHosting;
 
 namespace PeachBrackets.Tests;
@@ -5,14 +6,14 @@ namespace PeachBrackets.Tests;
 /// <summary>The seam a script package plugs into: a host that is given the parsed document, changes it, and what it leaves is what is laid out.</summary>
 public class ScriptHostTests
 {
-    private sealed class DelegateHost(Func<ScriptDocument, ValueTask> run) : IScriptHost
+    private sealed class DelegateHost(Func<Document, ValueTask> run) : IScriptHost
     {
         public int Calls { get; private set; }
 
-        public ValueTask RunAsync(ScriptDocument document, CancellationToken cancellationToken = default)
+        public ValueTask RunAsync(ScriptHostServices services, CancellationToken cancellationToken = default)
         {
             Calls++;
-            return run(document);
+            return run(services.Document);
         }
     }
 
@@ -36,7 +37,7 @@ public class ScriptHostTests
         List<string> seen = [];
         var host = new DelegateHost(document =>
         {
-            foreach (var script in document.Scripts)
+            foreach (var script in document.GetElementsByTagName("script"))
                 seen.Add(script.TextContent + "|" + (script.GetAttribute("src") ?? ""));
 
             return ValueTask.CompletedTask;
@@ -86,28 +87,28 @@ public class ScriptHostTests
         var host = new DelegateHost(document =>
         {
             var list = document.GetElementById("list")!;
-            Assert.Equal(["a", "b"], list.ChildElements.Select(e => e.TextContent));
+            Assert.Equal(["a", "b"], list.Children.Select(e => e.TextContent));
             Assert.Equal("b", list.QuerySelector("li.second")!.TextContent);
             Assert.Equal(2, document.QuerySelectorAll("#list > li").Count);
-            Assert.True(list.ChildElements[0].Matches("li:first-child"));
-            Assert.Same(list, list.ChildElements[1].Closest("ul"));
-            Assert.Same(list.ChildElements[0], list.ChildElements[1].PreviousSibling);
+            Assert.True(list.Children[0].Matches("li:first-child"));
+            Assert.Same(list, list.Children[1].Closest("ul"));
+            Assert.Same(list.Children[0], list.Children[1].PreviousSibling);
 
             list.InnerHtml = "<li>x</li><li class=\"new\">y &amp; z</li>";
             Assert.Equal("x", list.FirstChild!.TextContent);
             Assert.Equal("<li>x</li><li class=\"new\">y &amp; z</li>", list.InnerHtml);
 
-            list.ChildElements[0].Remove();
-            var item = list.ChildElements[0];
+            list.Children[0].Remove();
+            var item = list.Children[0];
             item.TextContent = "<replaced>";
             Assert.Equal("<li class=\"new\">&lt;replaced&gt;</li>", list.InnerHtml);
             Assert.Equal("<ul id=\"list\"><li class=\"new\">&lt;replaced&gt;</li></ul>", list.OuterHtml);
 
             var copy = item.CloneNode(deep: true);
-            Assert.Null(copy.Parent);
+            Assert.Null(copy.ParentNode);
             list.AppendChild(copy);
-            Assert.Equal(2, list.ChildElements.Count);
-            Assert.Throws<InvalidOperationException>(() => list.AppendChild(list));
+            Assert.Equal(2, list.Children.Count);
+            Assert.Throws<DomException>(() => list.AppendChild(list));
             Assert.True(document.Version > 0);
             return ValueTask.CompletedTask;
         });

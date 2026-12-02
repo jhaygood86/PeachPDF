@@ -54,9 +54,6 @@ namespace PeachBrackets.Html.Parse
         internal Dictionary<(ComputedStyle Before, ComputedStyle Parent), ComputedStyle> InheritedOnlyStyles { get; } =
             [with(StylePairReferenceComparer.Instance)];
 
-        /// <summary>The style an element ended up with, by the rules that matched it and what it came into the cascade as (see <see cref="MatchedPropertiesCache"/>).</summary>
-        internal MatchedPropertiesCache MatchedProperties { get; } = new();
-
         private sealed class StylePairReferenceComparer : IEqualityComparer<(ComputedStyle Before, ComputedStyle Parent)>
         {
             internal static readonly StylePairReferenceComparer Instance = new();
@@ -344,13 +341,13 @@ namespace PeachBrackets.Html.Parse
         /// Resolves an already-parsed <see cref="Length"/> (e.g. a keyword-or-value cascade property's
         /// <c>CssKeywordOrValue{TEnum,Length}.Value</c>) to pixels against <paramref name="box"/>'s own
         /// em/rem/container-relative-unit context — the same box-context extraction the string-based
-        /// <see cref="ParseLength(string,double,CssBox)"/> overload uses, without re-serializing the
+        /// <see cref="ParseLength(string,double,StyleCarrier)"/> overload uses, without re-serializing the
         /// already-typed length back to text just to re-parse it.
         /// </summary>
         /// <param name="length">The already-parsed length</param>
         /// <param name="hundredPercent">Equivalent to 100 percent when length is a percentage</param>
         /// <param name="box"></param>
-        public static double ParseLength(Length length, double hundredPercent, CssBox box)
+        public static double ParseLength(Length length, double hundredPercent, StyleCarrier box)
         {
             // GetContainerRelativeUnitBasis walks every ancestor looking for the nearest eligible
             // @container query container - real, non-trivial work worth skipping for the overwhelming
@@ -387,11 +384,11 @@ namespace PeachBrackets.Html.Parse
         /// <summary>
         /// The ambient <c>PixelsPerPoint</c> (<c>PdfGenerateConfig.PixelsPerInch / 72</c>) an absolute CSS
         /// length must be scaled by to land correctly in <paramref name="box"/>'s internal layout
-        /// coordinate space - see <see cref="ParseLength(Length, double, CssBox)"/>. <c>1.0</c> (a no-op)
+        /// coordinate space - see <see cref="ParseLength(Length, double, StyleCarrier)"/>. <c>1.0</c> (a no-op)
         /// when there is no container/adapter in scope, matching every other existing call site of this
-        /// same idiom (e.g. <see cref="Dom.DerivedStyle.ActualFont"/>, <see cref="Dom.CssBox.NoEms"/>).
+        /// same idiom (e.g. <see cref="Dom.DerivedStyle.ActualFont"/>, <see cref="Dom.StyleCarrier.NoEms"/>).
         /// </summary>
-        private static double PixelsPerPointOf(CssBox box) =>
+        private static double PixelsPerPointOf(StyleCarrier box) =>
             box.HtmlContainer?.RenderContext?.LayoutUnitsPerPoint ?? 1.0;
 
         /// <summary>
@@ -402,7 +399,7 @@ namespace PeachBrackets.Html.Parse
         /// <c>calc()</c> that couldn't fold at cascade time. See <see cref="LengthOrCalc"/>'s own doc
         /// comment for why this deferred-text case exists.
         /// </summary>
-        public static double ParseLength(LengthOrCalc value, double hundredPercent, CssBox box) =>
+        public static double ParseLength(LengthOrCalc value, double hundredPercent, StyleCarrier box) =>
             value.IsCalc
                 ? ParseLength(value.CalcText!, hundredPercent, box)
                 : ParseLength(value.Length!.Value, hundredPercent, box);
@@ -445,7 +442,7 @@ namespace PeachBrackets.Html.Parse
         /// multiplier and recomputing per box, rather than resolving once at cascade time, the correct
         /// inheritance behavior here).
         /// </summary>
-        public static double ParseLength(LengthOrUnitless value, double hundredPercent, CssBox box) =>
+        public static double ParseLength(LengthOrUnitless value, double hundredPercent, StyleCarrier box) =>
             value.IsUnitless
                 // GetEmHeight() is the font size in true points; the result is in layout units.
                 ? value.Unitless!.Value * box.GetEmHeight() * PixelsPerPointOf(box)
@@ -562,7 +559,7 @@ namespace PeachBrackets.Html.Parse
         /// <param name="hundredPercent">Equivalent to 100 percent when length is percentage</param>
         /// <param name="box"></param>
         /// <returns>the parsed length value with adjustments</returns>
-        public static double ParseLength(string length, double hundredPercent, CssBox box)
+        public static double ParseLength(string length, double hundredPercent, StyleCarrier box)
         {
             // Cheap, conservative pre-filter: every cq* unit's own suffix contains "cq" (cqw/cqh/cqi/cqb/
             // cqmin/cqmax), so a length string that doesn't contain "cq" anywhere cannot possibly resolve
@@ -1343,7 +1340,7 @@ namespace PeachBrackets.Html.Parse
         /// "none"/empty/unparsable input or a list with no function this renderer implements. A percentage argument resolves
         /// against the box's size, so a caller that runs before layout must not pass one.
         /// </summary>
-        internal static Matrix4x4? ComposeTransformFunctions(string transformValue, CssBox box)
+        internal static Matrix4x4? ComposeTransformFunctions(string transformValue, StyleCarrier box)
         {
             if (string.IsNullOrWhiteSpace(transformValue) ||
                 string.Equals(transformValue.Trim(), Keywords.None, StringComparison.OrdinalIgnoreCase))
@@ -1399,7 +1396,7 @@ namespace PeachBrackets.Html.Parse
         /// Builds the 4x4 matrix for a single CSS transform function. Returns null for unrecognized functions
         /// (which contribute identity - i.e. are silently skipped rather than invalidating the whole declaration).
         /// </summary>
-        private static Matrix4x4? BuildFunctionMatrix(Token funcToken, CssBox box)
+        private static Matrix4x4? BuildFunctionMatrix(Token funcToken, StyleCarrier box)
         {
             var name = funcToken.Data;
             var args = funcToken.ArgumentTokens.ToList();
@@ -1711,11 +1708,11 @@ namespace PeachBrackets.Html.Parse
         /// <c>ActualWidth</c>/<c>ActualHeight</c> read as its padding and border only; its border box is the rectangle
         /// the line gave it.
         /// </summary>
-        private static double ReferenceWidth(CssBox box) =>
-            box.IsInline && box.RectangleCount > 0 ? ReferenceBox(box).Width : box.ActualWidth;
+        private static double ReferenceWidth(StyleCarrier carrier) =>
+            carrier is not CssBox box ? 0 : box.IsInline && box.RectangleCount > 0 ? ReferenceBox(box).Width : box.ActualWidth;
 
-        private static double ReferenceHeight(CssBox box) =>
-            box.IsInline && box.RectangleCount > 0 ? ReferenceBox(box).Height : box.ActualHeight;
+        private static double ReferenceHeight(StyleCarrier carrier) =>
+            carrier is not CssBox box ? 0 : box.IsInline && box.RectangleCount > 0 ? ReferenceBox(box).Height : box.ActualHeight;
 
         private static Rect ReferenceBox(CssBox box) =>
             RenderUtils.ClipSourceBoundsOf(box.Bounds, isInline: true, box.RectanglesView);

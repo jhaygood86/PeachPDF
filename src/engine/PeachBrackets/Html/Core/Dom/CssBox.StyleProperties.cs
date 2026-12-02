@@ -29,34 +29,18 @@ namespace PeachBrackets.Html.Dom
     /// </summary>
     internal partial class CssBox
     {
-        private ComputedStyle _computedStyle = ComputedStyle.Default;
+        internal override StyleTransitionCache? Transitions => HtmlContainer?.StyleTransitions;
 
-        /// <summary>The CSS properties cascaded onto this box. See <see cref="Dom.ComputedStyle"/>.</summary>
-        internal ComputedStyle ComputedStyle => _computedStyle;
-
-        /// <summary>
-        /// Puts every property back to its initial value by re-pointing at the shared
-        /// <see cref="Dom.ComputedStyle.Default"/>, which <i>is</i> the all-initial state.
-        /// </summary>
-        /// <remarks>
-        /// The cascade's defaulting step (CSS Cascade 4 §2.1) otherwise re-parses the whole
-        /// initial-value table one property at a time for any box that has already been touched. Every
-        /// area is copy-on-write, so sharing the singleton is safe and the first later write forks it —
-        /// the same thing a never-touched box already does.
-        /// </remarks>
-        internal void ResetComputedStyleToInitial() => _computedStyle = ComputedStyle.Default;
-
-        /// <summary>Takes <paramref name="style"/> as this box's whole computed style: it is immutable, so boxes can hold the same instance.</summary>
-        internal void AdoptComputedStyle(ComputedStyle style) => _computedStyle = style;
+        internal override DerivedStyle? Derived => _derivedStyle;
 
         /// <summary>
         /// Adopts <paramref name="source"/>'s entire Border and Background style areas by reference -
-        /// safe because each area is copy-on-write (see <see cref="InheritStyle"/>'s own remarks). Used
+        /// safe because each area is copy-on-write (see <see cref="StyleCarrier.InheritStyle"/>'s own remarks). Used
         /// to give a table's grid-only decoration box (<see cref="CssLayoutEngineTable"/>,
         /// <see cref="TableGridDecorationBox"/>) the same border/background CSS 2.1 §17.4 says paints
         /// around the row grid rather than the table+caption assembly - issue #721. A whole-area copy
         /// rather than a property-by-property one so it also carries <c>box-shadow</c>/
-        /// <c>background-size</c>, which <see cref="InheritStyle"/>'s own enumerated copy (used for an
+        /// <c>background-size</c>, which <see cref="StyleCarrier.InheritStyle"/>'s own enumerated copy (used for an
         /// unrelated purpose - see its remarks) deliberately does not.
         /// </summary>
         internal void AdoptBorderAndBackgroundFrom(CssBox source)
@@ -68,7 +52,15 @@ namespace PeachBrackets.Html.Dom
         private DerivedStyle _derivedStyle;
 
         /// <summary>Values calculated from <see cref="ComputedStyle"/> for this box. See <see cref="Dom.DerivedStyle"/>.</summary>
-        internal DerivedStyle DerivedStyle => _derivedStyle;
+        internal override DerivedStyle DerivedStyle => _derivedStyle;
+
+        internal override StyleCarrier? ParentCarrier => ParentBox;
+
+        internal override HtmlTag? ElementTag => HtmlTag;
+
+        internal override bool InForeignContent => IsWithinForeignContent;
+
+        internal override bool HasElement => HtmlTag is not null;
 
         /// <summary>
         /// Forgets everything calculated from the style (fonts, resolved lengths, paint colours) and the text measured with it, so the next layout
@@ -91,16 +83,6 @@ namespace PeachBrackets.Html.Dom
 
         #region Custom properties
 
-        /// <summary>
-        /// Specified (not var()-resolved) values of this box's CSS custom properties (--foo), keyed by
-        /// their case-sensitive name. Null when no custom property has been declared or inherited.
-        /// </summary>
-        public Dictionary<string, string>? CustomProperties
-        {
-            get => _computedStyle.CustomProperties;
-            set => _computedStyle = _computedStyle.SetPropertyValue(_computedStyle.CustomProperties, value, static (s, v) => s with { CustomProperties = v });
-        }
-
         #endregion
 
         #region Border widths, styles, colors, radii
@@ -115,13 +97,13 @@ namespace PeachBrackets.Html.Dom
 
         /// <summary>
         /// The <em>used</em> value of the CSS <c>page</c> property for this box (CSS Paged Media
-        /// Level 3 §3): this box's own <see cref="PageName"/> unless it is empty/<c>auto</c>, in which
+        /// Level 3 §3): this box's own <see cref="StyleCarrier.PageName"/> unless it is empty/<c>auto</c>, in which
         /// case the parent box's used value (the root's <c>auto</c> resolves to <see cref="string.Empty"/>).
-        /// Unlike <see cref="PageName"/> this propagates down the box tree, so a later sibling of a
+        /// Unlike <see cref="StyleCarrier.PageName"/> this propagates down the box tree, so a later sibling of a
         /// named-page element correctly reverts to its ancestors' used page rather than inheriting the
         /// named page in document flow order. Computed top-down in <c>CssBox.PerformLayoutImp</c>
         /// and recomputed every layout pass - not a cascaded property, so it is intentionally absent
-        /// from <see cref="InheritStyle"/>.
+        /// from <see cref="StyleCarrier.InheritStyle"/>.
         /// </summary>
         internal string UsedPageName { get; set; } = string.Empty;
 
@@ -168,46 +150,9 @@ namespace PeachBrackets.Html.Dom
         /// box must never enter.</summary>
         public bool IsRunningPositioned => Position.Value == PositionMode.Running;
 
-        /// <summary>
-        /// The <c>&lt;custom-ident&gt;</c> argument of <c>position: running(&lt;custom-ident&gt;)</c>
-        /// (css-gcpm-3), or null when <see cref="IsRunningPositioned"/> is false. A PeachPDF-internal
-        /// companion to <see cref="Position"/> with no <c>css-properties.json</c> propertyPath of its
-        /// own - see <c>DisplayPositioningArea</c> in <c>ComputedStyleAreas.cs</c>.
-        /// </summary>
-        public string? RunningElementName
-        {
-            get => _computedStyle.DisplayPositioning.RunningElementName;
-            set
-            {
-                var area = _computedStyle.DisplayPositioning;
-                var newArea = area.SetPropertyValueShared(HtmlContainer?.StyleTransitions, area.RunningElementName, value, static (a, v) => a with { RunningElementName = v });
-                _computedStyle = _computedStyle.AdoptAreaShared(HtmlContainer?.StyleTransitions, area, newArea, static (s, a) => s with { DisplayPositioning = a });
-            }
-        }
-
         #endregion
 
         #region Line-height, vertical-align, text-*
-
-        /// <summary>
-        /// The <c>left</c>/<c>right</c> half of css-text-decor-4 §2.5's compound
-        /// <c>text-underline-position</c> grammar (issue #1146) - a PeachPDF-internal companion to
-        /// <see cref="TextUnderlinePosition"/> with no <c>css-properties.json</c> propertyPath of its
-        /// own, set together with it by that same property's <c>customSetter</c>
-        /// (<see cref="TextUnderlinePositionGrammar"/>). Meaningful only under a true vertical writing
-        /// mode - see <c>FragmentPainter.Decorations.cs</c>'s <c>ResolveUnderlineCross</c>; inert under
-        /// <c>horizontal-tb</c>.
-        /// </summary>
-        public CssProperty<TextUnderlineSide> TextUnderlineSide
-        {
-            get => _computedStyle.Text.TextUnderlineSide;
-            set
-            {
-                var area = _computedStyle.Text;
-                var newArea = area.SetPropertyValueShared(HtmlContainer?.StyleTransitions, area.TextUnderlineSide, value, static (a, v) => a with { TextUnderlineSide = v });
-                _computedStyle = _computedStyle.AdoptAreaShared(HtmlContainer?.StyleTransitions, area, newArea, static (s, a) => s with { Text = a });
-            }
-        }
 
         /// <summary>Gets the line height. Recomputed fresh every call, not cached.</summary>
         public double ActualLineHeight => DerivedStyle.ActualLineHeight;
@@ -243,22 +188,6 @@ namespace PeachBrackets.Html.Dom
         #endregion
 
         #region Font
-
-        /// <summary>
-        /// The full, unresolved <c>font-family</c> list as authored (e.g. <c>"Latin", "Symbols", serif</c>),
-        /// as opposed to <see cref="FontFamily"/> which the cascade already collapses to the first family
-        /// that exists. Retained so per-codepoint font matching can walk the whole stack. Inherited alongside <see cref="FontFamily"/>.
-        /// </summary>
-        public string? FontFamilyList
-        {
-            get => _computedStyle.Font.FontFamilyList;
-            set
-            {
-                var area = _computedStyle.Font;
-                var newArea = area.SetPropertyValueShared(HtmlContainer?.StyleTransitions, area.FontFamilyList, value, static (a, v) => a with { FontFamilyList = v });
-                _computedStyle = _computedStyle.AdoptAreaShared(HtmlContainer?.StyleTransitions, area, newArea, static (s, a) => s with { Font = a });
-            }
-        }
 
         #endregion
 
@@ -461,11 +390,7 @@ namespace PeachBrackets.Html.Dom
         /// <summary>The used value of <c>mix-blend-mode</c>.</summary>
         public BlendMode ActualMixBlendMode => DerivedStyle.ActualMixBlendMode;
 
-        /// <summary>Whether the used <c>color-scheme</c> is dark: the scheme of <c>light-dark()</c> and the system colours read for this box.</summary>
-        internal bool UsesDarkColorScheme => DerivedStyle.UsesDarkColorScheme;
 
-        /// <summary>As <see cref="UsesDarkColorScheme"/>, read from the style as it is now, for a cascade still in progress.</summary>
-        internal bool UsesDarkColorSchemeNow => DerivedStyle.ComputeUsesDarkColorScheme();
 
         /// <summary>Gets the actual color for the text.</summary>
         public PaintColor ActualColor => DerivedStyle.ActualColor;
@@ -597,7 +522,7 @@ namespace PeachBrackets.Html.Dom
         internal double ActualNumericWeight => DerivedStyle.ActualNumericWeight;
 
         /// <summary>
-        /// This box's own <see cref="TextAlignAll"/>, with <c>match-parent</c> fully resolved (css-text-3
+        /// This box's own <see cref="StyleCarrier.TextAlignAll"/>, with <c>match-parent</c> fully resolved (css-text-3
         /// §6.2). See <see cref="DerivedStyle.ActualTextAlignAll"/>.
         /// </summary>
         internal HorizontalAlignment ActualTextAlignAll => DerivedStyle.ActualTextAlignAll;
@@ -667,190 +592,11 @@ namespace PeachBrackets.Html.Dom
         /// <summary>This box's <c>font-variant-emoji</c> keyword - see <see cref="DerivedStyle.ActualFontVariantEmoji"/>.</summary>
         public FontVariantEmojiMode ActualFontVariantEmoji => DerivedStyle.ActualFontVariantEmoji;
 
-        /// <summary>
-        /// Gets the size of 1em in the specified units, per spec: an element's own computed font-size, not
-        /// the font's line-spacing metric.
-        /// </summary>
-        public double GetEmHeight() => DerivedStyle.GetEmHeight();
-
-        /// <summary>Gets the height of the root font in the specified units.</summary>
-        public double GetRemHeight() => DerivedStyle.GetRemHeight();
-
         #endregion
 
         #region Non-cascaded helpers
 
-        /// <summary>Ensures that the specified length is converted to pixels if necessary.</summary>
-        /// <remarks>
-        /// Internal, not protected: for a <c>keyword-or-value</c>-shaped property (<c>word-spacing</c>/
-        /// <c>letter-spacing</c>), <c>RegistryEmitter.BuildHtmlAssignment</c> calls this on the raw
-        /// authored text *before* <c>CssKeywordOrValueParser.FromCssText</c> parses it, from the
-        /// generated <c>CssPropertyRegistry</c> class (a same-assembly, but unrelated, type) - see the
-        /// source generator's <c>StylePropertiesEmitter</c> doc comment for why the resolution has to
-        /// happen there rather than in this box's own generated property setter once the setter's
-        /// parameter is a typed union instead of a string.
-        /// </remarks>
-        internal string NoEms(string length)
-        {
-            var len = new CssLength(length);
-            if (len.Unit == CssUnit.Ems)
-            {
-                // GetEmHeight() is in true CSS points. The result is later re-parsed through ParseLength - so
-                // serialize as "pt" (identity), not "px" (which now resolves at the spec-correct 0.75pt and would
-                // shrink the value on re-parse).
-                length = len.ConvertEmToPoints(GetEmHeight()).ToString();
-            }
-            return length;
-        }
 
-        /// <summary>Like <see cref="NoEms"/>, but for <c>text-indent</c>'s compound
-        /// <c>&lt;length-percentage&gt; &amp;&amp; hanging? &amp;&amp; each-line?</c> grammar - <see cref="CssLength"/>
-        /// only understands a bare length, so it must be isolated from any trailing keyword before eager
-        /// em-to-pt conversion can run, then the keywords reattached.</summary>
-        private string NoEmsTextIndent(string value)
-        {
-            if (string.IsNullOrEmpty(value)) return value;
-
-            using var pooledTokens = CssValueParser.GetCssTokensPooled(value);
-            List<Token> tokens = pooledTokens;
-            if (!TextIndentGrammar.TryParse(tokens, out var length, out var hasHanging, out var hasEachLine))
-                return value; // a global keyword (initial/inherit/...) or an already-invalid value - left untouched, as NoEms does
-
-            List<string> parts = [NoEms(length.Text)];
-            if (hasHanging) parts.Add(Keywords.Hanging);
-            if (hasEachLine) parts.Add(Keywords.EachLine);
-
-            return string.Join(' ', parts);
-        }
-
-        /// <summary>
-        /// <c>font-size</c>'s eager em/ex/ch/percent/smaller/larger-to-absolute-points resolution, run by
-        /// <c>RegistryEmitter.BuildHtmlAssignment</c> (the generated <c>CssPropertyRegistry</c>, a
-        /// same-assembly but unrelated class - see <see cref="NoEms"/>'s own doc comment for why) against
-        /// the raw authored text before <c>CssKeywordOrValueParser.FromCssText</c> parses it into
-        /// <see cref="FontSize"/>'s typed union. <c>calc()</c>, <c>rem</c>, and viewport units
-        /// (<c>vw</c>/etc.) stay lazy, resolved later by <see cref="DerivedStyle.ActualFont"/> via
-        /// <see cref="FontSizeResolver"/>: <c>calc()</c> needs real layout-time container-query information
-        /// not available at cascade time (the same reason every other <c>calc()</c>-accepting
-        /// keyword-or-value property defers through <see cref="PeachBrackets.Css.LengthOrCalc"/>), <c>rem</c>
-        /// resolves against a single, non-chained reference so it can't compound across generations
-        /// regardless of when it resolves, and a viewport unit isn't parent-relative at all (it resolves
-        /// against the page box, not the parent's font), so it has no compounding-across-generations risk
-        /// to eagerly guard against either. Every other parent-relative form needs eager conversion here
-        /// because <c>InheritStyle</c> adopts the whole <c>Font</c> area from parent to child *by
-        /// reference* - a value left as raw relative text would be re-resolved by every non-overriding
-        /// descendant against its own immediate parent, compounding the multiplier once per generation
-        /// (the bug fixed by making this eager - see PR #632's own notes for the original investigation).
-        /// <c>ch</c>/<c>cap</c>/<c>ic</c>/<c>lh</c> are measured from the PARENT's font just like <c>ex</c> (see
-        /// <see cref="Length.ToPixels"/>) and so need the exact same eager treatment for the exact same reason;
-        /// the root-element variants (<c>rex</c>/<c>rch</c>/...) are single-reference like <c>rem</c> and stay lazy.
-        /// </summary>
-        internal string ResolveFontSizeValueComputation(string value)
-        {
-            FontSizeDeclared = true;
-            var screen = IsScreenMedia;
-            var trimmed = value.Trim();
-            if (CssValueParser.IsCalcFunction(value))
-            {
-                // Computed value is an absolute length that descendants inherit (CSS Fonts 4 §2.5); left as
-                // text, every inheriting descendant would apply the calc() again against its own parent.
-                var calcParent = ParentBox;
-                var parentSizePt = calcParent is null
-                    ? DefaultFontResolver.Medium(screen)
-                    : calcParent.GetEmHeight();
-
-                if (IsParentRelativeOnlyCalc(value))
-                {
-                    var points = FontSizeResolver.Resolve(trimmed, parentSizePt, parentSizePt, fonts: calcParent?.DerivedStyle, screen: screen);
-                    return $"{points.ToString(System.Globalization.NumberFormatInfo.InvariantInfo)}pt";
-                }
-
-                // rem, a root-element unit, a viewport unit or a container unit still needs a layout-time basis, so the
-                // calc() stays lazy - but its parent-relative terms are known now and are made absolute, so a descendant
-                // that inherits the text has nothing left to measure against its own parent.
-                return ParentRelativeTerm().Replace(trimmed, match =>
-                {
-                    var points = FontSizeResolver.Resolve(match.Value, parentSizePt, parentSizePt, fonts: calcParent?.DerivedStyle, screen: screen);
-                    return $"{points.ToString(System.Globalization.NumberFormatInfo.InvariantInfo)}pt";
-                });
-            }
-
-            if (!CssValueParser.IsCalcFunction(value) && ParentBox is { } parent)
-            {
-                bool matches;
-                using (var pooledTokens = CssValueParser.GetCssTokensPooled(value))
-                {
-                    List<Token> tokens = pooledTokens;
-                    matches = (tokens is [{ Type: TokenType.Dimension or TokenType.Percentage } unitToken] &&
-                        Length.GetUnit(unitToken.Unit) is Length.Unit.Em or Length.Unit.Ex or Length.Unit.Ch or Length.Unit.Cap or Length.Unit.Ic or Length.Unit.Lh or Length.Unit.Percent
-                     || trimmed.Equals(Keywords.Smaller, StringComparison.OrdinalIgnoreCase)
-                     || trimmed.Equals(Keywords.Larger, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (matches)
-                {
-                    var parentSizePt = parent.GetEmHeight();
-
-                    var points = FontSizeResolver.Resolve(trimmed, parentSizePt, parentSizePt, fonts: parent.DerivedStyle, screen: screen);
-                    return $"{points.ToString(System.Globalization.NumberFormatInfo.InvariantInfo)}pt";
-                }
-            }
-
-            return value;
-        }
-
-        /// <summary>A number with a parent-relative unit (or a percentage) inside a <c>font-size</c> <c>calc()</c>.</summary>
-        [System.Text.RegularExpressions.GeneratedRegex(@"(?<![\w.])[-+]?(?:\d+\.?\d*|\.\d+)(?:em|ex|ch|cap|ic|lh|%)(?![\w%])", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
-        private static partial System.Text.RegularExpressions.Regex ParentRelativeTerm();
-
-        /// <summary>
-        /// Whether a <c>font-size</c> <c>calc()</c> uses only absolute units and the parent-relative ones
-        /// (<c>em</c>/<c>ex</c>/<c>ch</c>/<c>cap</c>/<c>ic</c>/<c>lh</c>/<c>%</c>), so it can be computed at cascade
-        /// time. One using <c>rem</c>, a root-element unit, a viewport unit or a container unit needs
-        /// layout-time information and stays lazy.
-        /// </summary>
-        private static bool IsParentRelativeOnlyCalc(string value)
-        {
-            using var pooledTokens = CssValueParser.GetCssTokensPooled(value);
-            List<Token> tokens = pooledTokens;
-            return OnlyParentRelativeUnits(tokens);
-        }
-
-        private static bool OnlyParentRelativeUnits(IReadOnlyList<Token> tokens)
-        {
-            foreach (var token in tokens)
-            {
-                if (token.Type == TokenType.Function)
-                {
-                    // calc()/min()/max()/clamp() nest their operands inside the function token.
-                    if (!OnlyParentRelativeUnits(token.ArgumentTokens)) return false;
-                    continue;
-                }
-
-                if (token.Type != TokenType.Dimension) continue;
-
-                var allowed = Length.GetUnit(token.Unit) is Length.Unit.None or Length.Unit.Px or Length.Unit.Cm
-                    or Length.Unit.Mm or Length.Unit.In or Length.Unit.Pt or Length.Unit.Pc or Length.Unit.Q
-                    or Length.Unit.Em or Length.Unit.Ex or Length.Unit.Ch or Length.Unit.Cap or Length.Unit.Ic
-                    or Length.Unit.Lh;
-                if (!allowed) return false;
-            }
-
-            return true;
-        }
-
-        /// <summary>
-        /// Set when a <c>line-height</c> declaration was applied to this box during the cascade, so
-        /// <see cref="ResolveDeclaredLineHeight"/> knows the stored value was declared HERE (and must be made
-        /// absolute) rather than inherited (already absolute, or a bare number).
-        /// </summary>
-        internal bool LineHeightDeclared { get; set; }
-
-        /// <summary>Whether a <c>font-size</c> declaration (a rule, a <c>style</c> attribute or a presentational hint) was applied to this very box, as opposed to the size being inherited.</summary>
-        internal bool FontSizeDeclared { get; set; }
-
-        /// <summary>Whether a declaration set <c>math-depth</c> on this box (not inherited): an author's value outranks the <c>scriptlevel</c> attribute, even when it is the depth the box would have had.</summary>
-        internal bool MathDepthDeclared { get; set; }
 
         /// <summary>For a MathML token that holds HTML: the content laid out by the box layout, which the formula sets as a box of that size (see <see cref="MathHtmlTokens"/>).</summary>
         internal MathHtmlContent? MathHtml { get; set; }
@@ -858,43 +604,7 @@ namespace PeachBrackets.Html.Dom
         /// <summary>The formula this box is an element of, when it is one the formula laid out and gave a rectangle (so it is painted as a fragment of its own); null for every other box.</summary>
         internal CssBoxMath? FormulaOwner { get; set; }
 
-        /// <summary>
-        /// <c>line-height</c>'s hook, run by <c>RegistryEmitter.BuildHtmlAssignment</c> against the raw authored text
-        /// (the <c>html.valueComputation</c> "line-height" case). It only notes the declaration: the value cannot be made
-        /// absolute yet, because declarations apply in source order and this box's own <c>font-size</c> (what <c>em</c>/
-        /// <c>%</c> are measured against) may be declared after it. <see cref="ResolveDeclaredLineHeight"/> does it
-        /// once the cascade has settled.
-        /// </summary>
-        internal string ResolveLineHeightValueComputation(string value)
-        {
-            LineHeightDeclared = true;
-            return value;
-        }
 
-        /// <summary>
-        /// CSS 2.1 §10.8.1 / CSS Values 4 §6.1.1: a <c>line-height</c> that is a length, percentage or <c>calc()</c> computes
-        /// to an absolute length AT THE DECLARING ELEMENT, and descendants inherit that length; only a unitless number is
-        /// inherited as a number. Left as authored text, every inheriting descendant would re-resolve <c>1.5em</c> against its
-        /// own font size, and a <c>calc(1lh + 8px)</c> would add its 8px once per generation. <c>lh</c> in the property means
-        /// the parent's line-height (<see cref="DerivedStyle.ResolveLineHeightAtDeclaration"/>).
-        /// </summary>
-        internal void ResolveDeclaredLineHeight()
-        {
-            if (!LineHeightDeclared) return;
-            LineHeightDeclared = false;
-
-            if (LineHeight.Value.Value is not { } specified) return;
-            if (specified.LengthOrCalc is not { } lengthOrCalc) return;
-            if (!lengthOrCalc.IsCalc && lengthOrCalc.Length!.Value.IsAbsolute) return;
-
-            // The result is in the container's inflated layout space; the "pt" it is re-parsed as gets the PixelsPerPoint
-            // catch-up multiply back, so divide it out here (see NoEms).
-            var pixelsPerPoint = HtmlContainer?.RenderContext?.LayoutUnitsPerPoint ?? 1.0;
-            var points = Math.Max(0, DerivedStyle.ResolveLineHeightAtDeclaration(specified)) / pixelsPerPoint;
-            LineHeight = global::PeachBrackets.Css.CssKeywordOrValueParser.FromCssText<NormalKeyword, LengthOrUnitless>(
-                $"{points.ToString(System.Globalization.NumberFormatInfo.InvariantInfo)}pt",
-                Map.NormalKeywords, CssValueParser.TryParseLengthOrUnitless, NormalKeyword.Normal);
-        }
 
         /// <summary>
         /// Set the style/width/color for all 4 borders on the box.<br/>
@@ -1088,295 +798,5 @@ namespace PeachBrackets.Html.Dom
 
         #endregion
 
-        /// <summary>
-        /// Inherits inheritable values from parent (or, when <paramref name="everything"/> is true, every
-        /// value this method knows about - used only for a structural duplicate of the SAME source box,
-        /// e.g. <see cref="CssProxyBox"/>'s repeated header/footer clone or an inline/block split, never
-        /// real ancestor→descendant inheritance).
-        /// </summary>
-        /// <param name="box">Box to inherit the properties from; defaults to <see cref="ParentBox"/>.</param>
-        /// <param name="everything">Set to true to inherit all CSS properties instead of only the inheritables.</param>
-        internal void InheritStyle(CssBox? box = null, bool everything = false)
-        {
-            var p = box ?? ParentBox;
-            if (p == null) return;
-
-            var parentStyle = p.ComputedStyle;
-            var cache = HtmlContainer?.StyleTransitions;
-
-            // Custom properties are inherited by default. Cloned (not shared) so a child's local override
-            // never mutates the parent's or a sibling's dictionary. A property registered via @property with
-            // `inherits: false` is the exception (CSS Properties & Values API §2.1): it does NOT inherit - the
-            // child instead resolves it to its registered initial-value (via the var resolver), so it is
-            // dropped from the inherited copy here.
-            Dictionary<string, string>? customProperties;
-            if (parentStyle.CustomProperties is { Count: > 0 } parentCustom)
-            {
-                var registered = p.HtmlContainer?.RegisteredProperties;
-                if (registered is { Count: > 0 })
-                {
-                    Dictionary<string, string>? copy = null;
-                    foreach (var (customName, customValue) in parentCustom)
-                    {
-                        if (registered.TryGetValue(customName, out var reg) && !reg.Inherits) continue;
-                        (copy ??= [with(parentCustom.Count)])[customName] = customValue;
-                    }
-                    customProperties = copy;
-                }
-                else
-                {
-                    customProperties = [with(parentCustom)];
-                }
-            }
-            else
-            {
-                customProperties = null;
-            }
-
-            // Every area below (Font/Text/Table/List/Pagination) is 100% inheritable - every property it
-            // holds is one CssBox.InheritStyle used to copy individually here. Adopting the parent's area
-            // instance directly by reference (instead of cloning this box's own area one property at a
-            // time) is safe precisely because every area is copy-on-write: the parent's instance is never
-            // mutated after being handed down, so sharing it costs nothing and a whole subtree that never
-            // overrides anything in an area ends up with every box's copy of it ReferenceEquals the same
-            // object. When this box's own area already equals the parent's (the common case), this is a
-            // total no-op at both levels - no clone, no new reference even assigned.
-            _computedStyle = _computedStyle.SetPropertyValue(_computedStyle.CustomProperties, customProperties, static (s, v) => s with { CustomProperties = v });
-            _computedStyle = _computedStyle.AdoptAreaShared(cache, _computedStyle.Font, parentStyle.Font, static (s, a) => s with { Font = a });
-            var unicodeBidiBeforeInherit = _computedStyle.Text.UnicodeBidi;
-            var verticalAlignBeforeInherit = _computedStyle.Text.VerticalAlign;
-            var textOverflowBeforeInherit = _computedStyle.Text.TextOverflow;
-            var lineClampBeforeInherit = _computedStyle.Text.LineClamp;
-            _computedStyle = _computedStyle.AdoptAreaShared(cache, _computedStyle.Text, parentStyle.Text, static (s, a) => s with { Text = a });
-            if (!everything)
-            {
-                // unicode-bidi, vertical-align, text-overflow and line-clamp are the properties in this
-                // otherwise-100%-inherited area that are CSS-spec Inherited: no (CSS Overflow 4 marks both
-                // of line-clamp's longhands, max-lines and continue, Inherited: no) - the whole-area
-                // adoption just above unconditionally copied all four from the parent anyway (that's the
-                // whole point of adopting the area by reference), so put this box's own pre-inherit values
-                // (already defaulted to initial, or set by an earlier cascade phase) back. The
-                // `everything: true` path deliberately skips this and keeps the adopted values, since that
-                // path is a structural duplicate of the same source element (CssProxyBox's repeated
-                // header/footer, DomParser's inline/block split) which needs the source's own resolved
-                // value even though it isn't a real ancestor-descendant inheritance case - unlike
-                // box-sizing's analogous everything-branch exception below, no separate explicit copy is
-                // needed here for `everything: true`, since skipping this restore already leaves all four
-                // properties equal to the whole-adopted parentStyle.Text for the rest of the method.
-                // Routed through SetPropertyValue (not a bare `with`, which always allocates) so the common
-                // case - this box's own value already matches what the parent just handed down - stays a
-                // total no-op, preserving the "whole unchanged subtree shares one Text instance" guarantee.
-                var textArea = _computedStyle.Text;
-                var restoredTextArea = textArea
-                    .SetPropertyValueShared(cache, textArea.UnicodeBidi, unicodeBidiBeforeInherit, static (a, v) => a with { UnicodeBidi = v })
-                    .SetPropertyValueShared(cache, textArea.VerticalAlign, verticalAlignBeforeInherit, static (a, v) => a with { VerticalAlign = v })
-                    .SetPropertyValueShared(cache, textArea.TextOverflow, textOverflowBeforeInherit, static (a, v) => a with { TextOverflow = v })
-                    .SetPropertyValueShared(cache, textArea.LineClamp, lineClampBeforeInherit, static (a, v) => a with { LineClamp = v });
-                _computedStyle = _computedStyle.AdoptAreaShared(cache, textArea, restoredTextArea, static (s, a) => s with { Text = a });
-            }
-            _computedStyle = _computedStyle.AdoptAreaShared(cache, _computedStyle.Table, parentStyle.Table, static (s, a) => s with { Table = a });
-            _computedStyle = _computedStyle.AdoptAreaShared(cache, _computedStyle.List, parentStyle.List, static (s, a) => s with { List = a });
-            _computedStyle = _computedStyle.AdoptAreaShared(cache, _computedStyle.Pagination, parentStyle.Pagination, static (s, a) => s with { Pagination = a });
-
-            // `quotes` (CSS 2.1 §12.3.1) is the one Inherited: true property in GeneratedContentArea -
-            // every sibling there (content, counter-reset/-increment/-set, string-set, bookmark-*, the
-            // PDF-output extensions) is Inherited: false, so this area can't be whole-adopted the way
-            // Font/Text/Table/List/Pagination are above; copy just this one property instead, matching
-            // the individual-property style the `everything`-only areas below use. Without this, a
-            // `q::before`/`::after` pseudo-element (InheritStyle's other caller, via CssData's
-            // pseudo-element synthesis) - the only place open-quote/close-quote's `quotes` value is ever
-            // actually consulted - would never see an ancestor's non-default `quotes` declaration.
-            var inheritedGeneratedContent = _computedStyle.GeneratedContent;
-            inheritedGeneratedContent = inheritedGeneratedContent.SetPropertyValueShared(cache, inheritedGeneratedContent.Quotes, parentStyle.GeneratedContent.Quotes, static (a, v) => a with { Quotes = v });
-            _computedStyle = _computedStyle.AdoptAreaShared(cache, _computedStyle.GeneratedContent, inheritedGeneratedContent, static (s, a) => s with { GeneratedContent = a });
-
-            // `image-rendering` and `image-orientation` are the Inherited: true properties in BackgroundArea (the rest are box-local), so, like
-            // `quotes` above, it is copied on its own rather than by adopting the whole area.
-            var inheritedBackground = _computedStyle.Background;
-            inheritedBackground = inheritedBackground.SetPropertyValueShared(cache, inheritedBackground.ImageRendering, parentStyle.Background.ImageRendering, static (a, v) => a with { ImageRendering = v });
-            inheritedBackground = inheritedBackground.SetPropertyValueShared(cache, inheritedBackground.ImageOrientation, parentStyle.Background.ImageOrientation, static (a, v) => a with { ImageOrientation = v });
-            inheritedBackground = inheritedBackground.SetPropertyValueShared(cache, inheritedBackground.ImageResolution, parentStyle.Background.ImageResolution, static (a, v) => a with { ImageResolution = v });
-            inheritedBackground = inheritedBackground.SetPropertyValueShared(cache, inheritedBackground.ColorScheme, parentStyle.Background.ColorScheme, static (a, v) => a with { ColorScheme = v });
-            _computedStyle = _computedStyle.AdoptAreaShared(cache, _computedStyle.Background, inheritedBackground, static (s, a) => s with { Background = a });
-
-            // The invalidations these bypass (border/padding/opacity/transform/color/font-palette caches)
-            // are intentionally skipped here - every value copied above either has no such cache, or (for
-            // PaintColor, FontPalette) is safe to leave stale since a fresh box's DerivedStyle cache starts
-            // empty and this method only ever runs before anything else has read from it.
-            if (!everything) return;
-
-            // Unlike the "always" section above, none of these areas are adopted whole-by-reference: each
-            // is a mix of properties this list covers and properties it doesn't (e.g. Background is
-            // missing BackgroundSize, Border is missing BoxShadow - pre-existing, deliberately preserved
-            // gaps in this exact list, confirmed by the previous refactor's review), so adopting a whole
-            // area here would silently copy properties "everything" has never covered. Each property is
-            // still routed through its owning area's own two-level copy-on-write, just individually.
-            var background = _computedStyle.Background;
-            background = background
-                .SetPropertyValueShared(cache, background.BackgroundColor, parentStyle.Background.BackgroundColor, static (a, v) => a with { BackgroundColor = v })
-                .SetPropertyValueShared(cache, background.BackgroundImages, parentStyle.Background.BackgroundImages, static (a, v) => a with { BackgroundImages = v })
-                .SetPropertyValueShared(cache, background.BackgroundPosition, parentStyle.Background.BackgroundPosition, static (a, v) => a with { BackgroundPosition = v })
-                .SetPropertyValueShared(cache, background.BackgroundRepeat, parentStyle.Background.BackgroundRepeat, static (a, v) => a with { BackgroundRepeat = v })
-                .SetPropertyValueShared(cache, background.BackgroundOrigin, parentStyle.Background.BackgroundOrigin, static (a, v) => a with { BackgroundOrigin = v })
-                .SetPropertyValueShared(cache, background.BackgroundClip, parentStyle.Background.BackgroundClip, static (a, v) => a with { BackgroundClip = v })
-                .SetPropertyValueShared(cache, background.BackgroundBlendMode, parentStyle.Background.BackgroundBlendMode, static (a, v) => a with { BackgroundBlendMode = v })
-                .SetPropertyValueShared(cache, background.BackgroundAttachment, parentStyle.Background.BackgroundAttachment, static (a, v) => a with { BackgroundAttachment = v })
-                .SetPropertyValueShared(cache, background.ObjectFit, parentStyle.Background.ObjectFit, static (a, v) => a with { ObjectFit = v })
-                .SetPropertyValueShared(cache, background.ObjectPosition, parentStyle.Background.ObjectPosition, static (a, v) => a with { ObjectPosition = v });
-            _computedStyle = _computedStyle.AdoptAreaShared(cache, _computedStyle.Background, background, static (s, a) => s with { Background = a });
-
-            var border = _computedStyle.Border;
-            border = border
-                .SetPropertyValueShared(cache, border.BorderTopWidth, parentStyle.Border.BorderTopWidth, static (a, v) => a with { BorderTopWidth = v })
-                .SetPropertyValueShared(cache, border.BorderRightWidth, parentStyle.Border.BorderRightWidth, static (a, v) => a with { BorderRightWidth = v })
-                .SetPropertyValueShared(cache, border.BorderBottomWidth, parentStyle.Border.BorderBottomWidth, static (a, v) => a with { BorderBottomWidth = v })
-                .SetPropertyValueShared(cache, border.BorderLeftWidth, parentStyle.Border.BorderLeftWidth, static (a, v) => a with { BorderLeftWidth = v })
-                .SetPropertyValueShared(cache, border.BorderTopColor, parentStyle.Border.BorderTopColor, static (a, v) => a with { BorderTopColor = v })
-                .SetPropertyValueShared(cache, border.BorderRightColor, parentStyle.Border.BorderRightColor, static (a, v) => a with { BorderRightColor = v })
-                .SetPropertyValueShared(cache, border.BorderBottomColor, parentStyle.Border.BorderBottomColor, static (a, v) => a with { BorderBottomColor = v })
-                .SetPropertyValueShared(cache, border.BorderLeftColor, parentStyle.Border.BorderLeftColor, static (a, v) => a with { BorderLeftColor = v })
-                .SetPropertyValueShared(cache, border.BorderTopStyle, parentStyle.Border.BorderTopStyle, static (a, v) => a with { BorderTopStyle = v })
-                .SetPropertyValueShared(cache, border.BorderRightStyle, parentStyle.Border.BorderRightStyle, static (a, v) => a with { BorderRightStyle = v })
-                .SetPropertyValueShared(cache, border.BorderBottomStyle, parentStyle.Border.BorderBottomStyle, static (a, v) => a with { BorderBottomStyle = v })
-                .SetPropertyValueShared(cache, border.BorderLeftStyle, parentStyle.Border.BorderLeftStyle, static (a, v) => a with { BorderLeftStyle = v })
-                .SetPropertyValueShared(cache, border.BorderTopLeftRadius, parentStyle.Border.BorderTopLeftRadius, static (a, v) => a with { BorderTopLeftRadius = v })
-                .SetPropertyValueShared(cache, border.BorderTopRightRadius, parentStyle.Border.BorderTopRightRadius, static (a, v) => a with { BorderTopRightRadius = v })
-                .SetPropertyValueShared(cache, border.BorderBottomRightRadius, parentStyle.Border.BorderBottomRightRadius, static (a, v) => a with { BorderBottomRightRadius = v })
-                .SetPropertyValueShared(cache, border.BorderBottomLeftRadius, parentStyle.Border.BorderBottomLeftRadius, static (a, v) => a with { BorderBottomLeftRadius = v })
-                .SetPropertyValueShared(cache, border.CornerTopLeftShape, parentStyle.Border.CornerTopLeftShape, static (a, v) => a with { CornerTopLeftShape = v })
-                .SetPropertyValueShared(cache, border.CornerTopRightShape, parentStyle.Border.CornerTopRightShape, static (a, v) => a with { CornerTopRightShape = v })
-                .SetPropertyValueShared(cache, border.CornerBottomRightShape, parentStyle.Border.CornerBottomRightShape, static (a, v) => a with { CornerBottomRightShape = v })
-                .SetPropertyValueShared(cache, border.CornerBottomLeftShape, parentStyle.Border.CornerBottomLeftShape, static (a, v) => a with { CornerBottomLeftShape = v })
-                // The outline is the element's too (CSS UI 4 §3 draws it around every fragment of the
-                // element), so a split piece or a repeated header clone has to carry it. Without these a
-                // <span> split around a block child drew no outline on either half.
-                .SetPropertyValueShared(cache, border.OutlineColor, parentStyle.Border.OutlineColor, static (a, v) => a with { OutlineColor = v })
-                .SetPropertyValueShared(cache, border.OutlineStyle, parentStyle.Border.OutlineStyle, static (a, v) => a with { OutlineStyle = v })
-                .SetPropertyValueShared(cache, border.OutlineWidth, parentStyle.Border.OutlineWidth, static (a, v) => a with { OutlineWidth = v })
-                .SetPropertyValueShared(cache, border.OutlineOffset, parentStyle.Border.OutlineOffset, static (a, v) => a with { OutlineOffset = v });
-            _computedStyle = _computedStyle.AdoptAreaShared(cache, _computedStyle.Border, border, static (s, a) => s with { Border = a });
-
-            var visualEffects = _computedStyle.VisualEffects;
-            visualEffects = visualEffects
-                .SetPropertyValueShared(cache, visualEffects.Transform, parentStyle.VisualEffects.Transform, static (a, v) => a with { Transform = v })
-                .SetPropertyValueShared(cache, visualEffects.Translate, parentStyle.VisualEffects.Translate, static (a, v) => a with { Translate = v })
-                .SetPropertyValueShared(cache, visualEffects.Rotate, parentStyle.VisualEffects.Rotate, static (a, v) => a with { Rotate = v })
-                .SetPropertyValueShared(cache, visualEffects.Scale, parentStyle.VisualEffects.Scale, static (a, v) => a with { Scale = v })
-                .SetPropertyValueShared(cache, visualEffects.TransformOrigin, parentStyle.VisualEffects.TransformOrigin, static (a, v) => a with { TransformOrigin = v })
-                .SetPropertyValueShared(cache, visualEffects.Opacity, parentStyle.VisualEffects.Opacity, static (a, v) => a with { Opacity = v });
-            _computedStyle = _computedStyle.AdoptAreaShared(cache, _computedStyle.VisualEffects, visualEffects, static (s, a) => s with { VisualEffects = a });
-
-            var displayPositioning = _computedStyle.DisplayPositioning;
-            displayPositioning = displayPositioning
-                .SetPropertyValueShared(cache, displayPositioning.Display, parentStyle.DisplayPositioning.Display, static (a, v) => a with { Display = v })
-                .SetPropertyValueShared(cache, displayPositioning.Float, parentStyle.DisplayPositioning.Float, static (a, v) => a with { Float = v })
-                .SetPropertyValueShared(cache, displayPositioning.OverflowX, parentStyle.DisplayPositioning.OverflowX, static (a, v) => a with { OverflowX = v })
-                .SetPropertyValueShared(cache, displayPositioning.OverflowY, parentStyle.DisplayPositioning.OverflowY, static (a, v) => a with { OverflowY = v })
-                .SetPropertyValueShared(cache, displayPositioning.Position, parentStyle.DisplayPositioning.Position, static (a, v) => a with { Position = v });
-            _computedStyle = _computedStyle.AdoptAreaShared(cache, _computedStyle.DisplayPositioning, displayPositioning, static (s, a) => s with { DisplayPositioning = a });
-
-            var boxModel = _computedStyle.BoxModel;
-            boxModel = boxModel
-                .SetPropertyValueShared(cache, boxModel.Height, parentStyle.BoxModel.Height, static (a, v) => a with { Height = v })
-                .SetPropertyValueShared(cache, boxModel.MaxHeight, parentStyle.BoxModel.MaxHeight, static (a, v) => a with { MaxHeight = v })
-                .SetPropertyValueShared(cache, boxModel.MarginBottom, parentStyle.BoxModel.MarginBottom, static (a, v) => a with { MarginBottom = v })
-                .SetPropertyValueShared(cache, boxModel.MarginLeft, parentStyle.BoxModel.MarginLeft, static (a, v) => a with { MarginLeft = v })
-                .SetPropertyValueShared(cache, boxModel.MarginRight, parentStyle.BoxModel.MarginRight, static (a, v) => a with { MarginRight = v })
-                .SetPropertyValueShared(cache, boxModel.MarginTop, parentStyle.BoxModel.MarginTop, static (a, v) => a with { MarginTop = v })
-                .SetPropertyValueShared(cache, boxModel.Left, parentStyle.BoxModel.Left, static (a, v) => a with { Left = v })
-                .SetPropertyValueShared(cache, boxModel.PaddingLeft, parentStyle.BoxModel.PaddingLeft, static (a, v) => a with { PaddingLeft = v })
-                .SetPropertyValueShared(cache, boxModel.PaddingBottom, parentStyle.BoxModel.PaddingBottom, static (a, v) => a with { PaddingBottom = v })
-                .SetPropertyValueShared(cache, boxModel.PaddingRight, parentStyle.BoxModel.PaddingRight, static (a, v) => a with { PaddingRight = v })
-                .SetPropertyValueShared(cache, boxModel.PaddingTop, parentStyle.BoxModel.PaddingTop, static (a, v) => a with { PaddingTop = v })
-                .SetPropertyValueShared(cache, boxModel.Top, parentStyle.BoxModel.Top, static (a, v) => a with { Top = v })
-                .SetPropertyValueShared(cache, boxModel.Width, parentStyle.BoxModel.Width, static (a, v) => a with { Width = v })
-                .SetPropertyValueShared(cache, boxModel.MaxWidth, parentStyle.BoxModel.MaxWidth, static (a, v) => a with { MaxWidth = v })
-                .SetPropertyValueShared(cache, boxModel.MinWidth, parentStyle.BoxModel.MinWidth, static (a, v) => a with { MinWidth = v })
-                // box-sizing moved out of the "always" section (it no longer inherits, per the
-                // spec-compliance fix above) - but same reasoning as BoxDecorationBreak/the break
-                // properties/PdfTagType below: a structural duplicate is a fragment of the SAME
-                // element, so its own resolved box-sizing must still carry over, or CssProxyBox's
-                // repeated header/footer and DomParser's inline/block split would silently revert to
-                // content-box regardless of what the source element actually declared.
-                .SetPropertyValueShared(cache, boxModel.BoxSizing, parentStyle.BoxModel.BoxSizing, static (a, v) => a with { BoxSizing = v });
-            // Bottom/Right: the pre-split CssBoxProperties had a private _bottom/_right field pair that
-            // this branch copied, but Bottom/Right's real getters/setters never read or wrote those fields
-            // (they were independent auto-properties) - so a structural duplicate's Bottom/Right silently
-            // never inherited the source box's value, always keeping the CSS initial "auto", even though
-            // CSS 2.1 §9.4.3 says a relatively/absolutely positioned box's offsets should apply here too
-            // (a structural duplicate is a fragment of the same source box, same as BoxDecorationBreak/
-            // PdfTagType/the break properties below). Unifying storage onto ComputedStyle.BoxModel.Bottom/.Right
-            // fixes this for real - see ComputedStyleTests.InheritStyle_Everything_CopiesBottomAndRight.
-            boxModel = boxModel
-                .SetPropertyValueShared(cache, boxModel.Bottom, parentStyle.BoxModel.Bottom, static (a, v) => a with { Bottom = v })
-                .SetPropertyValueShared(cache, boxModel.Right, parentStyle.BoxModel.Right, static (a, v) => a with { Right = v });
-            _computedStyle = _computedStyle.AdoptAreaShared(cache, _computedStyle.BoxModel, boxModel, static (s, a) => s with { BoxModel = a });
-
-            var textDecoration = _computedStyle.TextDecoration;
-            textDecoration = textDecoration
-                .SetPropertyValueShared(cache, textDecoration.TextDecorationLine, parentStyle.TextDecoration.TextDecorationLine, static (a, v) => a with { TextDecorationLine = v })
-                .SetPropertyValueShared(cache, textDecoration.TextDecorationStyle, parentStyle.TextDecoration.TextDecorationStyle, static (a, v) => a with { TextDecorationStyle = v })
-                .SetPropertyValueShared(cache, textDecoration.TextDecorationColor, parentStyle.TextDecoration.TextDecorationColor, static (a, v) => a with { TextDecorationColor = v });
-            _computedStyle = _computedStyle.AdoptAreaShared(cache, _computedStyle.TextDecoration, textDecoration, static (s, a) => s with { TextDecoration = a });
-
-            // Same reasoning as PdfTagType below: not inherited, but a structural duplicate of the same
-            // element's box has to carry the element's own resolved value.
-            var breakArea = _computedStyle.Break;
-            breakArea = breakArea
-                .SetPropertyValueShared(cache, breakArea.BoxDecorationBreak, parentStyle.Break.BoxDecorationBreak, static (a, v) => a with { BoxDecorationBreak = v })
-                // The break properties are not inherited either (css-break-3 §3.1/§3.2), so they are
-                // rightly absent from the "always" section above - but a structural duplicate is a
-                // fragment of the same element, and §3 attaches these values to the element, not to one of
-                // its boxes. Without this a split block loses its own break-inside: avoid and a repeated
-                // <thead> loses its break-after: avoid, silently, since the initial value is the
-                // permissive "auto".
-                .SetPropertyValueShared(cache, breakArea.BreakBefore, parentStyle.Break.BreakBefore, static (a, v) => a with { BreakBefore = v })
-                .SetPropertyValueShared(cache, breakArea.BreakAfter, parentStyle.Break.BreakAfter, static (a, v) => a with { BreakAfter = v })
-                .SetPropertyValueShared(cache, breakArea.BreakInside, parentStyle.Break.BreakInside, static (a, v) => a with { BreakInside = v });
-            _computedStyle = _computedStyle.AdoptAreaShared(cache, _computedStyle.Break, breakArea, static (s, a) => s with { Break = a });
-
-            // Not a real inherited property (never copied in the "always" section above, so
-            // ordinary parent->child cascade seeding never touches it) - but every "everything"
-            // call site here (CssProxyBox's repeated-header/footer clone, DomParser's inline/block
-            // box-splitting) represents a structural duplicate of the SAME source box's own
-            // resolved content, not real ancestor->descendant inheritance, so its own resolved
-            // tag type must carry over too.
-            //
-            // bookmark-level/-label/-state/-target deliberately do NOT get the same treatment: a
-            // bookmark is per-SOURCE-ELEMENT (one outline entry per element), not per-box like a
-            // structure-tree tag. DomParser's inline/block box-splitting produces multiple sibling
-            // CssBoxes for the SAME element (e.g. bookmark-level on a <span> that wraps a block child) -
-            // carrying bookmark metadata into "everything" would give every split fragment its own
-            // bookmark, each with only its own fragment's content(text), instead of the one bookmark the
-            // whole element should produce. CssProxyBox's repeated header/footer clone (the other
-            // "everything" caller) never reaches DomUtils.GetAllLinkAndBookmarkBoxes's walk at all (its
-            // subtree isn't reachable via CssBox.Boxes), so there is no case where carrying these over
-            // would help - only ones where it would duplicate.
-            // -peachpdf-pdf-form-field and its three sub-setting longhands get the same treatment as
-            // PdfTagType above, for the same reason: a structural duplicate (a form field cloned into
-            // a repeated table header/footer via CssProxyBox) is a fragment of the SAME source
-            // element, so its own resolved classification must carry over rather than reverting to
-            // "auto"/"none".
-            var generatedContent = _computedStyle.GeneratedContent;
-            var newGeneratedContent = generatedContent
-                .SetPropertyValueShared(cache, generatedContent.PdfTagType, parentStyle.GeneratedContent.PdfTagType, static (a, v) => a with { PdfTagType = v })
-                .SetPropertyValueShared(cache, generatedContent.PdfFormField, parentStyle.GeneratedContent.PdfFormField, static (a, v) => a with { PdfFormField = v })
-                .SetPropertyValueShared(cache, generatedContent.PdfFormFieldAutoFontSize, parentStyle.GeneratedContent.PdfFormFieldAutoFontSize, static (a, v) => a with { PdfFormFieldAutoFontSize = v })
-                .SetPropertyValueShared(cache, generatedContent.PdfFormFieldComb, parentStyle.GeneratedContent.PdfFormFieldComb, static (a, v) => a with { PdfFormFieldComb = v })
-                .SetPropertyValueShared(cache, generatedContent.PdfFormFieldDoNotScroll, parentStyle.GeneratedContent.PdfFormFieldDoNotScroll, static (a, v) => a with { PdfFormFieldDoNotScroll = v })
-                .SetPropertyValueShared(cache, generatedContent.PdfAnnotationType, parentStyle.GeneratedContent.PdfAnnotationType, static (a, v) => a with { PdfAnnotationType = v })
-                .SetPropertyValueShared(cache, generatedContent.PdfAnnotationAttachment, parentStyle.GeneratedContent.PdfAnnotationAttachment, static (a, v) => a with { PdfAnnotationAttachment = v })
-                .SetPropertyValueShared(cache, generatedContent.PdfAnnotationTitle, parentStyle.GeneratedContent.PdfAnnotationTitle, static (a, v) => a with { PdfAnnotationTitle = v })
-                .SetPropertyValueShared(cache, generatedContent.PdfAnnotationContents, parentStyle.GeneratedContent.PdfAnnotationContents, static (a, v) => a with { PdfAnnotationContents = v })
-                .SetPropertyValueShared(cache, generatedContent.PdfAnnotationAuthor, parentStyle.GeneratedContent.PdfAnnotationAuthor, static (a, v) => a with { PdfAnnotationAuthor = v })
-                .SetPropertyValueShared(cache, generatedContent.PdfAnnotationIcon, parentStyle.GeneratedContent.PdfAnnotationIcon, static (a, v) => a with { PdfAnnotationIcon = v })
-                .SetPropertyValueShared(cache, generatedContent.PdfAnnotationColor, parentStyle.GeneratedContent.PdfAnnotationColor, static (a, v) => a with { PdfAnnotationColor = v })
-                .SetPropertyValueShared(cache, generatedContent.PdfAnnotationPosition, parentStyle.GeneratedContent.PdfAnnotationPosition, static (a, v) => a with { PdfAnnotationPosition = v })
-                .SetPropertyValueShared(cache, generatedContent.PdfAnnotationCreateDate, parentStyle.GeneratedContent.PdfAnnotationCreateDate, static (a, v) => a with { PdfAnnotationCreateDate = v })
-                .SetPropertyValueShared(cache, generatedContent.PdfAnnotationModifyDate, parentStyle.GeneratedContent.PdfAnnotationModifyDate, static (a, v) => a with { PdfAnnotationModifyDate = v })
-                .SetPropertyValueShared(cache, generatedContent.PdfAnnotationMerge, parentStyle.GeneratedContent.PdfAnnotationMerge, static (a, v) => a with { PdfAnnotationMerge = v })
-                .SetPropertyValueShared(cache, generatedContent.PdfAnnotationPath, parentStyle.GeneratedContent.PdfAnnotationPath, static (a, v) => a with { PdfAnnotationPath = v });
-            _computedStyle = _computedStyle.AdoptAreaShared(cache, generatedContent, newGeneratedContent, static (s, a) => s with { GeneratedContent = a });
-        }
     }
 }

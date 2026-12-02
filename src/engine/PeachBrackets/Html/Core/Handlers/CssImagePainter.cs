@@ -39,7 +39,7 @@ namespace PeachBrackets.Html.Handlers
         /// </para>
         /// <para>
         /// <paramref name="gradientEmSizePt"/> overrides <paramref name="box"/>'s own
-        /// <see cref="CssBox.GetEmHeight"/> as the <c>em</c>/<c>ex</c>/<c>ch</c> basis for a gradient's
+        /// <see cref="StyleCarrier.GetEmHeight"/> as the <c>em</c>/<c>ex</c>/<c>ch</c> basis for a gradient's
         /// stop-position/explicit-radius resolution (issues #823/#824), as an already-resolved
         /// true-CSS-point font size - for callers with no real, laid-out <paramref name="box"/> of their
         /// own whose declared font-size differs from <paramref name="box"/>'s (e.g.
@@ -423,16 +423,16 @@ namespace PeachBrackets.Html.Handlers
         /// box's internal, DPI-scaled geometry).
         /// <para>
         /// Viewport/container-query-relative units resolve correctly via
-        /// <see cref="CssValueParser.ParseLength(Length,double,CssBox)"/> as-is: their basis
-        /// (<see cref="CssBox.GetViewportUnitBasis"/>/<see cref="CssBox.GetContainerRelativeUnitBasis"/>)
+        /// <see cref="CssValueParser.ParseLength(Length,double,StyleCarrier)"/> as-is: their basis
+        /// (<see cref="StyleCarrier.GetViewportUnitBasis"/>/<see cref="CssBox.GetContainerRelativeUnitBasis"/>)
         /// already reports real box geometry (<c>ClientRight</c>/<c>PageSize</c>, etc.) in that same
         /// inflated space, confirmed by rendering an explicit <c>10vw</c> radius at two different
         /// <c>PixelsPerInch</c> values and observing an identical resolved radius either way.
         /// </para>
         /// <para>
         /// Font-relative units (<c>em</c>/<c>rem</c>/<c>ex</c>/<c>ch</c>) cannot route through that same
-        /// <see cref="CssValueParser.ParseLength(Length,double,CssBox)"/> overload, though: unlike viewport/
-        /// container units, <see cref="CssBox.GetEmHeight"/>/<see cref="CssBox.GetRemHeight"/> live in the
+        /// <see cref="CssValueParser.ParseLength(Length,double,StyleCarrier)"/> overload, though: unlike viewport/
+        /// container units, <see cref="StyleCarrier.GetEmHeight"/>/<see cref="StyleCarrier.GetRemHeight"/> live in the
         /// adapter's device-scaled *font-measurement* space - <c>trueFontSizePt / pixelsPerPoint</c>, the
         /// OPPOSITE direction from the inflated space this method targets (see <c>CssBox.NoEms</c>'s own
         /// doc comment, and <c>PixelsPerPointEmResolutionIntegrationTests</c>, issue #631). Confirmed
@@ -450,11 +450,11 @@ namespace PeachBrackets.Html.Handlers
         /// </para>
         /// </summary>
         /// <param name="len">The gradient stop/hint position or explicit radius to resolve.</param>
-        /// <param name="box">The painting box - supplies <see cref="CssBox.GetEmHeight"/>/
-        /// <see cref="CssBox.GetRemHeight"/> when <paramref name="emSizePt"/> is not supplied, and is the
+        /// <param name="box">The painting box - supplies <see cref="StyleCarrier.GetEmHeight"/>/
+        /// <see cref="StyleCarrier.GetRemHeight"/> when <paramref name="emSizePt"/> is not supplied, and is the
         /// context for viewport/container-relative units and any other length family.</param>
         /// <param name="pixelsPerPoint">The ambient catch-up multiplier described above.</param>
-        /// <param name="emSizePt">Overrides <paramref name="box"/>'s own <see cref="CssBox.GetEmHeight"/>
+        /// <param name="emSizePt">Overrides <paramref name="box"/>'s own <see cref="StyleCarrier.GetEmHeight"/>
         /// as the <c>em</c>/<c>ex</c>/<c>ch</c> basis, as an already-resolved true-CSS-point font size -
         /// see <see cref="Paint"/>'s <c>gradientEmSizePt</c> parameter (issue #827). <c>null</c> keeps
         /// using <paramref name="box"/>'s own em-height (device-scaled, so still needs the same

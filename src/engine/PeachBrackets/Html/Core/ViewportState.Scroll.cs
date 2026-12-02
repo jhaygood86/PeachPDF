@@ -113,14 +113,14 @@ namespace PeachBrackets.Html
             return (dx, dy);
         }
 
-        /// <summary>The offsets of the scrolled containers by the place of each in the source, and forgets them: the boxes are about to be replaced by a reload.</summary>
-        internal Dictionary<int, (double X, double Y)> TakeScrollByOrdinal()
+        /// <summary>The offsets of the scrolled containers by the element of each, and forgets them: the boxes are about to be replaced by a reload.</summary>
+        internal Dictionary<PeachBrackets.Dom.Element, (double X, double Y)> TakeScrollByElement()
         {
-            var taken = new Dictionary<int, (double X, double Y)>();
+            var taken = new Dictionary<PeachBrackets.Dom.Element, (double X, double Y)>();
             foreach (var (box, offset) in _scroll)
             {
-                if (box.HtmlTag is { SourceOrdinal: >= 0 } tag)
-                    taken[tag.SourceOrdinal] = offset;
+                if (box.HtmlTag is { Node: { } node })
+                    taken[node] = offset;
             }
 
             _scroll.Clear();
@@ -128,15 +128,15 @@ namespace PeachBrackets.Html
             return taken;
         }
 
-        /// <summary>Scrolls the containers of a reloaded layout to the offsets <see cref="TakeScrollByOrdinal"/> took, kept within what each can now scroll.</summary>
-        internal void RestoreScrollByOrdinal(HtmlContainerInt container, Dictionary<int, (double X, double Y)> taken)
+        /// <summary>Scrolls the containers of a reloaded layout to the offsets <see cref="TakeScrollByElement"/> took, kept within what each can now scroll.</summary>
+        internal void RestoreScrollByElement(HtmlContainerInt container, Dictionary<PeachBrackets.Dom.Element, (double X, double Y)> taken)
         {
             if (taken.Count == 0 || IndexFor(container) is not { } index)
                 return;
 
             foreach (var (box, entry) in index.Entries)
             {
-                if (box.HtmlTag is { SourceOrdinal: >= 0 } tag && taken.TryGetValue(tag.SourceOrdinal, out var offset))
+                if (box.HtmlTag is { Node: { } node } && taken.TryGetValue(node, out var offset))
                 {
                     var clamped = (Math.Clamp(offset.X, entry.MinX, entry.MaxX), Math.Clamp(offset.Y, entry.MinY, entry.MaxY));
                     if (clamped != default)

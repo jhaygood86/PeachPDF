@@ -13,7 +13,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core
     public class ContainerQuerySizesTests
     {
         private static ContainerQuerySizes Build(ContainerQueryContext context) =>
-            new(new Dictionary<uint, ContainerQueryContext> { [1] = context });
+            new(new Dictionary<ContainerQuerySizes.ContainerKey, ContainerQueryContext> { [new ContainerQuerySizes.ContainerKey(null, 1)] = context });
 
         [Fact]
         public void SizesEqual_IdenticalContexts_ReturnsTrue()
@@ -94,13 +94,13 @@ namespace PeachBrackets.Engine.Tests.Html.Core
         [Fact]
         public void SizesEqual_DifferentContainerIds_ReturnsFalse()
         {
-            var a = new ContainerQuerySizes(new Dictionary<uint, ContainerQueryContext>
+            var a = new ContainerQuerySizes(new Dictionary<ContainerQuerySizes.ContainerKey, ContainerQueryContext>
             {
-                [1] = new ContainerQueryContext(400d, 200d, 400d, 200d, "none")
+                [new ContainerQuerySizes.ContainerKey(null, 1)] = new ContainerQueryContext(400d, 200d, 400d, 200d, "none")
             });
-            var b = new ContainerQuerySizes(new Dictionary<uint, ContainerQueryContext>
+            var b = new ContainerQuerySizes(new Dictionary<ContainerQuerySizes.ContainerKey, ContainerQueryContext>
             {
-                [2] = new ContainerQueryContext(400d, 200d, 400d, 200d, "none")
+                [new ContainerQuerySizes.ContainerKey(null, 2)] = new ContainerQueryContext(400d, 200d, 400d, 200d, "none")
             });
 
             Assert.False(a.SizesEqual(b));

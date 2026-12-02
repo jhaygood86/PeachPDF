@@ -674,6 +674,12 @@ namespace PeachPDF
         }
 
         /// <summary>
+        /// Told of the document of every declarative page twice, as it is made and once it is laid out (the flag), for the tests that pin what the builders make;
+        /// null in production.
+        /// </summary>
+        internal static readonly System.Threading.AsyncLocal<Action<HtmlDocument, bool>?> DeclarativePageObserver = new();
+
+        /// <summary>
         /// Builds one declarative page's tree, lays it out and renders it. The tree is built in code (see <c>PeachBrackets.Building</c>), so there
         /// is no HTML to parse: the style sheet, the page's own margin boxes and the geometry its builder fixed explicitly go to the document as given.
         /// </summary>
@@ -717,6 +723,7 @@ namespace PeachPDF
             };
 
             var htmlDocument = await HtmlDocument.CreateAsync(page, options, stylesheet?.StyleSheet);
+            DeclarativePageObserver.Value?.Invoke(htmlDocument, false);
             if (pageDescriptor.PageLabelRequest is { } pageLabel)
                 _sectionPageLabels.Add(htmlDocument, pageLabel);
             PdfCanvas? measure = null;
@@ -725,6 +732,7 @@ namespace PeachPDF
                 var contentArea = htmlDocument.ContentArea;
                 measure = PdfCanvas.CreateMeasuring(_renderContext, contentArea.Width, contentArea.Height);
                 await htmlDocument.LayoutAsync(measure);
+                DeclarativePageObserver.Value?.Invoke(htmlDocument, true);
                 return (htmlDocument, measure);
             }
             catch

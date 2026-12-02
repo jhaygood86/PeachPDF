@@ -7,23 +7,31 @@ namespace PeachBrackets.Html
 {
     /// <summary>
     /// Every eligible <c>@container</c> query container's resolved size for one layout pass, keyed by
-    /// <see cref="Dom.CssBox.Id"/> - stable across the repeated re-parses of identical HTML the
-    /// container-query convergence loop performs (see <see cref="HtmlContainerInt.PerformLayout"/>),
-    /// since a real element's <c>Id</c> is assigned purely during HTML parsing, before any cascade or
-    /// layout runs. <c>null</c> on the loop's first pass, when no container size is known yet - every
+    /// <see cref="ContainerKey"/>: the element the container's box was made of, which is the same one across the repeated
+    /// loads of identical HTML the container-query convergence loop performs (see <see cref="HtmlContainerInt.PerformLayout"/>),
+    /// or, for a box that is no element's (a pseudo-element, an anonymous box), its <see cref="Dom.CssBox.Id"/>, which is assigned in the order the boxes are made. <c>null</c> on the loop's first pass, when no container size is known yet - every
     /// <c>@container</c> condition is then falsy (<see cref="ContainerQueryMatcher.Matches"/>), which is
     /// also today's (pre-fix) behavior and the correct bootstrap for the loop.
     /// </summary>
     internal sealed class ContainerQuerySizes
     {
-        private readonly Dictionary<uint, ContainerQueryContext> _byId;
+        /// <summary>What names a container across passes: its element, or its id when it has none.</summary>
+        internal readonly record struct ContainerKey(object? Owner, uint Id);
 
-        internal ContainerQuerySizes(Dictionary<uint, ContainerQueryContext> byId)
+        private readonly Dictionary<ContainerKey, ContainerQueryContext> _byId;
+
+        internal ContainerQuerySizes(Dictionary<ContainerKey, ContainerQueryContext> byId)
         {
             _byId = byId;
         }
 
-        internal bool TryGet(uint boxId, out ContainerQueryContext context) => _byId.TryGetValue(boxId, out context);
+        internal static ContainerKey KeyOf(Dom.CssBox box) =>
+            box.HtmlTag?.Node is { } element && !box.IsPseudoElement ? new ContainerKey(element, 0) : new ContainerKey(null, box.Id);
+
+        internal bool TryGet(Dom.CssBox box, out ContainerQueryContext context) => _byId.TryGetValue(KeyOf(box), out context);
+
+        /// <summary>The size of the container that is <paramref name="element"/>, as the box made for it was recorded.</summary>
+        internal bool TryGet(PeachBrackets.Dom.Element element, out ContainerQueryContext context) => _byId.TryGetValue(new ContainerKey(element, 0), out context);
 
         /// <summary>
         /// Whether this and <paramref name="other"/> record the same set of size containers with the

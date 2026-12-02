@@ -28,11 +28,11 @@ internal sealed partial class ScriptRuntime
 
     /// <summary>Whether the scripts asked to be called after layout (a post-layout function or a <c>complete</c> listener), so the document must be kept live.</summary>
     public bool WantsLayoutCallbacks =>
-        _postLayoutFunctions.Count > 0 || _scriptFunctions.Count > 0 || (_prince is { } prince && (prince.Handlers.ContainsKey("complete") || (prince.Listeners.TryGetValue("complete", out var list) && list.Count > 0)));
+        _postLayoutFunctions.Count > 0 || _scriptFunctions.Count > 0 || (_prince is { } prince && (prince.Handlers.ContainsKey("complete") || prince.Core.HasEventListeners("complete")));
 
     private ObjectInstance PrinceObject()
     {
-        var prince = new TargetObject(Engine, EventTargetPrototype);
+        var prince = NewTarget(EventTargetPrototype);
         _prince = prince;
 
         Js.Method(Engine, prince, "registerPostLayoutFunc", 1, (_, args) =>
@@ -59,7 +59,7 @@ internal sealed partial class ScriptRuntime
             if (!TrackBoxes || _layout is not { } layout)
                 return Js.Array(Engine, []);
 
-            return Js.Array(Engine, [.. layout.GetBoxes(Sn(self)).Select(b => (JsValue)BoxObject(b))]);
+            return Js.Array(Engine, [.. layout.GetBoxes((PeachBrackets.Dom.Element)Sn(self)).Select(b => (JsValue)BoxObject(b))]);
         });
         if (Engine.Global.Get("Log") is ObjectInstance log)
             Js.Value(prince, "Log", log);
@@ -114,7 +114,7 @@ internal sealed partial class ScriptRuntime
         Set("pseudo", Js.Str(box.PseudoElement));
         Set("text", Js.Str(box.Text ?? string.Empty));
         Set("src", Js.Str(box.ImageSource));
-        Js.Accessor(Engine, obj, "element", _ => box.Element is { } element ? Wrap(element) : JsValue.Null);
+        Js.Accessor(Engine, obj, "element", _ => box.Element is { } element ? Wrap((element)) : JsValue.Null);
         Js.Accessor(Engine, obj, "parent", _ => box.Parent is { } parent ? BoxObject(parent) : JsValue.Null);
         Js.Accessor(Engine, obj, "children", _ => Js.Array(Engine, [.. box.Children.Select(c => (JsValue)BoxObject(c))]));
         return obj;

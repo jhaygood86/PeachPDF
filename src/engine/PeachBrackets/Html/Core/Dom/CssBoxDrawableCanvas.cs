@@ -13,6 +13,6 @@ namespace PeachBrackets.Html.Dom
 
         /// <summary>What a script drew on this canvas, or null.</summary>
         internal ScriptHosting.ScriptCanvasPainting? Painting =>
-            HtmlTag is { SourceOrdinal: >= 0 } tag && HtmlContainer is { } container && container.CanvasPaintings.TryGetValue(tag.SourceOrdinal, out var painting) ? painting : null;
+            HtmlTag is { Node: { } node } && HtmlContainer is { } container && container.CanvasPaintings.TryGetValue(node, out var painting) ? painting : null;
     }
 }

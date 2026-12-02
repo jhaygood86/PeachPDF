@@ -208,6 +208,71 @@ public sealed partial class HtmlView : UserControl
         }
     }
 
+    private PeachBrackets.ScriptHosting.IScriptHost? _scriptHost;
+    private readonly List<Win2dComposer> _measuringComposers = [];
+
+    /// <summary>
+    /// The host that runs the document's <c>&lt;script&gt;</c> elements while it loads, or <see langword="null"/> (the default) to leave scripting off: scripts
+    /// are ignored and <c>&lt;noscript&gt;</c> content is shown. The <c>PeachBrackets.Scripting</c> package supplies a JavaScript host; a script that reads
+    /// layout (<c>getBoundingClientRect</c>, <c>getComputedStyle</c>) gets it from this view's own text measuring. A document with a host loads in the
+    /// background even when <see cref="IsLayoutSynchronous"/> is set, since a script's fetches and timers cannot be waited for in one call. It applies to
+    /// documents loaded after it is set, and changing it loads the document again.
+    /// </summary>
+    public PeachBrackets.ScriptHosting.IScriptHost? ScriptHost
+    {
+        get => _scriptHost;
+        set
+        {
+            if (ReferenceEquals(_scriptHost, value))
+                return;
+
+            _scriptHost = value;
+            OnOptionsChanged();
+        }
+    }
+
+    private PeachBrackets.ScriptHosting.IScriptNetwork? _scriptNetwork;
+
+    /// <summary>
+    /// How the document's scripts reach the network (<c>fetch</c>, <c>XMLHttpRequest</c>), or <see langword="null"/> (the default) for the resource loader's: a <c>GET</c> that
+    /// answers 200 or fails, with none of the request's headers, so a script cannot post or send credentials or an <c>Origin</c>. An application that wants its pages' scripts to
+    /// talk to servers the way a browser's do supplies its own. It applies to documents loaded after it is set, and changing it loads the document again.
+    /// </summary>
+    public PeachBrackets.ScriptHosting.IScriptNetwork? ScriptNetwork
+    {
+        get => _scriptNetwork;
+        set
+        {
+            if (ReferenceEquals(_scriptNetwork, value))
+                return;
+
+            _scriptNetwork = value;
+            OnOptionsChanged();
+        }
+    }
+
+    // A canvas to measure what a script asks about: made for each layout read, which gives the canvas back when it is done; the composers that hold
+    // their bitmaps are released with the document.
+    private PeachDrawing.Core.Canvas MakeMeasuringCanvas()
+    {
+        var composer = new Win2dComposer(_context!, 1, 1);
+        lock (_measuringComposers)
+            _measuringComposers.Add(composer);
+
+        return composer.Canvas;
+    }
+
+    // The composers the documents loaded so far made: handed over to be released once the document that replaces them is shown.
+    private List<Win2dComposer> TakeMeasuringCanvases()
+    {
+        lock (_measuringComposers)
+        {
+            var taken = new List<Win2dComposer>(_measuringComposers);
+            _measuringComposers.Clear();
+            return taken;
+        }
+    }
+
     /// <summary>
     /// The pointing devices the document's <c>hover</c> and <c>pointer</c> media queries report. <see langword="null"/> (the default) asks the
     /// system which are attached.
@@ -427,7 +492,7 @@ public sealed partial class HtmlView : UserControl
             return;
 
         _needsReload = false;
-        if (_layoutSynchronous)
+        if (_layoutSynchronous && _scriptHost is null)
             LoadSynchronously(width);
         else
             _ = ReloadAsync(width);
@@ -447,7 +512,13 @@ public sealed partial class HtmlView : UserControl
                 return;
 
             var options = BuildOptions(width);
-            var document = await HtmlDocument.LoadAsync(html, _context, options);
+            var released = TakeMeasuringCanvases();
+
+            // A document with scripts runs them on a pool thread, so a page that does a lot of work at load does not hold up the window.
+            var context = _context;
+            var document = _scriptHost is null
+                ? await HtmlDocument.LoadAsync(html, context, options)
+                : await Task.Run(() => HtmlDocument.LoadAsync(html, context, options).AsTask());
             using (var measuring = new Win2dComposer(_context, 1, 1))
                 await document.LayoutAsync(measuring.Canvas);
 
@@ -458,6 +529,8 @@ public sealed partial class HtmlView : UserControl
             }
 
             Adopt(document, width);
+            foreach (var composer in released)
+                composer.Dispose();
         }
         catch (Exception exception) when (version == _loadVersion)
         {
@@ -627,6 +700,10 @@ public sealed partial class HtmlView : UserControl
         AnimationsEnabled = PlaysAnimations,
         Preferences = PlaysAnimations ? new UserPreferences { ReducedMotion = false } : null,
         MediaProvider = MediaProvider,
+        ScriptHost = _scriptHost,
+        ScriptNetwork = _scriptNetwork,
+        MeasuringCanvasFactory = _scriptHost is null ? null : MakeMeasuringCanvas,
+        CanvasSurfaces = _scriptHost is not null,
     };
 
     private static InputCapabilities DetectInput()

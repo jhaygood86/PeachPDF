@@ -1,4 +1,6 @@
+using PeachBrackets.Html;
 using PeachBrackets.Html.Parse;
+using PeachBrackets.Html.Utils;
 using PeachBrackets.Utilities;
 using PeachPDF;
 
@@ -64,7 +66,26 @@ namespace PeachBrackets.Engine.Tests.Integration
             // 300 levels is under the parser's limit but far past what 512 KB of stack can lay out.
             var caught = RunOnASmallStack(() => LayoutHarness.LayoutAsync(NestedDivs(300)));
 
-            Assert.IsType<HtmlRenderException>(caught);
+            var ex = Assert.IsAssignableFrom<HtmlRenderException>(caught);
+
+            // The guard's own exception, not wrapped again by the catch at each of the hundreds of levels it unwinds
+            // through: a catch that wraps re-throws from inside its handler, so each level nests one more exception
+            // dispatch on the stack, which the nearly exhausted stack cannot hold (the host crashed with a stack overflow
+            // while unwinding from the guard when a coverage-instrumented run made the dispatches larger).
+            Assert.Null(ex.InnerException);
+            Assert.Contains("nested too deeply", ex.Message);
+        }
+
+        [Fact]
+        public void TheLayoutWalksDoNotWrapTheStackGuardsExceptionAgain()
+        {
+            // The walks catch a failure at every nesting level; wrapping the stack guard's own exception there would
+            // re-throw from inside each handler and nest a dispatch per level on a stack that is nearly exhausted. Any
+            // other failure is still wrapped, which is how an engine names itself in the chain.
+            Assert.False(HtmlContainerInt.IsWrappableFailure(new PeachBrackets.Utilities.StackTooDeepException()));
+            Assert.True(HtmlContainerInt.IsWrappableFailure(new HtmlRenderException("another failure", HtmlRenderErrorType.Layout)));
+            Assert.False(HtmlContainerInt.IsWrappableFailure(new SynchronousOnlyViolationException("host")));
+            Assert.True(HtmlContainerInt.IsWrappableFailure(new InvalidOperationException("bug")));
         }
 
         [Fact]
@@ -76,7 +97,7 @@ namespace PeachBrackets.Engine.Tests.Integration
 
             var caught = RunOnASmallStack(() => LayoutHarness.LayoutAsync(html));
 
-            Assert.IsType<HtmlRenderException>(caught);
+            Assert.IsAssignableFrom<HtmlRenderException>(caught);
         }
 
         [Fact]
@@ -112,7 +133,7 @@ namespace PeachBrackets.Engine.Tests.Integration
                 return Task.CompletedTask;
             });
 
-            var ex = Assert.IsType<HtmlRenderException>(caught);
+            var ex = Assert.IsAssignableFrom<HtmlRenderException>(caught);
             Assert.Equal(HtmlRenderErrorType.Layout, ex.RenderErrorType);
 
             static int Recurse()

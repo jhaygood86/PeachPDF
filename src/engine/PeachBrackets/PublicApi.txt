@@ -494,6 +494,1330 @@ PeachBrackets.DocumentPaintLayer : enum Int32
 PeachBrackets.DocumentSyntax : enum Int32
   Html = 0
   Xml = 1
+PeachBrackets.Dom.AbstractRange : abstract class
+  property Boolean Collapsed { get; }
+  property Int32 EndOffset { get; }
+  property Int32 StartOffset { get; }
+  property Node EndContainer { get; }
+  property Node StartContainer { get; }
+PeachBrackets.Dom.AddEventListenerOptions : struct
+  method virtual Boolean Equals(AddEventListenerOptions other)
+  method virtual Boolean Equals(Object obj)
+  method virtual Int32 GetHashCode()
+  method virtual String ToString()
+  property Boolean Capture { get; init; }
+  property Boolean Once { get; init; }
+  property Boolean? Passive { get; init; }
+  property IAbortSignalSource Signal { get; init; }
+PeachBrackets.Dom.AssignedNodesOptions : struct
+  method virtual Boolean Equals(AssignedNodesOptions other)
+  method virtual Boolean Equals(Object obj)
+  method virtual Int32 GetHashCode()
+  method virtual String ToString()
+  property Boolean Flatten { get; init; }
+PeachBrackets.Dom.Attr : sealed class
+  property Boolean Specified { get; }
+  property Element OwnerElement { get; }
+  property NodeType NodeType { get; }
+  property String LocalName { get; }
+  property String Name { get; }
+  property String NamespaceURI { get; }
+  property String NodeName { get; }
+  property String Prefix { get; }
+  property String TextContent { get; set; }
+  property String Value { get; set; }
+PeachBrackets.Dom.CDataSection : sealed class
+  property NodeType NodeType { get; }
+  property String NodeName { get; }
+PeachBrackets.Dom.CharacterData : abstract class
+  method String SubstringData(Int32 offset, Int32 count)
+  method Void After(Node[] nodes)
+  method Void AppendData(String data)
+  method Void Before(Node[] nodes)
+  method Void ReplaceData(Int32 offset, Int32 count, String data)
+  method Void ReplaceWith(Node[] nodes)
+  property Int32 Length { get; }
+  property String Data { get; set; }
+  property String TextContent { get; set; }
+PeachBrackets.Dom.Comment : sealed class
+  ctor(String data)
+  property NodeType NodeType { get; }
+  property String NodeName { get; }
+PeachBrackets.Dom.CssContainerRule : sealed class
+  property String ContainerName { get; }
+  property String ContainerQuery { get; }
+PeachBrackets.Dom.CssCounterStyleRule : sealed class
+  property CssStyleDeclaration Style { get; }
+  property String Name { get; }
+PeachBrackets.Dom.CssFontFaceRule : sealed class
+  property CssStyleDeclaration Style { get; }
+PeachBrackets.Dom.CssGroupingRule : class
+  method Int32 InsertRule(String rule, Int32 index = 0)
+  method Void DeleteRule(Int32 index)
+  property CssRuleList CssRules { get; }
+PeachBrackets.Dom.CssImportRule : sealed class
+  property CssStyleSheet StyleSheet { get; }
+  property MediaList Media { get; }
+  property String Href { get; }
+PeachBrackets.Dom.CssKeyframeRule : sealed class
+  property CssStyleDeclaration Style { get; }
+  property String KeyText { get; }
+PeachBrackets.Dom.CssKeyframesRule : sealed class
+  method CssKeyframeRule FindRule(String select)
+  method Void AppendRule(String rule)
+  method Void DeleteRule(String select)
+  property CssRuleList CssRules { get; }
+  property String Name { get; set; }
+PeachBrackets.Dom.CssLayerBlockRule : sealed class
+  property String Name { get; }
+PeachBrackets.Dom.CssLayerStatementRule : sealed class
+  property IReadOnlyList<String> NameList { get; }
+PeachBrackets.Dom.CssMediaRule : sealed class
+  property MediaList Media { get; }
+  property String ConditionText { get; }
+PeachBrackets.Dom.CssNamespaceRule : sealed class
+  property String NamespaceUri { get; }
+  property String Prefix { get; }
+PeachBrackets.Dom.CssPageRule : sealed class
+  property CssStyleDeclaration Style { get; }
+  property String SelectorText { get; }
+PeachBrackets.Dom.CssPropertyName : struct
+  ctor(String CssName, String ScriptName, Boolean IsShorthand)
+  method Void Deconstruct(out String CssName, out String ScriptName, out Boolean IsShorthand)
+  method virtual Boolean Equals(CssPropertyName other)
+  method virtual Boolean Equals(Object obj)
+  method virtual Int32 GetHashCode()
+  method virtual String ToString()
+  property Boolean IsShorthand { get; init; }
+  property String CssName { get; init; }
+  property String ScriptName { get; init; }
+PeachBrackets.Dom.CssPropertyNames : static class
+  property static IReadOnlyList<CssPropertyName> All { get; }
+PeachBrackets.Dom.CssPropertyRule : sealed class
+  property Boolean Inherits { get; }
+  property String InitialValue { get; }
+  property String Name { get; }
+  property String Syntax { get; }
+PeachBrackets.Dom.CssRule : class
+  method virtual String ToString()
+  property CssRule ParentRule { get; }
+  property CssRuleType Type { get; }
+  property CssStyleSheet ParentStyleSheet { get; }
+  property String CssText { get; }
+PeachBrackets.Dom.CssRuleList : sealed class
+  method CssRule Item(Int32 index)
+  method virtual IEnumerator<CssRule> GetEnumerator()
+  property CssRule RuleAt[Int32 index] { get; }
+  property Int32 Count { get; }
+  property Int32 Length { get; }
+PeachBrackets.Dom.CssRuleType : enum Int32
+  Charset = 2
+  CounterStyle = 11
+  FontFace = 5
+  Import = 3
+  Keyframe = 8
+  Keyframes = 7
+  Margin = 9
+  Media = 4
+  Namespace = 10
+  Other = 0
+  Page = 6
+  Style = 1
+  Supports = 12
+PeachBrackets.Dom.CssStyleDeclaration : sealed class
+  method String GetPropertyPriority(String property)
+  method String GetPropertyValue(String property)
+  method String Item(Int32 index)
+  method String RemoveProperty(String property)
+  method Void SetProperty(String property, String value, String priority = )
+  method static Boolean KnowsProperty(String property)
+  method static String ToCssName(String scriptName)
+  method virtual IEnumerator<String> GetEnumerator()
+  method virtual String ToString()
+  property Boolean IsReadOnly { get; }
+  property Int32 Count { get; }
+  property Int32 Length { get; }
+  property String AccentColor { get; set; }
+  property String AlignContent { get; set; }
+  property String AlignItems { get; set; }
+  property String AlignSelf { get; set; }
+  property String AlignmentBaseline { get; set; }
+  property String All { get; set; }
+  property String Animation { get; set; }
+  property String AnimationComposition { get; set; }
+  property String AnimationDelay { get; set; }
+  property String AnimationDirection { get; set; }
+  property String AnimationDuration { get; set; }
+  property String AnimationFillMode { get; set; }
+  property String AnimationIterationCount { get; set; }
+  property String AnimationName { get; set; }
+  property String AnimationPlayState { get; set; }
+  property String AnimationRange { get; set; }
+  property String AnimationRangeEnd { get; set; }
+  property String AnimationRangeStart { get; set; }
+  property String AnimationTimeline { get; set; }
+  property String AnimationTimingFunction { get; set; }
+  property String AspectRatio { get; set; }
+  property String BackdropFilter { get; set; }
+  property String BackfaceVisibility { get; set; }
+  property String Background { get; set; }
+  property String BackgroundAttachment { get; set; }
+  property String BackgroundBlendMode { get; set; }
+  property String BackgroundClip { get; set; }
+  property String BackgroundColor { get; set; }
+  property String BackgroundImage { get; set; }
+  property String BackgroundOrigin { get; set; }
+  property String BackgroundPosition { get; set; }
+  property String BackgroundRepeat { get; set; }
+  property String BackgroundSize { get; set; }
+  property String BaselineShift { get; set; }
+  property String Bleed { get; set; }
+  property String BlockEllipsis { get; set; }
+  property String BlockSize { get; set; }
+  property String BlockStep { get; set; }
+  property String BlockStepAlign { get; set; }
+  property String BlockStepInsert { get; set; }
+  property String BlockStepRound { get; set; }
+  property String BlockStepSize { get; set; }
+  property String BookmarkLabel { get; set; }
+  property String BookmarkLevel { get; set; }
+  property String BookmarkState { get; set; }
+  property String BookmarkTarget { get; set; }
+  property String Border { get; set; }
+  property String BorderBlock { get; set; }
+  property String BorderBlockColor { get; set; }
+  property String BorderBlockEnd { get; set; }
+  property String BorderBlockEndColor { get; set; }
+  property String BorderBlockEndRadius { get; set; }
+  property String BorderBlockEndStyle { get; set; }
+  property String BorderBlockEndWidth { get; set; }
+  property String BorderBlockStart { get; set; }
+  property String BorderBlockStartColor { get; set; }
+  property String BorderBlockStartRadius { get; set; }
+  property String BorderBlockStartStyle { get; set; }
+  property String BorderBlockStartWidth { get; set; }
+  property String BorderBlockStyle { get; set; }
+  property String BorderBlockWidth { get; set; }
+  property String BorderBottom { get; set; }
+  property String BorderBottomColor { get; set; }
+  property String BorderBottomLeftRadius { get; set; }
+  property String BorderBottomRadius { get; set; }
+  property String BorderBottomRightRadius { get; set; }
+  property String BorderBottomStyle { get; set; }
+  property String BorderBottomWidth { get; set; }
+  property String BorderCollapse { get; set; }
+  property String BorderColor { get; set; }
+  property String BorderEndEndRadius { get; set; }
+  property String BorderEndStartRadius { get; set; }
+  property String BorderImage { get; set; }
+  property String BorderImageOutset { get; set; }
+  property String BorderImageRepeat { get; set; }
+  property String BorderImageSlice { get; set; }
+  property String BorderImageSource { get; set; }
+  property String BorderImageWidth { get; set; }
+  property String BorderInline { get; set; }
+  property String BorderInlineColor { get; set; }
+  property String BorderInlineEnd { get; set; }
+  property String BorderInlineEndColor { get; set; }
+  property String BorderInlineEndRadius { get; set; }
+  property String BorderInlineEndStyle { get; set; }
+  property String BorderInlineEndWidth { get; set; }
+  property String BorderInlineStart { get; set; }
+  property String BorderInlineStartColor { get; set; }
+  property String BorderInlineStartRadius { get; set; }
+  property String BorderInlineStartStyle { get; set; }
+  property String BorderInlineStartWidth { get; set; }
+  property String BorderInlineStyle { get; set; }
+  property String BorderInlineWidth { get; set; }
+  property String BorderLeft { get; set; }
+  property String BorderLeftColor { get; set; }
+  property String BorderLeftRadius { get; set; }
+  property String BorderLeftStyle { get; set; }
+  property String BorderLeftWidth { get; set; }
+  property String BorderRadius { get; set; }
+  property String BorderRight { get; set; }
+  property String BorderRightColor { get; set; }
+  property String BorderRightRadius { get; set; }
+  property String BorderRightStyle { get; set; }
+  property String BorderRightWidth { get; set; }
+  property String BorderSpacing { get; set; }
+  property String BorderStartEndRadius { get; set; }
+  property String BorderStartStartRadius { get; set; }
+  property String BorderStyle { get; set; }
+  property String BorderTop { get; set; }
+  property String BorderTopColor { get; set; }
+  property String BorderTopLeftRadius { get; set; }
+  property String BorderTopRadius { get; set; }
+  property String BorderTopRightRadius { get; set; }
+  property String BorderTopStyle { get; set; }
+  property String BorderTopWidth { get; set; }
+  property String BorderWidth { get; set; }
+  property String Bottom { get; set; }
+  property String BoxDecorationBreak { get; set; }
+  property String BoxShadow { get; set; }
+  property String BoxSizing { get; set; }
+  property String BreakAfter { get; set; }
+  property String BreakBefore { get; set; }
+  property String BreakInside { get; set; }
+  property String BufferedRendering { get; set; }
+  property String CaptionSide { get; set; }
+  property String CaretColor { get; set; }
+  property String Clear { get; set; }
+  property String Clip { get; set; }
+  property String ClipPath { get; set; }
+  property String ClipRule { get; set; }
+  property String Color { get; set; }
+  property String ColorInterpolationFilters { get; set; }
+  property String ColorScheme { get; set; }
+  property String ColumnCount { get; set; }
+  property String ColumnFill { get; set; }
+  property String ColumnGap { get; set; }
+  property String ColumnRule { get; set; }
+  property String ColumnRuleColor { get; set; }
+  property String ColumnRuleStyle { get; set; }
+  property String ColumnRuleWidth { get; set; }
+  property String ColumnSpan { get; set; }
+  property String ColumnWidth { get; set; }
+  property String Columns { get; set; }
+  property String Contain { get; set; }
+  property String ContainIntrinsicBlockSize { get; set; }
+  property String ContainIntrinsicHeight { get; set; }
+  property String ContainIntrinsicInlineSize { get; set; }
+  property String ContainIntrinsicSize { get; set; }
+  property String ContainIntrinsicWidth { get; set; }
+  property String Container { get; set; }
+  property String ContainerName { get; set; }
+  property String ContainerType { get; set; }
+  property String Content { get; set; }
+  property String ContentVisibility { get; set; }
+  property String Corner { get; set; }
+  property String CornerBlockEnd { get; set; }
+  property String CornerBlockEndShape { get; set; }
+  property String CornerBlockStart { get; set; }
+  property String CornerBlockStartShape { get; set; }
+  property String CornerBottom { get; set; }
+  property String CornerBottomLeft { get; set; }
+  property String CornerBottomLeftShape { get; set; }
+  property String CornerBottomRight { get; set; }
+  property String CornerBottomRightShape { get; set; }
+  property String CornerBottomShape { get; set; }
+  property String CornerEndEnd { get; set; }
+  property String CornerEndEndShape { get; set; }
+  property String CornerEndStart { get; set; }
+  property String CornerEndStartShape { get; set; }
+  property String CornerInlineEnd { get; set; }
+  property String CornerInlineEndShape { get; set; }
+  property String CornerInlineStart { get; set; }
+  property String CornerInlineStartShape { get; set; }
+  property String CornerLeft { get; set; }
+  property String CornerLeftShape { get; set; }
+  property String CornerRight { get; set; }
+  property String CornerRightShape { get; set; }
+  property String CornerShape { get; set; }
+  property String CornerStartEnd { get; set; }
+  property String CornerStartEndShape { get; set; }
+  property String CornerStartStart { get; set; }
+  property String CornerStartStartShape { get; set; }
+  property String CornerTop { get; set; }
+  property String CornerTopLeft { get; set; }
+  property String CornerTopLeftShape { get; set; }
+  property String CornerTopRight { get; set; }
+  property String CornerTopRightShape { get; set; }
+  property String CornerTopShape { get; set; }
+  property String CounterIncrement { get; set; }
+  property String CounterReset { get; set; }
+  property String CounterSet { get; set; }
+  property String CssText { get; set; }
+  property String Cursor { get; set; }
+  property String Cx { get; set; }
+  property String Cy { get; set; }
+  property String D { get; set; }
+  property String Direction { get; set; }
+  property String Display { get; set; }
+  property String DominantBaseline { get; set; }
+  property String EmptyCells { get; set; }
+  property String Fill { get; set; }
+  property String FillOpacity { get; set; }
+  property String FillRule { get; set; }
+  property String Filter { get; set; }
+  property String FitTolerance { get; set; }
+  property String Flex { get; set; }
+  property String FlexBasis { get; set; }
+  property String FlexDirection { get; set; }
+  property String FlexFlow { get; set; }
+  property String FlexGrow { get; set; }
+  property String FlexShrink { get; set; }
+  property String FlexWrap { get; set; }
+  property String Float { get; set; }
+  property String FloatReference { get; set; }
+  property String FloodColor { get; set; }
+  property String FloodOpacity { get; set; }
+  property String Font { get; set; }
+  property String FontFamily { get; set; }
+  property String FontFeatureSettings { get; set; }
+  property String FontKerning { get; set; }
+  property String FontLanguageOverride { get; set; }
+  property String FontOpticalSizing { get; set; }
+  property String FontPalette { get; set; }
+  property String FontSize { get; set; }
+  property String FontSizeAdjust { get; set; }
+  property String FontStretch { get; set; }
+  property String FontStyle { get; set; }
+  property String FontSynthesis { get; set; }
+  property String FontSynthesisPosition { get; set; }
+  property String FontSynthesisSmallCaps { get; set; }
+  property String FontSynthesisStyle { get; set; }
+  property String FontSynthesisWeight { get; set; }
+  property String FontVariant { get; set; }
+  property String FontVariantAlternates { get; set; }
+  property String FontVariantCaps { get; set; }
+  property String FontVariantEastAsian { get; set; }
+  property String FontVariantEmoji { get; set; }
+  property String FontVariantLigatures { get; set; }
+  property String FontVariantNumeric { get; set; }
+  property String FontVariantPosition { get; set; }
+  property String FontVariationSettings { get; set; }
+  property String FontWeight { get; set; }
+  property String FootnoteDisplay { get; set; }
+  property String FootnotePolicy { get; set; }
+  property String ForcedColorAdjust { get; set; }
+  property String Gap { get; set; }
+  property String Grid { get; set; }
+  property String GridArea { get; set; }
+  property String GridAutoColumns { get; set; }
+  property String GridAutoFlow { get; set; }
+  property String GridAutoRows { get; set; }
+  property String GridColumn { get; set; }
+  property String GridColumnEnd { get; set; }
+  property String GridColumnStart { get; set; }
+  property String GridLanes { get; set; }
+  property String GridLanesDirection { get; set; }
+  property String GridLanesPack { get; set; }
+  property String GridRow { get; set; }
+  property String GridRowEnd { get; set; }
+  property String GridRowStart { get; set; }
+  property String GridTemplate { get; set; }
+  property String GridTemplateAreas { get; set; }
+  property String GridTemplateColumns { get; set; }
+  property String GridTemplateRows { get; set; }
+  property String HangingPunctuation { get; set; }
+  property String Height { get; set; }
+  property String HyphenateAfter { get; set; }
+  property String HyphenateBefore { get; set; }
+  property String HyphenateCharacter { get; set; }
+  property String HyphenateLimitChars { get; set; }
+  property String HyphenateLimitLast { get; set; }
+  property String HyphenateLimitLines { get; set; }
+  property String HyphenateLimitZone { get; set; }
+  property String HyphenateLines { get; set; }
+  property String Hyphens { get; set; }
+  property String ImageOrientation { get; set; }
+  property String ImageRendering { get; set; }
+  property String ImageResolution { get; set; }
+  property String InitialLetter { get; set; }
+  property String InlineSize { get; set; }
+  property String Inset { get; set; }
+  property String InsetBlock { get; set; }
+  property String InsetBlockEnd { get; set; }
+  property String InsetBlockStart { get; set; }
+  property String InsetInline { get; set; }
+  property String InsetInlineEnd { get; set; }
+  property String InsetInlineStart { get; set; }
+  property String Interactivity { get; set; }
+  property String Isolation { get; set; }
+  property String JustifyContent { get; set; }
+  property String JustifyItems { get; set; }
+  property String JustifySelf { get; set; }
+  property String Left { get; set; }
+  property String LetterSpacing { get; set; }
+  property String LightingColor { get; set; }
+  property String LineBreak { get; set; }
+  property String LineClamp { get; set; }
+  property String LineHeight { get; set; }
+  property String LineHeightStep { get; set; }
+  property String ListStyle { get; set; }
+  property String ListStyleImage { get; set; }
+  property String ListStylePosition { get; set; }
+  property String ListStyleType { get; set; }
+  property String Margin { get; set; }
+  property String MarginBlock { get; set; }
+  property String MarginBlockEnd { get; set; }
+  property String MarginBlockStart { get; set; }
+  property String MarginBottom { get; set; }
+  property String MarginInline { get; set; }
+  property String MarginInlineEnd { get; set; }
+  property String MarginInlineStart { get; set; }
+  property String MarginLeft { get; set; }
+  property String MarginRight { get; set; }
+  property String MarginTop { get; set; }
+  property String Marker { get; set; }
+  property String MarkerEnd { get; set; }
+  property String MarkerMid { get; set; }
+  property String MarkerStart { get; set; }
+  property String Marks { get; set; }
+  property String Mask { get; set; }
+  property String MaskClip { get; set; }
+  property String MaskComposite { get; set; }
+  property String MaskImage { get; set; }
+  property String MaskMode { get; set; }
+  property String MaskOrigin { get; set; }
+  property String MaskPosition { get; set; }
+  property String MaskRepeat { get; set; }
+  property String MaskSize { get; set; }
+  property String MathDepth { get; set; }
+  property String MathShift { get; set; }
+  property String MathStyle { get; set; }
+  property String MaxBlockSize { get; set; }
+  property String MaxHeight { get; set; }
+  property String MaxInlineSize { get; set; }
+  property String MaxWidth { get; set; }
+  property String MinBlockSize { get; set; }
+  property String MinHeight { get; set; }
+  property String MinInlineSize { get; set; }
+  property String MinWidth { get; set; }
+  property String MixBlendMode { get; set; }
+  property String MozBoxAlign { get; set; }
+  property String MozBoxDirection { get; set; }
+  property String MozBoxOrient { get; set; }
+  property String MozBoxPack { get; set; }
+  property String ObjectFit { get; set; }
+  property String ObjectPosition { get; set; }
+  property String Opacity { get; set; }
+  property String Order { get; set; }
+  property String Orphans { get; set; }
+  property String Outline { get; set; }
+  property String OutlineColor { get; set; }
+  property String OutlineOffset { get; set; }
+  property String OutlineStyle { get; set; }
+  property String OutlineWidth { get; set; }
+  property String Overflow { get; set; }
+  property String OverflowClipMargin { get; set; }
+  property String OverflowClipMarginBlock { get; set; }
+  property String OverflowClipMarginBlockEnd { get; set; }
+  property String OverflowClipMarginBlockStart { get; set; }
+  property String OverflowClipMarginBottom { get; set; }
+  property String OverflowClipMarginInline { get; set; }
+  property String OverflowClipMarginInlineEnd { get; set; }
+  property String OverflowClipMarginInlineStart { get; set; }
+  property String OverflowClipMarginLeft { get; set; }
+  property String OverflowClipMarginRight { get; set; }
+  property String OverflowClipMarginTop { get; set; }
+  property String OverflowWrap { get; set; }
+  property String OverflowX { get; set; }
+  property String OverflowY { get; set; }
+  property String OverscrollBehavior { get; set; }
+  property String OverscrollBehaviorX { get; set; }
+  property String OverscrollBehaviorY { get; set; }
+  property String Padding { get; set; }
+  property String PaddingBlock { get; set; }
+  property String PaddingBlockEnd { get; set; }
+  property String PaddingBlockStart { get; set; }
+  property String PaddingBottom { get; set; }
+  property String PaddingInline { get; set; }
+  property String PaddingInlineEnd { get; set; }
+  property String PaddingInlineStart { get; set; }
+  property String PaddingLeft { get; set; }
+  property String PaddingRight { get; set; }
+  property String PaddingTop { get; set; }
+  property String Page { get; set; }
+  property String PageBreakAfter { get; set; }
+  property String PageBreakBefore { get; set; }
+  property String PageBreakInside { get; set; }
+  property String PaintOrder { get; set; }
+  property String Perspective { get; set; }
+  property String PerspectiveOrigin { get; set; }
+  property String PlaceContent { get; set; }
+  property String PlaceItems { get; set; }
+  property String PlaceSelf { get; set; }
+  property String PointerEvents { get; set; }
+  property String Position { get; set; }
+  property String PrintColorAdjust { get; set; }
+  property String PropertyAt[Int32 index] { get; }
+  property String Quotes { get; set; }
+  property String R { get; set; }
+  property String Right { get; set; }
+  property String Rotate { get; set; }
+  property String RowGap { get; set; }
+  property String Rx { get; set; }
+  property String Ry { get; set; }
+  property String Scale { get; set; }
+  property String ScrollBehavior { get; set; }
+  property String ScrollMargin { get; set; }
+  property String ScrollMarginBottom { get; set; }
+  property String ScrollMarginLeft { get; set; }
+  property String ScrollMarginRight { get; set; }
+  property String ScrollMarginTop { get; set; }
+  property String ScrollPadding { get; set; }
+  property String ScrollPaddingBottom { get; set; }
+  property String ScrollPaddingLeft { get; set; }
+  property String ScrollPaddingRight { get; set; }
+  property String ScrollPaddingTop { get; set; }
+  property String ScrollSnapAlign { get; set; }
+  property String ScrollSnapStop { get; set; }
+  property String ScrollSnapType { get; set; }
+  property String ScrollTimeline { get; set; }
+  property String ScrollTimelineAxis { get; set; }
+  property String ScrollTimelineName { get; set; }
+  property String ScrollbarColor { get; set; }
+  property String ScrollbarGutter { get; set; }
+  property String ScrollbarWidth { get; set; }
+  property String ShapeImageThreshold { get; set; }
+  property String ShapeInside { get; set; }
+  property String ShapeMargin { get; set; }
+  property String ShapeOutside { get; set; }
+  property String ShapeRendering { get; set; }
+  property String ShapeSubtract { get; set; }
+  property String Size { get; set; }
+  property String StopColor { get; set; }
+  property String StopOpacity { get; set; }
+  property String StringSet { get; set; }
+  property String Stroke { get; set; }
+  property String StrokeDasharray { get; set; }
+  property String StrokeDashoffset { get; set; }
+  property String StrokeLinecap { get; set; }
+  property String StrokeLinejoin { get; set; }
+  property String StrokeMiterlimit { get; set; }
+  property String StrokeOpacity { get; set; }
+  property String StrokeWidth { get; set; }
+  property String TabSize { get; set; }
+  property String TableLayout { get; set; }
+  property String TextAlign { get; set; }
+  property String TextAlignAll { get; set; }
+  property String TextAlignLast { get; set; }
+  property String TextAnchor { get; set; }
+  property String TextBox { get; set; }
+  property String TextBoxEdge { get; set; }
+  property String TextBoxTrim { get; set; }
+  property String TextCombineUpright { get; set; }
+  property String TextDecoration { get; set; }
+  property String TextDecorationColor { get; set; }
+  property String TextDecorationInset { get; set; }
+  property String TextDecorationLine { get; set; }
+  property String TextDecorationSkip { get; set; }
+  property String TextDecorationSkipInk { get; set; }
+  property String TextDecorationStyle { get; set; }
+  property String TextDecorationThickness { get; set; }
+  property String TextEmphasis { get; set; }
+  property String TextEmphasisColor { get; set; }
+  property String TextEmphasisPosition { get; set; }
+  property String TextEmphasisStyle { get; set; }
+  property String TextIndent { get; set; }
+  property String TextJustify { get; set; }
+  property String TextOrientation { get; set; }
+  property String TextOverflow { get; set; }
+  property String TextRendering { get; set; }
+  property String TextShadow { get; set; }
+  property String TextTransform { get; set; }
+  property String TextUnderlineOffset { get; set; }
+  property String TextUnderlinePosition { get; set; }
+  property String TextWrap { get; set; }
+  property String TextWrapMode { get; set; }
+  property String TextWrapStyle { get; set; }
+  property String TimelineScope { get; set; }
+  property String Top { get; set; }
+  property String TouchAction { get; set; }
+  property String Transform { get; set; }
+  property String TransformBox { get; set; }
+  property String TransformOrigin { get; set; }
+  property String TransformStyle { get; set; }
+  property String Transition { get; set; }
+  property String TransitionBehavior { get; set; }
+  property String TransitionDelay { get; set; }
+  property String TransitionDuration { get; set; }
+  property String TransitionProperty { get; set; }
+  property String TransitionTimingFunction { get; set; }
+  property String Translate { get; set; }
+  property String UnicodeBidi { get; set; }
+  property String UserSelect { get; set; }
+  property String VectorEffect { get; set; }
+  property String VerticalAlign { get; set; }
+  property String ViewTimeline { get; set; }
+  property String ViewTimelineAxis { get; set; }
+  property String ViewTimelineInset { get; set; }
+  property String ViewTimelineName { get; set; }
+  property String Visibility { get; set; }
+  property String WebkitBackdropFilter { get; set; }
+  property String WebkitBoxAlign { get; set; }
+  property String WebkitBoxDirection { get; set; }
+  property String WebkitBoxOrient { get; set; }
+  property String WebkitBoxPack { get; set; }
+  property String WebkitBoxReflect { get; set; }
+  property String WebkitColumnBreakAfter { get; set; }
+  property String WebkitColumnBreakBefore { get; set; }
+  property String WebkitColumnBreakInside { get; set; }
+  property String WebkitFontSmoothing { get; set; }
+  property String WebkitOverflowScrolling { get; set; }
+  property String WebkitTapHighlightColor { get; set; }
+  property String WebkitTextFillColor { get; set; }
+  property String WebkitTextSecurity { get; set; }
+  property String WebkitTextSizeAdjust { get; set; }
+  property String WebkitTextStroke { get; set; }
+  property String WebkitTextStrokeColor { get; set; }
+  property String WebkitTextStrokeWidth { get; set; }
+  property String WebkitTouchCallout { get; set; }
+  property String WebkitUserDrag { get; set; }
+  property String WhiteSpace { get; set; }
+  property String WhiteSpaceCollapse { get; set; }
+  property String Widows { get; set; }
+  property String Width { get; set; }
+  property String WordBreak { get; set; }
+  property String WordSpacing { get; set; }
+  property String WordWrap { get; set; }
+  property String WritingMode { get; set; }
+  property String X { get; set; }
+  property String Y { get; set; }
+  property String ZIndex { get; set; }
+PeachBrackets.Dom.CssStyleRule : sealed class
+  property CssRuleList CssRules { get; }
+  property CssStyleDeclaration Style { get; }
+  property String SelectorText { get; set; }
+PeachBrackets.Dom.CssStyleSheet : sealed class
+  ctor(CssStyleSheetInit options = null)
+  method Int32 InsertRule(String rule, Int32 index = 0)
+  method String ToCssText()
+  method Task<CssStyleSheet> Replace(String text)
+  method Void DeleteRule(Int32 index)
+  method Void ReplaceSync(String text)
+  property Boolean Disabled { get; set; }
+  property CssRule OwnerRule { get; }
+  property CssRuleList CssRules { get; }
+  property CssRuleList Rules { get; }
+  property CssStyleSheet ParentStyleSheet { get; }
+  property Element OwnerNode { get; }
+  property MediaList Media { get; }
+  property String Href { get; }
+  property String Title { get; }
+  property String Type { get; }
+PeachBrackets.Dom.CssStyleSheetInit : sealed class
+  ctor()
+  property Boolean Disabled { get; init; }
+  property String Media { get; init; }
+PeachBrackets.Dom.CssSupportsRule : sealed class
+  property String ConditionText { get; }
+PeachBrackets.Dom.CustomEvent : class
+  ctor(String type, Object detail = null, EventInit init = null)
+  property Object Detail { get; }
+PeachBrackets.Dom.Document : sealed class
+  ctor(Boolean isHtml = True)
+  method Attr CreateAttribute(String localName)
+  method Attr CreateAttributeNS(String namespaceUri, String qualifiedName)
+  method CDataSection CreateCDataSection(String data)
+  method Comment CreateComment(String data)
+  method CssStyleDeclaration GetComputedStyle(Element element)
+  method DocumentFragment CreateDocumentFragment()
+  method DocumentFragment ParseFragment(String markup, Node context = null, Boolean declarativeShadowRoots = False)
+  method DocumentType CreateDocumentType(String name, String publicId = , String systemId = )
+  method Element CreateElement(String localName)
+  method Element CreateElementNS(String namespaceUri, String qualifiedName)
+  method Element GetElementById(String elementId)
+  method Element QuerySelector(String selectors)
+  method Event CreateEvent(String interfaceName)
+  method IReadOnlyList<Element> GetElementsByClassName(String classNames)
+  method IReadOnlyList<Element> GetElementsByTagName(String qualifiedName)
+  method IReadOnlyList<Element> QuerySelectorAll(String selectors)
+  method Node AdoptNode(Node node)
+  method Node ImportNode(Node node, Boolean deep = False)
+  method NodeIterator CreateNodeIterator(Node root, NodeFilterShow whatToShow = All, NodeFilter filter = null)
+  method ProcessingInstruction CreateProcessingInstruction(String target, String data)
+  method Range CreateRange()
+  method Selection GetSelection()
+  method Text CreateTextNode(String data)
+  method TreeWalker CreateTreeWalker(Node root, NodeFilterShow whatToShow = All, NodeFilter filter = null)
+  method ValueTask RunScriptsAsync()
+  method Void Append(Node[] nodes)
+  method Void DeliverMutationRecords()
+  method Void Prepend(Node[] nodes)
+  method Void ReplaceChildren(Node[] nodes)
+  method Void RunAutofocus()
+  method Void SetFocusedElement(Element element)
+  method Void TrackSlotChanges()
+  method static Document ParseHtmlUnsafe(String markup)
+  property Boolean IsHtml { get; }
+  property DocumentMode Mode { get; set; }
+  property DocumentType Doctype { get; }
+  property Element ActiveElement { get; }
+  property Element Body { get; }
+  property Element CurrentScript { get; }
+  property Element DocumentElement { get; }
+  property Element FocusedElement { get; }
+  property Element Head { get; }
+  property Func<EventTarget, String, EventListener> EventHandlerResolver { get; set; }
+  property IDocumentStyleHost StyleHost { get; set; }
+  property IReadOnlyList<CssStyleSheet> AdoptedStyleSheets { get; set; }
+  property IScriptExecutor ScriptExecutor { get; set; }
+  property Int32 Version { get; }
+  property MicrotaskQueue Microtasks { get; set; }
+  property NodeType NodeType { get; }
+  property String CompatMode { get; }
+  property String ContentType { get; set; }
+  property String NodeName { get; }
+  property String TextContent { get; set; }
+  property String Title { get; set; }
+  property StyleSheetList StyleSheets { get; }
+  property TaskQueue Tasks { get; }
+  property Window DefaultView { get; }
+PeachBrackets.Dom.DocumentFragment : class
+  ctor()
+  method Element GetElementById(String elementId)
+  method Element QuerySelector(String selectors)
+  method IReadOnlyList<Element> QuerySelectorAll(String selectors)
+  method Void Append(Node[] nodes)
+  method Void Prepend(Node[] nodes)
+  method Void ReplaceChildren(Node[] nodes)
+  property NodeType NodeType { get; }
+  property String NodeName { get; }
+PeachBrackets.Dom.DocumentType : sealed class
+  method Void After(Node[] nodes)
+  method Void Before(Node[] nodes)
+  method Void ReplaceWith(Node[] nodes)
+  property NodeType NodeType { get; }
+  property String Name { get; }
+  property String NodeName { get; }
+  property String PublicId { get; }
+  property String SystemId { get; }
+  property String TextContent { get; set; }
+PeachBrackets.Dom.DomException : sealed class
+  ctor(String name, String message)
+  field const String HierarchyRequestError
+  field const String InUseAttributeError
+  field const String IndexSizeError
+  field const String InvalidCharacterError
+  field const String InvalidNodeTypeError
+  field const String InvalidStateError
+  field const String NamespaceError
+  field const String NoModificationAllowedError
+  field const String NotAllowedError
+  field const String NotFoundError
+  field const String NotSupportedError
+  field const String SyntaxError
+  field const String WrongDocumentError
+  property String Name { get; }
+PeachBrackets.Dom.DomParser : sealed class
+  ctor()
+  method Document ParseFromString(String markup, DomParserType type)
+  method static Boolean TryParseMediaType(String mediaType, out DomParserType type)
+  method static Document ParseXml(String markup, String mediaType = application/xml)
+  method static String MediaType(DomParserType type)
+PeachBrackets.Dom.DomParserType : enum Int32
+  ApplicationXhtmlXml = 3
+  ApplicationXml = 2
+  ImageSvgXml = 4
+  TextHtml = 0
+  TextXml = 1
+PeachBrackets.Dom.DomTokenList : sealed class
+  method Boolean Contains(String token)
+  method Boolean Replace(String token, String newToken)
+  method Boolean Supports(String token)
+  method Boolean Toggle(String token, Boolean? force = null)
+  method String Item(Int32 index)
+  method Void Add(String[] tokens)
+  method Void Remove(String[] tokens)
+  method virtual IEnumerator<String> GetEnumerator()
+  method virtual String ToString()
+  property Boolean HasSupportedTokens { get; }
+  property Int32 Count { get; }
+  property Int32 Length { get; }
+  property String Attribute { get; }
+  property String TokenAt[Int32 index] { get; }
+  property String Value { get; set; }
+PeachBrackets.Dom.Element : class
+  method Attr GetAttributeNode(String name)
+  method Attr GetAttributeNodeNS(String namespaceUri, String localName)
+  method Attr RemoveAttributeNode(Attr attribute)
+  method Attr SetAttributeNode(Attr attribute)
+  method Attr SetAttributeNodeNS(Attr attribute)
+  method Boolean CheckValidity()
+  method Boolean HasAttribute(String name)
+  method Boolean IsFocusable()
+  method Boolean Matches(String selectors)
+  method Boolean ReportValidity()
+  method Boolean ToggleAttribute(String name, Boolean? force = null)
+  method Boolean TogglePopover(Boolean? force = null, Element source = null)
+  method DomTokenList GetTokenList(String attribute)
+  method Element Closest(String selectors)
+  method Element QuerySelector(String selectors)
+  method IReadOnlyList<Element> AssignedElements(AssignedNodesOptions options = null)
+  method IReadOnlyList<Element> GetElementsByClassName(String classNames)
+  method IReadOnlyList<Element> GetElementsByTagName(String qualifiedName)
+  method IReadOnlyList<Element> QuerySelectorAll(String selectors)
+  method IReadOnlyList<Element> RadioGroup()
+  method IReadOnlyList<Node> AssignedNodes(AssignedNodesOptions options = null)
+  method IReadOnlyList<String> GetAttributeNames()
+  method ShadowRoot AttachShadow(ShadowRootInit init)
+  method String GetAttribute(String name)
+  method String GetAttributeNS(String namespaceUri, String localName)
+  method String GetHtml(GetHtmlOptions options = null)
+  method Void After(Node[] nodes)
+  method Void Append(Node[] nodes)
+  method Void Assign(Node[] nodes)
+  method Void Before(Node[] nodes)
+  method Void Blur()
+  method Void Close(String returnValue = null)
+  method Void Focus()
+  method Void HidePopover()
+  method Void InsertAdjacentHtml(String position, String markup)
+  method Void Prepend(Node[] nodes)
+  method Void RemoveAttribute(String name)
+  method Void RemoveAttributeNS(String namespaceUri, String localName)
+  method Void ReplaceChildren(Node[] nodes)
+  method Void ReplaceWith(Node[] nodes)
+  method Void RequestClose(String returnValue = null)
+  method Void SelectText()
+  method Void SetAttribute(String name, String value)
+  method Void SetAttributeNS(String namespaceUri, String qualifiedName, String value)
+  method Void SetCustomValidity(String message)
+  method Void SetHtmlUnsafe(String markup)
+  method Void SetRangeText(String replacement)
+  method Void SetRangeText(String replacement, Int32 start, Int32 end, SelectionMode mode = Preserve)
+  method Void SetSelectionRange(Int32 start, Int32 end, String direction = none)
+  method Void Show()
+  method Void ShowModal()
+  method Void ShowPopover(Element source = null)
+  method Void StepDown(Int32 count = 1)
+  method Void StepUp(Int32 count = 1)
+  property Boolean Checked { get; set; }
+  property Boolean DefaultChecked { get; set; }
+  property Boolean HasAttributes { get; }
+  property Boolean HasTextSelection { get; }
+  property Boolean IsFormListed { get; }
+  property Boolean IsHtmlElement { get; }
+  property Boolean IsModalDialog { get; }
+  property Boolean PopoverOpen { get; }
+  property Boolean Selected { get; set; }
+  property Boolean WillValidate { get; }
+  property CssStyleDeclaration Style { get; }
+  property CssStyleSheet Sheet { get; }
+  property DocumentFragment Content { get; }
+  property DomTokenList ClassList { get; }
+  property Double ValueAsNumber { get; set; }
+  property Element AssignedSlot { get; }
+  property Element FirstElementChild { get; }
+  property Element Form { get; }
+  property Element LastElementChild { get; }
+  property Element NextElementSibling { get; }
+  property Element PopoverTargetElement { get; set; }
+  property Element PreviousElementSibling { get; }
+  property IReadOnlyList<Element> Children { get; }
+  property IReadOnlyList<Element> FormElements { get; }
+  property IReadOnlyList<Element> Options { get; }
+  property IReadOnlyList<Element> SelectedOptions { get; }
+  property Int32 ChildElementCount { get; }
+  property Int32 OptionIndex { get; }
+  property Int32 SelectedIndex { get; set; }
+  property Int32? SelectionEnd { get; set; }
+  property Int32? SelectionStart { get; set; }
+  property NamedNodeMap Attributes { get; }
+  property NodeType NodeType { get; }
+  property ShadowRoot ShadowRoot { get; }
+  property String ClassName { get; set; }
+  property String DefaultValue { get; set; }
+  property String Id { get; set; }
+  property String InnerHtml { get; set; }
+  property String InputType { get; }
+  property String LocalName { get; }
+  property String NamespaceURI { get; }
+  property String NodeName { get; }
+  property String OptionLabelText { get; }
+  property String OuterHtml { get; set; }
+  property String Popover { get; set; }
+  property String PopoverTargetAction { get; set; }
+  property String Prefix { get; }
+  property String QualifiedName { get; }
+  property String ReturnValue { get; set; }
+  property String SelectionDirection { get; set; }
+  property String Slot { get; set; }
+  property String TagName { get; }
+  property String ValidationMessage { get; }
+  property String Value { get; set; }
+  property ValidityState Validity { get; }
+PeachBrackets.Dom.Event : class
+  ctor(String type, EventInit init = null)
+  method IReadOnlyList<EventTarget> ComposedPath()
+  method Void InitEvent(String type, Boolean bubbles = False, Boolean cancelable = False)
+  method Void PreventDefault()
+  method Void StopImmediatePropagation()
+  method Void StopPropagation()
+  property Boolean Bubbles { get; }
+  property Boolean CancelBubble { get; set; }
+  property Boolean Cancelable { get; }
+  property Boolean Composed { get; }
+  property Boolean DefaultPrevented { get; }
+  property Boolean IsDispatching { get; }
+  property Boolean IsTrusted { get; }
+  property Boolean ReturnValue { get; set; }
+  property Double TimeStamp { get; set; }
+  property EventPhase Phase { get; }
+  property EventTarget CurrentTarget { get; }
+  property EventTarget Target { get; }
+  property String Type { get; }
+  property static Func<Double> Clock { get; set; }
+PeachBrackets.Dom.EventInit : struct
+  method virtual Boolean Equals(EventInit other)
+  method virtual Boolean Equals(Object obj)
+  method virtual Int32 GetHashCode()
+  method virtual String ToString()
+  property Boolean Bubbles { get; init; }
+  property Boolean Cancelable { get; init; }
+  property Boolean Composed { get; init; }
+PeachBrackets.Dom.EventListener : abstract class
+  method abstract Void HandleEvent(Event e)
+  method static EventListener From(Action<Event> handler)
+PeachBrackets.Dom.EventPhase : enum Int32
+  AtTarget = 2
+  Bubbling = 3
+  Capturing = 1
+  None = 0
+PeachBrackets.Dom.EventTarget : class
+  ctor()
+  method Boolean DispatchEvent(Event e)
+  method Boolean DispatchTrustedEvent(Event e)
+  method Boolean HasEventListeners(String type)
+  method Void AddEventListener(String type, Action<Event> handler, Boolean capture = False)
+  method Void AddEventListener(String type, EventListener callback, AddEventListenerOptions options = null)
+  method Void RemoveEventListener(String type, Action<Event> handler, Boolean capture = False)
+  method Void RemoveEventListener(String type, EventListener callback, Boolean capture = False)
+  property Func<String, EventListener> HandlerResolver { get; set; }
+PeachBrackets.Dom.FocusEvent : class
+  ctor(String type, EventInit init = null, EventTarget relatedTarget = null)
+  property EventTarget RelatedTarget { get; }
+PeachBrackets.Dom.FormValues : static class
+  method static Boolean IsTextLike(String type)
+  method static Boolean IsValueMode(String type)
+  method static Double? ParseFloat(String text)
+  method static Double? ToNumber(String type, String text)
+  method static String FromNumber(String type, Double number)
+  method static String InputTypeOf(String typeAttribute)
+  method static String NumberToString(Double number)
+  method static String Sanitize(String type, String value)
+PeachBrackets.Dom.GetHtmlOptions : struct
+  method virtual Boolean Equals(GetHtmlOptions other)
+  method virtual Boolean Equals(Object obj)
+  method virtual Int32 GetHashCode()
+  method virtual String ToString()
+  property Boolean SerializableShadowRoots { get; init; }
+  property IReadOnlyList<ShadowRoot> ShadowRoots { get; init; }
+PeachBrackets.Dom.IAbortSignalSource : interface
+  method abstract IDisposable Subscribe(Action onAbort)
+  property Boolean Aborted { get; }
+PeachBrackets.Dom.IDocumentStyleHost : interface
+  method abstract Boolean SupportsDeclaration(String property, String value)
+  method abstract String GetComputedValue(Element element, String property)
+PeachBrackets.Dom.IScriptExecutor : interface
+  method abstract ValueTask<String> LoadAsync(String address)
+  method abstract Void Execute(Element script, String code, String source)
+  method virtual Void LoadFailed(Element script, String address)
+  property Boolean LoadsExternalScripts { get; }
+  property Boolean RunsModules { get; }
+PeachBrackets.Dom.KeyModifiers : enum Int32
+  Alt = 4
+  Control = 1
+  Meta = 8
+  None = 0
+  Shift = 2
+PeachBrackets.Dom.KeyboardEvent : class
+  ctor(String type, EventInit init = null)
+  property Boolean Repeat { get; init; }
+  property KeyModifiers Modifiers { get; init; }
+  property String Code { get; init; }
+  property String Key { get; init; }
+PeachBrackets.Dom.MediaList : sealed class
+  method String Item(Int32 index)
+  method Void AppendMedium(String medium)
+  method Void DeleteMedium(String medium)
+  method virtual IEnumerator<String> GetEnumerator()
+  method virtual String ToString()
+  property Int32 Count { get; }
+  property Int32 Length { get; }
+  property String MediaText { get; set; }
+  property String MediumAt[Int32 index] { get; }
+PeachBrackets.Dom.MicrotaskQueue : sealed class
+  ctor()
+  method Void Enqueue(Action microtask)
+  method Void PerformCheckpoint()
+  property Action<Action> Scheduler { get; set; }
+  property Boolean IsEmpty { get; }
+PeachBrackets.Dom.MouseEvent : class
+  ctor(String type, EventInit init = null, EventTarget relatedTarget = null)
+  property EventTarget RelatedTarget { get; }
+  property Int32 Button { get; init; }
+  property Int32 Buttons { get; init; }
+  property KeyModifiers Modifiers { get; init; }
+  property ValueTuple<Double, Double> Client { get; init; }
+PeachBrackets.Dom.MutationCallback : sealed class
+  ctor(Object object, IntPtr method)
+  method virtual IAsyncResult BeginInvoke(IReadOnlyList<MutationRecord> records, MutationObserver observer, AsyncCallback callback, Object object)
+  method virtual Void EndInvoke(IAsyncResult result)
+  method virtual Void Invoke(IReadOnlyList<MutationRecord> records, MutationObserver observer)
+PeachBrackets.Dom.MutationKind : enum Int32
+  Attributes = 0
+  CharacterData = 1
+  ChildList = 2
+PeachBrackets.Dom.MutationObserver : sealed class
+  ctor(MutationCallback callback)
+  method IReadOnlyList<MutationRecord> TakeRecords()
+  method Void Disconnect()
+  method Void Observe(Node target, MutationObserverInit options)
+PeachBrackets.Dom.MutationObserverInit : sealed class
+  ctor()
+  property Boolean ChildList { get; init; }
+  property Boolean Subtree { get; init; }
+  property Boolean? AttributeOldValue { get; init; }
+  property Boolean? Attributes { get; init; }
+  property Boolean? CharacterData { get; init; }
+  property Boolean? CharacterDataOldValue { get; init; }
+  property IReadOnlyList<String> AttributeFilter { get; init; }
+PeachBrackets.Dom.MutationRecord : sealed class
+  ctor(MutationKind Kind, Node Target, IReadOnlyList<Node> AddedNodes, IReadOnlyList<Node> RemovedNodes, Node PreviousSibling = null, Node NextSibling = null, String AttributeName = null, String AttributeNamespace = null, String OldValue = null)
+  method MutationRecord <Clone>$()
+  method Void Deconstruct(out MutationKind Kind, out Node Target, out IReadOnlyList<Node> AddedNodes, out IReadOnlyList<Node> RemovedNodes, out Node PreviousSibling, out Node NextSibling, out String AttributeName, out String AttributeNamespace, out String OldValue)
+  method virtual Boolean Equals(MutationRecord other)
+  method virtual Boolean Equals(Object obj)
+  method virtual Int32 GetHashCode()
+  method virtual String ToString()
+  property IReadOnlyList<Node> AddedNodes { get; init; }
+  property IReadOnlyList<Node> RemovedNodes { get; init; }
+  property MutationKind Kind { get; init; }
+  property Node NextSibling { get; init; }
+  property Node PreviousSibling { get; init; }
+  property Node Target { get; init; }
+  property String AttributeName { get; init; }
+  property String AttributeNamespace { get; init; }
+  property String OldValue { get; init; }
+PeachBrackets.Dom.NamedNodeMap : sealed class
+  method Attr GetNamedItem(String name)
+  method Attr GetNamedItemNS(String namespaceUri, String localName)
+  method Attr Item(Int32 index)
+  method Attr RemoveNamedItem(String name)
+  method Attr RemoveNamedItemNS(String namespaceUri, String localName)
+  method Attr SetNamedItem(Attr attribute)
+  method Attr SetNamedItemNS(Attr attribute)
+  method virtual IEnumerator<Attr> GetEnumerator()
+  property Attr AttributeAt[Int32 index] { get; }
+  property Int32 Count { get; }
+  property Int32 Length { get; }
+PeachBrackets.Dom.Namespaces : static class
+  field const String Html
+  field const String MathMl
+  field const String Svg
+  field const String XLink
+  field const String Xml
+  field const String Xmlns
+PeachBrackets.Dom.Node : abstract class
+  method Boolean Contains(Node other)
+  method Boolean IsEqualNode(Node other)
+  method Int32 CompareDocumentPosition(Node other)
+  method Node AppendChild(Node node)
+  method Node CloneNode(Boolean deep = False)
+  method Node GetRootNode(Boolean composed = False)
+  method Node InsertBefore(Node node, Node child)
+  method Node RemoveChild(Node child)
+  method Node ReplaceChild(Node node, Node oldChild)
+  method Void Remove()
+  property Boolean HasChildNodes { get; }
+  property Boolean IsConnected { get; }
+  property Document OwnerDocument { get; }
+  property Element ParentElement { get; }
+  property IReadOnlyList<Node> ChildNodes { get; }
+  property Node FirstChild { get; }
+  property Node LastChild { get; }
+  property Node NextSibling { get; }
+  property Node ParentNode { get; }
+  property Node PreviousSibling { get; }
+  property NodeType NodeType { get; }
+  property String NodeName { get; }
+  property String TextContent { get; set; }
+PeachBrackets.Dom.NodeFilter : sealed class
+  ctor(Object object, IntPtr method)
+  method virtual IAsyncResult BeginInvoke(Node node, AsyncCallback callback, Object object)
+  method virtual NodeFilterResult EndInvoke(IAsyncResult result)
+  method virtual NodeFilterResult Invoke(Node node)
+PeachBrackets.Dom.NodeFilterResult : enum Int32
+  Accept = 1
+  Reject = 2
+  Skip = 3
+PeachBrackets.Dom.NodeFilterShow : enum UInt32
+  All = 4294967295
+  Attribute = 2
+  CDataSection = 8
+  Comment = 128
+  Document = 256
+  DocumentFragment = 1024
+  DocumentType = 512
+  Element = 1
+  ProcessingInstruction = 64
+  Text = 4
+PeachBrackets.Dom.NodeIterator : sealed class
+  method Node NextNode()
+  method Node PreviousNode()
+  method Void Detach()
+  property Boolean PointerBeforeReferenceNode { get; }
+  property Node ReferenceNode { get; }
+  property Node Root { get; }
+  property NodeFilter Filter { get; }
+  property NodeFilterShow WhatToShow { get; }
+PeachBrackets.Dom.NodeType : enum Int32
+  Attribute = 2
+  CDataSection = 4
+  Comment = 8
+  Document = 9
+  DocumentFragment = 11
+  DocumentType = 10
+  Element = 1
+  ProcessingInstruction = 7
+  Text = 3
+PeachBrackets.Dom.ProcessingInstruction : sealed class
+  property NodeType NodeType { get; }
+  property String NodeName { get; }
+  property String Target { get; }
+PeachBrackets.Dom.Range : sealed class
+  ctor(Document document)
+  method Boolean IntersectsNode(Node node)
+  method Boolean IsPointInRange(Node node, Int32 offset)
+  method DocumentFragment CloneContents()
+  method DocumentFragment CreateContextualFragment(String markup)
+  method DocumentFragment ExtractContents()
+  method Int32 CompareBoundaryPoints(RangeBoundaryComparison how, Range other)
+  method Int32 ComparePoint(Node node, Int32 offset)
+  method Range CloneRange()
+  method Void Collapse(Boolean toStart = False)
+  method Void DeleteContents()
+  method Void Detach()
+  method Void InsertNode(Node node)
+  method Void SelectNode(Node node)
+  method Void SelectNodeContents(Node node)
+  method Void SetEnd(Node node, Int32 offset)
+  method Void SetEndAfter(Node node)
+  method Void SetEndBefore(Node node)
+  method Void SetStart(Node node, Int32 offset)
+  method Void SetStartAfter(Node node)
+  method Void SetStartBefore(Node node)
+  method Void SurroundContents(Node newParent)
+  method virtual String ToString()
+  property Node CommonAncestorContainer { get; }
+PeachBrackets.Dom.RangeBoundaryComparison : enum Int32
+  EndToEnd = 2
+  EndToStart = 3
+  StartToEnd = 1
+  StartToStart = 0
+PeachBrackets.Dom.Selection : sealed class
+  method Boolean ContainsNode(Node node, Boolean allowPartialContainment = False)
+  method Range GetRangeAt(Int32 index)
+  method Void AddRange(Range range)
+  method Void Collapse(Node node, Int32 offset = 0)
+  method Void CollapseToEnd()
+  method Void CollapseToStart()
+  method Void DeleteFromDocument()
+  method Void Empty()
+  method Void Extend(Node node, Int32 offset = 0)
+  method Void RemoveAllRanges()
+  method Void RemoveRange(Range range)
+  method Void SelectAllChildren(Node node)
+  method Void SetBaseAndExtent(Node anchorNode, Int32 anchorOffset, Node focusNode, Int32 focusOffset)
+  method Void SetPosition(Node node, Int32 offset = 0)
+  method virtual String ToString()
+  property Boolean IsCollapsed { get; }
+  property Int32 AnchorOffset { get; }
+  property Int32 FocusOffset { get; }
+  property Int32 RangeCount { get; }
+  property Node AnchorNode { get; }
+  property Node FocusNode { get; }
+  property Range Range { get; }
+  property String Direction { get; }
+  property String Type { get; }
+PeachBrackets.Dom.SelectionMode : enum Int32
+  End = 3
+  Preserve = 0
+  Select = 1
+  Start = 2
+PeachBrackets.Dom.ShadowRoot : sealed class
+  method String GetHtml(GetHtmlOptions options = null)
+  method Void SetHtmlUnsafe(String markup)
+  property Boolean Clonable { get; }
+  property Boolean DelegatesFocus { get; }
+  property Boolean Serializable { get; }
+  property Element ActiveElement { get; }
+  property Element Host { get; }
+  property IReadOnlyList<CssStyleSheet> AdoptedStyleSheets { get; set; }
+  property ShadowRootMode Mode { get; }
+  property SlotAssignmentMode SlotAssignment { get; }
+  property String InnerHtml { get; set; }
+  property StyleSheetList StyleSheets { get; }
+PeachBrackets.Dom.ShadowRootInit : struct
+  ctor(ShadowRootMode Mode)
+  method Void Deconstruct(out ShadowRootMode Mode)
+  method virtual Boolean Equals(Object obj)
+  method virtual Boolean Equals(ShadowRootInit other)
+  method virtual Int32 GetHashCode()
+  method virtual String ToString()
+  property Boolean Clonable { get; init; }
+  property Boolean DelegatesFocus { get; init; }
+  property Boolean Serializable { get; init; }
+  property ShadowRootMode Mode { get; init; }
+  property SlotAssignmentMode SlotAssignment { get; init; }
+PeachBrackets.Dom.ShadowRootMode : enum Int32
+  Closed = 1
+  Open = 0
+PeachBrackets.Dom.SlotAssignmentMode : enum Int32
+  Manual = 1
+  Named = 0
+PeachBrackets.Dom.StaticRange : sealed class
+  ctor(Node startContainer, Int32 startOffset, Node endContainer, Int32 endOffset)
+PeachBrackets.Dom.StyleSheetList : sealed class
+  method CssStyleSheet Item(Int32 index)
+  method virtual IEnumerator<CssStyleSheet> GetEnumerator()
+  property CssStyleSheet SheetAt[Int32 index] { get; }
+  property Int32 Count { get; }
+  property Int32 Length { get; }
+PeachBrackets.Dom.TaskQueue : sealed class
+  method Void Enqueue(Action task)
+  method Void RunPending()
+  property Action<Action> Scheduler { get; set; }
+  property Boolean IsEmpty { get; }
+PeachBrackets.Dom.Text : class
+  ctor(String data)
+  method Text SplitText(Int32 offset)
+  property Element AssignedSlot { get; }
+  property NodeType NodeType { get; }
+  property String NodeName { get; }
+  property String WholeText { get; }
+PeachBrackets.Dom.ToggleEvent : class
+  ctor(String type, EventInit init = null, String oldState = , String newState = , Element source = null)
+  property Element Source { get; }
+  property String NewState { get; }
+  property String OldState { get; }
+PeachBrackets.Dom.TreeWalker : sealed class
+  method Node FirstChild()
+  method Node LastChild()
+  method Node NextNode()
+  method Node NextSibling()
+  method Node ParentNode()
+  method Node PreviousNode()
+  method Node PreviousSibling()
+  property Node CurrentNode { get; set; }
+  property Node Root { get; }
+  property NodeFilter Filter { get; }
+  property NodeFilterShow WhatToShow { get; }
+PeachBrackets.Dom.UIEvent : class
+  ctor(String type, EventInit init = null, Int32 detail = 0)
+  property Int32 Detail { get; }
+PeachBrackets.Dom.ValidityState : sealed class
+  property Boolean BadInput { get; }
+  property Boolean CustomError { get; }
+  property Boolean PatternMismatch { get; }
+  property Boolean RangeOverflow { get; }
+  property Boolean RangeUnderflow { get; }
+  property Boolean StepMismatch { get; }
+  property Boolean TooLong { get; }
+  property Boolean TooShort { get; }
+  property Boolean TypeMismatch { get; }
+  property Boolean Valid { get; }
+  property Boolean ValueMissing { get; }
+PeachBrackets.Dom.Window : sealed class
+  property Document Document { get; }
+PeachBrackets.Dom.XmlSerializer : sealed class
+  ctor()
+  method String SerializeToString(Node root)
+  method static String Serialize(Node root, Boolean requireWellFormed)
 PeachBrackets.FontDefaults : static class
   method static IReadOnlyList<AxisSetting> ToAxisSettings(String encoded, Double sizeInPixels)
   property static Double DefaultSizePoints { get; }
@@ -876,9 +2200,9 @@ PeachBrackets.ScriptHosting.BoxReport : sealed class
   property Double Width { get; }
   property Double X { get; }
   property Double Y { get; }
+  property Element Element { get; }
   property IReadOnlyList<BoxReport> Children { get; }
   property Int32 PageNumber { get; }
-  property ScriptNode Element { get; }
   property String ImageSource { get; }
   property String PseudoElement { get; }
   property String Text { get; }
@@ -891,12 +2215,12 @@ PeachBrackets.ScriptHosting.BoxReportKind : enum Int32
   Svg = 6
   Text = 4
 PeachBrackets.ScriptHosting.IScriptHost : interface
-  method abstract ValueTask RunAsync(ScriptDocument document, CancellationToken cancellationToken = null)
-  method virtual String EvaluateFunction(ScriptDocument document, String name, IReadOnlyList<String> arguments)
-  method virtual ValueTask LayoutFinishedAsync(ScriptDocument document, ScriptLayout layout, CancellationToken cancellationToken = null)
-  method virtual ValueTask<Boolean> DispatchInputAsync(ScriptDocument document, ScriptNode target, ScriptInput input, CancellationToken cancellationToken = null)
-  method virtual ValueTask<Boolean> LayoutCompletedAsync(ScriptDocument document, ScriptLayout layout, CancellationToken cancellationToken = null)
-  method virtual Void DocumentClosed(ScriptDocument document)
+  method abstract ValueTask RunAsync(ScriptHostServices document, CancellationToken cancellationToken = null)
+  method virtual String EvaluateFunction(ScriptHostServices document, String name, IReadOnlyList<String> arguments)
+  method virtual ValueTask LayoutFinishedAsync(ScriptHostServices document, ScriptLayout layout, CancellationToken cancellationToken = null)
+  method virtual ValueTask<Boolean> DispatchInputAsync(ScriptHostServices document, Node target, ScriptInput input, CancellationToken cancellationToken = null)
+  method virtual ValueTask<Boolean> LayoutCompletedAsync(ScriptHostServices document, ScriptLayout layout, CancellationToken cancellationToken = null)
+  method virtual Void DocumentClosed(ScriptHostServices document)
 PeachBrackets.ScriptHosting.IScriptNetwork : interface
   method abstract ValueTask<ScriptNetworkResponse> SendAsync(ScriptNetworkRequest request, CancellationToken cancellationToken = null)
 PeachBrackets.ScriptHosting.ScriptApi : sealed class
@@ -940,94 +2264,6 @@ PeachBrackets.ScriptHosting.ScriptCanvasPainting : sealed class
   property Double Height { get; init; }
   property Double Width { get; init; }
   property IDisposable Owner { get; init; }
-PeachBrackets.ScriptHosting.ScriptDocument : sealed class
-  method Boolean AllowsStyleAttribute(String value)
-  method Boolean DeclaresColorSpace(Image image)
-  method Boolean DrawSvgImage(Canvas canvas, String address, Rect viewport)
-  method Boolean IsFontSource(String source)
-  method Boolean IsSvgImage(String address)
-  method Boolean KnowsProperty(String property)
-  method Boolean SupportsDeclaration(String property, String value)
-  method Boolean TryParseColor(String css, ScriptNode element, out PaintColor color)
-  method Boolean TryParseColor(String css, ScriptNode element, out PaintColor color, out String serialized)
-  method Boolean TryParseColor(String css, out PaintColor color)
-  method Byte[] EncodeImage(Int32 width, Int32 height, Byte[] straightBytes, Single[] straightFloats, String colorSpace, String mimeType, Double? quality, out String writtenType)
-  method Canvas CreateMeasuringCanvas()
-  method Font GetFallbackFont(Rune rune, Double sizePixels, PaintFontStyle style, Double weight)
-  method Font GetFont(String family, Double sizePixels, PaintFontStyle style, Double weight)
-  method IReadOnlyList<ScriptBox> GetTextRects(ScriptNode element, Int32 from, Int32 to)
-  method IReadOnlyList<ScriptNode> GetElementsByClassName(String classNames)
-  method IReadOnlyList<ScriptNode> GetElementsByTagName(String tagName)
-  method IReadOnlyList<ScriptNode> QuerySelectorAll(String selector)
-  method Image CreateWideImage(Int32 widthPixels, Int32 heightPixels, ReadOnlySpan<Single> straightRgba)
-  method Image DecodeImage(Byte[] bytes)
-  method Image GetLoadedImage(String address)
-  method Image UnorientedImage(Image image)
-  method Image UprightImage(Image image)
-  method Int32 OrdinalOf(ScriptNode element)
-  method List<ValueTuple<Double, PaintColor>> InterpolateGradientStops(IReadOnlyList<ValueTuple<Double, PaintColor>> stops)
-  method OffscreenSurface CreateCanvasSurface(Int32 widthPixels, Int32 heightPixels)
-  method OffscreenSurface CreateCanvasSurface(Int32 widthPixels, Int32 heightPixels, Boolean wide)
-  method ScriptBox? GetLayoutBox(ScriptNode element)
-  method ScriptDocument CreateDocument(Boolean html, Boolean withDocumentType, String contentType = null)
-  method ScriptDocument ParseDocument(String html)
-  method ScriptElementPicture RenderElement(ScriptNode element)
-  method ScriptNode AdoptNode(ScriptNode node)
-  method ScriptNode CreateCDataSection(String data)
-  method ScriptNode CreateComment(String data)
-  method ScriptNode CreateDocumentType(String name, String publicId, String systemId)
-  method ScriptNode CreateElement(String tagName)
-  method ScriptNode CreateEmptyFragment()
-  method ScriptNode CreateFragment(String html)
-  method ScriptNode CreateFragment(String html, Boolean declarativeShadowRoots)
-  method ScriptNode CreateFragment(String html, ScriptNode context)
-  method ScriptNode CreateFragment(String html, ScriptNode context, Boolean declarativeShadowRoots)
-  method ScriptNode CreateProcessingInstruction(String target, String data)
-  method ScriptNode CreateTextNode(String text)
-  method ScriptNode GetElementById(String id)
-  method ScriptNode QuerySelector(String selector)
-  method ScriptSvgFilter GetSvgFilter(String id)
-  method Single[] ConvertMediaPixelsToDisplayP3(Byte[] straightRgba, Int32 widthPixels, Int32 heightPixels, MediaColorSpace from)
-  method String CanPlayMediaType(String mimeType)
-  method String GetComputedValue(ScriptNode element, String property)
-  method String GetMediaFinalAddress(IMediaSession session)
-  method ValueTask LoadFontFacesAsync()
-  method ValueTask<Boolean> LoadFontFaceAsync(String family, String source, Byte[] data, String weight, String style, String stretch, String unicodeRange)
-  method ValueTask<IMediaSession> OpenMediaAsync(String address, MediaKind kind, String contentType, String crossOrigin, Boolean muted, Boolean loop, MediaPreload preload)
-  method ValueTask<ScriptImageInfo> LoadImageAsync(String address)
-  method ValueTask<ScriptNetworkResponse> SendAsync(ScriptNetworkRequest request, CancellationToken cancellationToken = null)
-  method ValueTask<String> LoadTextAsync(String address)
-  method ValueTuple<Int32, Int32, Byte[], Single[]>? ConvertImageToColorSpace(Image image, String colorSpace, Boolean wide)
-  method ValueTuple<ScriptBox, ScriptBox>? GetBoundingBoxes(ScriptNode element)
-  method ValueTuple<ScriptNode, Int32>? GetCaretAt(Double x, Double y)
-  method Void RequestNavigation(ScriptNavigation navigation)
-  method Void RequestScroll(Double x, Double y)
-  method Void SetCanvasPainting(ScriptNode canvas, ScriptCanvasPainting painting)
-  method Void SetPlaceholderSize(ScriptNode canvas, Double width, Double height)
-  method static Boolean TryParseNonNegativeInteger(String text, out UInt32 value)
-  method static Boolean TryTransformMathAuto(String text, out String mapped)
-  property Boolean CanMeasure { get; }
-  property Boolean FontFacesLoaded { get; }
-  property Boolean HasMediaProvider { get; }
-  property Boolean IsHtml { get; }
-  property Boolean KeepAlive { get; set; }
-  property Func<ScriptNode, TimeSpan?> LiveMediaPosition { get; set; }
-  property IReadOnlyList<ScriptApi> Apis { get; }
-  property IReadOnlyList<ScriptNode> Scripts { get; }
-  property Int32 Version { get; }
-  property Int64 EngineWorkBytes { get; }
-  property Object HostState { get; set; }
-  property ScriptNode Body { get; }
-  property ScriptNode DocumentElement { get; }
-  property ScriptNode DocumentType { get; }
-  property ScriptNode FocusedElement { get; set; }
-  property ScriptNode Head { get; }
-  property ScriptNode Root { get; }
-  property String CompatMode { get; }
-  property String ContentType { get; }
-  property String Title { get; }
-  property Uri BaseAddress { get; }
-  property Uri BaseUri { get; }
 PeachBrackets.ScriptHosting.ScriptElementPicture : sealed class
   ctor(Image Image, Double Width, Double Height)
   method ScriptElementPicture <Clone>$()
@@ -1039,6 +2275,74 @@ PeachBrackets.ScriptHosting.ScriptElementPicture : sealed class
   property Double Height { get; init; }
   property Double Width { get; init; }
   property Image Image { get; init; }
+PeachBrackets.ScriptHosting.ScriptHostServices : sealed class
+  method Boolean AllowsStyleAttribute(String value)
+  method Boolean DeclaresColorSpace(Image image)
+  method Boolean DrawSvgImage(Canvas canvas, String address, Rect viewport)
+  method Boolean IsFontSource(String source)
+  method Boolean IsSvgImage(String address)
+  method Boolean KnowsProperty(String property)
+  method Boolean TryParseColor(String css, Element element, out PaintColor color)
+  method Boolean TryParseColor(String css, Element element, out PaintColor color, out String serialized)
+  method Boolean TryParseColor(String css, out PaintColor color)
+  method Byte[] EncodeImage(Int32 width, Int32 height, Byte[] straightBytes, Single[] straightFloats, String colorSpace, String mimeType, Double? quality, out String writtenType)
+  method Canvas CreateMeasuringCanvas()
+  method Font GetFallbackFont(Rune rune, Double sizePixels, PaintFontStyle style, Double weight)
+  method Font GetFont(String family, Double sizePixels, PaintFontStyle style, Double weight)
+  method IReadOnlyList<ScriptBox> GetTextRects(Element element, Int32 from, Int32 to)
+  method Image CreateWideImage(Int32 widthPixels, Int32 heightPixels, ReadOnlySpan<Single> straightRgba)
+  method Image DecodeImage(Byte[] bytes)
+  method Image GetLoadedImage(String address)
+  method Image UnorientedImage(Image image)
+  method Image UprightImage(Image image)
+  method List<ValueTuple<Double, PaintColor>> InterpolateGradientStops(IReadOnlyList<ValueTuple<Double, PaintColor>> stops)
+  method OffscreenSurface CreateCanvasSurface(Int32 widthPixels, Int32 heightPixels)
+  method OffscreenSurface CreateCanvasSurface(Int32 widthPixels, Int32 heightPixels, Boolean wide)
+  method ScriptBox? GetLayoutBox(Element element)
+  method ScriptElementPicture RenderElement(Element element)
+  method ScriptHostServices ForDocument(Document other)
+  method ScriptSvgFilter GetSvgFilter(String id)
+  method Single[] ConvertMediaPixelsToDisplayP3(Byte[] straightRgba, Int32 widthPixels, Int32 heightPixels, MediaColorSpace from)
+  method String CanPlayMediaType(String mimeType)
+  method String GetComputedValue(Element element, String property)
+  method String GetMediaFinalAddress(IMediaSession session)
+  method ValueTask LoadFontFacesAsync()
+  method ValueTask<Boolean> LoadFontFaceAsync(String family, String source, Byte[] data, String weight, String style, String stretch, String unicodeRange)
+  method ValueTask<IMediaSession> OpenMediaAsync(String address, MediaKind kind, String contentType, String crossOrigin, Boolean muted, Boolean loop, MediaPreload preload)
+  method ValueTask<ScriptImageInfo> LoadImageAsync(String address)
+  method ValueTask<ScriptNetworkResponse> SendAsync(ScriptNetworkRequest request, CancellationToken cancellationToken = null)
+  method ValueTask<String> LoadTextAsync(String address)
+  method ValueTuple<Element, Int32>? GetCaretAt(Double x, Double y)
+  method ValueTuple<Int32, Int32, Byte[], Single[]>? ConvertImageToColorSpace(Image image, String colorSpace, Boolean wide)
+  method ValueTuple<ScriptBox, ScriptBox>? GetBoundingBoxes(Element element)
+  method Void RequestNavigation(ScriptNavigation navigation)
+  method Void RequestScroll(Double x, Double y)
+  method Void SetCanvasPainting(Element canvas, ScriptCanvasPainting painting)
+  method Void SetPlaceholderSize(Element canvas, Double width, Double height)
+  method static Boolean TryParseNonNegativeInteger(String text, out UInt32 value)
+  method static Boolean TryTransformMathAuto(String text, out String mapped)
+  method virtual Boolean SupportsDeclaration(String property, String value)
+  property Boolean CanMeasure { get; }
+  property Boolean FontFacesLoaded { get; }
+  property Boolean HasMediaProvider { get; }
+  property Boolean KeepAlive { get; set; }
+  property Document Document { get; }
+  property Element FocusedElement { get; set; }
+  property Func<Element, TimeSpan?> LiveMediaPosition { get; set; }
+  property IReadOnlyList<ScriptApi> Apis { get; }
+  property Int32 ProbeBuilds { get; }
+  property Int32 ProbeUpdates { get; }
+  property Int32 Version { get; }
+  property Int64 EngineWorkBytes { get; }
+  property Object HostState { get; set; }
+  property String ContentType { get; }
+  property String ProbeRefusals { get; }
+  property TimeSpan ProbeTime { get; }
+  property TimeSpan ProbeUpdateTime { get; }
+  property Uri BaseAddress { get; }
+  property Uri BaseUri { get; }
+  property ValueTuple<Double, Double> ViewportSize { get; }
+  property Window Window { get; }
 PeachBrackets.ScriptHosting.ScriptImageInfo : sealed class
   ctor(Double Width, Double Height, String Address, String ResponseAddress = null)
   method ScriptImageInfo <Clone>$()
@@ -1077,39 +2381,19 @@ PeachBrackets.ScriptHosting.ScriptInputResult : struct
   property Boolean DocumentChanged { get; init; }
   property IReadOnlyList<ScriptNavigation> Navigations { get; init; }
 PeachBrackets.ScriptHosting.ScriptLayout : sealed class
-  method IReadOnlyList<BoxReport> GetBoxes(ScriptNode element)
+  method IReadOnlyList<BoxReport> GetBoxes(Element element)
   property IReadOnlyList<BoxReport> Pages { get; }
   property Int32 PageCount { get; }
   property Int32 Pass { get; }
-PeachBrackets.ScriptHosting.ScriptMutation : sealed class
-  ctor(ScriptMutationKind Kind, ScriptNode Target, IReadOnlyList<ScriptNode> Added = null, IReadOnlyList<ScriptNode> Removed = null, ScriptNode Previous = null, ScriptNode Next = null, String AttributeName = null, String OldValue = null)
-  method ScriptMutation <Clone>$()
-  method Void Deconstruct(out ScriptMutationKind Kind, out ScriptNode Target, out IReadOnlyList<ScriptNode> Added, out IReadOnlyList<ScriptNode> Removed, out ScriptNode Previous, out ScriptNode Next, out String AttributeName, out String OldValue)
-  method virtual Boolean Equals(Object obj)
-  method virtual Boolean Equals(ScriptMutation other)
-  method virtual Int32 GetHashCode()
-  method virtual String ToString()
-  property IReadOnlyList<ScriptNode> Added { get; init; }
-  property IReadOnlyList<ScriptNode> Removed { get; init; }
-  property ScriptMutationKind Kind { get; init; }
-  property ScriptNode Next { get; init; }
-  property ScriptNode Previous { get; init; }
-  property ScriptNode Target { get; init; }
-  property String AttributeName { get; init; }
-  property String OldValue { get; init; }
-PeachBrackets.ScriptHosting.ScriptMutationKind : enum Int32
-  Attributes = 1
-  CharacterData = 2
-  ChildList = 0
 PeachBrackets.ScriptHosting.ScriptNavigation : sealed class
-  ctor(String Url, String Target, String Rel, ScriptNode Source)
+  ctor(String Url, String Target, String Rel, Element Source)
   method ScriptNavigation <Clone>$()
-  method Void Deconstruct(out String Url, out String Target, out String Rel, out ScriptNode Source)
+  method Void Deconstruct(out String Url, out String Target, out String Rel, out Element Source)
   method virtual Boolean Equals(Object obj)
   method virtual Boolean Equals(ScriptNavigation other)
   method virtual Int32 GetHashCode()
   method virtual String ToString()
-  property ScriptNode Source { get; init; }
+  property Element Source { get; init; }
   property String Rel { get; init; }
   property String Target { get; init; }
   property String Url { get; init; }
@@ -1141,81 +2425,6 @@ PeachBrackets.ScriptHosting.ScriptNetworkResponse : sealed class
   property Int32 Status { get; init; }
   property String StatusText { get; init; }
   property Uri Url { get; init; }
-PeachBrackets.ScriptHosting.ScriptNode : sealed class
-  method Boolean HasAttribute(String name)
-  method Boolean Matches(String selector)
-  method Boolean RemoveAttribute(String name)
-  method IReadOnlyList<ScriptNode> QuerySelectorAll(String selector)
-  method ScriptNode AppendChild(ScriptNode child)
-  method ScriptNode AttachShadow(ScriptShadowRootOptions options)
-  method ScriptNode CloneNode(Boolean deep)
-  method ScriptNode Closest(String selector)
-  method ScriptNode GetRootNode(Boolean composed)
-  method ScriptNode InsertBefore(ScriptNode child, ScriptNode reference)
-  method ScriptNode QuerySelector(String selector)
-  method ScriptNode RemoveChild(ScriptNode child)
-  method ScriptNode ReplaceChild(ScriptNode child, ScriptNode existing)
-  method String GetAttribute(String name)
-  method String GetHtml(Boolean serializableShadowRoots, IReadOnlyList<ScriptNode> shadowRoots = null)
-  method Void AssignSlottables(IReadOnlyList<ScriptNode> nodes)
-  method Void Remove()
-  method Void SetAdoptedStyleSheets(IReadOnlyList<String> sheets)
-  method Void SetAttribute(String name, String value)
-  method Void SetHtmlUnsafe(String markup)
-  method virtual String ToString()
-  property Boolean IsCDataSection { get; }
-  property Boolean IsConnected { get; }
-  property Boolean IsLeaf { get; }
-  property Boolean IsPopoverOpen { get; set; }
-  property Boolean ScriptAlreadyStarted { get; set; }
-  property IReadOnlyList<ScriptNode> AssignedNodes { get; }
-  property IReadOnlyList<ScriptNode> ChildElements { get; }
-  property IReadOnlyList<ScriptNode> Children { get; }
-  property IReadOnlyList<String> AttributeNames { get; }
-  property IReadOnlyList<String> ClassNames { get; }
-  property ScriptDocument OwnerDocument { get; }
-  property ScriptNode AssignedSlot { get; }
-  property ScriptNode FirstChild { get; }
-  property ScriptNode Host { get; }
-  property ScriptNode LastChild { get; }
-  property ScriptNode NextSibling { get; }
-  property ScriptNode Parent { get; }
-  property ScriptNode PreviousSibling { get; }
-  property ScriptNode ShadowRoot { get; }
-  property ScriptNode TemplateContent { get; }
-  property ScriptNodeKind Kind { get; }
-  property ScriptShadowRootOptions? ShadowRootOptions { get; }
-  property String Data { get; set; }
-  property String ForeignNamespace { get; }
-  property String Id { get; }
-  property String InnerHtml { get; set; }
-  property String Name { get; }
-  property String OuterHtml { get; }
-  property String PublicId { get; }
-  property String SystemId { get; }
-  property String TagName { get; }
-  property String TextContent { get; set; }
-PeachBrackets.ScriptHosting.ScriptNodeKind : enum Int32
-  Comment = 4
-  Document = 0
-  DocumentType = 6
-  Element = 1
-  Fragment = 3
-  ProcessingInstruction = 5
-  ShadowRoot = 7
-  Text = 2
-PeachBrackets.ScriptHosting.ScriptShadowRootOptions : struct
-  ctor(Boolean Closed = False, Boolean DelegatesFocus = False, Boolean Clonable = False, Boolean Serializable = False, Boolean ManualSlotAssignment = False)
-  method Void Deconstruct(out Boolean Closed, out Boolean DelegatesFocus, out Boolean Clonable, out Boolean Serializable, out Boolean ManualSlotAssignment)
-  method virtual Boolean Equals(Object obj)
-  method virtual Boolean Equals(ScriptShadowRootOptions other)
-  method virtual Int32 GetHashCode()
-  method virtual String ToString()
-  property Boolean Clonable { get; init; }
-  property Boolean Closed { get; init; }
-  property Boolean DelegatesFocus { get; init; }
-  property Boolean ManualSlotAssignment { get; init; }
-  property Boolean Serializable { get; init; }
 PeachBrackets.ScriptHosting.ScriptSvgFilter : sealed class
   method Void Apply(Canvas canvas, RasterSurface surface, Rect region)
 PeachBrackets.ScriptHosting.ScriptValue : struct
@@ -1223,15 +2432,15 @@ PeachBrackets.ScriptHosting.ScriptValue : struct
   method Double AsNumber()
   method IReadOnlyDictionary<String, ScriptValue> AsObject()
   method IReadOnlyList<ScriptValue> AsArray()
+  method Node AsNode()
   method ScriptCallback AsCallback()
-  method ScriptNode AsNode()
   method String AsString()
   method static ScriptValue From(Boolean value)
   method static ScriptValue From(Double value)
   method static ScriptValue From(IReadOnlyDictionary<String, ScriptValue> properties)
   method static ScriptValue From(IReadOnlyList<ScriptValue> items)
+  method static ScriptValue From(Node node)
   method static ScriptValue From(ScriptCallback callback)
-  method static ScriptValue From(ScriptNode node)
   method static ScriptValue From(String value)
   method virtual Boolean Equals(Object obj)
   method virtual Boolean Equals(ScriptValue other)

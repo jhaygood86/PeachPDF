@@ -106,7 +106,7 @@ internal sealed partial class ScriptRuntime
         Js.Method(Engine, net, "workerImport", 1, (_, args) =>
         {
             var address = Js.AsText(Js.Arg(args, 0));
-            var code = Document.LoadTextAsync(address).AsTask().GetAwaiter().GetResult();
+            var code = Services.LoadTextAsync(address).AsTask().GetAwaiter().GetResult();
             if (code is null)
                 throw DomError("NetworkError", $"Failed to execute 'importScripts' on 'WorkerGlobalScope': The script at '{address}' failed to load.");
 
@@ -257,14 +257,14 @@ internal sealed partial class ScriptRuntime
 
     private sealed record BitmapHandle(PeachDrawing.Core.Image Image, bool OriginClean);
 
-    private sealed record OffscreenHandle(double Width, double Height, (ScriptRuntime Owner, ScriptNode Placeholder)? Link);
+    private sealed record OffscreenHandle(double Width, double Height, (ScriptRuntime Owner, DomNode Placeholder)? Link);
 
     private sealed record ElementImageHandle(ElementImageObject Image);
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<long, object> s_handles = new();
     private static long s_handleCounter;
 
-    private bool IsOffscreenCanvas(JsValue value) => value is NodeObject { Node: { Kind: ScriptNodeKind.Element } node } wrapper && IsCanvasElement(node) && ReferenceEquals(wrapper.Prototype, OffscreenPrototype);
+    private bool IsOffscreenCanvas(JsValue value) => value is NodeObject { Node: DomElement node } wrapper && IsCanvasElement(node) && ReferenceEquals(wrapper.Prototype, OffscreenPrototype);
 
     // The global of a worker has no document: the window-only names are removed, the location is the script's, and the interfaces of a worker global are put in.
     private void BecomeWorker(WorkerHandle handle)
@@ -297,7 +297,7 @@ internal sealed partial class ScriptRuntime
     private async ValueTask StartWorkerAsync(WorkerHandle handle)
     {
         handle.Started = true;
-        var code = handle.Source ?? await Document.LoadTextAsync(handle.Url);
+        var code = handle.Source ?? await Services.LoadTextAsync(handle.Url);
         if (code is null)
         {
             handle.Outbox.Add(("error", $"The worker script '{handle.Url}' could not be loaded.", handle.Url, 0, 0));
@@ -305,9 +305,9 @@ internal sealed partial class ScriptRuntime
             return;
         }
 
-        var child = new ScriptRuntime(Document.CreateDocument(true, false), _options, _cancellation) { NowMs = NowMs };
+        var child = new ScriptRuntime(ServicesOf(CreateDocument(true, false)), _options, _cancellation) { NowMs = NowMs };
         handle.Child = child;
-        await child.Document.LoadFontFacesAsync();
+        await child.Services.LoadFontFacesAsync();
         child.BecomeWorker(handle);
         child.Execute(code, handle.Url);
     }

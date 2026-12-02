@@ -304,7 +304,7 @@ internal sealed partial class ScriptRuntime
             span[i] = source[i] is >= 'A' and <= 'Z' ? (char)(source[i] + 32) : source[i];
     });
 
-    private JsValue ReflectGet(ScriptNode node, ReflectedAttribute spec, JsValue self)
+    private JsValue ReflectGet(DomNode node, ReflectedAttribute spec, JsValue self)
     {
         var raw = node.GetAttribute(spec.Attribute);
         switch (spec.Kind)
@@ -321,7 +321,7 @@ internal sealed partial class ScriptRuntime
                 return Js.Str(ReflectEnumGet(spec, raw));
             case ReflectKind.Long:
             {
-                var defaultNumber = spec.Idl == "tabIndex" ? (FocusableTags.Contains(node.TagName?.ToLowerInvariant() ?? string.Empty) ? 0 : -1) : spec.DefaultNumber;
+                var defaultNumber = spec.Idl == "tabIndex" ? (FocusableTags.Contains(node.LocalName?.ToLowerInvariant() ?? string.Empty) ? 0 : -1) : spec.DefaultNumber;
                 return ReflectNumber(raw is not null && ParseIntegerRules(raw) is { } v && v >= int.MinValue && v <= int.MaxValue ? v : defaultNumber);
             }
             case ReflectKind.UnsignedLong:
@@ -347,7 +347,7 @@ internal sealed partial class ScriptRuntime
         }
     }
 
-    private void ReflectSet(ScriptNode node, ReflectedAttribute spec, JsValue value, JsValue self)
+    private void ReflectSet(DomNode node, ReflectedAttribute spec, JsValue value, JsValue self)
     {
         switch (spec.Kind)
         {
@@ -420,11 +420,11 @@ internal sealed partial class ScriptRuntime
     }
 
     // A URL attribute as the page sees it: resolved against the document's base, or as written when it does not parse.
-    private string ResolveReflectedUrl(ScriptNode node, string raw)
+    private string ResolveReflectedUrl(DomNode node, string raw)
     {
         LoadWebBundle();
         _resolveUrl ??= Engine.Evaluate("(function (v, b) { try { return new URL(v, b).href; } catch (e) { return null; } })");
-        var result = _resolveUrl.Call(JsValue.Undefined, [Js.Str(raw), Js.Str(BaseOf(node.OwnerDocument))]);
+        var result = _resolveUrl.Call(JsValue.Undefined, [Js.Str(raw), Js.Str(BaseOf(DocumentOf(node)))]);
         return result.IsNull() ? raw : Js.AsText(result);
     }
 

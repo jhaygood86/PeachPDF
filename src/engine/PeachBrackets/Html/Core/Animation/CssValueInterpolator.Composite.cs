@@ -14,7 +14,7 @@ namespace PeachBrackets.Html.Animation
         /// same (<c>rotate(10deg)</c> and <c>rotate(20deg)</c> are <c>rotate(30deg)</c>).
         /// </summary>
         /// <returns>the combined value, or null when the two cannot be combined (a keyword, a list of another shape, a colour that is not plain sRGB): the value then replaces</returns>
-        internal static string? Composite(CssValueParser valueParser, string property, string operation, string underlying, string value, CssBox? box)
+        internal static string? Composite(CssValueParser valueParser, string property, string operation, string underlying, string value, StyleCarrier? box)
         {
             var accumulate = operation.Equals("accumulate", StringComparison.OrdinalIgnoreCase);
             if (!accumulate && !operation.Equals("add", StringComparison.OrdinalIgnoreCase)) return null;

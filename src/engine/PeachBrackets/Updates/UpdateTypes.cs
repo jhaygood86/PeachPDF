@@ -11,9 +11,21 @@ namespace PeachBrackets.Updates;
 /// </summary>
 public sealed class DocumentElement
 {
-    internal DocumentElement(CssBox box) => Box = box;
+    private readonly CssBox _box;
+    private readonly PeachBrackets.Dom.Element? _node;
+    private readonly HtmlDocument? _owner;
+    private readonly CssBox? _root;
 
-    internal CssBox Box { get; }
+    internal DocumentElement(CssBox box, HtmlDocument? owner = null)
+    {
+        _box = box;
+        _node = box.HtmlTag?.Node;
+        _owner = owner;
+        _root = owner?.BoxTreeRoot;
+    }
+
+    /// <summary>The box of the element in the document's tree now: the one the handle was made from, or, when the document was made again since (a restyle loads the source again), the one the same element has in the new tree.</summary>
+    internal CssBox Box => _owner is not null && _node is not null && !ReferenceEquals(_owner.BoxTreeRoot, _root) && _owner.BoxOf(_node) is { } live ? live : _box;
 
     /// <summary>The element's tag name, lower case (<c>p</c>, <c>span</c>).</summary>
     public string TagName => Box.HtmlTag?.Name ?? string.Empty;
@@ -21,11 +33,11 @@ public sealed class DocumentElement
     /// <summary>The element's <c>id</c>, or null if it has none.</summary>
     public string? Id => Box.HtmlTag?.TryGetAttribute("id") is { Length: > 0 } id ? id : null;
 
-    /// <summary>The element a handle is for is the same one when the underlying element is.</summary>
-    public override bool Equals(object? obj) => obj is DocumentElement other && ReferenceEquals(other.Box, Box);
+    /// <summary>The element a handle is for is the same one when the underlying element is: the handle of an element is equal to a later one of it, though the document was made again between.</summary>
+    public override bool Equals(object? obj) => obj is DocumentElement other && (_node is not null || other._node is not null ? ReferenceEquals(_node, other._node) : ReferenceEquals(other._box, _box));
 
     /// <inheritdoc/>
-    public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(Box);
+    public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode((object?)_node ?? _box);
 }
 
 /// <summary>A rectangle of one page, in points from the top-left of the sheet, that has to be painted again.</summary>

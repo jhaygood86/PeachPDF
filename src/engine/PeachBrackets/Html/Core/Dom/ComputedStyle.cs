@@ -13,7 +13,7 @@ namespace PeachBrackets.Html.Dom
     /// A thin container over 16 "area" records (<see cref="BorderArea"/>, <see cref="FontArea"/>, etc.,
     /// declared in <c>ComputedStyleAreas.cs</c>), each grouping the properties of roughly one CSS module.
     /// Splitting storage this way means: (1) changing one property only clones the small area it belongs
-    /// to, not all ~130 properties; and (2) <see cref="CssBox.InheritStyle"/> can adopt a whole area
+    /// to, not all ~130 properties; and (2) <see cref="StyleCarrier.InheritStyle"/> can adopt a whole area
     /// instance directly by reference from the parent when every property in it is unchanged anywhere in
     /// the ancestor chain - no clone at all, since the copy-on-write discipline guarantees a parent's area
     /// instance is never mutated after being handed down. A subtree that never touches, say, any font
@@ -52,7 +52,7 @@ namespace PeachBrackets.Html.Dom
         /// Specified (not var()-resolved) values of this box's CSS custom properties (--foo), keyed by
         /// their case-sensitive name. Null when no custom property has been declared or inherited. Not an
         /// area - it's a mutable dictionary, not a CSS module, and its existing @property-inherits:false-
-        /// aware filtered-clone logic in <see cref="CssBox.InheritStyle"/> already handles it correctly;
+        /// aware filtered-clone logic in <see cref="StyleCarrier.InheritStyle"/> already handles it correctly;
         /// the whole-instance-reuse-on-inherit optimization the areas get is deliberately NOT extended to
         /// it, since a shared dictionary reference plus <c>DomParser</c>'s existing in-place
         /// <c>box.CustomProperties[k] = v</c> mutation would let a child's write corrupt its parent's copy.

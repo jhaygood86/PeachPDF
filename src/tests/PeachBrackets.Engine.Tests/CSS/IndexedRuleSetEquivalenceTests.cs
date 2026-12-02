@@ -24,20 +24,6 @@ public class IndexedRuleSetEquivalenceTests
 
     private static HashSet<int> Orders(IEnumerable<CssData.IndexedRule> rules) => rules.Select(r => r.DocumentOrder).ToHashSet();
 
-    private static ulong AncestorMaskOf(ICssDomNode node)
-    {
-        var filterCounters = new byte[AncestorBloomFilter.CounterCount];
-        var filter = new AncestorBloomFilter(filterCounters);
-        for (var ancestor = node.Parent; ancestor is not null; ancestor = ancestor.Parent)
-        {
-            filter.Add(IdentHash.Salted(ancestor.TagHash, IdentHash.TagSalt));
-            filter.Add(IdentHash.Salted(ancestor.IdHash, IdentHash.IdSalt));
-            foreach (var c in ancestor.ClassHashes) filter.Add(IdentHash.Salted(c, IdentHash.ClassSalt));
-        }
-
-        return filter.Mask;
-    }
-
     private static void AssertSameRules(CssData data, MediaQueryContext media, IEnumerable<CssBox> elements, string label)
     {
         foreach (var box in elements)
@@ -48,10 +34,6 @@ public class IndexedRuleSetEquivalenceTests
                 var old = Orders(data.GatherMatchedRulesLegacy(media, node, ua, firstLineOnly: false));
                 var indexed = Orders(data.GatherMatchedRulesIndexed(media, node, ua, firstLineOnly: false));
                 Assert.True(old.SetEquals(indexed), $"{label}: <{node.TagName} id={node.GetAttribute("id")} class={node.GetAttribute("class")}> ua={ua}: old [{string.Join(",", old.Order())}] vs indexed [{string.Join(",", indexed.Order())}]");
-
-                // The ancestor filter must never drop a rule that matches.
-                var filtered = Orders(data.GatherMatchedRulesIndexed(media, node, ua, firstLineOnly: false, ancestorMask: AncestorMaskOf(node)));
-                Assert.True(old.SetEquals(filtered), $"{label}: with the ancestor filter, <{node.TagName}> ua={ua}: old [{string.Join(",", old.Order())}] vs filtered [{string.Join(",", filtered.Order())}]");
             }
         }
     }

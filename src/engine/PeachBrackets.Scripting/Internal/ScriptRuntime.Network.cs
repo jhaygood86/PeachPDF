@@ -114,6 +114,8 @@ internal sealed partial class ScriptRuntime
     {
         var net = Js.NewObject(Engine);
 
+        Js.Method(Engine, net, "serializeXml", 1, (_, args) =>
+            Js.Str(Dom(() => PeachBrackets.Dom.XmlSerializer.Serialize(Js.Arg(args, 0) is AttrObject attribute ? attribute.Core : ((NodeObject)Js.Arg(args, 0)).Node, requireWellFormed: false))));
         Js.Method(Engine, net, "registerHtmlStream", 1, (_, args) =>
         {
             _htmlStream = Js.Arg(args, 0) as ObjectInstance;
@@ -124,7 +126,7 @@ internal sealed partial class ScriptRuntime
             _hyperlink = Js.Arg(args, 0) as ObjectInstance;
             return JsValue.Undefined;
         });
-        Js.Method(Engine, net, "documentUrl", 0, (_, _) => Js.Str(Document.BaseUri?.AbsoluteUri ?? "about:blank"));
+        Js.Method(Engine, net, "documentUrl", 0, (_, _) => Js.Str(Services.BaseUri?.AbsoluteUri ?? "about:blank"));
         Js.Method(Engine, net, "utf8Encode", 1, (_, args) => Js.Str(Encoding.Latin1.GetString(Encoding.UTF8.GetBytes(Js.AsText(Js.Arg(args, 0))))));
         Js.Method(Engine, net, "utf8Decode", 2, (_, args) =>
         {
@@ -221,7 +223,7 @@ internal sealed partial class ScriptRuntime
             if (request.Url.Scheme == "data")
                 return ReadDataUrl(request.Url);
 
-            return await Document.SendAsync(request);
+            return await Services.SendAsync(request);
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {

@@ -2,6 +2,7 @@ using PeachBrackets.Html.Dom;
 using PeachBrackets.Html.Utils;
 using PeachDrawing.Core;
 using System;
+using System.Runtime.CompilerServices;
 
 namespace PeachBrackets.Building;
 
@@ -30,6 +31,17 @@ public sealed class DocumentBuildContext
 
     internal CssPropertyFactory Properties { get; }
 
+    private readonly ConditionalWeakTable<CssBox, DomBinding> _bindings = new();
+
+    /// <summary>What the box stands for in the DOM its page keeps beside its boxes, or null for a box that has no node there (the boxes of an HTML fragment).</summary>
+    internal DomBinding? BindingOf(CssBox box) => _bindings.TryGetValue(box, out var binding) ? binding : null;
+
+    internal void Bind(CssBox box, DomBinding binding)
+    {
+        binding.Built = box;
+        _bindings.AddOrUpdate(box, binding);
+    }
+
     /// <summary>
     /// Starts a page: a root node and the page-level settings that go with it. Whatever an earlier page left behind (the hidden wrappers of
     /// <c>display: contents</c> elements in the HTML fragments it spliced in) is dropped, since it belongs to a document already laid out.
@@ -37,7 +49,9 @@ public sealed class DocumentBuildContext
     /// <returns>the new page</returns>
     public DeclarativePage CreatePage()
     {
-        Properties.DisplayContentsShells.Clear();
-        return new DeclarativePage(this, new DocumentNode(CssBox.CreateBlock(), this));
+        var dom = new DeclarativeDom();
+        var rootBox = CssBox.CreateBlock();
+        Bind(rootBox, dom.Root);
+        return new DeclarativePage(this, new DocumentNode(rootBox, this), dom);
     }
 }

@@ -665,7 +665,7 @@ namespace PeachPDF.SourceGenerators.Tests
             var generated = result.Results.Single().GeneratedSources
                 .Single(s => s.HintName == "CssPropertyRegistry.g.cs").SourceText.ToString();
 
-            Assert.Contains("private static bool Set_OverflowWrap(CssValueParser parser, CssBox box, string value) => false;", generated);
+            Assert.Contains("private static bool Set_OverflowWrap(CssValueParser parser, StyleCarrier box, string value) => false;", generated);
             Assert.DoesNotContain("Get_OverflowWrap", generated);
         }
 
@@ -937,7 +937,7 @@ namespace PeachPDF.SourceGenerators.Tests
             var generated = result.Results.Single().GeneratedSources
                 .Single(s => s.HintName == "CssBox.StyleProperties.g.cs").SourceText.ToString();
 
-            Assert.Contains("partial class CssBox", generated);
+            Assert.Contains("partial class StyleCarrier", generated);
             Assert.Contains("get => _computedStyle.Text.TextAlign;", generated);
             Assert.Contains("var area = _computedStyle.Text;", generated);
             Assert.Contains(
@@ -969,7 +969,7 @@ namespace PeachPDF.SourceGenerators.Tests
 
             Assert.Contains("var previousStyle = _computedStyle;", generated);
             Assert.Contains(
-                "if (!ReferenceEquals(_computedStyle, previousStyle)) DerivedStyle.InvalidateBorderTopWidth();",
+                "if (!ReferenceEquals(_computedStyle, previousStyle)) Derived?.InvalidateBorderTopWidth();",
                 generated);
         }
 
@@ -993,10 +993,10 @@ namespace PeachPDF.SourceGenerators.Tests
                 .Single(s => s.HintName == "CssBox.StyleProperties.g.cs").SourceText.ToString();
 
             Assert.Contains(
-                "if (!ReferenceEquals(_computedStyle, previousStyle)) DerivedStyle.InvalidateBorderTopWidth();",
+                "if (!ReferenceEquals(_computedStyle, previousStyle)) Derived?.InvalidateBorderTopWidth();",
                 generated);
             Assert.Contains(
-                "if (!ReferenceEquals(_computedStyle, previousStyle)) DerivedStyle.InvalidateBorderRadii();",
+                "if (!ReferenceEquals(_computedStyle, previousStyle)) Derived?.InvalidateBorderRadii();",
                 generated);
         }
 

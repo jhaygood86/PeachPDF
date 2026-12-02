@@ -135,3 +135,75 @@ namespace PeachPDF.SourceGenerators.Tests
         }
     }
 }
+
+namespace PeachPDF.SourceGenerators.Tests
+{
+    /// <summary>The typed accessors of <c>CssStyleDeclaration</c> and the <c>CssPropertyNames</c> table, from <c>properties</c> and the top-level <c>shorthands</c>.</summary>
+    public class GeneratorStyleDeclarationTests
+    {
+        private static string Generated(string json) =>
+            GeneratorTestHost.Run(json, StubSources.MinimalCssBoxAndSvgElement)
+                .Results.Single().GeneratedSources
+                .Single(s => s.HintName == "CssStyleDeclaration.Properties.g.cs").SourceText.ToString();
+
+        private const string Json = """
+            {
+              "shorthands": [ "background", "-webkit-text-stroke", "-prince-pdf-form-field-settings" ],
+              "properties": [
+                { "name": "background-color", "inherited": false, "initialValue": "transparent", "cssDataType": "length" },
+                { "name": "float", "inherited": false, "initialValue": "none", "cssDataType": "length" },
+                { "name": "-webkit-backdrop-filter", "inherited": false, "initialValue": "none", "cssDataType": "length" },
+                { "name": "-peachpdf-pdf-tag-type", "inherited": false, "initialValue": "none", "cssDataType": "length" }
+              ]
+            }
+            """;
+
+        [Fact]
+        public void Every_Property_And_Shorthand_Gets_A_Typed_Accessor()
+        {
+            var source = Generated(Json);
+
+            Assert.Contains("public string BackgroundColor", source);
+            Assert.Contains("GetPropertyValue(\"background-color\")", source);
+            Assert.Contains("SetProperty(\"background-color\", value)", source);
+            Assert.Contains("public string Background\r\n", source.Replace("\n", "\r\n").Replace("\r\r\n", "\r\n"));
+            Assert.Contains("public string WebkitTextStroke", source);
+            Assert.Contains("public string WebkitBackdropFilter", source);
+            Assert.Contains("public string Float", source);
+        }
+
+        [Fact]
+        public void The_Table_Gives_The_Name_A_Script_Writes()
+        {
+            var source = Generated(Json);
+
+            Assert.Contains("new(\"background-color\", \"backgroundColor\", false)", source);
+            Assert.Contains("new(\"float\", \"cssFloat\", false)", source);
+            Assert.Contains("new(\"-webkit-backdrop-filter\", \"webkitBackdropFilter\", false)", source);
+            Assert.Contains("new(\"background\", \"background\", true)", source);
+        }
+
+        [Fact]
+        public void The_Engines_Own_Vendor_Properties_Are_Left_Out()
+        {
+            var source = Generated(Json);
+
+            Assert.DoesNotContain("peachpdf", source);
+            Assert.DoesNotContain("prince", source);
+        }
+
+        [Fact]
+        public void The_Same_Name_Is_Given_Once()
+        {
+            var json = """
+                {
+                  "shorthands": [ "background-color" ],
+                  "properties": [ { "name": "background-color", "inherited": false, "initialValue": "transparent", "cssDataType": "length" } ]
+                }
+                """;
+
+            // Once for the public declaration and once for the engine's own.
+            Assert.Equal(2, Generated(json).Split("public string BackgroundColor").Length - 1);
+        }
+    }
+}

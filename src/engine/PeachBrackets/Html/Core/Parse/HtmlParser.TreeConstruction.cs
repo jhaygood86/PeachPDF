@@ -400,7 +400,7 @@ namespace PeachBrackets.Html.Parse
         }
 
         private static HtmlTag CopyOf(HtmlTag tag) =>
-            new(tag.Name, false, tag.Attributes is { Count: > 0 } attributes
+            new(tag.Name, tag.Attributes is { Count: > 0 } attributes
                 ? attributes.ToDictionary(a => a.Key, a => a.Value, StringComparer.OrdinalIgnoreCase)
                 : null);
 
@@ -449,7 +449,7 @@ namespace PeachBrackets.Html.Parse
         private static CssBox InsertElement(ParserState state, StartTag tag)
         {
             var place = AppropriatePlace(state);
-            var box = CssBox.CreateBox(new HtmlTag(tag.Name, tag.IsSingle, tag.Attributes), place.Parent);
+            var box = CssBox.CreateBox(new HtmlTag(tag.Name, tag.Attributes), place.Parent);
             if (place.Before is not null) box.SetBeforeBox(place.Before);
 
             if (tag.LowerName == "template" && !box.IsWithinForeignContent && tag.Attributes is { } templateAttributes && templateAttributes.ContainsKey("shadowrootmode"))
@@ -924,7 +924,7 @@ namespace PeachBrackets.Html.Parse
         /// not named <c>html</c>, or carries one of the legacy identifiers, and in limited-quirks mode for the transitional XHTML 1.0 and HTML 4.01
         /// ones; the caller skips comments and whitespace, and any other token with no DOCTYPE before it is quirks mode.
         /// </summary>
-        private static DocumentMode DeterminesMode(HtmlToken token)
+        internal static DocumentMode DeterminesMode(HtmlToken token)
         {
             if (token is not HtmlDocTypeToken doctype)
                 return DocumentMode.Quirks;

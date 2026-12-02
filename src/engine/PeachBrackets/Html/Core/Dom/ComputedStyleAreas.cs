@@ -33,7 +33,7 @@ namespace PeachBrackets.Html.Dom
         /// call that produced it was itself a no-op) or a freshly-forked, therefore-necessarily-different
         /// object (when it changed a field) - so a structural comparison here would always agree with a
         /// reference comparison anyway, at the cost of scanning every field of the area for nothing.
-        /// Second, in <see cref="CssBox.InheritStyle"/>'s whole-area adoption, <paramref name="currentArea"/>
+        /// Second, in <see cref="StyleCarrier.InheritStyle"/>'s whole-area adoption, <paramref name="currentArea"/>
         /// and <paramref name="newArea"/> come from two unrelated boxes - using reference equality there
         /// means two boxes whose areas happen to be equal in content but are separate objects still get
         /// unified onto the same shared instance, which is what makes the "every box in a subtree that
@@ -90,7 +90,7 @@ namespace PeachBrackets.Html.Dom
     /// The one field with no <c>css-properties.json</c> propertyPath of its own - not a real CSS
     /// property, a PeachPDF-internal companion to <c>TextUnderlinePosition</c> carrying the
     /// <c>left</c>/<c>right</c> half of css-text-decor-4 §2.5's compound <c>text-underline-position</c>
-    /// grammar (issue #1146; see <see cref="CssBox.TextUnderlineSide"/>). Set together with
+    /// grammar (issue #1146; see <see cref="StyleCarrier.TextUnderlineSide"/>). Set together with
     /// <c>TextUnderlinePosition</c> by that same property's <c>customSetter</c>, so the two halves of one
     /// declaration always change together - there is no independent <c>text-underline-side</c> property
     /// for the cascade's own defaulting loop to ever reassert on its own. Every other <see cref="TextArea"/>

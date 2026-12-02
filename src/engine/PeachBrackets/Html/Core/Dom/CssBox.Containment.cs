@@ -98,7 +98,7 @@ namespace PeachBrackets.Html.Dom
             var length = ContainGrammar.ParseIntrinsic(text, out var auto);
 
             // auto stands for the size the box last had while its contents were shown (css-sizing-4 §5.1), where there is one.
-            if (auto && HtmlTag is { } tag && HtmlContainer is { } container && container.RememberedAutoSizes.TryGetValue(tag.SourceOrdinal, out var remembered))
+            if (auto && HtmlTag is { Node: { } node } && HtmlContainer is { } container && container.RememberedAutoSizes.TryGetValue(node, out var remembered))
                 return widthAxis ? remembered.Width : remembered.Height;
 
             return length is not null ? CssValueParser.ParseLength(length, 0, this) : null;

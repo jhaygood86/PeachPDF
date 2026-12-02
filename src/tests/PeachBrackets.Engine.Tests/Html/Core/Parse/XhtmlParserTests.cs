@@ -11,7 +11,7 @@ using static PeachBrackets.Engine.Tests.TestSupport.LayoutHarness;
 namespace PeachBrackets.Engine.Tests.Html.Core.Parse
 {
     /// <summary>
-    /// An XHTML document is parsed with an XML parser, as a browser does for one served as <c>application/xhtml+xml</c>.
+    /// An XHTML document is parsed with an XML parser into a DOM (<see cref="XhtmlDomParser"/>) and its boxes are made from that, as a browser parses one served as <c>application/xhtml+xml</c>.
     /// </summary>
     public class XhtmlParserTests
     {
@@ -20,7 +20,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
         private static string Page(string body, string head = "", string doctype = "") =>
             $"{doctype}<html xmlns=\"{Ns}\"><head><title>t</title>{head}</head><body style=\"margin:0\">{body}</body></html>";
 
-        private static CssBox Parse(string xhtml) => XhtmlParser.ParseDocument(xhtml, out _);
+        private static CssBox Parse(string xhtml) => LayoutTreeBuilder.Build(XhtmlDomParser.ParseDocument(xhtml), new LayoutTreeOptions { Xml = true });
 
         private static IEnumerable<CssBox> All(CssBox box)
         {
@@ -40,9 +40,7 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
         [Fact]
         public void TheDocumentIsNeverInQuirksMode()
         {
-            XhtmlParser.ParseDocument(Page("x"), out var mode);
-
-            Assert.Equal(DocumentMode.NoQuirks, mode);
+            Assert.Equal(DocumentMode.NoQuirks, XhtmlDomParser.ParseDocument(Page("x")).Mode);
         }
 
         [Fact]

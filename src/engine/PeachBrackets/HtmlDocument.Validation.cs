@@ -36,7 +36,7 @@ public sealed partial class HtmlDocument
         foreach (var control in OwnedControls(form))
         {
             if (ProblemOf(control, radiosSeen) is { } problem)
-                problems.Add(new ValidationProblem(new DocumentElement(control), problem.Kind, problem.Message));
+                problems.Add(new ValidationProblem(Wrap(control), problem.Kind, problem.Message));
         }
 
         return problems;
@@ -86,7 +86,7 @@ public sealed partial class HtmlDocument
                 return chosen.Count == 0 || placeholder ? (ValidationKind.ValueMissing, "Please select an item in the list.") : null;
 
             case "file":
-                return required && !(_chosenFiles.TryGetValue(tag.SourceOrdinal, out var files) && files.Count > 0)
+                return required && !(tag.Node is { } fileNode && _chosenFiles.TryGetValue(fileNode, out var files) && files.Count > 0)
                     ? (ValidationKind.ValueMissing, "Please select a file.")
                     : null;
         }

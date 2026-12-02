@@ -2485,7 +2485,7 @@ namespace PeachBrackets.Html.Dom
         /// </summary>
         /// <remarks>
         /// A percentage resolves against <paramref name="availCellSpace"/>; every other length unit goes
-        /// through <see cref="CssValueParser.ParseLength(string, double, CssBox)"/> against the column's
+        /// through <see cref="CssValueParser.ParseLength(string, double, StyleCarrier)"/> against the column's
         /// own box, exactly as a cell's <c>width</c> does, so <c>mm</c>/<c>pt</c>/<c>em</c> behave the same
         /// on a <c>&lt;col&gt;</c> as on a <c>&lt;td&gt;</c>.
         /// </remarks>

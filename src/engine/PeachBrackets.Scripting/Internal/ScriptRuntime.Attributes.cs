@@ -12,37 +12,26 @@ using System.Linq;
 
 namespace PeachBrackets.Scripting.Internal;
 
-/// <summary>An attribute as a node: <c>Attr</c>. It reads and writes the element's attribute while it is on the element, and holds its own value when it is not.</summary>
+/// <summary>An attribute as a script sees it: the face of the DOM's own <c>Attr</c>, which holds the name and the value and knows the element it is on.</summary>
 internal sealed class AttrObject : ObjectInstance
 {
-    public AttrObject(Engine engine, ObjectInstance prototype, ScriptDocument document, ElementNamespace name) : base(engine)
+    public AttrObject(Engine engine, ObjectInstance prototype, PeachBrackets.Dom.Attr core) : base(engine)
     {
         Prototype = prototype;
-        Document = document;
-        Name = name;
+        Core = core;
     }
 
-    public ScriptDocument Document { get; set; }
+    public PeachBrackets.Dom.Attr Core { get; }
 
-    public ElementNamespace Name { get; }
-
-    public NodeObject? Owner { get; set; }
-
-    public string DetachedValue { get; set; } = string.Empty;
+    public ElementNamespace Name => new(Core.NamespaceURI, Core.Prefix, Core.LocalName);
 
     /// <summary>The qualified name: the prefix and the local name.</summary>
-    public string QualifiedName => Name.Prefix is null ? Name.LocalName : Name.Prefix + ":" + Name.LocalName;
+    public string QualifiedName => Core.Name;
 
     public string Value
     {
-        get => Owner is { } owner ? owner.Node.GetAttribute(QualifiedName) ?? DetachedValue : DetachedValue;
-        set
-        {
-            if (Owner is { } owner)
-                owner.Node.SetAttribute(QualifiedName, value);
-            else
-                DetachedValue = value;
-        }
+        get => Core.Value;
+        set => Core.Value = value;
     }
 }
 
@@ -98,43 +87,16 @@ internal sealed partial class ScriptRuntime
     private ObjectInstance AttrPrototype = null!;
     private ObjectInstance AttributeMapPrototype = null!;
 
-    // The namespace, prefix and local name of a qualified name once it is checked: what createElementNS and setAttributeNS share.
-    private (string? Namespace, string? Prefix, string Local) ValidateAndExtract(JsValue namespaceArg, string qualifiedName)
-    {
-        var ns = Js.IsNullish(namespaceArg) ? null : Js.AsText(namespaceArg);
-        if (ns is { Length: 0 })
-            ns = null;
-
-        string? prefix = null;
-        var local = qualifiedName;
-        if (qualifiedName.IndexOf(':') is var colon and >= 0)
-        {
-            prefix = qualifiedName[..colon];
-            local = qualifiedName[(colon + 1)..];
-            if (!XmlNames.IsNamespacePrefix(prefix))
-                throw DomError("InvalidCharacterError", $"'{qualifiedName}' is not a valid qualified name.");
-        }
-
-        if (!XmlNames.IsElementLocalName(local))
-            throw DomError("InvalidCharacterError", $"'{qualifiedName}' is not a valid qualified name.");
-
-        if (prefix is not null && ns is null)
-            throw DomError("NamespaceError", "A prefix needs a namespace.");
-        if (prefix == "xml" && ns != XmlNamespace)
-            throw DomError("NamespaceError", "The xml prefix belongs to the XML namespace.");
-        if ((qualifiedName == "xmlns" || prefix == "xmlns") && ns != XmlnsNamespace)
-            throw DomError("NamespaceError", "The xmlns name belongs to the XMLNS namespace.");
-        if (ns == XmlnsNamespace && qualifiedName != "xmlns" && prefix != "xmlns")
-            throw DomError("NamespaceError", "The XMLNS namespace is for the xmlns name.");
-
-        return (ns, prefix, local);
-    }
-
     private static bool IsHtmlElement(NodeObject element) =>
-        element.Node.OwnerDocument.IsHtml && (element.NamespaceInfo is null || element.NamespaceInfo.Namespace == HtmlNamespace);
+        DocumentOf(element.Node).IsHtml && (element.NamespaceInfo is null || element.NamespaceInfo.Namespace == HtmlNamespace);
 
     private static ElementNamespace AttributeName(NodeObject element, string name) =>
-        element.AttributeNames.TryGetValue(name, out var known) ? known : new ElementNamespace(null, null, name);
+        AttributeNodeOf(element, name) is { } attribute && (attribute.NamespaceURI is not null || attribute.Prefix is not null)
+            ? new ElementNamespace(attribute.NamespaceURI, attribute.Prefix, attribute.LocalName)
+            : new ElementNamespace(null, null, name);
+
+    // The attribute node with a qualified name, exactly as it is on the element, or null.
+    private static PeachBrackets.Dom.Attr? AttributeNodeOf(NodeObject element, string name) => (element.Node as DomElement)?.Attributes.FirstOrDefault(a => a.Name == name);
 
     // The name an attribute with this name has on the element, or null: HTML elements in HTML documents match a lower-cased name.
     private static string? FindAttribute(NodeObject element, string qualifiedName)
@@ -161,36 +123,32 @@ internal sealed partial class ScriptRuntime
         return null;
     }
 
-    internal AttrObject AttrFor(NodeObject element, string name)
-    {
-        if (!element.AttrNodes.TryGetValue(name, out var attr))
-        {
-            attr = new AttrObject(Engine, AttrPrototype, element.Node.OwnerDocument, AttributeName(element, name)) { Owner = element };
-            element.AttrNodes[name] = attr;
-        }
+    // One object for as long as the DOM's attribute lives, so the same attribute is the same object.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<PeachBrackets.Dom.Attr, AttrObject> _attrFaces = new();
 
-        return attr;
+    internal AttrObject AttrFace(PeachBrackets.Dom.Attr core)
+    {
+        if (!_attrFaces.TryGetValue(core, out var face))
+            _attrFaces.Add(core, face = new AttrObject(Engine, AttrPrototype, core));
+
+        return face;
     }
 
-    private void RemoveAttributeNamed(NodeObject element, string name)
-    {
-        if (element.AttrNodes.Remove(name, out var attr))
-        {
-            attr.DetachedValue = element.Node.GetAttribute(name) ?? string.Empty;
-            attr.Owner = null;
-        }
+    internal AttrObject AttrFor(NodeObject element, string name) =>
+        AttrFace(AttributeNodeOf(element, name) ?? throw DomError("NotFoundError", "There is no such attribute."));
 
-        element.AttributeNames.Remove(name);
-        element.Node.RemoveAttribute(name);
-    }
+    // The element an attribute is on, as a script sees it.
+    private NodeObject? OwnerOf(AttrObject attr) => attr.Core.OwnerElement is { } element && AsNode(element) is { } node ? Wrap(node) : null;
+
+    private void RemoveAttributeNamed(NodeObject element, string name) => element.Node.RemoveAttribute(name);
 
     private void SetAttributeValue(NodeObject element, ElementNamespace name, string value)
     {
         var qualified = name.Prefix is null ? name.LocalName : name.Prefix + ":" + name.LocalName;
         if (name.Namespace is not null || name.Prefix is not null)
-            element.AttributeNames[qualified] = name;
-
-        element.Node.SetAttribute(qualified, value);
+            element.Element.SetAttributeNS(name.Namespace, qualified, value);
+        else
+            element.Node.SetAttribute(qualified, value);
     }
 
     private static NodeObject ElementOf(JsValue self, Func<JsValue, NodeObject> node) => node(self);
@@ -201,35 +159,16 @@ internal sealed partial class ScriptRuntime
     {
         if (value is not AttrObject attr)
             throw TypeError("The argument is not an Attr.");
-        if (attr.Owner is { } owner && !ReferenceEquals(owner, element))
-            throw DomError("InUseAttributeError", "The attribute is in use by another element.");
-        if (ReferenceEquals(attr.Owner, element))
-            return attr;
 
-        var existing = FindAttributeNs(element, attr.Name.Namespace, attr.Name.LocalName);
-        JsValue previous = JsValue.Null;
-        if (existing is not null)
-        {
-            previous = AttrFor(element, existing);
-            RemoveAttributeNamed(element, existing);
-        }
-
-        if (attr.Name.Namespace is not null || attr.Name.Prefix is not null)
-            element.AttributeNames[attr.QualifiedName] = attr.Name;
-
-        element.Node.SetAttribute(attr.QualifiedName, attr.DetachedValue);
-        attr.Owner = element;
-        attr.Document = element.Node.OwnerDocument;
-        element.AttrNodes[attr.QualifiedName] = attr;
-        return previous;
+        return Dom(() => element.Element.SetAttributeNode(attr.Core)) is { } old ? AttrFace(old) : JsValue.Null;
     }
 
     private JsValue RemoveAttributeNode(NodeObject element, JsValue value)
     {
-        if (value is not AttrObject attr || !ReferenceEquals(attr.Owner, element))
-            throw DomError("NotFoundError", "The attribute is not on this element.");
+        if (value is not AttrObject attr)
+            throw TypeError("The argument is not an Attr.");
 
-        RemoveAttributeNamed(element, attr.QualifiedName);
+        Dom(() => element.Element.RemoveAttributeNode(attr.Core));
         return attr;
     }
 
@@ -252,8 +191,8 @@ internal sealed partial class ScriptRuntime
         Js.Accessor(Engine, a, "nodeType", _ => Js.Num(2));
         Js.Accessor(Engine, a, "nodeName", self => Js.Str(At(self).QualifiedName));
         Js.Accessor(Engine, a, "specified", _ => JsBoolean.True);
-        Js.Accessor(Engine, a, "ownerElement", self => At(self).Owner is { } owner ? owner : JsValue.Null);
-        Js.Accessor(Engine, a, "ownerDocument", self => Wrap(At(self).Document.Root));
+        Js.Accessor(Engine, a, "ownerElement", self => OwnerOf(At(self)) is { } owner ? owner : JsValue.Null);
+        Js.Accessor(Engine, a, "ownerDocument", self => WrapOrNull(AsNode(At(self).Core.OwnerDocument)));
         Js.Accessor(Engine, a, "parentNode", _ => JsValue.Null);
         Js.Accessor(Engine, a, "parentElement", _ => JsValue.Null);
         Js.Accessor(Engine, a, "childNodes", _ => WrapList([]));
@@ -261,15 +200,11 @@ internal sealed partial class ScriptRuntime
         Js.Accessor(Engine, a, "lastChild", _ => JsValue.Null);
         Js.Accessor(Engine, a, "previousSibling", _ => JsValue.Null);
         Js.Accessor(Engine, a, "nextSibling", _ => JsValue.Null);
-        Js.Accessor(Engine, a, "isConnected", self => Js.Bool(At(self).Owner?.Node.IsConnected ?? false));
+        Js.Accessor(Engine, a, "isConnected", self => Js.Bool(OwnerOf(At(self))?.Node.IsConnected ?? false));
         Js.Method(Engine, a, "hasChildNodes", 0, (_, _) => JsBoolean.False);
         Js.Method(Engine, a, "isSameNode", 1, (self, args) => Js.Bool(ReferenceEquals(Js.Arg(args, 0), self)));
-        Js.Method(Engine, a, "getRootNode", 0, (self, _) => At(self).Owner is { } owner ? Wrap(owner.Node) : self);
-        Js.Method(Engine, a, "cloneNode", 0, (self, _) =>
-        {
-            var source = At(self);
-            return new AttrObject(Engine, AttrPrototype, source.Document, source.Name) { DetachedValue = source.Value };
-        });
+        Js.Method(Engine, a, "getRootNode", 0, (self, _) => OwnerOf(At(self)) is { } owner ? Wrap(owner.Node) : self);
+        Js.Method(Engine, a, "cloneNode", 0, (self, _) => AttrFace((PeachBrackets.Dom.Attr)At(self).Core.CloneNode()));
         Js.Method(Engine, a, "isEqualNode", 1, (self, args) =>
             Js.Bool(Js.Arg(args, 0) is AttrObject other && other.Name == At(self).Name && other.Value == At(self).Value));
         Tag(AttrPrototype, "Attr");
@@ -381,14 +316,10 @@ internal sealed partial class ScriptRuntime
             Js.Bool(FindAttributeNs(El(self), NullIfEmpty(Js.Arg(args, 0)), Js.AsText(Js.Arg(args, 1))) is not null));
         Js.Method(Engine, p, "setAttributeNS", 3, (self, args) =>
         {
-            var element = El(self);
-            var (ns, prefix, local) = ValidateAndExtract(Js.Arg(args, 0), Js.AsText(Js.Arg(args, 1)));
+            var ns = NullIfEmpty(Js.Arg(args, 0));
+            var qualified = Js.AsText(Js.Arg(args, 1));
             var value = Js.AsText(Js.Arg(args, 2));
-            if (FindAttributeNs(element, ns, local) is { } existing)
-                element.Node.SetAttribute(existing, value);
-            else
-                SetAttributeValue(element, new ElementNamespace(ns, prefix, local), value);
-
+            Dom(() => { El(self).Element.SetAttributeNS(ns, qualified, value); return 0; });
             return JsValue.Undefined;
         });
         Js.Method(Engine, p, "removeAttributeNS", 2, (self, args) =>
@@ -408,27 +339,20 @@ internal sealed partial class ScriptRuntime
         Js.Method(Engine, p, "getElementsByTagNameNS", 2, (self, args) =>
         {
             var (ns, local) = (Js.Arg(args, 0), Js.AsText(Js.Arg(args, 1)));
-            return WrapLive(Sn(self).OwnerDocument, () => ElementsByNamespace(Sn(self), ns, local), true);
+            return WrapLive(DocumentOf(Sn(self)), () => ElementsByNamespace(Sn(self), ns, local), true);
         });
         Js.Method(Engine, DocumentPrototype, "getElementsByTagNameNS", 2, (self, args) =>
         {
             var (ns, local) = (Js.Arg(args, 0), Js.AsText(Js.Arg(args, 1)));
-            return WrapLive(Sn(self).OwnerDocument, () => ElementsByNamespace(Sn(self), ns, local), true);
+            return WrapLive(DocumentOf(Sn(self)), () => ElementsByNamespace(Sn(self), ns, local), true);
         });
 
         Js.Method(Engine, DocumentPrototype, "createAttribute", 1, (self, args) =>
-        {
-            var document = D(self);
-            var name = Js.AsText(Js.Arg(args, 0));
-            if (!XmlNames.IsName(name))
-                throw DomError("InvalidCharacterError", $"'{name}' is not a valid attribute name.");
-
-            return new AttrObject(Engine, AttrPrototype, document, new ElementNamespace(null, null, document.IsHtml ? name.ToLowerInvariant() : name));
-        });
+            AttrFace(Dom(() => D(self).CreateAttribute(Js.AsText(Js.Arg(args, 0))))));
         Js.Method(Engine, DocumentPrototype, "createAttributeNS", 2, (self, args) =>
         {
-            var (ns, prefix, local) = ValidateAndExtract(Js.Arg(args, 0), Js.AsText(Js.Arg(args, 1)));
-            return new AttrObject(Engine, AttrPrototype, D(self), new ElementNamespace(ns, prefix, local));
+            var ns = Js.IsNullish(Js.Arg(args, 0)) ? null : Js.AsText(Js.Arg(args, 0));
+            return AttrFace(Dom(() => D(self).CreateAttributeNS(ns, Js.AsText(Js.Arg(args, 1)))));
         });
 
         foreach (var (name, prototype) in new[] { ("Attr", AttrPrototype), ("NamedNodeMap", AttributeMapPrototype) })
@@ -449,26 +373,26 @@ internal sealed partial class ScriptRuntime
         Js.Method(Engine, NodePrototype, "isDefaultNamespace", 1, (self, args) => Js.Bool(LocateNamespace(self, null) == NullIfEmpty(Js.Arg(args, 0))));
     }
 
-    private readonly Dictionary<NodeObject, (ObjectInstance Window, ScriptDocument Document)> _frames = [];
+    private readonly Dictionary<NodeObject, (ObjectInstance Window, DomDocument Document)> _frames = [];
 
-    private Func<JsValue, (ObjectInstance Window, ScriptDocument Document)?>? _frameLoader;
+    private Func<JsValue, (ObjectInstance Window, DomDocument Document)?>? _frameLoader;
 
-    private readonly HashSet<ScriptNode> _framesLoaded = [];
+    private readonly HashSet<DomNode> _framesLoaded = [];
 
     // An iframe put in the page loads its document and then gets a load event, after the script that inserted it.
-    private void HandleFrameMutation(ScriptMutation mutation)
+    private void HandleFrameMutation(MutationRecord mutation)
     {
-        if (mutation.Kind != ScriptMutationKind.ChildList)
+        if (mutation.Kind != MutationKind.ChildList)
             return;
 
-        foreach (var added in mutation.Added ?? [])
+        foreach (var added in mutation.AddedNodes ?? [])
         {
-            if (added.Kind != ScriptNodeKind.Element)
+            if (added is not DomElement addedElement)
                 continue;
 
-            var frames = added.QuerySelectorAll("iframe").ToList();
-            if (string.Equals(added.TagName, "iframe", StringComparison.OrdinalIgnoreCase))
-                frames.Insert(0, added);
+            var frames = addedElement.QuerySelectorAll("iframe").ToList();
+            if (string.Equals(addedElement.LocalName, "iframe", StringComparison.OrdinalIgnoreCase))
+                frames.Insert(0, addedElement);
 
             foreach (var frame in frames.Where(f => f.IsConnected))
             {
@@ -502,7 +426,7 @@ internal sealed partial class ScriptRuntime
     }
 
     // The size an iframe gives its document: its style or width and height attributes, else the 300 by 150 a frame has by default.
-    private static ImageViewport FrameViewport(ScriptNode frame)
+    private static ImageViewport FrameViewport(DomNode frame)
     {
         double Read(string property, string attribute, double fallback)
         {
@@ -517,12 +441,43 @@ internal sealed partial class ScriptRuntime
         return new ImageViewport(Read("width", "width", 300), Read("height", "height", 150));
     }
 
+    // What a script finds on an iframe's window besides its document: it is an event target (the ad and consent scripts of a page listen on it for messages), knows its
+    // parent and its frame element, and has the clock, the console and the other globals the page's own window has. A window that is not made of the page's own window is
+    // as far from one as a document made by a script is from a page: it runs no scripts of its own.
+    private const string FrameWindowScript = """
+        (function (frame, parent, element) {
+            var target = new EventTarget();
+            ["addEventListener", "removeEventListener", "dispatchEvent"].forEach(function (name) {
+                Object.defineProperty(frame, name, { value: function () { return target[name].apply(target, arguments); }, writable: true, configurable: true, enumerable: true });
+            });
+            function define(name, value) { Object.defineProperty(frame, name, { value: value, writable: true, configurable: true, enumerable: true }); }
+            define("self", frame);
+            define("frames", frame);
+            define("length", 0);
+            define("parent", parent);
+            define("top", parent.top || parent);
+            define("name", element.getAttribute("name") || "");
+            define("frameElement", element);
+            define("innerWidth", Number(element.getAttribute("width")) || 300);
+            define("innerHeight", Number(element.getAttribute("height")) || 150);
+            ["navigator", "console", "performance", "setTimeout", "clearTimeout", "setInterval", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame",
+             "queueMicrotask", "MessageEvent", "CustomEvent", "URL", "URLSearchParams", "Promise", "JSON", "Math", "Date", "Symbol", "Map", "Set", "WeakMap", "WeakSet", "RegExp",
+             "String", "Number", "Boolean", "encodeURIComponent", "decodeURIComponent", "encodeURI", "decodeURI", "parseInt", "parseFloat", "isNaN", "isFinite", "atob", "btoa",
+             "TextEncoder", "TextDecoder", "XMLHttpRequest", "fetch", "AbortController", "Uint8Array", "ArrayBuffer", "DataView", "Intl", "Reflect", "Proxy"].forEach(function (name) {
+                if (!(name in frame) && name in parent) define(name, typeof parent[name] === "function" && !/^[A-Z]/.test(name) ? parent[name].bind(parent) : parent[name]);
+            });
+            define("postMessage", function (data) {
+                parent.setTimeout(function () { target.dispatchEvent(new parent.MessageEvent("message", { data: data, origin: parent.location.origin, source: parent })); }, 0);
+            });
+        })
+        """;
+
     // An iframe's document: loaded from its src the first time a script asks (a blank one without a src, or when it cannot be read).
     private void InstallFrames()
     {
         var iframe = ElementPrototypeFor("iframe");
 
-        (ObjectInstance Window, ScriptDocument Document)? Frame(JsValue self)
+        (ObjectInstance Window, DomDocument Document)? Frame(JsValue self)
         {
             var element = Node(self);
             if (!element.Node.IsConnected)
@@ -531,14 +486,14 @@ internal sealed partial class ScriptRuntime
             if (_frames.TryGetValue(element, out var made))
                 return made;
 
-            ScriptDocument loaded;
+            DomDocument loaded;
             var src = element.Node.GetAttribute("src");
             ScriptNetworkResponse? response = null;
-            if (!string.IsNullOrEmpty(src) && src != "about:blank" && Document.BaseUri is { } baseUri && Uri.TryCreate(baseUri, src, out var address))
+            if (!string.IsNullOrEmpty(src) && src != "about:blank" && Services.BaseUri is { } baseUri && Uri.TryCreate(baseUri, src, out var address))
             {
                 try
                 {
-                    response = Document.SendAsync(new ScriptNetworkRequest("GET", address, [], null)).AsTask().GetAwaiter().GetResult();
+                    response = Services.SendAsync(new ScriptNetworkRequest("GET", address, [], null)).AsTask().GetAwaiter().GetResult();
                 }
                 catch (Exception error) when (error is not OutOfMemoryException)
                 {
@@ -553,15 +508,15 @@ internal sealed partial class ScriptRuntime
                 var mime = type.Split(';')[0].Trim().ToLowerInvariant();
                 loaded = mime.EndsWith("xml", StringComparison.Ordinal) || mime.EndsWith("+xml", StringComparison.Ordinal)
                     ? ParseXml(text, mime)
-                    : Document.ParseDocument(text);
+                    : ParseDocument(text);
             }
             else
             {
-                loaded = Document.ParseDocument(string.Empty);
+                loaded = ParseDocument(string.Empty);
             }
 
             var window = new JsObject(Engine);
-            Js.Value(window, "document", Wrap(loaded.Root));
+            Js.Value(window, "document", Wrap(loaded));
             foreach (var name in new[] { "DOMException", "Node", "Element", "Document", "Text", "Comment", "DocumentFragment", "Attr", "Event", "EventTarget", "Object", "Array", "Error", "TypeError" })
             {
                 if (Engine.Global.Get(name) is { } value && !value.IsUndefined())
@@ -569,17 +524,18 @@ internal sealed partial class ScriptRuntime
             }
 
             Js.Value(window, "window", window);
+            Engine.Evaluate(FrameWindowScript).AsObject().Call(JsValue.Undefined, [window, Engine.Global, Wrap(element.Node)]);
             Js.Method(Engine, window, "getComputedStyle", 1, (_, args) =>
             {
-                if (Js.Arg(args, 0) is not NodeObject target || target.Node.Kind != ScriptNodeKind.Element)
+                if (Js.Arg(args, 0) is not NodeObject { Node: DomElement targetElement })
                     throw TypeError("The argument is not an Element.");
 
-                return new StyleObject(Engine, StylePrototype, name => ComputedValue(target.Node, name), target.Node.OwnerDocument.KnowsProperty);
+                return new StyleObject(Engine, StylePrototype, DocumentOf(targetElement).GetComputedStyle(targetElement));
             });
             _viewports[loaded] = FrameViewport(element.Node);
             var frameDocument = loaded;
             window.FastSetProperty("location", new GetSetPropertyDescriptor(
-                Js.Function(Engine, "get location", 0, (_, _) => Js.Str(frameDocument.BaseUri?.AbsoluteUri ?? "about:blank")),
+                Js.Function(Engine, "get location", 0, (_, _) => Js.Str(ServicesOf(frameDocument).BaseUri?.AbsoluteUri ?? "about:blank")),
                 Js.Function(Engine, "set location", 1, (_, args) =>
                 {
                     // Navigating is not done; an address that is not a URL is refused as a browser refuses it.
@@ -591,7 +547,7 @@ internal sealed partial class ScriptRuntime
         }
 
         _frameLoader = element => Frame(element);
-        Js.Accessor(Engine, iframe, "contentDocument", self => Frame(self) is { } frame ? Wrap(frame.Document.Root) : JsValue.Null);
+        Js.Accessor(Engine, iframe, "contentDocument", self => Frame(self) is { } frame ? Wrap(frame.Document) : JsValue.Null);
         Js.Accessor(Engine, iframe, "contentWindow", self => Frame(self) is { } frame ? frame.Window : JsValue.Null);
     }
 
@@ -611,8 +567,8 @@ internal sealed partial class ScriptRuntime
         switch (self)
         {
             case AttrObject attr:
-                return attr.Owner is { } owner ? LocateNamespace(owner, prefix) : null;
-            case NodeObject node when node.Node.Kind == ScriptNodeKind.Element:
+                return OwnerOf(attr) is { } owner ? LocateNamespace(owner, prefix) : null;
+            case NodeObject node when node.Node is DomElement:
             {
                 if (ElementNamespaceOf(node) is { } own && (node.NamespaceInfo?.Prefix) == prefix)
                     return own;
@@ -629,15 +585,15 @@ internal sealed partial class ScriptRuntime
                     }
                 }
 
-                return node.Node.Parent is { Kind: ScriptNodeKind.Element } parent ? LocateNamespace(Wrap(parent), prefix) : null;
+                return node.Node.ParentNode is DomElement parent ? LocateNamespace(Wrap(parent), prefix) : null;
             }
 
-            case NodeObject { Node.Kind: ScriptNodeKind.Document } document:
-                return document.Node.OwnerDocument.DocumentElement is { } root ? LocateNamespace(Wrap(root), prefix) : null;
-            case NodeObject { Node.Kind: ScriptNodeKind.DocumentType or ScriptNodeKind.Fragment }:
+            case NodeObject { Node: DomDocument } document:
+                return ((DomDocument)document.Node).DocumentElement is { } root ? LocateNamespace(Wrap(root), prefix) : null;
+            case NodeObject { Node: DomDocumentType or DomFragment }:
                 return null;
             case NodeObject other:
-                return other.Node.Parent is { Kind: ScriptNodeKind.Element } owner2 ? LocateNamespace(Wrap(owner2), prefix) : null;
+                return other.Node.ParentNode is DomElement owner2 ? LocateNamespace(Wrap(owner2), prefix) : null;
             default:
                 return null;
         }
@@ -648,8 +604,8 @@ internal sealed partial class ScriptRuntime
         switch (self)
         {
             case AttrObject attr:
-                return attr.Owner is { } owner ? LocatePrefix(owner, ns) : null;
-            case NodeObject node when node.Node.Kind == ScriptNodeKind.Element:
+                return OwnerOf(attr) is { } owner ? LocatePrefix(owner, ns) : null;
+            case NodeObject node when node.Node is DomElement:
             {
                 if (ElementNamespaceOf(node) == ns && node.NamespaceInfo?.Prefix is { } prefix)
                     return prefix;
@@ -661,22 +617,22 @@ internal sealed partial class ScriptRuntime
                         return info.LocalName;
                 }
 
-                return node.Node.Parent is { Kind: ScriptNodeKind.Element } parent ? LocatePrefix(Wrap(parent), ns) : null;
+                return node.Node.ParentNode is DomElement parent ? LocatePrefix(Wrap(parent), ns) : null;
             }
 
-            case NodeObject { Node.Kind: ScriptNodeKind.Document } document:
-                return document.Node.OwnerDocument.DocumentElement is { } root ? LocatePrefix(Wrap(root), ns) : null;
-            case NodeObject { Node.Kind: ScriptNodeKind.DocumentType or ScriptNodeKind.Fragment }:
+            case NodeObject { Node: DomDocument } document:
+                return ((DomDocument)document.Node).DocumentElement is { } root ? LocatePrefix(Wrap(root), ns) : null;
+            case NodeObject { Node: DomDocumentType or DomFragment }:
                 return null;
             case NodeObject other:
-                return other.Node.Parent is { Kind: ScriptNodeKind.Element } owner2 ? LocatePrefix(Wrap(owner2), ns) : null;
+                return other.Node.ParentNode is DomElement owner2 ? LocatePrefix(Wrap(owner2), ns) : null;
             default:
                 return null;
         }
     }
 
     // The descendant elements with a namespace and a local name; "*" matches any.
-    private IEnumerable<ScriptNode> ElementsByNamespace(ScriptNode root, JsValue namespaceArg, string local)
+    private IEnumerable<DomNode> ElementsByNamespace(DomNode root, JsValue namespaceArg, string local)
     {
         var any = Js.AsText(Js.IsNullish(namespaceArg) ? Js.Str(string.Empty) : namespaceArg) == "*" && !Js.IsNullish(namespaceArg);
         var ns = NullIfEmpty(namespaceArg);
@@ -684,7 +640,7 @@ internal sealed partial class ScriptRuntime
         {
             var wrapper = Wrap(element);
             var elementNs = ElementNamespaceOf(wrapper);
-            var elementLocal = wrapper.NamespaceInfo?.LocalName ?? (element.OwnerDocument.IsHtml ? element.TagName!.ToLowerInvariant() : element.TagName!);
+            var elementLocal = wrapper.NamespaceInfo?.LocalName ?? (DocumentOf(element).IsHtml ? element.LocalName!.ToLowerInvariant() : element.LocalName!);
             return (any || elementNs == ns) && (local == "*" || elementLocal == local);
         });
     }

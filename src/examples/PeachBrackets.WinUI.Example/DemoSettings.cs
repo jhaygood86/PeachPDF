@@ -55,6 +55,23 @@ internal sealed class DemoSettings
 
     public bool AnimationsEnabled { get; set; } = true;
 
+    /// <summary>Whether the document's own scripts run while it loads (the control's <c>ScriptHost</c>). What they say goes to <c>scripts.log</c>.</summary>
+    public bool ScriptingEnabled { get; set; }
+
+    private PeachBrackets.Scripting.JintScriptHost? _scriptHost;
+
+    // One host for as long as scripting stays on, so applying the settings again does not load the document again.
+    private PeachBrackets.ScriptHosting.IScriptHost? ScriptHost => ScriptingEnabled
+        ? _scriptHost ??= new PeachBrackets.Scripting.JintScriptHost(new PeachBrackets.Scripting.JintScriptOptions
+        {
+            Logger = new ScriptLog(),
+            // A real site's scripts do a lot at load; each gets the time a page would give it, and the page is shown with what they had done by then.
+            ScriptTimeout = System.TimeSpan.FromSeconds(10),
+            MaxVirtualTime = System.TimeSpan.FromSeconds(30),
+            MaxCallbacks = 50_000,
+        })
+        : null;
+
     /// <summary>Whether the host's box is as wide as the window lets it be (and follows the window as it is resized); off, it is <see cref="HostWidth"/> wide.</summary>
     public bool FillWidth { get; set; } = true;
 
@@ -81,6 +98,7 @@ internal sealed class DemoSettings
         view.TextRendering = TextRendering;
         view.AllowNetworkAccess = AllowNetworkAccess;
         view.AnimationsEnabled = AnimationsEnabled;
+        view.ScriptHost = ScriptHost;
         view.RequestedTheme = Theme;
         view.Input = Input switch
         {

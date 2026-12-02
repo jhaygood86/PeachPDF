@@ -1,4 +1,4 @@
-using PeachBrackets.Html.Dom;
+﻿using PeachBrackets.Html.Dom;
 using PeachBrackets.Html.Paint.Content;
 using PeachBrackets.Html.Updates;
 using PeachBrackets.Updates;
@@ -15,7 +15,7 @@ public sealed partial class HtmlDocument
 {
     // The files chosen for each file input, by the input's place in the source: what a submission sends. Names alone are also kept in an attribute so the
     // control can show them (see SetFileNames).
-    private readonly Dictionary<int, IReadOnlyList<ChosenFile>> _chosenFiles = [];
+    private readonly Dictionary<PeachBrackets.Dom.Element, IReadOnlyList<ChosenFile>> _chosenFiles = [];
 
     /// <summary>
     /// Records the files a host's picker returned for a file input - their names, kinds and bytes - so the control shows their names and a submission of
@@ -32,13 +32,13 @@ public sealed partial class HtmlDocument
         ArgumentNullException.ThrowIfNull(element);
         ArgumentNullException.ThrowIfNull(files);
         var result = SetFileNames(element, [.. files.Select(f => f.Name)]);
-        if (result.Applied && element.Box.HtmlTag is { } tag)
+        if (result.Applied && element.Box.HtmlTag is { Node: { } node })
         {
             var chosen = files.Where(f => f.Name.Trim().Length > 0).ToList();
             if (chosen.Count == 0)
-                _chosenFiles.Remove(tag.SourceOrdinal);
+                _chosenFiles.Remove(node);
             else
-                _chosenFiles[tag.SourceOrdinal] = chosen;
+                _chosenFiles[node] = chosen;
         }
 
         return result;
@@ -114,11 +114,10 @@ public sealed partial class HtmlDocument
             or "datetime-local" or "number" or "";
 
     // The live box of an element handle: the handle may be from before a restyle (a change of focus loads the source again), so it is found again by its
-    // place in the source.
+    // element.
     private CssBox? LiveBoxOf(DocumentElement element)
     {
-        var ordinal = element.Box.HtmlTag?.SourceOrdinal ?? -1;
-        return ordinal < 0 ? null : FindByOrdinal(_container.Root, ordinal);
+        return element.Box.HtmlTag?.Node is { } node ? BoxOfElement(node) : null;
     }
 
     private FormSubmission BuildSubmission(CssBox form, CssBox? submitter, (int X, int Y) point)
@@ -259,7 +258,7 @@ public sealed partial class HtmlDocument
                 break;
 
             case "file":
-                if (_chosenFiles.TryGetValue(tag.SourceOrdinal, out var files) && files.Count > 0)
+                if (tag.Node is { } fileNode && _chosenFiles.TryGetValue(fileNode, out var files) && files.Count > 0)
                     entries.AddRange(files.Select(f => new FormEntry(name, null, f)));
                 else
                     entries.Add(new FormEntry(name, null, new ChosenFile(string.Empty, "application/octet-stream", [])));
@@ -315,27 +314,34 @@ public sealed partial class HtmlDocument
         if (form is null)
             return UpdateResult.NotApplied("The element is in no form.");
 
-        var ordinals = new HashSet<int>();
+        var elements = new HashSet<PeachBrackets.Dom.Element>();
         foreach (var owned in OwnedControls(form))
         {
-            var ordinal = owned.HtmlTag!.SourceOrdinal;
-            ordinals.Add(ordinal);
-            _formChanges.Remove(ordinal);
+            if (owned.HtmlTag!.Node is { } ownedNode)
+                elements.Add(ownedNode);
+            if (owned.HtmlTag.Node is { } ownedKey)
+                _formChanges.Remove(ownedKey);
 
             // What a drop-down holds is kept on its options.
             foreach (var option in OptionsOf(owned))
             {
-                _formChanges.Remove(option.HtmlTag!.SourceOrdinal);
-                ordinals.Add(option.HtmlTag.SourceOrdinal);
+                if (option.HtmlTag!.Node is { } optionKey)
+                    _formChanges.Remove(optionKey);
+                if (option.HtmlTag.Node is { } optionNode)
+                    elements.Add(optionNode);
             }
 
-            _chosenFiles.Remove(ordinal);
-            _container.TextAreaScroll.Remove(ordinal);
-            if (_container.FormEdit.Ordinal == ordinal)
-                _container.FormEdit.Ordinal = -1;
+            if (owned.HtmlTag.Node is { } fileKey)
+                _chosenFiles.Remove(fileKey);
+            if (owned.HtmlTag.Node is { } resetNode)
+            {
+                _container.TextAreaScroll.Remove(resetNode);
+                if (ReferenceEquals(_container.FormEdit.Element, resetNode))
+                    _container.FormEdit.Element = null;
+            }
         }
 
-        return ordinals.Count == 0 ? UpdateResult.NotApplied("The form has no controls.") : await RestyleAsync(ordinals, measuringCanvas);
+        return elements.Count == 0 ? UpdateResult.NotApplied("The form has no controls.") : await RestyleAsync(elements, measuringCanvas);
     }
 
     /// <summary>Whether an element is a reset button, for a host that decides what a click on it does.</summary>
