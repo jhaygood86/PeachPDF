@@ -18,7 +18,7 @@ namespace PeachBrackets.Dom;
 /// </remarks>
 public abstract partial class Node
 {
-    private List<Node>? _children;
+    private ChildNodeList? _children;
 
     internal Node(Document? ownerDocument) => OwnerDocument = ownerDocument;
 
