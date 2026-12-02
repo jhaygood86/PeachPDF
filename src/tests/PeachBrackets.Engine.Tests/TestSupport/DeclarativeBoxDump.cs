@@ -10,8 +10,8 @@ namespace PeachBrackets.Engine.Tests.TestSupport
 {
     /// <summary>
     /// A text of a laid-out declarative page, one line per box, in two parts that are pinned differently. <see cref="Style"/> is what the builders and the cascade make and
-    /// no font decides: what each box is, its text and the state it holds beside its style, and every property whose computed value is not the initial one (with a hash of
-    /// all of them, so a property that is initial in one build and not in another cannot hide). <see cref="Geometry"/> is where layout put each box, which depends on the
+    /// no font decides (not even the family a box names, which the machine's default font changes the reading of): what each box is, its text and the state it holds beside its style, and every property whose computed value is not the initial one (with a hash of
+    /// all of them, so a property that is initial in one build and not in another cannot hide). <see cref="Geometry"/> is where layout put each box and the font family it was set in, which depend on the
     /// fonts of the machine; it is compared between two builds on the same machine, and with a recorded file only when the machine is the one the file was made on.
     /// </summary>
     internal static class DeclarativeBoxDump
@@ -67,11 +67,15 @@ namespace PeachBrackets.Engine.Tests.TestSupport
                 if (value is null)
                     continue;
 
-                // The font a machine falls back to is its own, and is the initial font-family wherever it is.
-                var isDefaultFont = name == PropertyNames.FontFamily && value == DefaultFontResolver.DefaultFont;
-                var line = new StringBuilder().Append(' ', depth + 1).Append(name).Append(": ").Append(isDefaultFont ? "<default>" : value).Append('\n');
+                // The family a box names is compared by the geometry part instead (see Geometry). Whether "Arial" is the family a builder wrote or the machine's own default
+                // is decided by the machine (Segoe UI on Windows, a Liberation or DejaVu family on Linux, Arial on a Mac whose tests keep Arial as the default), so no
+                // value of this property reads the same everywhere.
+                if (name == PropertyNames.FontFamily)
+                    continue;
+
+                var line = new StringBuilder().Append(' ', depth + 1).Append(name).Append(": ").Append(value).Append('\n');
                 all.Append(line);
-                if (!isDefaultFont && (!Initial.TryGetValue(name, out var initial) || initial != value))
+                if (!Initial.TryGetValue(name, out var initial) || initial != value)
                     text.Append(line);
             }
 
@@ -93,7 +97,8 @@ namespace PeachBrackets.Engine.Tests.TestSupport
         {
             text.Append(' ', depth).Append(box.GetType().Name).Append(' ').Append(box.HtmlTag?.Name ?? "-")
                 .Append(" at=").Append(Number(box.Location.X)).Append(',').Append(Number(box.Location.Y))
-                .Append(" to=").Append(Number(box.ActualRight)).Append(',').Append(Number(box.ActualBottom));
+                .Append(" to=").Append(Number(box.ActualRight)).Append(',').Append(Number(box.ActualBottom))
+                .Append(" font=").Append(CssUtils.SnapshotProperties(box).GetValueOrDefault(PropertyNames.FontFamily));
             if (box.Text is not null)
                 text.Append(" words=").Append(box.Words.Count);
             text.Append('\n');

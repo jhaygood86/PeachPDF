@@ -1,13 +1,11 @@
 ## page 1
-full-sha256: A1B76D8EE5BBDC0D92E9E371FE55350C
+full-sha256: 5793356ECD34A8293C34B2320B8AB9F6
 CssBox -
  column-rule-color: black
- font-family: Arial
  font-size: 10pt
  outline-color: black
  CssBox div
   column-rule-color: black
-  font-family: Arial
   font-size: 10pt
   outline-color: black
   position: running(peachpdf-footer)
@@ -15,7 +13,6 @@ CssBox -
   CssBox div text="Invoice 2026-0042 - Page "
    column-rule-color: black
    display: inline
-   font-family: Arial
    font-size: 10pt
    outline-color: black
    text-align-all: center
@@ -23,14 +20,12 @@ CssBox -
    column-rule-color: black
    content: counter(page)
    display: inline
-   font-family: Arial
    font-size: 10pt
    outline-color: black
    text-align-all: center
   CssBox div text=" of "
    column-rule-color: black
    display: inline
-   font-family: Arial
    font-size: 10pt
    outline-color: black
    text-align-all: center
@@ -38,7 +33,6 @@ CssBox -
    column-rule-color: black
    content: counter(pages)
    display: inline
-   font-family: Arial
    font-size: 10pt
    outline-color: black
    text-align-all: center
@@ -46,262 +40,221 @@ CssBox -
   column-rule-color: black
   display: flex
   flex-direction: column
-  font-family: Arial
   font-size: 10pt
   outline-color: black
   row-gap: 16pt
   CssBox div
    column-rule-color: black
    display: inline
-   font-family: Arial
    font-size: 10pt
    outline-color: black
    CssBox div text="Invoice"
     column-rule-color: black
     display: inline
-    font-family: Arial
     font-size: 22pt
     font-weight: 700
     outline-color: black
   CssBox div
    column-rule-color: black
    display: inline
-   font-family: Arial
    font-size: 10pt
    outline-color: black
    CssBox div
     column-gap: 24pt
     column-rule-color: black
     display: flex
-    font-family: Arial
     font-size: 10pt
     outline-color: black
     CssBox div
      column-rule-color: black
      display: inline
      flex-grow: 1
-     font-family: Arial
      font-size: 10pt
      outline-color: black
      CssBox div
       column-rule-color: black
       display: flex
       flex-direction: column
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       row-gap: 2pt
       CssBox div
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        CssBox div text="From"
         column-rule-color: black
         display: inline
-        font-family: Arial
         font-size: 10pt
         font-weight: 700
         outline-color: black
       CssBox div
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        CssBox div text="Sonnenschein Bakery GmbH"
         column-rule-color: black
         display: inline
-        font-family: Arial
         font-size: 10pt
         outline-color: black
       CssBox div
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        CssBox div text="Hauptstrasse 12"
         column-rule-color: black
         display: inline
-        font-family: Arial
         font-size: 10pt
         outline-color: black
       CssBox div
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        CssBox div text="10115 Berlin"
         column-rule-color: black
         display: inline
-        font-family: Arial
         font-size: 10pt
         outline-color: black
       CssBox div
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        CssBox div text="VAT ID DE123456789"
         column-rule-color: black
         display: inline
-        font-family: Arial
         font-size: 10pt
         outline-color: black
     CssBox div
      column-rule-color: black
      display: inline
      flex-grow: 1
-     font-family: Arial
      font-size: 10pt
      outline-color: black
      CssBox div
       column-rule-color: black
       display: flex
       flex-direction: column
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       row-gap: 2pt
       CssBox div
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        CssBox div text="To"
         column-rule-color: black
         display: inline
-        font-family: Arial
         font-size: 10pt
         font-weight: 700
         outline-color: black
       CssBox div
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        CssBox div text="Musterstadt Utilities"
         column-rule-color: black
         display: inline
-        font-family: Arial
         font-size: 10pt
         outline-color: black
       CssBox div
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        CssBox div text="Rathausplatz 1"
         column-rule-color: black
         display: inline
-        font-family: Arial
         font-size: 10pt
         outline-color: black
       CssBox div
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        CssBox div text="80331 Munich"
         column-rule-color: black
         display: inline
-        font-family: Arial
         font-size: 10pt
         outline-color: black
     CssBox div
      column-rule-color: black
      display: inline
      flex-grow: 1
-     font-family: Arial
      font-size: 10pt
      outline-color: black
      CssBox div
       column-rule-color: black
       display: flex
       flex-direction: column
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       row-gap: 2pt
       CssBox div
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        CssBox div text="Details"
         column-rule-color: black
         display: inline
-        font-family: Arial
         font-size: 10pt
         font-weight: 700
         outline-color: black
       CssBox div
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        CssBox div text="Invoice no. 2026-0042"
         column-rule-color: black
         display: inline
-        font-family: Arial
         font-size: 10pt
         outline-color: black
       CssBox div
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        CssBox div text="Date 2026-09-21"
         column-rule-color: black
         display: inline
-        font-family: Arial
         font-size: 10pt
         outline-color: black
       CssBox div
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        CssBox div text="Due 2026-10-21"
         column-rule-color: black
         display: inline
-        font-family: Arial
         font-size: 10pt
         outline-color: black
       CssBox div
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        CssBox div text="Buyer reference (Leitweg-ID) 04011000-12345-34"
         column-rule-color: black
         display: inline
-        font-family: Arial
         font-size: 10pt
         outline-color: black
   CssBox div
    column-rule-color: black
    display: inline
-   font-family: Arial
    font-size: 10pt
    outline-color: black
    CssBox div
     column-rule-color: black
     display: table
-    font-family: Arial
     font-size: 10pt
     outline-color: black
     table-layout: fixed
@@ -309,14 +262,12 @@ CssBox -
     CssBox div
      column-rule-color: black
      display: table-column-group
-     font-family: Arial
      font-size: 10pt
      outline-color: black
      table-layout: fixed
      CssBox div
       column-rule-color: black
       display: table-column
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       table-layout: fixed
@@ -324,7 +275,6 @@ CssBox -
      CssBox div
       column-rule-color: black
       display: table-column
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       table-layout: fixed
@@ -332,7 +282,6 @@ CssBox -
      CssBox div
       column-rule-color: black
       display: table-column
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       table-layout: fixed
@@ -340,7 +289,6 @@ CssBox -
      CssBox div
       column-rule-color: black
       display: table-column
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       table-layout: fixed
@@ -348,7 +296,6 @@ CssBox -
      CssBox div
       column-rule-color: black
       display: table-column
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       table-layout: fixed
@@ -356,21 +303,18 @@ CssBox -
     CssBox div
      column-rule-color: black
      display: table-header-group
-     font-family: Arial
      font-size: 10pt
      outline-color: black
      table-layout: fixed
      CssBox div
       column-rule-color: black
       display: table-row
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       table-layout: fixed
       CssBox td
        column-rule-color: black
        display: table-cell
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        padding-bottom: 4pt
@@ -381,7 +325,6 @@ CssBox -
        CssBox div text="Item"
         column-rule-color: black
         display: inline
-        font-family: Arial
         font-size: 10pt
         font-weight: 700
         outline-color: black
@@ -389,7 +332,6 @@ CssBox -
       CssBox td
        column-rule-color: black
        display: table-cell
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        padding-bottom: 4pt
@@ -401,7 +343,6 @@ CssBox -
        CssBox div text="Qty"
         column-rule-color: black
         display: inline
-        font-family: Arial
         font-size: 10pt
         font-weight: 700
         outline-color: black
@@ -410,7 +351,6 @@ CssBox -
       CssBox td
        column-rule-color: black
        display: table-cell
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        padding-bottom: 4pt
@@ -422,7 +362,6 @@ CssBox -
        CssBox div text="Unit price"
         column-rule-color: black
         display: inline
-        font-family: Arial
         font-size: 10pt
         font-weight: 700
         outline-color: black
@@ -431,7 +370,6 @@ CssBox -
       CssBox td
        column-rule-color: black
        display: table-cell
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        padding-bottom: 4pt
@@ -443,7 +381,6 @@ CssBox -
        CssBox div text="VAT"
         column-rule-color: black
         display: inline
-        font-family: Arial
         font-size: 10pt
         font-weight: 700
         outline-color: black
@@ -452,7 +389,6 @@ CssBox -
       CssBox td
        column-rule-color: black
        display: table-cell
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        padding-bottom: 4pt
@@ -464,7 +400,6 @@ CssBox -
        CssBox div text="Total"
         column-rule-color: black
         display: inline
-        font-family: Arial
         font-size: 10pt
         font-weight: 700
         outline-color: black
@@ -473,14 +408,12 @@ CssBox -
     CssBox div
      column-rule-color: black
      display: table-row
-     font-family: Arial
      font-size: 10pt
      outline-color: black
      table-layout: fixed
      CssBox td
       column-rule-color: black
       display: table-cell
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       padding-bottom: 4pt
@@ -491,14 +424,12 @@ CssBox -
       CssBox div text="Sourdough loaf, 750 g"
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        table-layout: fixed
      CssBox td
       column-rule-color: black
       display: table-cell
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       padding-bottom: 4pt
@@ -510,7 +441,6 @@ CssBox -
       CssBox div text="120"
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        table-layout: fixed
@@ -518,7 +448,6 @@ CssBox -
      CssBox td
       column-rule-color: black
       display: table-cell
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       padding-bottom: 4pt
@@ -530,7 +459,6 @@ CssBox -
       CssBox div text="3.20 EUR"
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        table-layout: fixed
@@ -538,7 +466,6 @@ CssBox -
      CssBox td
       column-rule-color: black
       display: table-cell
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       padding-bottom: 4pt
@@ -550,7 +477,6 @@ CssBox -
       CssBox div text="7%"
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        table-layout: fixed
@@ -558,7 +484,6 @@ CssBox -
      CssBox td
       column-rule-color: black
       display: table-cell
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       padding-bottom: 4pt
@@ -570,7 +495,6 @@ CssBox -
       CssBox div text="384.00 EUR"
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        table-layout: fixed
@@ -578,14 +502,12 @@ CssBox -
     CssBox div
      column-rule-color: black
      display: table-row
-     font-family: Arial
      font-size: 10pt
      outline-color: black
      table-layout: fixed
      CssBox td
       column-rule-color: black
       display: table-cell
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       padding-bottom: 4pt
@@ -596,14 +518,12 @@ CssBox -
       CssBox div text="Pretzel assortment, box of 24"
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        table-layout: fixed
      CssBox td
       column-rule-color: black
       display: table-cell
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       padding-bottom: 4pt
@@ -615,7 +535,6 @@ CssBox -
       CssBox div text="15"
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        table-layout: fixed
@@ -623,7 +542,6 @@ CssBox -
      CssBox td
       column-rule-color: black
       display: table-cell
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       padding-bottom: 4pt
@@ -635,7 +553,6 @@ CssBox -
       CssBox div text="18.50 EUR"
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        table-layout: fixed
@@ -643,7 +560,6 @@ CssBox -
      CssBox td
       column-rule-color: black
       display: table-cell
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       padding-bottom: 4pt
@@ -655,7 +571,6 @@ CssBox -
       CssBox div text="7%"
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        table-layout: fixed
@@ -663,7 +578,6 @@ CssBox -
      CssBox td
       column-rule-color: black
       display: table-cell
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       padding-bottom: 4pt
@@ -675,7 +589,6 @@ CssBox -
       CssBox div text="277.50 EUR"
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        table-layout: fixed
@@ -683,14 +596,12 @@ CssBox -
     CssBox div
      column-rule-color: black
      display: table-row
-     font-family: Arial
      font-size: 10pt
      outline-color: black
      table-layout: fixed
      CssBox td
       column-rule-color: black
       display: table-cell
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       padding-bottom: 4pt
@@ -701,14 +612,12 @@ CssBox -
       CssBox div text="Catering service, staff canteen event"
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        table-layout: fixed
      CssBox td
       column-rule-color: black
       display: table-cell
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       padding-bottom: 4pt
@@ -720,7 +629,6 @@ CssBox -
       CssBox div text="1"
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        table-layout: fixed
@@ -728,7 +636,6 @@ CssBox -
      CssBox td
       column-rule-color: black
       display: table-cell
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       padding-bottom: 4pt
@@ -740,7 +647,6 @@ CssBox -
       CssBox div text="640.00 EUR"
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        table-layout: fixed
@@ -748,7 +654,6 @@ CssBox -
      CssBox td
       column-rule-color: black
       display: table-cell
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       padding-bottom: 4pt
@@ -760,7 +665,6 @@ CssBox -
       CssBox div text="19%"
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        table-layout: fixed
@@ -768,7 +672,6 @@ CssBox -
      CssBox td
       column-rule-color: black
       display: table-cell
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       padding-bottom: 4pt
@@ -780,7 +683,6 @@ CssBox -
       CssBox div text="640.00 EUR"
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        table-layout: fixed
@@ -788,14 +690,12 @@ CssBox -
     CssBox div
      column-rule-color: black
      display: table-row
-     font-family: Arial
      font-size: 10pt
      outline-color: black
      table-layout: fixed
      CssBox td
       column-rule-color: black
       display: table-cell
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       padding-bottom: 4pt
@@ -806,14 +706,12 @@ CssBox -
       CssBox div text="Delivery"
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        table-layout: fixed
      CssBox td
       column-rule-color: black
       display: table-cell
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       padding-bottom: 4pt
@@ -825,7 +723,6 @@ CssBox -
       CssBox div text="1"
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        table-layout: fixed
@@ -833,7 +730,6 @@ CssBox -
      CssBox td
       column-rule-color: black
       display: table-cell
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       padding-bottom: 4pt
@@ -845,7 +741,6 @@ CssBox -
       CssBox div text="25.00 EUR"
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        table-layout: fixed
@@ -853,7 +748,6 @@ CssBox -
      CssBox td
       column-rule-color: black
       display: table-cell
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       padding-bottom: 4pt
@@ -865,7 +759,6 @@ CssBox -
       CssBox div text="19%"
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        table-layout: fixed
@@ -873,7 +766,6 @@ CssBox -
      CssBox td
       column-rule-color: black
       display: table-cell
-      font-family: Arial
       font-size: 10pt
       outline-color: black
       padding-bottom: 4pt
@@ -885,7 +777,6 @@ CssBox -
       CssBox div text="25.00 EUR"
        column-rule-color: black
        display: inline
-       font-family: Arial
        font-size: 10pt
        outline-color: black
        table-layout: fixed
@@ -893,7 +784,6 @@ CssBox -
   CssBox div
    column-rule-color: black
    display: inline
-   font-family: Arial
    font-size: 10pt
    outline-color: black
    width: 240pt
@@ -901,81 +791,68 @@ CssBox -
     column-rule-color: black
     display: flex
     flex-direction: column
-    font-family: Arial
     font-size: 10pt
     outline-color: black
     row-gap: 2pt
     CssBox div
      column-rule-color: black
      display: inline
-     font-family: Arial
      font-size: 10pt
      outline-color: black
      CssBox div text="Net total: 1,326.50 EUR"
       column-rule-color: black
       display: inline
-      font-family: Arial
       font-size: 10pt
       outline-color: black
     CssBox div
      column-rule-color: black
      display: inline
-     font-family: Arial
      font-size: 10pt
      outline-color: black
      CssBox div text="VAT 7% on 661.50 EUR: 46.31 EUR"
       column-rule-color: black
       display: inline
-      font-family: Arial
       font-size: 10pt
       outline-color: black
     CssBox div
      column-rule-color: black
      display: inline
-     font-family: Arial
      font-size: 10pt
      outline-color: black
      CssBox div text="VAT 19% on 665.00 EUR: 126.35 EUR"
       column-rule-color: black
       display: inline
-      font-family: Arial
       font-size: 10pt
       outline-color: black
     CssBox div
      column-rule-color: black
      display: inline
-     font-family: Arial
      font-size: 10pt
      outline-color: black
      CssBox div text="Amount due: 1,499.16 EUR"
       column-rule-color: black
       display: inline
-      font-family: Arial
       font-size: 12pt
       font-weight: 700
       outline-color: black
   CssBox div
    column-rule-color: black
    display: inline
-   font-family: Arial
    font-size: 10pt
    outline-color: black
    CssBox div text="Please pay by SEPA credit transfer to DE02120300000000202051 (BIC BYLADEM1001) within 30 days, by 2026-10-21."
     column-rule-color: black
     display: inline
-    font-family: Arial
     font-size: 10pt
     outline-color: black
   CssBox div
    column-rule-color: black
    display: inline
-   font-family: Arial
    font-size: 10pt
    outline-color: black
    CssBox div text="This invoice is a hybrid e-invoice: the same data is embedded as structured XML (xrechnung.xml, XRECHNUNG profile) in this PDF/A-3 file."
     color: rgb(85, 85, 85)
     column-rule-color: rgb(85, 85, 85)
     display: inline
-    font-family: Arial
     font-size: 10pt
     outline-color: rgb(85, 85, 85)

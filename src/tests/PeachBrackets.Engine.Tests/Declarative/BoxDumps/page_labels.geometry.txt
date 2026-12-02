@@ -1,12 +1,12 @@
 ## page 1
-CssBox - at=20,20 to=280,140
- CssBox div at=0,0 to=0,14.631 words=8
+CssBox - at=20,20 to=280,140 font=Segoe UI
+ CssBox div at=0,0 to=0,14.631 font=Segoe UI words=8
 ## page 2
-CssBox - at=20,20 to=280,140
- CssBox div at=0,0 to=0,14.631 words=11
+CssBox - at=20,20 to=280,140 font=Segoe UI
+ CssBox div at=0,0 to=0,14.631 font=Segoe UI words=11
 ## page 3
-CssBox - at=20,20 to=280,140
- CssBox div at=0,0 to=0,14.631 words=5
+CssBox - at=20,20 to=280,140 font=Segoe UI
+ CssBox div at=0,0 to=0,14.631 font=Segoe UI words=5
 ## page 4
-CssBox - at=20,20 to=280,140
- CssBox div at=0,0 to=0,14.631 words=7
+CssBox - at=20,20 to=280,140 font=Segoe UI
+ CssBox div at=0,0 to=0,14.631 font=Segoe UI words=7

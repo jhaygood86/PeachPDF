@@ -1,9 +1,9 @@
 ## page 1
-CssBox - at=60,60 to=535,782
- CssBox div at=0,0 to=0,14.631 words=7
+CssBox - at=60,60 to=535,782 font=Segoe UI
+ CssBox div at=0,0 to=0,14.631 font=Segoe UI words=7
 ## page 2
-CssBox - at=60,60 to=535,782
- CssBox div at=0,0 to=0,14.631 words=7
+CssBox - at=60,60 to=535,782 font=Segoe UI
+ CssBox div at=0,0 to=0,14.631 font=Segoe UI words=7
 ## page 3
-CssBox - at=60,60 to=535,782
- CssBox div at=0,0 to=0,14.631 words=7
+CssBox - at=60,60 to=535,782 font=Segoe UI
+ CssBox div at=0,0 to=0,14.631 font=Segoe UI words=7
