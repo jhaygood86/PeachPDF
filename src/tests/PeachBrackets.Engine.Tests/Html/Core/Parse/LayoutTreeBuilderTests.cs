@@ -49,6 +49,25 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
         }
 
         [Fact]
+        public void AnElementMadeInAnotherNamespace_IsAPlainBoxWhateverItsNameAsksFor()
+        {
+            var document = HtmlDomParser.ParseDocument("<!DOCTYPE html><body></body>");
+            foreach (var name in new[] { "img", "math", "svg" })
+                document.Body!.AppendChild(document.CreateElementNS("urn:x", "x:" + name));
+            document.Body!.AppendChild(document.CreateElementNS(Namespaces.MathMl, "mfrac"));
+            document.Body!.AppendChild(document.CreateElement("img"));
+
+            var root = LayoutTreeBuilder.Build(document, keepTokenText: false);
+            var boxes = Descendants(root).Where(box => box.HtmlTag?.Node is Element { LocalName: not "html" and not "body" and not "head" }).ToList();
+
+            Assert.Equal(["x:img", "x:math", "x:svg", "mfrac", "img"], boxes.Select(box => box.HtmlTag!.Name));
+            Assert.All(boxes.Take(4), box => Assert.Equal(typeof(CssBox), box.GetType()));
+            Assert.IsType<CssBoxImage>(boxes[4]);
+            Assert.Equal("urn:x", ((Element)boxes[0].HtmlTag!.Node!).NamespaceURI);
+            Assert.Equal(Namespaces.MathMl, ((Element)boxes[3].HtmlTag!.Node!).NamespaceURI);
+        }
+
+        [Fact]
         public void TokenTextIsAChildBoxWhenAScriptReadsTheTree()
         {
             var document = HtmlDomParser.ParseDocument("<math><mi>x</mi></math>");
