@@ -189,4 +189,38 @@ public class DomStandardTests
 
         Assert.Equal(["a,c,b,d,e|d,b,c,a,r|a,e|r,a,c,b,d,e|e,d,b,c,a,r|true"], log);
     }
+
+    [Fact]
+    public async Task EventsOfEveryInterface_CarryTheirMembers_ToTheTargetsThatGetThem()
+    {
+        var log = await LogAsync("""
+            var host = document.getElementById('h');
+            var root = host.attachShadow({ mode: 'open' });
+            var text = document.createTextNode('t');
+            host.appendChild(text);
+            var seen = [];
+            [root, text, document, host, window].forEach(function (t) { t.addEventListener('probe', function (e) { seen.push(Object.prototype.toString.call(e).slice(8, -1) + ':' + e.type); }); });
+            root.dispatchEvent(new FocusEvent('probe', { relatedTarget: host }));
+            text.dispatchEvent(new KeyboardEvent('probe', { key: 'a' }));
+            document.dispatchEvent(new UIEvent('probe'));
+            host.dispatchEvent(new CustomEvent('probe', { detail: 1 }));
+            window.dispatchEvent(new MouseEvent('probe', { relatedTarget: window }));
+            var toggle = new ToggleEvent('probe', { oldState: 'closed', newState: 'open', source: host });
+            console.log([toggle.oldState, toggle.newState, toggle.source === host].join());
+            host.dispatchEvent(toggle);
+            var focus = new FocusEvent('probe', { relatedTarget: host });
+            console.log(focus.relatedTarget === host);
+            root.onprobe = function () { return false; };
+            var cancelable = new Event('probe', { cancelable: true });
+            root.dispatchEvent(cancelable);
+            console.log(cancelable.defaultPrevented + ' ' + seen.join());
+            """, "<div id=h></div>");
+
+        Assert.Equal("closed,open,true", log[0]);
+        Assert.Equal("true", log[1]);
+        Assert.Contains("FocusEvent:probe", log[2]);
+        Assert.Contains("KeyboardEvent:probe", log[2]);
+        Assert.Contains("CustomEvent:probe", log[2]);
+        Assert.Contains("ToggleEvent:probe", log[2]);
+    }
 }

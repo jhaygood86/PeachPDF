@@ -107,4 +107,53 @@ public class CssomScriptTests
 
         Assert.Equal(["true,i", "InvalidStateError", "false,ok,b", "closed:ok"], log);
     }
+
+    [Fact]
+    public async Task EveryKindOfRule_HasItsOwnInterface_AndTheListsEnumerate()
+    {
+        var log = await LogAsync("""
+            var sheet = new CSSStyleSheet();
+            sheet.replaceSync('@namespace svg url(http://www.w3.org/2000/svg); @layer a, b; @layer c { p { top: 1px } } @supports (display: grid) { p { top: 2px } } '
+                + '@container card (min-width: 1px) { p { top: 3px } } @page { margin: 1cm } @font-face { font-family: F } @keyframes k { from { top: 0 } } '
+                + '@counter-style cs { system: cyclic; symbols: "x" } @property --p { syntax: "<length>"; inherits: false; initial-value: 0px } p { top: 4px }');
+            var names = [];
+            for (var i = 0; i < sheet.cssRules.length; i++) names.push(Object.prototype.toString.call(sheet.cssRules[i]).slice(8, -1));
+            console.log(names.join());
+            console.log(Object.keys(sheet.cssRules).join());
+            console.log(sheet.cssRules.item(0) === sheet.cssRules[0]);
+            console.log(String(sheet.cssRules[100]));
+            var sheets = document.styleSheets;
+            console.log(sheets.length + ' ' + Object.keys(sheets).join() + ' ' + (sheets[0] instanceof CSSStyleSheet) + ' ' + String(sheets[7]));
+            """, "<style>a { top: 0 }</style>");
+
+        Assert.Equal(
+        [
+            "CSSNamespaceRule,CSSLayerStatementRule,CSSLayerBlockRule,CSSSupportsRule,CSSContainerRule,CSSPageRule,CSSFontFaceRule,CSSKeyframesRule,CSSCounterStyleRule,CSSPropertyRule,CSSStyleRule",
+            "0,1,2,3,4,5,6,7,8,9,10",
+            "true",
+            "undefined",
+            "2 0,1 true undefined",
+        ], log);
+    }
+
+    [Fact]
+    public async Task ASheetOfAShadowRoot_IsListedAndReplaceSettlesAsAPromise()
+    {
+        var log = await LogAsync("""
+            var host = document.getElementById('h');
+            var root = host.attachShadow({ mode: 'open' });
+            root.innerHTML = '<style>b { top: 1px }</style>';
+            console.log(root.styleSheets.length + ' ' + root.styleSheets[0].cssRules.length);
+            var adopted = new CSSStyleSheet();
+            adopted.replaceSync('i { top: 1px }');
+            root.adoptedStyleSheets = [adopted];
+            console.log(root.adoptedStyleSheets.length + ' ' + (root.adoptedStyleSheets[0] === adopted));
+            adopted.replace('u { top: 2px }').then(function (sheet) { console.log('resolved ' + (sheet === adopted) + ' ' + sheet.cssRules.length); });
+            CSSStyleSheet.prototype.replace.call({}, 'a { top: 1px }').then(function () { console.log('also resolved'); }, function (e) { console.log('rejected ' + e.name); });
+            """, "<div id=h></div>");
+
+        Assert.Equal(["1 1", "1 true"], log.Take(2));
+        Assert.Contains("resolved true 1", log);
+        Assert.Contains("rejected TypeError", log);
+    }
 }
