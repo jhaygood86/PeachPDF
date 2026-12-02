@@ -6,6 +6,12 @@ internal interface IReftestRenderer
     string FullPath(string wptPath);
 
     Task<RgbaImage> RenderAsync(string wptPath);
+
+    /// <summary>
+    /// A print reftest's pages, one under the other: the pages <paramref name="pages"/> names (1-based), or every page when null. A renderer with no
+    /// paged mode draws the file as it does any other.
+    /// </summary>
+    Task<RgbaImage> RenderPagesAsync(string wptPath, IReadOnlyList<int>? pages) => RenderAsync(wptPath);
 }
 
 internal enum Outcome { Pass, Fail, Blank, Skipped }
@@ -39,7 +45,7 @@ internal sealed class ReftestEvaluator(IReftestRenderer renderer, string dumpDir
                     return new TestResult(Outcome.Skipped, why);
             }
 
-            var test = await renderer.RenderAsync(wptPath);
+            var test = await RenderAsync(info, wptPath);
             Dump(wptPath, test);
 
             var matches = info.Links.Where(l => l.Relation == ReftestRelation.Match).ToList();
@@ -58,7 +64,7 @@ internal sealed class ReftestEvaluator(IReftestRenderer renderer, string dumpDir
 
             foreach (var link in mismatches)
             {
-                var reference = await renderer.RenderAsync(link.Path);
+                var reference = await RenderAsync(info, link.Path);
                 if (test.Compare(reference) is { } d && FuzzyFor(info, link.Path).Allows(d.MaxDifference, d.DifferingPixels))
                     return new TestResult(Outcome.Fail, $"!= {Name(link.Path)} identical");
             }
@@ -81,7 +87,7 @@ internal sealed class ReftestEvaluator(IReftestRenderer renderer, string dumpDir
 
     private async Task<string?> CheckMatchAsync(ReftestInfo owner, RgbaImage image, string referencePath, HashSet<string> chain)
     {
-        var reference = await renderer.RenderAsync(referencePath);
+        var reference = await RenderAsync(owner, referencePath);
         Dump(referencePath, reference);
 
         var fuzzy = FuzzyFor(owner, referencePath);
@@ -106,6 +112,17 @@ internal sealed class ReftestEvaluator(IReftestRenderer renderer, string dumpDir
         }
 
         return last;
+    }
+
+    /// <summary>
+    /// A print test is compared page by page: its own selected pages against every page of the reference (or the pages the reference itself selects).
+    /// </summary>
+    private Task<RgbaImage> RenderAsync(ReftestInfo owner, string path)
+    {
+        if (!owner.IsPaged)
+            return renderer.RenderAsync(path);
+
+        return renderer.RenderPagesAsync(path, path == owner.Path ? owner.Pages : Info(path).Pages);
     }
 
     private static Fuzzy FuzzyFor(ReftestInfo owner, string referencePath) =>

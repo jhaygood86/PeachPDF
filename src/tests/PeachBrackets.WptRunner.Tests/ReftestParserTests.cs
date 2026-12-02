@@ -75,4 +75,23 @@ public class ReftestParserTests
         Assert.True(Fuzzy.None.Allows(0, 0));
         Assert.False(Fuzzy.None.Allows(1, 1));
     }
+
+    [Fact]
+    public void APagedTest_ReadsItsFlagAndPages()
+    {
+        var info = ReftestParser.Parse("css/d/t.html",
+            "<link rel=match href=r.html><meta name=flags content=\"may paged\"><meta name=reftest-pages content=\"1,3-4\">");
+
+        Assert.True(info.IsPaged);
+        Assert.Equal([1, 3, 4], info.Pages);
+    }
+
+    [Fact]
+    public void ATestWithoutTheFlag_IsNotPaged()
+    {
+        var info = ReftestParser.Parse("css/d/t.html", "<link rel=match href=r.html>");
+
+        Assert.False(info.IsPaged);
+        Assert.Null(info.Pages);
+    }
 }
