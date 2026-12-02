@@ -1344,7 +1344,7 @@ public sealed class ScriptHostServices : IDocumentStyleHost
 
     // The document as markup: the DOCTYPE that gives its mode, and the tree.
     internal string Serialize() =>
-        _placeholderSizes.Count == 0 ? ScriptSerializer.SerializeChildren(Dom) : ScriptSerializer.SerializeChildren(Dom, element => _placeholderSizes.TryGetValue(element, out var size) ? size : null);
+        HtmlSerializer.SerializeChildren(Dom, new HtmlSerializeOptions { SizeOf = PlaceholderSizeOf });
 
     // The size each canvas that stands in for an OffscreenCanvas is laid out at, or null when none does.
     internal Func<Element, (double Width, double Height)?>? PlaceholderSizeOf => _placeholderSizes.Count == 0 ? null : element => _placeholderSizes.TryGetValue(element, out var size) ? size : null;

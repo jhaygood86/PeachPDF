@@ -18,9 +18,6 @@ internal sealed class HtmlSerializeOptions
     /// <summary>Shadow roots to write whether or not they are serializable.</summary>
     public HashSet<ShadowRoot>? ExplicitShadowRoots { get; init; }
 
-    /// <summary>Where the player of a media element is, for the elements that are playing: their <c>src</c> gets a media fragment (<c>#t=seconds</c>).</summary>
-    public Func<Element, TimeSpan?>? PositionOf { get; init; }
-
     /// <summary>The size of a <c>canvas</c> that stands in for an OffscreenCanvas, whatever its <c>width</c> and <c>height</c> attributes say.</summary>
     public Func<Element, (double Width, double Height)?>? SizeOf { get; init; }
 
@@ -182,12 +179,6 @@ internal static class HtmlSerializer
             {
                 text.Append(sized.Height.ToString("0", System.Globalization.CultureInfo.InvariantCulture));
             }
-            else if (MediaFragment(element, attribute.Name, options) is { } fragment)
-            {
-                var hash = attribute.Value.IndexOf('#', StringComparison.Ordinal);
-                Escape(hash >= 0 ? attribute.Value[..hash] : attribute.Value, text, attribute: true);
-                text.Append(fragment);
-            }
             else
             {
                 Escape(attribute.Value, text, attribute: true);
@@ -213,22 +204,6 @@ internal static class HtmlSerializer
 
         WriteContent(element, text, options);
         text.Append("</").Append(element.LocalName).Append('>');
-    }
-
-    // The fragment a media resource of this element is given, or null.
-    private static string? MediaFragment(Element element, string attribute, HtmlSerializeOptions options)
-    {
-        if (options.PositionOf is not { } positionOf || !string.Equals(attribute, "src", StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-
-        var media = element is { IsHtmlElement: true, LocalName: "video" } ? element
-            : element is { IsHtmlElement: true, LocalName: "source" } && element.ParentNode is Element { IsHtmlElement: true, LocalName: "video" } owner ? owner
-            : null;
-        return media is not null && positionOf(media) is { } position
-            ? "#t=" + position.TotalSeconds.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture)
-            : null;
     }
 
     private static void Escape(string value, StringBuilder text, bool attribute)
