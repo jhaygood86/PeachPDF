@@ -118,8 +118,15 @@ namespace PeachBrackets.Html.Dom
                 var initialValue = entry.Value
                     ?? (entry.IsReversed ? ReversedInitialValue(box, entry.Name) : 0);
 
-                var parentScopeCounter = box.GetCounterOrNull(entry.Name);
-                box.Counters[entry.Name] = new CssCounter(entry.Name, initialValue, entry.IsReversed, true, parentScopeCounter, ScopeParentOf(box, entry.Name));
+                var inherited = box.GetCounterOrNull(entry.Name);
+
+                // CSS Lists 3 §4.4.1: a counter the box itself or one of its previous siblings created is replaced by the new one, not
+                // nested inside it; only a counter from an ancestor (or an ancestor's earlier sibling) is nested in.
+                var parentScopeCounter = inherited is { Creator: { } creator } && IsSelfOrPreviousSibling(creator, box)
+                    ? inherited.ParentScope
+                    : inherited;
+
+                box.Counters[entry.Name] = new CssCounter(entry.Name, initialValue, entry.IsReversed, true, parentScopeCounter, ScopeParentOf(box, entry.Name), box, inherited);
             }
         }
 
@@ -137,7 +144,45 @@ namespace PeachBrackets.Html.Dom
             var existing = box.GetCounterOrNull(counterName);
             box.Counters[counterName] = existing is not null
                 ? existing with { Value = value }
-                : new CssCounter(counterName, value, false, false, null, ScopeParentOf(box, counterName));
+                : new CssCounter(counterName, value, false, false, null, ScopeParentOf(box, counterName), box, IsImplicit: true);
+        }
+
+        private static bool IsSelfOrPreviousSibling(CssBox creator, CssBox box)
+        {
+            if (ReferenceEquals(creator, box)) return true;
+
+            var parent = box.ParentBox;
+            if (parent is null || !ReferenceEquals(creator.ParentBox, parent)) return false;
+
+            var creatorIndex = parent.IndexOfChild(creator);
+            return creatorIndex >= 0 && creatorIndex < parent.IndexOfChild(box);
+        }
+
+        /// <summary>
+        /// <paramref name="structure"/> with each counter's value taken from the counter in <paramref name="source"/>'s chain that has the same
+        /// creator (CSS Lists 3 §4.4.1 step 4: the values come from the element preceding in tree order, the set of counters from the parent
+        /// and previous sibling). A counter with no match keeps its value.
+        /// </summary>
+        private static CssCounter WithValuesFrom(CssCounter structure, CssCounter source)
+        {
+            var parent = structure.ParentScope is null ? null : WithValuesFrom(structure.ParentScope, source);
+            var value = structure.Value;
+
+            if (structure.Creator is not null)
+            {
+                for (var candidate = source; candidate is not null; candidate = candidate.ParentScope)
+                {
+                    if (ReferenceEquals(candidate.Creator, structure.Creator))
+                    {
+                        value = candidate.Value;
+                        break;
+                    }
+                }
+            }
+
+            return value == structure.Value && ReferenceEquals(parent, structure.ParentScope)
+                ? structure
+                : structure with { Value = value, ParentScope = parent };
         }
 
         private static void ApplyCounterIncrements(CssBox box)
@@ -179,7 +224,7 @@ namespace PeachBrackets.Html.Dom
                 }
                 else
                 {
-                    var newCounter = new CssCounter(incrementEntry.Key, 1, false, true, null, ScopeParentOf(box, incrementEntry.Key));
+                    var newCounter = new CssCounter(incrementEntry.Key, 1, false, true, null, ScopeParentOf(box, incrementEntry.Key), box, IsImplicit: true);
                     box.Counters[incrementEntry.Key] = newCounter;
                 }
             }
@@ -387,13 +432,16 @@ namespace PeachBrackets.Html.Dom
 
                 InheritAndApplyCounter(parentBox, counterName);
 
+                // CSS Lists 3 §4.4.1: the set of counters is the parent's, plus the previous sibling's own counters for a name the parent
+                // does not have; their values come from the element preceding this one in tree order (the sibling's last descendant in
+                // scope, or the parent), matched by the counter's creator. A counter created inside the sibling's subtree is not the
+                // sibling's own counter, so it does not leak out to this element.
+                CssCounter? inherited = null;
+
                 if (parentBox is not null && parentBox.TryGetCounter(counterName, out var parentCounterValue)
                     && IsInScope(currentBox, parentCounterValue))
                 {
-                    currentBox.Counters[counterName] = parentCounterValue with
-                    {
-                        IsNewScope = false
-                    };
+                    inherited = parentCounterValue with { IsNewScope = false };
                 }
 
                 var previousSibling = GetPreviousSibling(currentBox);
@@ -402,18 +450,30 @@ namespace PeachBrackets.Html.Dom
                 {
                     var lastChildInScope = GetLastChildInScope(previousSibling, counterName);
 
+                    InheritAndApplyCounter(previousSibling, counterName);
                     InheritAndApplyCounter(lastChildInScope, counterName);
 
-                    if (TryGetOutgoingCounter(lastChildInScope, counterName, out var lastChildCounterValue)
-                        && IsInScope(currentBox, lastChildCounterValue))
+                    if (inherited is null
+                        && TryGetOutgoingCounter(previousSibling, counterName, out var siblingCounter)
+                        && IsInScope(currentBox, siblingCounter))
                     {
-                        currentBox.Counters[counterName] = lastChildCounterValue with
-                        {
-                            IsNewScope = false
-                        };
+                        inherited = siblingCounter with { IsNewScope = false };
+                    }
+
+                    if (TryGetOutgoingCounter(lastChildInScope, counterName, out var sourceCounter)
+                        && IsInScope(currentBox, sourceCounter))
+                    {
+                        // A counter only incremented or set, never reset, stays in scope past the wrapper it was first used in.
+                        inherited = inherited is null
+                            ? sourceCounter is { IsImplicit: true } ? sourceCounter with { IsNewScope = false } : null
+                            : WithValuesFrom(inherited, sourceCounter);
                     }
                 }
 
+                if (inherited is not null)
+                {
+                    currentBox.Counters[counterName] = inherited;
+                }
             }
 
             ApplyCounterResets(currentBox);
@@ -533,7 +593,7 @@ namespace PeachBrackets.Html.Dom
         {
             if (IsolatesCounter(box, counterName))
             {
-                if (box.TryGetCounter(counterName, out var inner) && inner.ParentScope is { } outer)
+                if (box.TryGetCounter(counterName, out var inner) && inner.Shadowed is { } outer)
                 {
                     counter = outer;
                     return true;
