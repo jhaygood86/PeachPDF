@@ -98,18 +98,45 @@ namespace PeachBrackets.Engine.Tests.Integration
             }
         }
 
+        [Theory]
+        [InlineData("100%")]
+        [InlineData("200pt")]
+        public async Task ASpanningCellsDeclaredWidth_DoesNotOverrideTheSingleColumnWidthsBelowIt(string spanWidth)
+        {
+            var control = await ColumnStartsAsync($$"""
+                <tr><td id='c0' style='width:30%'>Label</td><td id='c1' style='width:70%'>Value</td></tr>
+                """, "width:100%");
+            var withSpan = await ColumnStartsAsync($$"""
+                <tr><td colspan='2' style='width:{{spanWidth}}'>Heading spanning both columns</td></tr>
+                <tr><td id='c0' style='width:30%'>Label</td><td id='c1' style='width:70%'>Value</td></tr>
+                """, "width:100%");
+
+            Assert.Equal(control[1], withSpan[1], 0.5);
+        }
+
+        [Fact]
+        public async Task ASpanningCellsWidth_StillFillsColumnsThatStatedNone()
+        {
+            var starts = await ColumnStartsAsync("""
+                <tr><td colspan='2' style='width:300pt'>Heading</td></tr>
+                <tr><td id='c0'>A</td><td id='c1'>B</td></tr>
+                """, "");
+
+            Assert.True(starts[1] - starts[0] >= 100, $"unsized columns share the span's width: {starts[1] - starts[0]}");
+        }
+
         /// <summary>
         /// The laid-out <c>Location.X</c> of the cells marked <c>c0</c>/<c>c1</c>/<c>c2</c> — the
         /// column boundaries the intrinsic widths decide.
         /// </summary>
-        private static async Task<double[]> ColumnStartsAsync(string rows)
+        private static async Task<double[]> ColumnStartsAsync(string rows, string tableStyle = "")
         {
             var (root, _) = await LayoutAsync(Wrap($@"
-                <table style='border-collapse:collapse; table-layout:auto; font-size:10pt;'>
+                <table style='border-collapse:collapse; table-layout:auto; font-size:10pt;{tableStyle}'>
                   {rows}
                 </table>"), margin: 36);
 
-            return [.. new[] { "c0", "c1", "c2" }.Select(id => FindById(root, id)!.Location.X)];
+            return [.. new[] { "c0", "c1", "c2" }.Select(id => FindById(root, id)?.Location.X ?? double.NaN)];
         }
     }
 }
