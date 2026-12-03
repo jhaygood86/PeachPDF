@@ -14,9 +14,6 @@ namespace PeachBrackets.Html.Entities
     /// its previous siblings, and a counter's value is only taken from a counter with the same creator (CSS Lists 3 §4.4.1).
     /// <paramref name="Shadowed"/> is the counter a <c>counter-reset</c> found in scope before it instantiated this one, replaced
     /// in the <paramref name="ParentScope"/> chain or not - what style containment restores after the contained subtree.
-    /// <paramref name="IsImplicit"/> marks a counter that no <c>counter-reset</c> created but a <c>counter-increment</c> or
-    /// <c>counter-set</c> instantiated; browsers keep one in scope past the wrapper it was first incremented in, which a reset counter
-    /// is not.
     /// </summary>
     internal record CssCounter(
         string Name,
@@ -26,7 +23,6 @@ namespace PeachBrackets.Html.Entities
         CssCounter? ParentScope,
         CssBox? ScopeParent = null,
         CssBox? Creator = null,
-        CssCounter? Shadowed = null,
-        bool IsImplicit = false
+        CssCounter? Shadowed = null
     );
 }
