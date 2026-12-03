@@ -269,6 +269,57 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.True(crossings > 0, "the fixture must have some item cross a column boundary");
         }
 
+        /// <summary>
+        /// CSS 2.1 §8.3.1: a box's top margin collapses with its first in-flow block child's when nothing
+        /// (padding, border, a formatting context) separates them, and §12.5.1 puts an outside marker beside
+        /// the item's principal box. The outside marker is <c>Boxes[0]</c> of the item, so it used to end the
+        /// first-child chain walk: the paragraph's margin stayed inside the item, below the marker, and the
+        /// number was drawn a margin above its paragraph's text.
+        /// </summary>
+        [Fact]
+        public async Task AParagraphsTopMargin_CollapsesThroughTheItem_SoTheMarkerSharesItsFirstLine()
+        {
+            var (root, container) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                "<ol style='margin:0;padding-left:40pt'>"
+                + "<li id='plain' style='margin:0'>plain</li>"
+                + "<li id='para' style='margin:0'><p style='margin:12pt 0'>paragraph</p></li></ol>"));
+
+            var plain = LayoutHarness.FindById(root, "plain")!;
+            var item = LayoutHarness.FindById(root, "para")!;
+            var paragraph = item.Boxes.Single(b => b.HtmlTag?.Name == "p");
+            var markerWord = Assert.Single(MarkerOf(item).Words);
+
+            // The margin sits above the item (collapsed through it), not inside it.
+            Assert.Equal(plain.ActualBottom + 12 * container.RenderContext!.LayoutUnitsPerPoint, item.Location.Y, 2);
+            Assert.Equal(item.ClientTop, paragraph.Location.Y, 3);
+
+            // Marker and text share the line: the same drawn Y.
+            var g = new TestRecordingGraphics();
+            FragmentPaintHarness.PaintPage(container, g);
+            var markerDraw = g.DrawStringCalls.Single(c => c.Text == "2.");
+            var textDraw = g.DrawStringCalls.Single(c => c.Text == "paragraph");
+
+            Assert.InRange(markerDraw.PaintPoint.Y, textDraw.PaintPoint.Y - 0.5, textDraw.PaintPoint.Y + 0.5);
+            Assert.True(markerWord.Top >= item.Location.Y - 0.001);
+        }
+
+        /// <summary>
+        /// The same item with a border on top: the margin cannot collapse through it (§8.3.1), so it stays
+        /// inside the item and the paragraph starts below the border.
+        /// </summary>
+        [Fact]
+        public async Task AParagraphsTopMargin_StaysInsideAnItemWithATopBorder()
+        {
+            var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                "<ol style='margin:0;padding-left:40pt'>"
+                + "<li id='para' style='margin:0;border-top:1pt solid black'><p style='margin:12pt 0'>paragraph</p></li></ol>"));
+
+            var item = LayoutHarness.FindById(root, "para")!;
+            var paragraph = item.Boxes.Single(b => b.HtmlTag?.Name == "p");
+
+            Assert.Equal(item.ClientTop, paragraph.Location.Y - paragraph.ActualMarginTop, 2);
+        }
+
         private static CssBox MarkerOf(CssBox item) => item.Boxes.Single(b => b.IsMarkerPseudoElement);
 
         /// <summary>Every fragment <paramref name="box"/> produced, in fill order.</summary>
