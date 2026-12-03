@@ -2529,6 +2529,11 @@ namespace PeachBrackets.Html.Dom
             else
             {
                 // Fill ColumnWidths array by scanning width in table-cell definitions
+                // css-tables-3 §3.8.3: columns are measured by increasing span, so cells that span one
+                // column state their widths first and a spanning cell only supplies what those columns
+                // still lack (a 100% heading over a 30%/70% pair adds nothing). Pass 0 = single-column
+                // cells, pass 1 = spanning cells.
+                for (var pass = 0; pass < 2; pass++)
                 foreach (var row in _allRows)
                 {
                     //Check for column width in table-cell definitions
@@ -2539,6 +2544,8 @@ namespace PeachBrackets.Html.Dom
                         if (i >= row.Boxes.Count || row.Boxes[i].DerivedStyle.ActualDisplay != Keywords.TableCell) continue;
 
                         var cell = row.Boxes[i];
+                        if ((ColSpanOf(cell) > 1) != (pass == 1)) continue;
+
                         var len = CssValueParser.ParseLength(CellInlineSize(cell), availCellSpace, cell);
 
                         if (!(len > 0)) continue; //If some width specified
@@ -2558,6 +2565,29 @@ namespace PeachBrackets.Html.Dom
                         if (!new CssLength(CellInlineSize(cell)).IsPercentage) len += CellInlineSizeExcludes(cell);
 
                         var colspan = ColSpanOf(cell);
+
+                        if (colspan > 1)
+                        {
+                            var last = Math.Min(i + colspan, _columnWidths.Length);
+                            double stated = 0;
+                            var unset = 0;
+                            for (var j = i; j < last; j++)
+                            {
+                                if (double.IsNaN(_columnWidths[j])) unset++;
+                                else stated += _columnWidths[j];
+                            }
+
+                            if (stated >= len) continue; // the columns already cover the span
+
+                            if (unset > 0)
+                            {
+                                var rest = (len - stated) / unset;
+                                for (var j = i; j < last; j++)
+                                    if (double.IsNaN(_columnWidths[j])) _columnWidths[j] = rest;
+                                continue;
+                            }
+                        }
+
                         len /= Convert.ToSingle(colspan);
 
                         for (var j = i; j < i + colspan; j++)

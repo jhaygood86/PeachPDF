@@ -39,6 +39,22 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.Equal("2.", defaultB.Text);
         }
 
+        [Theory]
+        [InlineData("<ol type='a'>")]
+        [InlineData("<ol>")]
+        [InlineData("<ul>")]
+        public async Task ANestedListsItems_AreNotCountedIntoTheEnclosingListsNumbering(string nestedOpen)
+        {
+            var nestedClose = nestedOpen.StartsWith("<ul", System.StringComparison.Ordinal) ? "</ul>" : "</ol>";
+            var root = await BuildAndLayout(Wrap(
+                "<ol><li id='a'>First" + nestedOpen + "<li id='n1'>one</li><li id='n2'>two</li><li id='n3'>three</li>" + nestedClose + "</li>" +
+                "<li id='b'>Second</li><li id='c'>Third</li></ol>"));
+
+            string Marker(string id) => ((CssBoxMarker)FindById(root, id)!.Boxes.Single(x => x.IsMarkerPseudoElement)).Text!;
+
+            Assert.Equal(["1.", "2.", "3."], [Marker("a"), Marker("b"), Marker("c")]);
+        }
+
         [Fact]
         public async Task OlStart_OffsetsNumbering()
         {
