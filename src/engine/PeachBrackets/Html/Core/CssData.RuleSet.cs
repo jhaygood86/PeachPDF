@@ -182,7 +182,8 @@ namespace PeachBrackets.Html
         /// <param name="chain">The steps from the subject toward the ancestors.</param>
         /// <param name="node">The element to match.</param>
         /// <param name="subjectPrefiltered">Whether the caller has already checked the subject's identifiers (<see cref="SelectorStep.MayMatch(HtmlTag.TagIdents)"/>).</param>
-        internal static bool MatchesChain(SelectorStep[] chain, ICssDomNode node, bool subjectPrefiltered = false)
+        /// <param name="subjectAssumed">Whether the subject is taken to match without being asked, so only the steps above it (its ancestors and preceding siblings) are matched.</param>
+        internal static bool MatchesChain(SelectorStep[] chain, ICssDomNode node, bool subjectPrefiltered = false, bool subjectAssumed = false)
         {
             if (chain.Length == 0) return true;
 
@@ -209,7 +210,7 @@ namespace PeachBrackets.Html
                 }
             }
 
-            if (pendingPseudo is null && ((!subjectPrefiltered && !subject.MayMatch(node)) || !DoesSelectorMatch(subject.Compound, node))) return false;
+            if (pendingPseudo is null && !subjectAssumed && ((!subjectPrefiltered && !subject.MayMatch(node)) || !DoesSelectorMatch(subject.Compound, node))) return false;
 
             // See the same step of the tree matcher: once a pseudo-element box has matched, the owner it stands for is the reference node.
             if (currentRef is CssBox { IsPseudoElement: true } pseudoRef && subject.EndsWithPseudoElement)
@@ -314,6 +315,25 @@ namespace PeachBrackets.Html
 
             /// <summary>The number of <see cref="RuleData"/> entries.</summary>
             internal int Count => _nextId;
+
+            /// <summary>A copy more rules can be filed in without changing this one (the entries are shared; they never change).</summary>
+            internal RuleSet Clone()
+            {
+                var copy = new RuleSet { _nextId = _nextId };
+                CopyBuckets(IdRules, copy.IdRules);
+                CopyBuckets(ClassRules, copy.ClassRules);
+                CopyBuckets(TagRules, copy.TagRules);
+                CopyBuckets(AttributeRules, copy.AttributeRules);
+                copy.UniversalRules.AddRange(UniversalRules);
+                return copy;
+            }
+
+            private static void CopyBuckets(Dictionary<uint, List<RuleData>> from, Dictionary<uint, List<RuleData>> to)
+            {
+                to.EnsureCapacity(from.Count);
+                foreach (var (hash, list) in from)
+                    to[hash] = [.. list];
+            }
 
             /// <summary>Splits a rule into its selector alternatives and files each.</summary>
             internal void Add(IndexedRule indexed)
@@ -460,6 +480,96 @@ namespace PeachBrackets.Html
             }
         }
 
+        /// <summary>What the cascade needs to know of a rule to let siblings share a style: whether its selector answers every sibling of the same tag and attributes alike, and which of its subjects add a box to an element.</summary>
+        internal sealed class SharingFacts(bool stable, CompoundSelector[]? boxCreatingSubjects)
+        {
+            internal bool Stable { get; } = stable;
+
+            internal CompoundSelector[]? BoxCreatingSubjects { get; } = boxCreatingSubjects;
+
+            internal static SharingFacts Of(ISelector selector)
+            {
+                var subjects = new List<CompoundSelector>();
+                SelectorSiblingStability.CollectBoxCreatingSubjects(selector, subjects);
+                return new SharingFacts(SelectorSiblingStability.IsStable(selector), subjects.Count > 0 ? [.. subjects] : null);
+            }
+        }
+
+        /// <summary>
+        /// Whether no rule that could reach <paramref name="element"/> depends on anything about it but its parent, tag and attributes: its place among its siblings, what it contains, or a box
+        /// or mark that matching it would add. Then a sibling with the same parent, tag and attributes is given the same style by the same rules, and the cascade can take the first one's.
+        /// </summary>
+        /// <remarks>
+        /// The rules asked are the candidates the index offers for the element (whatever their media), a superset of the rules that match, which can only answer no where yes was possible.
+        /// <paramref name="facts"/> keeps what was worked out of each rule, for the cascade that asks.
+        /// </remarks>
+        internal bool CanShareStyleAmongSiblings(PeachBrackets.Dom.Element element, Dictionary<ISelector, SharingFacts> facts, HtmlContainerInt? container)
+        {
+            var ruleSet = IndexedRuleSet;
+            var idents = element.Idents;
+
+            if (!AllShareable(ruleSet.UniversalRules, element, facts, container)) return false;
+            if (ruleSet.TagRules.TryGetValue(idents.TagHash, out var tagRules) && !AllShareable(tagRules, element, facts, container)) return false;
+
+            foreach (var classHash in idents.ClassHashes)
+                if (ruleSet.ClassRules.TryGetValue(classHash, out var classRules) && !AllShareable(classRules, element, facts, container)) return false;
+
+            if (idents.IdHash != 0 && ruleSet.IdRules.TryGetValue(idents.IdHash, out var idRules) && !AllShareable(idRules, element, facts, container)) return false;
+
+            if (ruleSet.AttributeRules.Count > 0)
+            {
+                foreach (var nameHash in idents.AttributeNameHashes)
+                    if (ruleSet.AttributeRules.TryGetValue(nameHash, out var attributeRules) && !AllShareable(attributeRules, element, facts, container)) return false;
+            }
+
+            return true;
+        }
+
+        // Whether the part of the alternative above its subject, reached through descendant and child combinators only, fails for the element's parent: then no sibling of the element is matched, whatever
+        // the subject asks. (An alternative with a sibling combinator in front of the subject, or on a pseudo-element, is not decided here.)
+        private static bool CannotMatchAnySibling(RuleData data, PeachBrackets.Dom.Element element)
+        {
+            var chain = data.Chain;
+            if (data.Unmatchable) return true;
+            if (data.LonePseudoClassRule || chain.Length < 2 || chain[0].EndsWithPseudoElement) return false;
+            if (chain[1].Combinator is not (" " or ">" or null)) return false;
+
+            return !MatchesChain(chain, element, subjectAssumed: true);
+        }
+
+        private static bool AllShareable(List<RuleData> bucket, PeachBrackets.Dom.Element element, Dictionary<ISelector, SharingFacts> facts, HtmlContainerInt? container)
+        {
+            foreach (var data in bucket)
+            {
+                var indexed = data.Indexed;
+                if (indexed.EnclosingContainers is not null) return false;
+
+                // A rule that applies to quirks mode alone is no rule at all in another mode, however unstable its selector is.
+                if (indexed.QuirksOnly && container?.DocumentMode != DocumentMode.Quirks) continue;
+
+                if (!facts.TryGetValue(data.Alternative, out var fact))
+                    facts[data.Alternative] = fact = SharingFacts.Of(data.Alternative);
+
+                if (!fact.Stable)
+                {
+                    // An alternative whose subject asks about its place or content still answers every sibling alike when what is above the subject (the same for all of them) does not match.
+                    if (CannotMatchAnySibling(data, element)) continue;
+                    return false;
+                }
+
+                // A document whose interaction state is live has one hovered element among identical siblings.
+                if (indexed.Sharing.UsesInteractionState && container?.Interaction is not null) return false;
+
+                if (fact.BoxCreatingSubjects is { } subjects)
+                {
+                    foreach (var subject in subjects)
+                        if (SubjectWithoutPseudoElementMatches(subject, element)) return false;
+                }
+            }
+
+            return true;
+        }
+
         /// <summary>Whether the cascade finds rules through the indexed rule set (true) or the string-keyed index it replaced (false, kept as the oracle).</summary>
         internal static bool UseIndexedRuleSet { get; set; } = true;
 
@@ -469,20 +579,33 @@ namespace PeachBrackets.Html
         /// </summary>
         internal static bool VerifyIndexedRuleSet { get; set; } = Environment.GetEnvironmentVariable("PEACHBRACKETS_VERIFY_RULESET") == "1";
 
+        [ThreadStatic] private static PseudoMatchSink? _spareSink;
+
         private List<IndexedRule> GatherMatchedRules(MediaQueryContext media, ICssDomNode node, bool? userAgentOnly, bool firstLineOnly, ContainerQuerySizes? containerSizes = null, string pseudoName = PseudoElementNames.FirstLine, int statefulMode = 0)
         {
             // Matching only says which pseudo-elements the element has (the names collect in the element's sink, in order); the element is given them once the rules are known,
             // so what matching reads is the element's own tree and not one it is adding to. A caller that only compares two matches (a restyle) sets a sink of its own.
             var element = node as PeachBrackets.Dom.Element;
             var ownElement = element is not null && element.PseudoMatch is null;
-            if (ownElement) element!.PseudoMatch = new PseudoMatchSink();
+            if (ownElement)
+            {
+                // Most elements match no pseudo-element, so the sink is lent out and taken back rather than made for each.
+                element!.PseudoMatch = _spareSink ?? new PseudoMatchSink();
+                _spareSink = null;
+            }
+
             try
             {
                 var matched = GatherMatchedRulesOf(media, node, userAgentOnly, firstLineOnly, containerSizes, pseudoName, statefulMode);
                 if (element?.PseudoMatch is { Names.Count: > 0 } elementSink)
                 {
-                    foreach (var name in elementSink.Names.Distinct())
+                    var names = elementSink.Names;
+                    for (var n = 0; n < names.Count; n++)
                     {
+                        var name = names[n];
+                        if (n > 0 && names.IndexOf(name, 0, n) >= 0)
+                            continue;
+
                         // A match that only compares leaves the element as it is.
                         if (elementSink.WouldCreate is { } probe)
                         {
@@ -502,7 +625,13 @@ namespace PeachBrackets.Html
             }
             finally
             {
-                if (ownElement) element!.PseudoMatch = null;
+                if (ownElement)
+                {
+                    if (element!.PseudoMatch is { WouldCreate: null, Box: null } own && own.Names.Count == 0)
+                        _spareSink = own;
+
+                    element.PseudoMatch = null;
+                }
             }
         }
 
@@ -544,7 +673,8 @@ namespace PeachBrackets.Html
         {
             var ruleSet = IndexedRuleSet;
             HashSet<IStyleRule>? seen = null;
-            var matched = new List<IndexedRule>();
+            // Sized for about what the last element matched: growing a list from empty copies it at 4, 8, 16, 32 rules, and most elements match a dozen or more.
+            var matched = new List<IndexedRule>(_matchedHint);
 
             void Collect(List<RuleData> bucket)
             {
@@ -552,7 +682,6 @@ namespace PeachBrackets.Html
                 {
                     var indexed = data.Indexed;
                     if (!PassesCandidateFilters(indexed, media, node, userAgentOnly, containerSizes, statefulMode)) continue;
-
                     var isMatch = firstLineOnly
                         ? MatchesAsPseudoSubject(indexed.Rule.Selector, node, pseudoName)
                         : data.Matches(node);
@@ -627,7 +756,10 @@ namespace PeachBrackets.Html
                 }
             }
 
+            _matchedHint = Math.Clamp(matched.Count + 2, 4, 64);
             return matched;
         }
+
+        [ThreadStatic] private static int _matchedHint;
     }
 }

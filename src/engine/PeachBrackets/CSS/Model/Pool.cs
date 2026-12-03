@@ -22,6 +22,8 @@ namespace PeachBrackets.Css
     /// </summary>
     internal static class Pool
     {
+        private const int MaxPooledBuilderCapacity = 16 * 1024;
+
         [ThreadStatic] private static Stack<StringBuilder>? _builder;
         [ThreadStatic] private static Stack<SelectorConstructor>? _selector;
         [ThreadStatic] private static Stack<ValueBuilder>? _value;
@@ -91,7 +93,11 @@ namespace PeachBrackets.Css
         public static string ToPool(this StringBuilder sb)
         {
             var result = sb.ToString();
-            (_builder ??= new()).Push(sb);
+
+            // Clearing a builder that grew into several chunks allocates one array of its whole length; a builder that big (a data: URL) is not worth keeping.
+            if (sb.Capacity <= MaxPooledBuilderCapacity)
+                (_builder ??= new()).Push(sb);
+
             return result;
         }
 

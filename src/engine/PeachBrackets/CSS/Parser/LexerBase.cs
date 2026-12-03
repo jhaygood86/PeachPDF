@@ -23,8 +23,18 @@ namespace PeachBrackets.Css
         public string FlushBuffer()
         {
             var content = StringBuffer.ToString();
-            StringBuffer.Clear();
+            ResetBuffer();
             return content;
+        }
+
+        // Empties the buffer. Clearing one that grew into several chunks (the text of a data: url) allocates an array of its whole length, so a big one is let go of
+        // and a small one is taken in its place; a small one is cleared as it is.
+        protected void ResetBuffer()
+        {
+            if (StringBuffer.Capacity > 16 * 1024)
+                StringBuffer = new StringBuilder();
+            else
+                StringBuffer.Clear();
         }
 
         public void Dispose()
@@ -35,7 +45,8 @@ namespace PeachBrackets.Css
                 // TextSource owns nothing that needs disposing (an already-decoded
                 // ReadOnlyMemory<char> cursor - see TextSource.cs), so only the pooled StringBuilder
                 // needs returning here.
-                StringBuffer.Clear().ToPool();
+                ResetBuffer();
+                StringBuffer.ToPool();
                 StringBuffer = null;
             }
         }

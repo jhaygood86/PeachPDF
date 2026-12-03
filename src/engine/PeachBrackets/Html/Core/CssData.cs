@@ -126,9 +126,10 @@ namespace PeachBrackets.Html
             /// </summary>
             internal bool UsesInteractionState { get; }
 
-            internal static RuleSharing Of(ISelector selector)
+            internal static RuleSharing Of(ISelector selector) => Of(selector, selector.Text);
+
+            internal static RuleSharing Of(ISelector selector, string text)
             {
-                var text = selector.Text;
                 var stateful = text.Contains(":hover", StringComparison.OrdinalIgnoreCase) || text.Contains(":active", StringComparison.OrdinalIgnoreCase)
                     || text.Contains(":focus", StringComparison.OrdinalIgnoreCase);
 
@@ -275,6 +276,18 @@ namespace PeachBrackets.Html
             return true;
         }
 
+        /// <summary>
+        /// The declarations of a rule as <c>name:value;</c> with the value as written, which is what the declaration regexes above read. The rule's own <c>CssText</c> says the same but
+        /// puts the longhands back into their shorthands to do it, which is most of what indexing an author sheet cost.
+        /// </summary>
+        private static string DeclarationText(StyleDeclaration style)
+        {
+            var text = new System.Text.StringBuilder();
+            foreach (var declaration in style.Declarations)
+                text.Append(declaration.Name).Append(':').Append(declaration.Original).Append(';');
+            return text.ToString();
+        }
+
         private void NoteHasSubjects(string selector)
         {
             for (var at = selector.IndexOf(":has", StringComparison.OrdinalIgnoreCase); at >= 0; at = selector.IndexOf(":has", at + 4, StringComparison.OrdinalIgnoreCase))
@@ -405,6 +418,72 @@ namespace PeachBrackets.Html
             return string.Join("\n", rules);
         }
 
+        private bool _indexReadsOpenState;
+        private bool _readsOpenState;
+        private bool _indexOpenReachesBeyondSubtree;
+        private bool _openReachesBeyondSubtree;
+
+        [System.Text.RegularExpressions.GeneratedRegex(@"\[\s*(?:[\w-]*\|)?open|:open", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+        private static partial System.Text.RegularExpressions.Regex OpenStateSelector();
+
+        /// <summary>
+        /// Whether some rule that reads the open state of an element styles something other than what is under that element: the element itself (<c>details[open]</c>), or what follows
+        /// it (<c>details[open] ~ p</c>). When none does (<c>details[open] &gt; summary</c>), a change to the state reaches the boxes under the element and no others.
+        /// </summary>
+        internal bool OpenStateReachesBeyondSubtree
+        {
+            get
+            {
+                EnsureIndex();
+                return _openReachesBeyondSubtree;
+            }
+        }
+
+        // Whether the selector reads the open state anywhere but on elements that only have something under them styled by it (a descendant or child step after it).
+        private static bool OpenStateReachesBeyondSubtreeOf(ISelector selector)
+        {
+            if (selector is ListSelector list)
+            {
+                foreach (var alternative in list)
+                {
+                    if (OpenStateReachesBeyondSubtreeOf(alternative)) return true;
+                }
+
+                return false;
+            }
+
+            if (selector is ComplexSelector complex)
+            {
+                var entries = complex.Entries;
+                for (var i = 0; i < entries.Count; i++)
+                {
+                    if (entries[i].Selector is not { } compound || !OpenStateSelector().IsMatch(compound.Text)) continue;
+
+                    // The last compound is the element the rule styles: the change is to its own style. Before it, a sibling combinator on the way to it reaches what follows.
+                    if (i == entries.Count - 1) return true;
+
+                    for (var j = i; j < entries.Count - 1; j++)
+                    {
+                        if (entries[j].Delimiter is not (null or " " or ">")) return true;
+                    }
+                }
+
+                return false;
+            }
+
+            return OpenStateSelector().IsMatch(selector.Text);
+        }
+
+        /// <summary>Whether some rule reads the open state of an element (<c>[open]</c>, <c>:open</c>): a <c>details</c> that is opened or closed can then be styled differently by rules that reach it from elsewhere in the tree.</summary>
+        internal bool ReadsOpenState
+        {
+            get
+            {
+                EnsureIndex();
+                return _readsOpenState;
+            }
+        }
+
         private bool _indexUsesCounters;
         private bool _usesCounters;
 
@@ -500,48 +579,89 @@ namespace PeachBrackets.Html
         private int RankOf(string? layerName) =>
             layerName is not null && _layerRanks!.TryGetValue(layerName, out var rank) ? rank : UnlayeredRank;
 
+        // The finished index of the CssData this one was cloned from, when that one was indexed already and its style sheets are the first of this one's: the index of those
+        // sheets (the user-agent sheet of every document) is the same for every document, so it is copied and only the sheets after them are indexed.
+        private CssData? _seedBase;
+
+        // The DocumentOrder the next rule indexed gets, as the finished index left it (what a clone seeded from this one goes on from).
+        private int _indexedRuleCount;
+
+        /// <summary>Builds the selector index now, so a clone of this data is seeded with it instead of building the same index again.</summary>
+        internal void PrepareIndex() => EnsureIndex();
+
         private void EnsureIndex()
         {
             if (_universalRules is not null) return;
+            EnsureIndexCore();
+        }
 
+        private bool CanSeedFromBase()
+        {
+            var seed = _seedBase;
+            if (seed is null || seed._universalRules is null || seed.HasCascadeLayers) return false;
+
+            var sheets = seed.Stylesheets;
+            if (Stylesheets.Count < sheets.Count) return false;
+            for (var i = 0; i < sheets.Count; i++)
+            {
+                if (!ReferenceEquals(Stylesheets[i], sheets[i])) return false;
+            }
+
+            return true;
+        }
+
+        private static Dictionary<string, List<IndexedRule>> CopyIndex(Dictionary<string, List<IndexedRule>> from)
+        {
+            var copy = new Dictionary<string, List<IndexedRule>>(from.Count, StringComparer.OrdinalIgnoreCase);
+            foreach (var (key, list) in from)
+                copy[key] = [.. list];
+            return copy;
+        }
+
+        private void EnsureIndexCore()
+        {
             // Ordinal, not InvariantCulture. These three indexes are hashed once per
             // candidate tag/class/id on every box, and a culture-aware comparer routes every one of
             // those hashes through ICU. HTML/CSS identifiers are
             // ASCII and the spec matches them ASCII case-insensitively, so ordinal is both faster and
             // closer to the rule than Unicode case folding is.
-            var tagIndex = new Dictionary<string, List<IndexedRule>>(StringComparer.OrdinalIgnoreCase);
-            var classIndex = new Dictionary<string, List<IndexedRule>>(StringComparer.OrdinalIgnoreCase);
-            var idIndex = new Dictionary<string, List<IndexedRule>>(StringComparer.OrdinalIgnoreCase);
-            var universal = new List<IndexedRule>();
+            var seed = CanSeedFromBase() ? _seedBase : null;
+            var tagIndex = seed is null ? new Dictionary<string, List<IndexedRule>>(StringComparer.OrdinalIgnoreCase) : CopyIndex(seed._tagIndex!);
+            var classIndex = seed is null ? new Dictionary<string, List<IndexedRule>>(StringComparer.OrdinalIgnoreCase) : CopyIndex(seed._classIndex!);
+            var idIndex = seed is null ? new Dictionary<string, List<IndexedRule>>(StringComparer.OrdinalIgnoreCase) : CopyIndex(seed._idIndex!);
+            var universal = seed is null ? new List<IndexedRule>() : [.. seed._universalRules!];
             var keys = new List<(SelectorBucketKind Kind, string Key)>();
             var layerRegistry = new LayerRegistry();
-            var order = 0;
-            var hasFirstLineRules = false;
-            _indexHostRules = [];
-            _indexSlottedRules = [];
-            _indexPartRules = [];
-            _indexSawSelectionRule = false;
-            _indexReadsStyleAttributeOrHas = false;
-            _indexReadsStyleSelector = null;
-            _indexHasSubjectTags = null;
-            _indexHasCompounds = null;
-            _indexClassChangeReachesBoxes = false;
-            _indexHasSiblingCombinator = false;
-            _indexReadsText = false;
-            _indexEndRules = new();
-            _indexFrontRules = new();
-            _indexSharesDocumentState = false;
-            _indexUsesCounters = false;
-            _indexSawStatefulSpecialPseudo = false;
-            _indexSawStartingStyle = false;
+            var order = seed?._indexedRuleCount ?? 0;
+            var hasFirstLineRules = seed?.HasFirstLineRules ?? false;
+            _indexHostRules = seed is null ? [] : [.. seed._hostRules!];
+            _indexSlottedRules = seed is null ? [] : [.. seed._slottedRules!];
+            _indexPartRules = seed is null ? [] : [.. seed._partRules!];
+            _indexSawSelectionRule = seed?._hasSelectionRules ?? false;
+            _indexReadsStyleAttributeOrHas = seed?._readsStyleAttributeOrHas ?? false;
+            _indexReadsStyleSelector = seed?._readsStyleSelector;
+            _indexHasSubjectTags = seed?._hasSubjectTags is { } subjectTags ? [.. subjectTags] : null;
+            _indexHasCompounds = seed?._hasCompounds is { } compounds ? [.. compounds] : null;
+            _indexClassChangeReachesBoxes = seed?._classChangeReachesBoxes ?? false;
+            _indexHasSiblingCombinator = seed?._hasSiblingCombinator ?? false;
+            _indexReadsText = seed?._readsText ?? false;
+            _indexEndRules = seed?._endRules.Clone() ?? new();
+            _indexFrontRules = seed?._frontRules.Clone() ?? new();
+            _indexSharesDocumentState = seed?._sharesDocumentState ?? false;
+            _indexUsesCounters = seed?._usesCounters ?? false;
+            _indexReadsOpenState = seed?._readsOpenState ?? false;
+            _indexOpenReachesBeyondSubtree = seed?._openReachesBeyondSubtree ?? false;
+            _indexSawStatefulSpecialPseudo = seed?._hasStatefulSpecialPseudo ?? false;
+            _indexSawStartingStyle = seed?._hasStartingStyleRules ?? false;
             _indexInStartingStyle = false;
 
-            var ruleSet = new RuleSet();
+            var ruleSet = seed?._ruleSet!.Clone() ?? new RuleSet();
             _indexingRuleSet = ruleSet;
             try
             {
-                foreach (var stylesheet in Stylesheets)
+                for (var sheet = seed?.Stylesheets.Count ?? 0; sheet < Stylesheets.Count; sheet++)
                 {
+                    var stylesheet = Stylesheets[sheet];
                     IndexRules(stylesheet.Rules, stylesheet.IsUserAgent, null, null, null, tagIndex, classIndex, idIndex, universal, keys, layerRegistry, ref order, ref hasFirstLineRules);
                 }
             }
@@ -551,6 +671,7 @@ namespace PeachBrackets.Html
             }
 
             _ruleSet = ruleSet;
+            _indexedRuleCount = order;
 
             _layerRanks = layerRegistry.ComputeRanks();
             HasCascadeLayers = _layerRanks.Count > 0;
@@ -567,6 +688,8 @@ namespace PeachBrackets.Html
             _frontRules = _indexFrontRules;
             _sharesDocumentState = _indexSharesDocumentState;
             _usesCounters = _indexUsesCounters;
+            _readsOpenState = _indexReadsOpenState;
+            _openReachesBeyondSubtree = _indexOpenReachesBeyondSubtree;
             _hasStatefulSpecialPseudo = _indexSawStatefulSpecialPseudo;
             _hasStartingStyleRules = _indexSawStartingStyle;
             _tagIndex = tagIndex;
@@ -699,7 +822,9 @@ namespace PeachBrackets.Html
                 switch (rule)
                 {
                     case IStyleRule styleRule:
-                        var indexedRule = new IndexedRule(styleRule, isUserAgent, order++, enclosingMedia, enclosingContainers, currentLayer, RuleSharing.Of(styleRule.Selector), _indexInStartingStyle, MediaQueryMatcher.RequiresQuirksMode(enclosingMedia));
+                        // The selector's text is made by serializing it, each time it is asked for: asked once, here, for everything the rule is checked against.
+                        var selText = styleRule.Selector.Text;
+                        var indexedRule = new IndexedRule(styleRule, isUserAgent, order++, enclosingMedia, enclosingContainers, currentLayer, RuleSharing.Of(styleRule.Selector, selText), _indexInStartingStyle, MediaQueryMatcher.RequiresQuirksMode(enclosingMedia));
 
                         if (!hasFirstLineRules && CouldMatchAsFirstLineSelector(styleRule.Selector))
                             hasFirstLineRules = true;
@@ -707,25 +832,37 @@ namespace PeachBrackets.Html
                         if (!_indexSawSelectionRule && CouldEndInHighlightPseudo(styleRule.Selector))
                             _indexSawSelectionRule = true;
 
-                        if (styleRule.Selector.Text is { } hasText && hasText.Contains(":has", StringComparison.OrdinalIgnoreCase))
+                        if (selText is { } hasText && hasText.Contains(":has", StringComparison.OrdinalIgnoreCase))
                             NoteHasSubjects(hasText);
 
-                        if (!_indexReadsStyleAttributeOrHas && styleRule.Selector.Text is { } selectorText && StyleAttributeSelector().IsMatch(selectorText))
+                        if (!_indexReadsStyleAttributeOrHas && selText is { } selectorText && StyleAttributeSelector().IsMatch(selectorText))
                         {
                             _indexReadsStyleAttributeOrHas = true;
                             _indexReadsStyleSelector = selectorText;
                         }
 
-                        if (!_indexUsesCounters && !isUserAgent && UsesCountersDeclaration().IsMatch(styleRule.Style.CssText))
-                            _indexUsesCounters = true;
+                        // The declarations' text is made by serializing them too, and only an author rule is read for these.
+                        if (!isUserAgent && (!_indexUsesCounters || !_indexSharesDocumentState))
+                        {
+                            var declarationText = DeclarationText(styleRule.Style);
+                            if (!_indexUsesCounters && UsesCountersDeclaration().IsMatch(declarationText))
+                                _indexUsesCounters = true;
 
-                        if (!_indexSharesDocumentState && !isUserAgent && SharesDocumentStateDeclaration().IsMatch(styleRule.Style.CssText))
-                            _indexSharesDocumentState = true;
+                            if (!_indexSharesDocumentState && SharesDocumentStateDeclaration().IsMatch(declarationText))
+                                _indexSharesDocumentState = true;
+                        }
 
-                        if (!_indexReadsText && styleRule.Selector.Text is { } textSelector && ReadsTextSelector().IsMatch(textSelector))
+                        if (!isUserAgent && OpenStateSelector().IsMatch(selText))
+                        {
+                            _indexReadsOpenState = true;
+                            if (!_indexOpenReachesBeyondSubtree && OpenStateReachesBeyondSubtreeOf(styleRule.Selector))
+                                _indexOpenReachesBeyondSubtree = true;
+                        }
+
+                        if (!_indexReadsText && selText is { } textSelector && ReadsTextSelector().IsMatch(textSelector))
                             _indexReadsText = true;
 
-                        if (styleRule.Selector.Text is { } positionSelector)
+                        if (selText is { } positionSelector)
                         {
                             if (ReadsEndSelector().IsMatch(positionSelector))
                                 _indexEndRules.NotePseudoClasses(positionSelector, ReadsEndSelector());
@@ -737,10 +874,10 @@ namespace PeachBrackets.Html
                                 _indexFrontRules.NoteSiblingCombinators(positionSelector);
                         }
 
-                        if (!_indexHasSiblingCombinator && styleRule.Selector.Text is { } combinatorText && ContainsSiblingCombinator(combinatorText))
+                        if (!_indexHasSiblingCombinator && selText is { } combinatorText && ContainsSiblingCombinator(combinatorText))
                             _indexHasSiblingCombinator = true;
 
-                        if (!_indexClassChangeReachesBoxes && styleRule.Selector.Text is { } classSelectorText
+                        if (!_indexClassChangeReachesBoxes && selText is { } classSelectorText
                             && (ClassChangeReachesBoxesSelector().IsMatch(classSelectorText)
                                 || classSelectorText.Contains("::", StringComparison.Ordinal) && classSelectorText.AsSpan().IndexOfAny('.', '#', '[') >= 0
                                 || classSelectorText.Contains(":before", StringComparison.OrdinalIgnoreCase) && classSelectorText.AsSpan().IndexOfAny('.', '#', '[') >= 0
@@ -748,7 +885,7 @@ namespace PeachBrackets.Html
                                 || classSelectorText.Contains(":first-", StringComparison.OrdinalIgnoreCase) && classSelectorText.AsSpan().IndexOfAny('.', '#', '[') >= 0))
                             _indexClassChangeReachesBoxes = true;
 
-                        if (!_indexSawStatefulSpecialPseudo && indexedRule.Sharing.UsesInteractionState && TargetsPseudoElementOtherThanGeneratedContent(styleRule.Selector.Text))
+                        if (!_indexSawStatefulSpecialPseudo && indexedRule.Sharing.UsesInteractionState && TargetsPseudoElementOtherThanGeneratedContent(selText))
                             _indexSawStatefulSpecialPseudo = true;
 
                         var shadowKinds = ShadowStyleMatching.SubjectKindsOf(styleRule.Selector);
@@ -882,11 +1019,48 @@ namespace PeachBrackets.Html
         /// rules apply document-wide (<c>@keyframes</c>) and so have no candidate box to evaluate the query against later.</param>
         internal IEnumerable<IRule> EnumerateRulesRecursive(MediaQueryContext? media = null)
         {
+            // Without a media context the walk is the same each time, and a document asks for it a dozen times (each registry of at-rules reads it), through
+            // nested iterators over the whole user-agent sheet: it is made once, and again when a sheet is added or removed or any stylesheet's rules change.
+            if (media is null)
+                return AllRules();
+
+            return EnumerateRulesUnder(media);
+        }
+
+        private IEnumerable<IRule> EnumerateRulesUnder(MediaQueryContext? media)
+        {
             foreach (var stylesheet in Stylesheets)
             {
                 foreach (var rule in FlattenRules(stylesheet.Rules, media))
                     yield return rule;
             }
+        }
+
+        private IRule[]? _allRules;
+        private Stylesheet[]? _allRulesSheets;
+        private int _allRulesVersion;
+
+        private IRule[] AllRules()
+        {
+            var sheets = Stylesheets;
+            var version = StylesheetNode.Mutations;
+            if (_allRules is { } known && _allRulesVersion == version && _allRulesSheets!.Length == sheets.Count)
+            {
+                var same = true;
+                for (var i = 0; i < sheets.Count && same; i++)
+                    same = ReferenceEquals(_allRulesSheets[i], sheets[i]);
+
+                if (same)
+                    return known;
+            }
+
+            var all = new List<IRule>();
+            foreach (var stylesheet in sheets)
+                all.AddRange(FlattenRules(stylesheet.Rules, null));
+
+            _allRulesSheets = [.. sheets];
+            _allRulesVersion = version;
+            return _allRules = [.. all];
         }
 
         /// <summary>
@@ -2593,28 +2767,29 @@ namespace PeachBrackets.Html
                 return MatchesAnPlusB(indexedPosition, childSelector.Step, childSelector.Offset);
             }
 
-            IEnumerable<ICssDomNode> siblingNodes = parent.Children.Where(b => b.TagName is not null);
-
-            if (sameTypeOnly)
+            // The siblings that count (elements, of the node's type for the -of-type forms, matching an "of S" clause - Kind is AllSelector, a match for anything, when none
+            // was written), counted in one walk: how many there are and where the node is among them.
+            var count = 0;
+            var where = -1;
+            foreach (var sibling in parent.Children)
             {
-                siblingNodes = siblingNodes.Where(b => b.TagName!.Equals(nodeTag, node.NameComparison));
+                if (sibling.TagName is not { } siblingTag
+                    || (sameTypeOnly && !siblingTag.Equals(nodeTag, node.NameComparison))
+                    || !DoesSelectorMatch(childSelector.Kind, sibling))
+                    continue;
+
+                if (where < 0 && sibling.Equals(node))
+                    where = count;
+
+                count++;
             }
 
-            // CSS4 "of <selector>" extension (:nth-child(An+B of S)/:nth-last-child(An+B of S)).
-            // Kind defaults to AllSelector (matches unconditionally) whenever no "of" clause was
-            // written, and the parser only ever allows a non-default Kind on FirstChildSelector/
-            // LastChildSelector - so this filter is always a no-op for the four other subtypes.
-            // Applying it unconditionally is simpler than special-casing which subtypes can have it.
-            siblingNodes = siblingNodes.Where(b => DoesSelectorMatch(childSelector.Kind, b));
-
-            var siblings = siblingNodes.ToList();
-            var index = siblings.IndexOf(node);
-            if (index < 0)
+            if (where < 0)
             {
                 return false;
             }
 
-            var position = fromEndPosition ? siblings.Count - index : index + 1;
+            var position = fromEndPosition ? count - where : where + 1;
 
             return MatchesAnPlusB(position, childSelector.Step, childSelector.Offset);
         }
@@ -3109,6 +3284,9 @@ namespace PeachBrackets.Html
         {
             CssData cssData = new(_renderContext);
             cssData.Stylesheets.AddRange(Stylesheets);
+            // An index this one has built is the start of the clone's (see CanSeedFromBase).
+            // One that has not built it yet passes on the one it was seeded with: the sheets after that one's are the clone's own to index.
+            cssData._seedBase = _universalRules is not null ? this : _seedBase;
             return cssData;
         }
     }

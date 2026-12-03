@@ -29,7 +29,8 @@ namespace PeachBrackets.Html.Dom
     /// </summary>
     internal partial class CssBox
     {
-        internal override StyleTransitionCache? Transitions => HtmlContainer?.StyleTransitions;
+        // What layout changes a box's style to is not remembered: those values are the measurements of one layout and nothing else shares them.
+        internal override StyleTransitionCache? Transitions => HtmlContainer is { IsLayingOut: false } container ? container.StyleTransitions : null;
 
         internal override DerivedStyle? Derived => _derivedStyle;
 

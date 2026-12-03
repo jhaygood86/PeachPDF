@@ -82,14 +82,15 @@ namespace PeachBrackets.Svg
 
             // An attribute an animation element animates reads as what it is at the time (SMIL Animation §3.7). A presentation property is animated where the
             // builder resolves it against the CSS (GetAnimatedValue), over the value that gives, so it is left as written here and not animated twice.
-            if (SmilTime is { } time && !SmilSet.IsPresentationProperty(name) && SmilAnimationSet!.Targets(_box)
-                && SmilAnimationSet.Sample(_box, name, time, () => declared, ((CssBoxSvg)_svgRoot).SmilParser) is { } animated)
-            {
-                return animated;
-            }
+            if (SmilTime is { } time && !SmilSet.IsPresentationProperty(name) && SmilAnimationSet!.Targets(_box))
+                return Animated(name, declared, time) ?? declared;
 
             return declared;
         }
+
+        // Apart from GetAttribute so the closure over the declared value is made only when something animates, not on every read.
+        private string? Animated(string name, string? declared, double time) =>
+            SmilAnimationSet!.Sample(_box, name, time, () => declared, ((CssBoxSvg)_svgRoot).SmilParser);
 
         public IEnumerable<ISvgSourceNode> Children =>
             _box.Boxes.Select(b => (ISvgSourceNode)new CssBoxSvgSourceNode(b, _svgRoot, _cssData, _media, _varContext, _instance));

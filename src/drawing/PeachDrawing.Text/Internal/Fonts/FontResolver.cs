@@ -1071,8 +1071,9 @@ namespace PeachDrawing.Text.Internal.Fonts
         /// </summary>
         private static long OverlapLength(IReadOnlyList<RuneInterval> a, IReadOnlyList<RuneInterval> b)
         {
-            var sortedA = a.OrderBy(r => r.Start.Value).ToList();
-            var sortedB = b.OrderBy(r => r.Start.Value).ToList();
+            // The common case, a list already in order, is walked where it is; only one that is not is sorted (stably) into a copy.
+            var sortedA = InStartOrder(a);
+            var sortedB = InStartOrder(b);
 
             long total = 0;
             var i = 0;
@@ -1093,6 +1094,16 @@ namespace PeachDrawing.Text.Internal.Fonts
             }
 
             return total;
+        }
+
+        // The intervals by ascending start: the list itself when it already is, else a sorted copy.
+        private static IReadOnlyList<RuneInterval> InStartOrder(IReadOnlyList<RuneInterval> intervals)
+        {
+            for (var k = 1; k < intervals.Count; k++)
+                if (intervals[k].Start.Value < intervals[k - 1].Start.Value)
+                    return intervals.OrderBy(r => r.Start.Value).ToList();
+
+            return intervals;
         }
 
         /// <summary>

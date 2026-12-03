@@ -29,8 +29,7 @@ namespace PeachBrackets.Html.Parse
         /// </summary>
         internal bool Declarative { get; init; }
 
-        private readonly Dictionary<DomElement, ComputedStyle> _cascaded = [];
-        private readonly Dictionary<DomElement, (bool LineHeight, bool FontSize, bool MathDepth)> _declared = [];
+        private readonly Dictionary<DomElement, (ComputedStyle Style, bool LineHeight, bool FontSize, bool MathDepth)> _cascaded = [];
         private readonly HashSet<PeachBrackets.Dom.Document> _prepared = [];
 
         internal ElementCascade(HtmlContainerInt container, CssData documentData, ContainerQuerySizes? sizes)
@@ -55,11 +54,15 @@ namespace PeachBrackets.Html.Parse
         internal ComputedStyle CascadedStyleOf(DomElement element)
         {
             StyleOf(element);
-            return _cascaded[element];
+            return _cascaded[element].Style;
         }
 
         /// <summary>Which of the properties the cascade settles after the declarations (the line-height, the font size, the math depth) a declaration of the element itself set, as step 9 left them.</summary>
-        internal (bool LineHeight, bool FontSize, bool MathDepth) DeclaredOf(DomElement element) => _declared[element];
+        internal (bool LineHeight, bool FontSize, bool MathDepth) DeclaredOf(DomElement element)
+        {
+            var state = _cascaded[element];
+            return (state.LineHeight, state.FontSize, state.MathDepth);
+        }
 
         /// <summary>The builder the element's style was made on, which also holds what is kept beside a style (the logical-property declarations).</summary>
         internal StyleBuilder BuilderOf(DomElement element) => _built[element];
@@ -77,7 +80,9 @@ namespace PeachBrackets.Html.Parse
                     continue;
 
                 element.ResolvedDirection = null;
-                if (DomParser.NeedsAutoDirectionalityResolution(TagOf(_container, element)))
+                // Only an element with a dir attribute, or a <bdi>, can be in the auto state: the others are not given a tag (a dictionary of their attributes) to find that out.
+                if ((DomElement.MatchingOverrides is not null || element.LocalName.Equals("bdi", StringComparison.OrdinalIgnoreCase) || HasDirAttribute(element))
+                    && DomParser.NeedsAutoDirectionalityResolution(TagOf(_container, element)))
                     element.ResolvedDirection = BidiDirectionalityResolver.FindFirstStrongDirection(element) ?? Keywords.Ltr;
 
                 if (element.AttachedShadowRoot is { } shadow)
@@ -87,6 +92,16 @@ namespace PeachBrackets.Html.Parse
             }
         }
 
+        private static bool HasDirAttribute(DomElement element)
+        {
+            var own = element.AttributeList;
+            for (var i = 0; i < own.Count; i++)
+                if (own[i].Name.Equals("dir", StringComparison.OrdinalIgnoreCase))
+                    return true;
+
+            return false;
+        }
+
         // The parent an element's box has in the flattened tree: the slot it is assigned to, else the host when its parent is a shadow root.
         private static DomElement? FlatParent(DomElement element) =>
             element.AssignedSlot ?? (element.ParentNode is PeachBrackets.Dom.ShadowRoot root ? root.Host : element.ParentNode as DomElement);
@@ -94,11 +109,12 @@ namespace PeachBrackets.Html.Parse
         private static HtmlTag TagOf(HtmlContainerInt container, DomElement element)
         {
             Dictionary<string, string>? attributes = null;
-            if (element.Attributes.Count > 0)
+            var own = element.AttributeList;
+            if (own.Count > 0)
             {
-                attributes = new Dictionary<string, string>(element.Attributes.Count, StringComparer.OrdinalIgnoreCase);
-                foreach (var attribute in element.Attributes)
-                    attributes.TryAdd(attribute.Name, attribute.Value);
+                attributes = new Dictionary<string, string>(own.Count, StringComparer.OrdinalIgnoreCase);
+                for (var i = 0; i < own.Count; i++)
+                    attributes.TryAdd(own[i].Name, own[i].Value);
             }
 
             // A canvas that stands in for an OffscreenCanvas is laid out at the size of its bitmap, whatever its attributes say (as the box tree's tag is made).
@@ -121,6 +137,9 @@ namespace PeachBrackets.Html.Parse
 
             return new HtmlTag(element.LocalName, attributes) { Node = element };
         }
+
+        // The map of deferred var() declarations is one element's alone; most have none, so one is kept and cleared for the next element.
+        private PendingVarMap? _spareVarMap;
 
         private StyleBuilder? _root;
 
@@ -184,6 +203,15 @@ namespace PeachBrackets.Html.Parse
             // The declarative form is the page's own: an HTML fragment of the page is a shadow tree, whose elements are styled as an HTML document's are.
             var scope = ShadowStyleMatching.TreeScopeOf(element);
             var declarative = Declarative && scope is null;
+
+            // The next element under the same parent with the same tag and attributes - the next cell of a row, the next row of a body - is usually given the same style by the same rules.
+            var sibling = scope is null && !declarative ? SiblingFor(element, parent, _documentData) : null;
+            if (sibling is { Result: { } shared })
+            {
+                AdoptSibling(element, builder, sibling, shared);
+                return builder;
+            }
+
             DomParser.StartStyle(_valueParser, builder, htmlRules: !declarative);
 
             var data = scope?.StyleData ?? _documentData;
@@ -191,16 +219,143 @@ namespace PeachBrackets.Html.Parse
             var (authorNormal, authorImportant) = data.GetAuthorStyleRulesForCascade(_media, element, _sizes);
             if (element.AttachedShadowRoot is not null || element.AssignedSlot is not null || scope is not null)
                 (authorNormal, authorImportant) = DomParser.AddShadowRulesOfElement(_media, element, _documentData, _sizes, authorNormal, authorImportant);
+            var pending = _spareVarMap ?? new PendingVarMap();
+            _spareVarMap = null;
+            DomParser.ApplyDeclarations(_valueParser, builder, data, uaRules, authorNormal, authorImportant, pending, presentationalHints: !declarative);
+            pending.Reset();
+            _spareVarMap = pending;
 
-            DomParser.ApplyDeclarations(_valueParser, builder, data, uaRules, authorNormal, authorImportant, new PendingVarMap(), presentationalHints: !declarative);
-
-            _cascaded[element] = builder.ComputedStyle;
-            _declared[element] = (builder.LineHeightDeclared, builder.FontSizeDeclared, builder.MathDepthDeclared);
+            _cascaded[element] = (builder.ComputedStyle, builder.LineHeightDeclared, builder.FontSizeDeclared, builder.MathDepthDeclared);
 
             // What a child inherits is what is left once the current color, a relative font weight and the declared line-height are settled.
             DomParser.FinishInheritedStyle(_valueParser, builder);
             _built[element] = builder;
+
+            if (sibling is { Eligible: true, Result: null } && ReferenceEquals(sibling.First, element) && !builder.UsesSiblingPosition
+                && builder.CustomProperties is not { Count: > 0 } && PseudoElementsAreShareable(element))
+            {
+                sibling.Result = builder;
+                sibling.StatefulCandidates = element.HasStatefulCandidates;
+                sibling.RelationalStatefulCandidates = element.HasRelationalStatefulCandidates;
+                sibling.PseudoElementNames = element.PseudoElements is { Count: > 0 } pseudos ? [.. pseudos.Select(p => p.Name)] : null;
+            }
+
             return builder;
+        }
+
+        // ---- Style sharing between siblings ----
+
+        // A parent with this many different kinds of child is not a table row or a list; stop looking rather than scan.
+        private const int SiblingKindLimit = 8;
+
+        private readonly Dictionary<StyleBuilder, List<SiblingKind>> _siblingKinds = [];
+        private readonly Dictionary<PeachBrackets.Css.ISelector, CssData.SharingFacts> _sharingFacts = new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>Makes every element take its own cascade, as before siblings could share a style. For tests that check the two agree.</summary>
+        internal static readonly System.Threading.AsyncLocal<bool> DisableSiblingStyleSharing = new();
+
+        /// <summary>The first element of a tag and attributes under a parent, and the style it ended up with once that is worth sharing.</summary>
+        private sealed class SiblingKind(DomElement first, bool eligible)
+        {
+            internal DomElement First { get; } = first;
+
+            internal bool Eligible { get; } = eligible;
+
+            internal StyleBuilder? Result { get; set; }
+
+            internal bool StatefulCandidates { get; set; }
+
+            /// <summary>The pseudo-elements the first has, which every sibling the same rules reach has too.</summary>
+            internal string[]? PseudoElementNames { get; set; }
+
+            internal bool RelationalStatefulCandidates { get; set; }
+        }
+
+        // Whether two elements are the same one as far as a rule can tell: the same tag and the same attributes with the same values.
+        private static bool SameSignature(DomElement a, DomElement b)
+        {
+            if (!string.Equals(a.LocalName, b.LocalName, StringComparison.Ordinal) || !string.Equals(a.NamespaceURI, b.NamespaceURI, StringComparison.Ordinal)) return false;
+
+            var mine = a.AttributeList;
+            var theirs = b.AttributeList;
+            if (mine.Count != theirs.Count) return false;
+
+            for (var i = 0; i < mine.Count; i++)
+            {
+                var attribute = mine[i];
+                var found = false;
+                for (var j = 0; j < theirs.Count; j++)
+                {
+                    var other = theirs[j];
+                    if (other.NamespaceURI == attribute.NamespaceURI && other.LocalName == attribute.LocalName)
+                    {
+                        if (!string.Equals(attribute.Value, other.Value, StringComparison.Ordinal)) return false;
+                        found = true;
+                        break;
+                    }
+                }
+
+                if (!found) return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>The kind of sibling the element is under its parent (made when it is the first of its kind), or null when its cascade cannot be shared.</summary>
+        private SiblingKind? SiblingFor(DomElement element, StyleBuilder parent, CssData data)
+        {
+            if (!element.IsHtmlElement || element.AttachedShadowRoot is not null || element.AssignedSlot is not null || element.ResolvedDirection is not null
+                || element.ParentNode is not { ChildNodes.Count: > 1 } || element.ParentNode is PeachBrackets.Dom.ShadowRoot
+                || parent.CustomProperties is { Count: > 0 }
+                || _container.AnimationProgress is not null || _container.LiveOverridesActive
+                || DomElement.MatchingOverrides is { } overrides && overrides.ContainsKey(element)
+                || DisableSiblingStyleSharing.Value)
+                return null;
+
+            if (!_siblingKinds.TryGetValue(parent, out var kinds))
+                _siblingKinds[parent] = kinds = [];
+
+            foreach (var kind in kinds)
+            {
+                if (SameSignature(kind.First, element)) return kind;
+            }
+
+            if (kinds.Count >= SiblingKindLimit) return null;
+
+            var made = new SiblingKind(element, data.CanShareStyleAmongSiblings(element, _sharingFacts, _container));
+            kinds.Add(made);
+            return made;
+        }
+
+        // A pseudo-element no rule can have made its own box for (the ::before, ::after, ::marker and ::first-letter boxes are what the box-creating check keeps siblings from sharing) is only a name
+        // on the element, which a sibling the same rules reach has too.
+        private static bool PseudoElementsAreShareable(DomElement element)
+        {
+            if (element.PseudoElements is not { Count: > 0 } pseudos) return true;
+
+            foreach (var pseudo in pseudos)
+            {
+                if (pseudo.HasStatefulCandidates || pseudo.Name is PseudoElementNames.Before or PseudoElementNames.After or PseudoElementNames.Marker or PseudoElementNames.FirstLetter)
+                    return false;
+            }
+
+            return true;
+        }
+
+        private void AdoptSibling(DomElement element, StyleBuilder builder, SiblingKind kind, StyleBuilder first)
+        {
+            _cascaded[element] = _cascaded[kind.First];
+            builder.AdoptComputedStyle(first.ComputedStyle);
+            builder.AdoptLogicalState(first);
+            (builder.LineHeightDeclared, builder.FontSizeDeclared, builder.MathDepthDeclared) = (first.LineHeightDeclared, first.FontSizeDeclared, first.MathDepthDeclared);
+            if (kind.StatefulCandidates) element.NoteStatefulCandidate(!kind.RelationalStatefulCandidates);
+            if (kind.PseudoElementNames is { } names)
+            {
+                foreach (var name in names)
+                    element.AddPseudoElement(name);
+            }
+
+            _built[element] = builder;
         }
     }
 }

@@ -611,11 +611,14 @@ namespace PeachBrackets.Css
 
         public static string ToText(this IReadOnlyList<Token> value)
         {
+            if (value.Count == 1)
+                return value[0].ToValue();
+
             var sb = Pool.NewStringBuilder();
 
             for (var i = 0; i < value.Count; i++)
             {
-                sb.Append(value[i].ToValue());
+                value[i].AppendValueTo(sb);
             }
 
             return sb.ToPool();

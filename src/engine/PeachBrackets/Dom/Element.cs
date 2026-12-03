@@ -255,6 +255,7 @@ public partial class Element : Node
 
         if (old is not null)
         {
+            _idents = null;
             _attributes[_attributes.IndexOf(old)] = attribute;
             old.OwnerElement = null;
             attribute.OwnerElement = this;
@@ -591,6 +592,7 @@ public partial class Element : Node
 
     internal void AttributeChanged(Attr attribute, string? oldValue)
     {
+        _idents = null;
         FormAttributeChanged(attribute, oldValue);
         RaiseAttributeMutation(attribute, oldValue);
         PopoverAttributeChanged(attribute, oldValue);
@@ -650,11 +652,13 @@ public partial class Element : Node
     {
         var attribute = new Attr(OwnerDocument, namespaceUri, prefix, localName, value) { OwnerElement = this };
         _attributes.Add(attribute);
+        _idents = null;
         return attribute;
     }
 
     internal void Remove(Attr attribute)
     {
+        _idents = null;
         _attributes.Remove(attribute);
         attribute.OwnerElement = null;
         AttributeChanged(attribute, attribute.Value);

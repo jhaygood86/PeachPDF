@@ -206,15 +206,36 @@ namespace PeachBrackets.Css
             _extra!.Arguments!.Add(token);
         }
 
+        /// <summary>Appends <see cref="ToValue"/> to <paramref name="builder"/> without making the text of a long string or url on the way.</summary>
+        internal void AppendValueTo(System.Text.StringBuilder builder)
+        {
+            if (Type is TokenType.String && StringExtensions.IsPlainStringContent(Data))
+                builder.Append('"').Append(Data).Append('"');
+            else if (Type is TokenType.Url && StringExtensions.IsPlainStringContent(Data))
+                builder.Append(FunctionName).Append("(\"").Append(Data).Append("\")");
+            else if (Type is TokenType.Function)
+            {
+                // The arguments go straight into the builder: through ToValue each nesting level would cost three frames instead of one.
+                builder.Append(Data).Append('(');
+                var arguments = _extra!.Arguments!;
+                for (var i = 0; i < arguments.Count; i++)
+                    arguments[i].AppendValueTo(builder);
+            }
+            else
+                builder.Append(ToValue());
+        }
+
         public string ToValue() => Type switch
         {
             TokenType.Hash => $"#{Data}",
             TokenType.AtKeyword => $"@{Data}",
             TokenType.Function => $"{Data}({_extra!.Arguments.ToText()}",
-            TokenType.String => Data.ToString().StylesheetString(),
+            TokenType.String => StringExtensions.IsPlainStringContent(Data) ? string.Concat("\"", Data, "\"") : Data.ToString().StylesheetString(),
             TokenType.Color => $"#{Data}",
             TokenType.Range => $"U+{Data}",
-            TokenType.Url => FunctionName.StylesheetFunction(Data.ToString().StylesheetString()),
+            TokenType.Url => StringExtensions.IsPlainStringContent(Data)
+                ? string.Concat(FunctionName.AsSpan(), "(\"", Data, "\")")
+                : FunctionName.StylesheetFunction(Data.ToString().StylesheetString()),
             // A well-formed (IsValid) comment had a real closing "*/" in the source - reproduce it. An
             // unterminated one (hit EOF before its close) never had one; synthesizing it here would
             // fabricate source text that was never actually there.
