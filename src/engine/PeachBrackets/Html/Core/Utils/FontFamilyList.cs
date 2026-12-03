@@ -49,6 +49,24 @@ namespace PeachBrackets.Html.Utils
             if (string.IsNullOrWhiteSpace(value))
                 return [];
 
+            // The families are a function of the text alone, and the same few values are asked for by every box of every document (the cascade, the font lookup, the fallback),
+            // so each is parsed once. The arrays are shared and never written to. A page with an unbounded number of different values stops adding to the table rather than growing it.
+            if (Parsed.TryGetValue(value, out var known))
+                return known;
+
+            var parsed = ParseUncached(value);
+            if (Parsed.Count < MaxParsed)
+                Parsed.TryAdd(value, parsed);
+
+            return parsed;
+        }
+
+        private const int MaxParsed = 2048;
+
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, FontFamilyEntry[]> Parsed = new(StringComparer.Ordinal);
+
+        private static FontFamilyEntry[] ParseUncached(string value)
+        {
             using var pooled = CssValueParser.GetCssTokensPooled(value, preserveWhitespace: true);
             var entries = new List<FontFamilyEntry>();
             var name = new StringBuilder();

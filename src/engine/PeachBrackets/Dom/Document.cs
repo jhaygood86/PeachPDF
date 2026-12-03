@@ -131,6 +131,9 @@ public sealed partial class ShadowRoot : DocumentFragment
     /// </summary>
     internal Dictionary<Element, List<Node>> ManualAssignments { get; } = [];
 
+    /// <summary>Whether any node has been assigned to a slot by hand in this process: until one has, a box tree has no use for a map of the box of each node.</summary>
+    internal static volatile bool AnyManualAssignment;
+
     /// <summary>Whether the tree was made by a declarative shadow root that no script has taken over yet.</summary>
     internal bool Declarative { get; set; }
 

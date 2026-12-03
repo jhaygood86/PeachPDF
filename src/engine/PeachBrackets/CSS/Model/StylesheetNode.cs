@@ -1,3 +1,4 @@
+using System.Threading;
 #nullable disable
 
 using System.Collections.Generic;
@@ -19,6 +20,11 @@ namespace PeachBrackets.Css
 
         public StylesheetText StylesheetText { get; internal set; }
 
+        private static int _mutations;
+
+        /// <summary>Counts every change to the children of any stylesheet node, in the process: a cache of what a stylesheet holds is good while it has not moved.</summary>
+        internal static int Mutations => Volatile.Read(ref _mutations);
+
         public IEnumerable<IStylesheetNode> Children => _children.AsEnumerable();
 
         /// <summary>
@@ -35,6 +41,7 @@ namespace PeachBrackets.Css
         {
             Setup(child);
             _children.Add(child);
+            Interlocked.Increment(ref _mutations);
         }
 
         public void ReplaceChild(IStylesheetNode oldChild, IStylesheetNode newChild)
@@ -46,6 +53,7 @@ namespace PeachBrackets.Css
                     Teardown(oldChild);
                     Setup(newChild);
                     _children[i] = newChild;
+                    Interlocked.Increment(ref _mutations);
                     return;
                 }
             }
@@ -68,12 +76,14 @@ namespace PeachBrackets.Css
         {
             Setup(child);
             _children.Insert(index, child);
+            Interlocked.Increment(ref _mutations);
         }
 
         public void RemoveChild(IStylesheetNode child)
         {
             Teardown(child);
             _children.Remove(child);
+            Interlocked.Increment(ref _mutations);
         }
 
         public void Clear()

@@ -20,6 +20,22 @@ public abstract partial class Node : ICssDomNode
 
     IReadOnlyList<ICssDomNode> ICssDomNode.Children => ChildNodes;
 
+    // An element answers the index's probes from hashes it keeps (Element.Idents); any other node has no names.
+    uint ICssDomNode.TagHash => this is Element element ? element.Idents.TagHash : 0;
+
+    uint ICssDomNode.IdHash => this is Element element ? element.Idents.IdHash : 0;
+
+    uint[] ICssDomNode.ClassHashes => this is Element element ? element.Idents.ClassHashes : [];
+
+    bool ICssDomNode.HasClassHash(uint hash) => this is Element element && element.Idents.HasClass(hash);
+
+    bool ICssDomNode.TryAddAttributeNameHashes(List<uint> hashes)
+    {
+        if (this is Element element)
+            hashes.AddRange(element.Idents.AttributeNameHashes);
+        return true;
+    }
+
     bool ICssDomNode.IsRoot => this is Document;
 
     bool ICssDomNode.IsEmpty => this is Element && IsEmptyForSelectors();

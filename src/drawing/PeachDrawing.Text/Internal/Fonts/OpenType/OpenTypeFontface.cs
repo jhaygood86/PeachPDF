@@ -627,7 +627,9 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
         /// </summary>
         void Compile()
         {
-            MemoryStream stream = new();
+            // The stream is the thread's own, kept between fonts: it has grown to the size of the largest font compiled, so only the finished font's array is allocated.
+            var stream = _compileStream ??= new MemoryStream();
+            stream.SetLength(0);
             OpenTypeFontWriter writer = new(stream);
 
             int tableCount = TableDictionary.Count;
@@ -675,7 +677,12 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
             writer.Stream.Flush();
             int l = (int)writer.Stream.Length;
             FontSource = FontFileData.CreateCompiledFont(stream.ToArray());
+            if (stream.Capacity > MaxKeptCompileBuffer)
+                _compileStream = null;
         }
+        [ThreadStatic] private static MemoryStream? _compileStream;
+        private const int MaxKeptCompileBuffer = 8 << 20;
+
         // 2^entrySelector[n] <= n
         static readonly int[] _entrySelectors = [0, 0, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4];
 

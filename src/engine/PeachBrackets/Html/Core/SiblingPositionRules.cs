@@ -20,6 +20,15 @@ namespace PeachBrackets.Html
         /// <summary>Whether any rule of the kind was seen.</summary>
         internal bool Any { get; private set; }
 
+        /// <summary>A copy that more rules can be noted on without changing this one.</summary>
+        internal SiblingPositionRules Clone() => new()
+        {
+            _keys = _keys is null ? null : new HashSet<string>(_keys, StringComparer.Ordinal),
+            _ancestors = _ancestors is null ? null : [.. _ancestors],
+            _unbounded = _unbounded,
+            Any = Any,
+        };
+
         /// <summary>
         /// Where, in a selector, the compound that holds the position <paramref name="at"/> starts at the top level (not inside a function's parentheses or an attribute's
         /// brackets), and where its alternative of a selector list starts.

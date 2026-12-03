@@ -606,6 +606,39 @@ namespace PeachBrackets.Svg
         /// </summary>
         public static Dictionary<string, string> ParseStyleDeclarations(string? style, out HashSet<string>? important)
         {
+            // The builder asks for one element's style="" once per property it resolves, and walks up to the parents' for inherited ones, so the answer for a string is kept
+            // (the same text is the same declarations; the table is small and starts over when it is full). The result is only ever read.
+            if (string.IsNullOrWhiteSpace(style))
+            {
+                important = null;
+                return NoDeclarations;
+            }
+
+            var cache = _styleCache ??= new(StringComparer.Ordinal);
+            if (!cache.TryGetValue(style, out var entry))
+            {
+                if (cache.Count >= MaxCachedStyles)
+                    cache.Clear();
+
+                var declarations = ParseStyleDeclarationsCore(style, out var importantOf);
+                cache[style] = entry = new ParsedStyle(declarations, importantOf);
+            }
+
+            important = entry.Important;
+            return entry.Declarations;
+        }
+
+        private sealed record ParsedStyle(Dictionary<string, string> Declarations, HashSet<string>? Important);
+
+        // What an element with no style="" declares: shared, as the result is only ever read.
+        private static readonly Dictionary<string, string> NoDeclarations = new(StringComparer.OrdinalIgnoreCase);
+
+        private const int MaxCachedStyles = 512;
+
+        [ThreadStatic] private static Dictionary<string, ParsedStyle>? _styleCache;
+
+        private static Dictionary<string, string> ParseStyleDeclarationsCore(string? style, out HashSet<string>? important)
+        {
             var declarations = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             important = null;
 

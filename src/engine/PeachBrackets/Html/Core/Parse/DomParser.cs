@@ -35,6 +35,9 @@ namespace PeachBrackets.Html.Parse
     {
         /// <summary>The deprecated presentational <c>border</c> HTML attribute always resolves to a solid
         /// border style - shared to avoid re-parsing the literal at each call site.</summary>
+        private static List<CssFontFace> ParseFontFaceSource(IFontFaceRule fontRule) =>
+            fontRule.SourceTokens is { } tokens ? CssValueParser.GetFontFacePropertyValue(tokens) : CssValueParser.GetFontFacePropertyValue(fontRule.Source);
+
         private static readonly CssProperty<LineStyle> SolidBorderStyle =
             CssProperty<LineStyle>.FromValue(Keywords.Solid, LineStyle.Solid);
 
@@ -593,16 +596,22 @@ namespace PeachBrackets.Html.Parse
             // resolves against the document base (<base href>, else the host's base address), exactly as an <img src> does.
             var fallbackBaseUri = documentBaseUri ?? renderContext.BaseUri;
 
+            Dictionary<IFontFaceRule, List<CssFontFace>>? parsedFaces = null;
+
             // A render context that can fetch side by side (and keep what it fetched) is told the first web font of each face up front: the registration
             // below awaits them one at a time, and a page can declare dozens.
             if (!synchronousOnly && renderContext is IResourcePrefetcher prefetcher)
             {
                 var addresses = new List<Uri>();
+                parsedFaces = new Dictionary<IFontFaceRule, List<CssFontFace>>(ReferenceEqualityComparer.Instance);
                 foreach (var stylesheet in cssData.Stylesheets)
                 {
                     foreach (var fontRule in cssData.FlattenRules(stylesheet.Rules).OfType<IFontFaceRule>())
                     {
-                        if (CssValueParser.GetFontFacePropertyValue(fontRule.Source).FirstOrDefault(c => c.Url is not null)?.Url is not { } url)
+                        // The src text of a face (a data: font is megabytes of it) is made from the rule's tokens and parsed once, for this scan and for the registration below.
+                        var candidates = ParseFontFaceSource(fontRule);
+                        parsedFaces[fontRule] = candidates;
+                        if (candidates.FirstOrDefault(c => c.Url is not null)?.Url is not { } url)
                             continue;
 
                         try
@@ -632,7 +641,7 @@ namespace PeachBrackets.Html.Parse
                 foreach (var fontRule in cssData.FlattenRules(stylesheet.Rules).OfType<IFontFaceRule>())
                 {
                     var fontFamilyName = CssValueParser.GetFontFaceFamilyName(fontRule.Family);
-                    var fontFaceCandidates = CssValueParser.GetFontFacePropertyValue(fontRule.Source);
+                    var fontFaceCandidates = parsedFaces is not null && parsedFaces.TryGetValue(fontRule, out var parsed) ? parsed : ParseFontFaceSource(fontRule);
 
                     // The @font-face rule's own font-weight/font-style/font-stretch descriptors are
                     // authoritative for how THIS specific resource participates in matching, independent
@@ -2093,11 +2102,27 @@ namespace PeachBrackets.Html.Parse
             var valueParser = new CssValueParser(container.RenderContext);
             var sizes = container.PreviousPassContainerSizes;
 
+            // The footnote calls that are in what is made again are made again with it, and their place in the numbering is found again below.
+            var footnotesInOwner = container.FootnoteCalls.Count > 0 ? FootnoteCallsUnder(owner) : null;
+            if (footnotesInOwner is { Count: > 0 })
+                container.FootnoteCalls.RemoveAll(call => footnotesInOwner.Contains(call));
+
             owner.Boxes.Clear();
             container.BuildContentsFromSource(owner.HtmlTag!.Node!, owner);
 
+            // The boxes of the pseudo-elements the owner itself has (its ::before and ::after) were children of it, and are made again from what its cascade found.
+            if (owner.HtmlTag!.Node!.PseudoElements is { Count: > 0 } ownerPseudos)
+            {
+                foreach (var pseudo in ownerPseudos)
+                    CssData.CreatePseudoElementBox(owner, pseudo.Name, pseudo);
+            }
+
+            // What a host changed on elements since the source was loaded is on the new tags before anything reads them, as at the load.
             foreach (var child in owner.Boxes)
+            {
                 SeedTextAreaValues(child);
+                ApplyAttributeOverrides(child, container);
+            }
 
             // A shadow tree in what is made has the style sheets of its own tree, collected as the load collects them, and is flattened before anything is styled.
             var shadowRoots = ShadowTrees.Roots(owner);
@@ -2143,14 +2168,52 @@ namespace PeachBrackets.Html.Parse
                 CascadeApplyStyles(valueParser, child, cssData, media, sizes, container.DisplayContentsShells, cssData);
 
             EnsureListItemMarkers(valueParser, owner, cssData, media, sizes);
+            ApplyFirstLetterPseudoElements(valueParser, owner, cssData, media, sizes);
             CssBidiParagraphResolver.AssignBidiLevels(owner);
             FlattenDisplayContents(container.DisplayContentsShells.Skip(shellsBefore).ToList(), valueParser);
             RunCorrectionPasses(owner);
+
+            // A footnote body is taken out of the flow last, after every pass above, as the load does; the calls it adds go among the others in document order.
+            DetachFootnoteBodies(owner, container, valueParser, cssData, media, sizes);
+            if (footnotesInOwner is not null && container.Root is { } rootForCalls)
+            {
+                var order = new Dictionary<CssBox, int>();
+                OrderCallBoxes(rootForCalls, order);
+                container.FootnoteCalls.Sort((a, b) => order.GetValueOrDefault(a, int.MaxValue).CompareTo(order.GetValueOrDefault(b, int.MaxValue)));
+            }
 
             // The page floats are found again over the tree, as nothing about one is kept but where it is.
             container.PageFloats.Clear();
             if (container.Root is { } documentRoot)
                 CollectPageFloats(documentRoot, container);
+        }
+
+        private static HashSet<CssBoxFootnoteCall> FootnoteCallsUnder(CssBox owner)
+        {
+            var found = new HashSet<CssBoxFootnoteCall>();
+            void Walk(CssBox box)
+            {
+                foreach (var child in box.Boxes)
+                {
+                    if (child is CssBoxFootnoteCall call)
+                        found.Add(call);
+
+                    Walk(child);
+                }
+            }
+
+            Walk(owner);
+            return found;
+        }
+
+        // The place of every box in the document order of the tree, which is the order the footnote calls are numbered in.
+        private static void OrderCallBoxes(CssBox box, Dictionary<CssBox, int> order)
+        {
+            foreach (var child in box.Boxes)
+            {
+                order[child] = order.Count;
+                OrderCallBoxes(child, order);
+            }
         }
 
         // The passes that make the boxes of the load right, in the order the load runs them, over the children of one box.

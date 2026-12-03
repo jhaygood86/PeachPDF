@@ -2093,6 +2093,70 @@ namespace PeachBrackets.Html.Fragmentation
             }
         }
 
+        /// <summary>What the emitter has frozen, to put back (see <see cref="RestoreFrozen"/>).</summary>
+        private sealed class FrozenSlotsState
+        {
+            internal required SortedDictionary<int, (Slot Slot, Draft Root, bool HasPrintableContent)> Emitted { get; init; }
+
+            internal required int LastEmittedSlot { get; init; }
+
+            internal required HashSet<CssBox> Frozen { get; init; }
+        }
+
+        /// <summary>
+        /// Moves the layout frontier back to <paramref name="slot"/>: the passes laid out from there on are the first to reach those slots again, so what they find empty is a finding
+        /// about a layout that is done with them, as it was the first time (a redo of frozen ground draws no such conclusion).
+        /// </summary>
+        internal void RewindFrontierTo(int slot) => _lastEmittedSlot = Math.Min(_lastEmittedSlot, slot - 1);
+
+        /// <summary>The slots that are frozen now.</summary>
+        internal object SnapshotFrozen() => new FrozenSlotsState { Emitted = new(_emitted), LastEmittedSlot = _lastEmittedSlot, Frozen = new HashSet<CssBox>(_frozen, ReferenceEqualityComparer.Instance) };
+
+        /// <summary>
+        /// Gives the slots from <paramref name="fromSlot"/> on back as <paramref name="frozen"/> had them, and takes them out of what is to be emitted again: they were frozen from a layout
+        /// that is the layout now, so there is nothing to replay for them.
+        /// </summary>
+        internal void RestoreFrozen(object frozen, int fromSlot)
+        {
+            var snapshot = (FrozenSlotsState)frozen;
+            foreach (var (slot, entry) in snapshot.Emitted)
+            {
+                if (slot < fromSlot) continue;
+
+                _emitted[slot] = entry;
+                _stale.Remove(slot);
+            }
+
+            _lastEmittedSlot = Math.Max(_lastEmittedSlot, snapshot.LastEmittedSlot);
+            _frozen.UnionWith(snapshot.Frozen);
+        }
+
+        /// <summary>
+        /// Takes the boxes whose fragments are all in the slots from <paramref name="fromSlot"/> on out of what is frozen, before those slots are laid out again: they are about to be placed
+        /// for the first time as far as the emitter is concerned, which is what a box that was never frozen is, and a box that still counts as frozen has every move it makes taken
+        /// for a relocation of what is already emitted (and the slots before it opened again).
+        /// </summary>
+        internal void ForgetFrozenFrom(int fromSlot)
+        {
+            var keep = new HashSet<CssBox>(ReferenceEqualityComparer.Instance);
+            foreach (var (slot, entry) in _emitted)
+            {
+                if (slot < fromSlot) Collect(entry.Root, keep);
+            }
+
+            _frozen.IntersectWith(keep);
+
+            static void Collect(Draft draft, HashSet<CssBox> into)
+            {
+                into.Add(draft.Box);
+                foreach (var child in draft.Children)
+                    Collect(child, into);
+            }
+        }
+
+        /// <summary>Forgets that the slots from <paramref name="fromSlot"/> on are to be emitted again: a layout that stops short does not describe them, and they are not read.</summary>
+        internal void DropStaleFrom(int fromSlot) => _stale.RemoveWhere(slot => slot >= fromSlot);
+
         /// <summary>
         /// Re-freezes every stale slot behind <paramref name="slot"/> right now, instead of leaving it for
         /// <see cref="Finish"/>'s own replay to rediscover once the whole document is done.

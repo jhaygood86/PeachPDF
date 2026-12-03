@@ -50,7 +50,7 @@ namespace PeachBrackets.Html
     /// Set zero for unlimited (width/height separately).<br/>
     /// </para>
     /// </remarks>
-    internal sealed class HtmlContainerInt : IDisposable, IPageGrid
+    internal sealed partial class HtmlContainerInt : IDisposable, IPageGrid
     {
         #region Fields and Consts
 
@@ -2955,14 +2955,8 @@ namespace PeachBrackets.Html
         /// </returns>
         internal async ValueTask<int?> TryResumeLayoutAt(CssBox changed, Canvas g)
         {
-            if (Root is null || _emitter is null || !HasRealPageGrid || UseVariableInlineMeasure || MaxSize.Width <= 0.1
-                || HasFootnotes || HasPageFloats || HasSizeContainers || MaxReservedBlankSlot is not null
-                || PageGeometry.HasVerticalMarginOverrides || PageGeometry.HasHorizontalMarginOverrides || PageGeometry.HasSizeOverrides
-                || PageGeometry.HasVerticalBorderPaddingOverrides || PageGeometry.HasHorizontalBorderPaddingOverrides
-                || DomUtils.AnyBoxHasTargetPageContent(Root) || HasFlexOrGrid(Root))
-            {
+            if (!CanResumeLayout())
                 return null;
-            }
 
             var placedIn = PassEntryFor(changed);
             if (placedIn < 1) return null;
@@ -2986,8 +2980,8 @@ namespace PeachBrackets.Html
             var (slot, token) = _passEntries[entry];
             if (token is null) return null;
 
-            _emitter.InvalidateFrom(slot, changed);
-            PassRewind.RollBackTo(token, Root.Boxes);
+            _emitter!.InvalidateFrom(slot, changed);
+            PassRewind.RollBackTo(token, Root!.Boxes);
             TruncatePassEntries(entry);
 
             // The boxes the layout continues into were measured by the layout before, and a block's bottom only ever grows (it is the larger of
@@ -3013,6 +3007,14 @@ namespace PeachBrackets.Html
             await FinishLayout(g);
             return slot;
         }
+
+        // The documents a layout can be resumed part-way for: those whose layout depends on nothing but the passes before the one it resumes at.
+        private bool CanResumeLayout(bool scratch = false) =>
+            Root is not null && _emitter is not null && HasRealPageGrid && (scratch || !UseVariableInlineMeasure) && MaxSize.Width > 0.1
+            && !HasFootnotes && !HasPageFloats && (scratch || !HasSizeContainers) && (scratch || MaxReservedBlankSlot is null)
+            && (scratch || (!PageGeometry.HasVerticalMarginOverrides && !PageGeometry.HasHorizontalMarginOverrides && !PageGeometry.HasSizeOverrides
+                && !PageGeometry.HasVerticalBorderPaddingOverrides && !PageGeometry.HasHorizontalBorderPaddingOverrides))
+            && !DomUtils.AnyBoxHasTargetPageContent(Root) && (scratch || !HasFlexOrGrid(Root));
 
         // Whether a pass entered with this record starts at a block boundary: it names a box to begin at and nothing mid-way through a paragraph, table
         // or flex line. Widows, orphans and keeps decide where a break falls by looking at what is on both sides of it, so a break inside a paragraph is
@@ -3716,7 +3718,26 @@ namespace PeachBrackets.Html
         /// document's registrations accumulate <i>across</i> its fragmentainers, and only a whole new
         /// layout invalidates them.
         /// </remarks>
+        // How many layout passes are running: what a box's style is changed to while they do is a measurement of this layout, not a style the document's elements are given, so
+        // the style transitions are not remembered then (see CssBox.Transitions).
+        private int _layingOut;
+
+        internal bool IsLayingOut => _layingOut > 0;
+
         private async ValueTask LayoutDocument(Canvas g, FragmentEmitter? resumeEmitter = null, int resumeSlot = 0, BreakToken? resumeToken = null)
+        {
+            _layingOut++;
+            try
+            {
+                await LayoutDocumentPass(g, resumeEmitter, resumeSlot, resumeToken);
+            }
+            finally
+            {
+                _layingOut--;
+            }
+        }
+
+        private async ValueTask LayoutDocumentPass(Canvas g, FragmentEmitter? resumeEmitter, int resumeSlot, BreakToken? resumeToken)
         {
             using var passActivity = EngineTelemetry.Source.StartActivity("layout.pass");
             // A resumed layout (TryResumeLayoutAt) continues the one that is already there: the same emitter, whose slots before
@@ -3900,6 +3921,15 @@ namespace PeachBrackets.Html
                     // content well past the slot it opened with.
                     emitter.EmitPass(slot, Math.Max(context.SlotIndex, next.ResumeSlotIndex - 1), token, next);
 
+                    // A layout that is asked to stop where it has done what it was for (see ScratchLayout) leaves the passes after it unrun: the boxes they would have laid out keep
+                    // the geometry they have.
+                    if (_stopAfterPass is { } stopAfter && stopAfter(slot, next))
+                    {
+                        _layoutTruncated = true;
+                        _truncatedAt = next;
+                        break;
+                    }
+
                     token = next;
                     slot = next.ResumeSlotIndex;
                 }
@@ -3911,7 +3941,7 @@ namespace PeachBrackets.Html
                 // same last-resort recovery a detected cycle uses rather than dropping it. Guarded on
                 // `concluded` because a `break` above only exits the loop - it does not skip this
                 // statement, which sits after the loop rather than inside it.
-                if (!concluded && token is not null)
+                if (!concluded && !_layoutTruncated && token is not null)
                     await LayoutTheRemainderMonolithically(g, emitter, token, slot);
             }
             finally

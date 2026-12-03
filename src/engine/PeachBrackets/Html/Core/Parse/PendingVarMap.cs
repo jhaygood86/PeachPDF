@@ -42,6 +42,15 @@ namespace PeachBrackets.Html.Parse
             (_plainAt ??= [])[name] = ++_clock;
         }
 
+        /// <summary>Empties the map for the next element.</summary>
+        internal void Reset()
+        {
+            Clear();
+            _writtenAt?.Clear();
+            _plainAt?.Clear();
+            _clock = 0;
+        }
+
         /// <summary>Where the deferred declaration for the property sits in the order the declarations were written; 0 when it has none.</summary>
         internal int OrderOf(string name) => _writtenAt is not null && _writtenAt.TryGetValue(name, out var at) ? at : 0;
 
