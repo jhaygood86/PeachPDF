@@ -1070,6 +1070,12 @@ namespace PeachBrackets.Html.Parse
         {
             using var pooledTokens = GetCssTokensPooled(propValue);
             List<Token> tokens = pooledTokens;
+            return GetFontFacePropertyValue(tokens);
+        }
+
+        /// <summary><see cref="GetFontFacePropertyValue(string)"/> over tokens that are already lexed (a rule's declared <c>src</c>), so the text of the value, which for a data: font is megabytes, is neither made nor lexed again.</summary>
+        public static List<CssFontFace> GetFontFacePropertyValue(IReadOnlyList<Token> tokens)
+        {
             var result = new List<CssFontFace>();
             var segment = new List<Token>();
 

@@ -108,6 +108,15 @@ namespace PeachBrackets.Css
             return string.Empty;
         }
 
+        protected IReadOnlyList<Token> GetTokens(string propertyName)
+        {
+            foreach (var declaration in Declarations)
+                if (declaration.HasValue && declaration.Name.Is(propertyName))
+                    return declaration.DeclaredValue.Original;
+
+            return null;
+        }
+
         protected void SetValue(string propertyName, string valueText)
         {
             foreach (var declaration in Declarations)

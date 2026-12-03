@@ -100,7 +100,7 @@ namespace PeachBrackets.Css
             if (!_mustMaterialize && !CrossedCarriageReturn)
             {
                 var length = _contentEnd - _contentStart;
-                StringBuffer.Clear();
+                ResetBuffer();
                 return Source.Slice(_contentStart, length);
             }
 

@@ -22,7 +22,11 @@ namespace PeachBrackets.Css
         public static bool Contains(this string[] list, string element,
             StringComparison comparison = StringComparison.Ordinal)
         {
-            return list.Any(t => t.Equals(element, comparison));
+            foreach (var item in list)
+                if (item.Equals(element, comparison))
+                    return true;
+
+            return false;
         }
 
         public static bool Is(this string current, string other)
@@ -149,6 +153,10 @@ namespace PeachBrackets.Css
             value.ToLowerInvariant(buffer);
             return new string(buffer);
         }
+
+        // The characters a quoted string has to escape: the quote, the backslash, the control characters (a null is an error) and the curly bracket.
+        /// <summary>Whether <paramref name="value"/> is written between quotes as it is (<see cref="StylesheetString(string)"/> would add nothing to it).</summary>
+        internal static bool IsPlainStringContent(ReadOnlySpan<char> value) => value.IndexOfAnyExceptInRange(' ', '~') < 0 && value.IndexOfAny('"', '\\', '{') < 0;
 
         public static string StylesheetString(this string value)
         {

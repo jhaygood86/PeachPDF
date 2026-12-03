@@ -5900,6 +5900,15 @@ namespace PeachBrackets.Html.Dom
             ShiftEmptyLineBelowCrowdingFloats(blockBox, box, coordinates, word.Width, word.Height, rightSpacing, clonedTrailing, isRtl,
                 () => growLineToItsExtent(word));
 
+        private static bool IsAllHangingSpaceSeparators(string text)
+        {
+            foreach (var c in text)
+                if (!HtmlUtils.IsHangingSpaceSeparator(c))
+                    return false;
+
+            return true;
+        }
+
         /// <summary>
         /// The width of the words of <paramref name="box"/> after the one at <paramref name="wordIndex"/> that a line may not end before,
         /// so they stay on the line the word does (the fragments one word is cut into when its characters come from different fonts, the
@@ -5914,7 +5923,7 @@ namespace PeachBrackets.Html.Dom
                 var next = box.Words[i];
                 // An ideographic space is a word of its own that the algorithm keeps with the character before it; the part of it that
                 // hangs is not measured.
-                var isIdeographicSpace = next is CssRectWord { Text: { Length: > 0 } text } && text.All(HtmlUtils.IsHangingSpaceSeparator);
+                var isIdeographicSpace = next is CssRectWord { Text: { Length: > 0 } text } && IsAllHangingSpaceSeparators(text);
                 // A preserved space that does not hang (break-spaces) stays with the word it follows, so it counts.
                 var staysOnTheLine = next.IsSpaces && next.OwnerBox.WhiteSpaceCollapse.Value == PeachBrackets.Css.WhiteSpaceCollapse.BreakSpaces;
                 if ((next.IsSpaces && !isIdeographicSpace && !staysOnTheLine) || next.IsLineBreak
@@ -9188,9 +9197,23 @@ namespace PeachBrackets.Html.Dom
             var context = string.IsNullOrEmpty(precedingGraphemeContext)
                 ? previousWord.Text
                 : precedingGraphemeContext;
-            var combined = string.Concat(context, currentWord.Text);
+            // Whether the seam between the two texts is where a grapheme cluster of the two joined starts: the clusters are walked from the start of the joined text
+            // until the walk reaches or passes the seam, which needs no list of where they all start.
             var boundary = context.Length;
-            return Array.BinarySearch(StringInfo.ParseCombiningCharacters(combined), boundary) >= 0;
+            var currentText = currentWord.Text;
+            if (currentText.Length == 0)
+                return false;
+
+            var total = boundary + currentText.Length;
+            Span<char> combined = total <= 256 ? stackalloc char[total] : new char[total];
+            context.CopyTo(combined);
+            currentText.CopyTo(combined[boundary..]);
+
+            var position = 0;
+            while (position < boundary)
+                position += StringInfo.GetNextTextElementLength(combined[position..]);
+
+            return position == boundary;
         }
 
         private static bool ProhibitsLineBreakAfter(Rune rune) =>

@@ -3247,6 +3247,34 @@ namespace PeachBrackets.Html.Dom
         /// touch the resumption record or the §4.3 latch, which belong to the pass rather than to the box
         /// being re-laid-out. Same reopening the keep-with-next retry performs on itself.
         /// </remarks>
+        /// <summary>
+        /// Forgets that this box and everything under it has been brought back to the state a pass starts from, so that <see cref="ResetForRefill"/> does it again. A layout that
+        /// is resumed part-way (rolls the boxes after the pass it resumes at back to that state) cannot take it that they are still in it: the words of a box that was
+        /// left in it, and then given back the positions it had, are no longer awaiting a fragmentainer.
+        /// </summary>
+        internal void ForgetRefillState()
+        {
+            _awaitingRefill = false;
+            foreach (var child in Boxes)
+                child.ForgetRefillState();
+        }
+
+        /// <summary>
+        /// Puts this box and everything under it back as a box no pass has placed: where it was and how large it was are what a layout that is run again over it reads from the layout
+        /// before, and the emitter reads them for the fragmentainers laid out before the pass that reaches it (a box still where it was is in them).
+        /// </summary>
+        internal void ForgetPlacement()
+        {
+            _location = default;
+            _size = default;
+            _touchedGeneration = -1;
+            _placedByPass = -1;
+            if (LineBoxes.Count > 0) DiscardLineBoxesFrom(0);
+
+            foreach (var child in Boxes)
+                child.ForgetPlacement();
+        }
+
         internal void ResetForRefill()
         {
             // A caller that resets a whole remaining child range on every page/retry (PassRewind.RollBackTo)

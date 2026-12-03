@@ -64,6 +64,9 @@ namespace PeachBrackets.Html
             var defaultCssData = await CssData.Parse(renderContext, CssDefaults.DefaultStyleSheet, false);
             foreach (var s in defaultCssData.Stylesheets)
                 s.IsUserAgent = true;
+
+            // Every document's data is a clone of this one, seeded with its index (see CssData.PrepareIndex) instead of indexing the user-agent sheet again.
+            defaultCssData.PrepareIndex();
             return defaultCssData;
         }
     }

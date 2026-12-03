@@ -1,4 +1,6 @@
-﻿namespace PeachBrackets.Css
+﻿using System.Collections.Generic;
+
+namespace PeachBrackets.Css
 {
     internal sealed class FontFaceRule : DeclarationRule, IFontFaceRule
     {
@@ -23,6 +25,8 @@
             get => GetValue(PropertyNames.Src);
             set => SetValue(PropertyNames.Src, value);
         }
+
+        IReadOnlyList<Token>? IFontFaceRule.SourceTokens => GetTokens(PropertyNames.Src);
 
         string IFontFaceRule.Style
         {

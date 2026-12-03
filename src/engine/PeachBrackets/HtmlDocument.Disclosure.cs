@@ -1,4 +1,5 @@
-using PeachBrackets.Annotations;
+using PeachBrackets.Updates;
+﻿using PeachBrackets.Annotations;
 using PeachBrackets.Html.Dom;
 using PeachBrackets.Html.Fragments;
 using PeachBrackets.Html.Handlers;
@@ -14,23 +15,15 @@ namespace PeachBrackets;
 
 public sealed partial class HtmlDocument
 {
-    // The document again with other <details> open or closed: what the page would look like if a reader changed one, for a format that can show
-    // that when the reader does. Only one is alive at a time (the slot), the one the last request needed; asking for another replaces it. It is
-    // dropped when the document is laid out again or disposed.
-    private HtmlDocument? _twin;
-    private object _twinKey = NoTwin;
-    private int _liveTwins;
+    // What the page would look like if a reader changed some <details>, for a format that can show that when the reader does: the document itself is put in that state
+    // (HtmlDocument.IncrementalToggle.cs), laid out as far as it needs to be, drawn from, and put back. There is no second document.
     private List<PeachBrackets.Dom.Element> _closedDetails = [];
-
-    // The element of the twin that stands in the twin for each element of this document, for the twin in the slot.
-    private Dictionary<PeachBrackets.Dom.Element, PeachBrackets.Dom.Element> _twinPairs = [];
     private IReadOnlyList<PageDisclosure>? _disclosures;
 
-    // What a twin is made for: every closed details opened at once (this key), or one open leaf (its element) closed.
-    private static readonly object NoTwin = new();
+    // What a state is for: every closed details opened at once (this key), or one open leaf (its element) closed.
     private static readonly object AllClosedOpened = new();
 
-    // Each open details offered for collapsing costs a layout of the document of its own.
+    // Each open details offered for collapsing costs a layout of the part of the document it changes.
     private const int MaxCollapsibleDetails = 16;
 
     /// <summary>
@@ -47,14 +40,42 @@ public sealed partial class HtmlDocument
     /// <returns>the <c>details</c> that can be toggled: the open ones, then the closed ones, each in document order</returns>
     /// <exception cref="ArgumentNullException"><paramref name="measuringCanvas"/> is null</exception>
     /// <exception cref="InvalidOperationException">the document has not been laid out</exception>
-    public async ValueTask<IReadOnlyList<PageDisclosure>> GetDisclosuresAsync(Canvas measuringCanvas)
+    public ValueTask<IReadOnlyList<PageDisclosure>> GetDisclosuresAsync(Canvas measuringCanvas)
     {
         ArgumentNullException.ThrowIfNull(measuringCanvas);
+        return ListDisclosuresAsync(measuringCanvas, null);
+    }
+
+    /// <summary>
+    /// <see cref="GetDisclosuresAsync"/> that hands each disclosure to <paramref name="visit"/> as soon as it is known, in the order of the list, with the document in the state the
+    /// disclosure's content is of: <see cref="PaintDisclosureAsync"/> and <see cref="PaintDisclosureHeadingAsync"/> called from <paramref name="visit"/> lay nothing out, and the
+    /// disclosures of one state share the one layout. A caller that lists the disclosures and then draws each (a PDF writer) does the work once, not twice.
+    /// </summary>
+    /// <remarks>While <paramref name="visit"/> runs the document is in a state it is not in otherwise: it must only draw the disclosure it is given.</remarks>
+    /// <param name="measuringCanvas">a canvas made by the same render context, used to measure text; nothing is drawn on it</param>
+    /// <param name="visit">called for each disclosure of the list</param>
+    /// <returns>the list <see cref="GetDisclosuresAsync"/> returns, once <paramref name="visit"/> has been called for each and the document is as it was</returns>
+    /// <exception cref="ArgumentNullException">an argument is null</exception>
+    /// <exception cref="InvalidOperationException">the document has not been laid out</exception>
+    public ValueTask<IReadOnlyList<PageDisclosure>> VisitDisclosuresAsync(Canvas measuringCanvas, Func<PageDisclosure, ValueTask> visit)
+    {
+        ArgumentNullException.ThrowIfNull(measuringCanvas);
+        ArgumentNullException.ThrowIfNull(visit);
+        return ListDisclosuresAsync(measuringCanvas, visit);
+    }
+
+    private async ValueTask<IReadOnlyList<PageDisclosure>> ListDisclosuresAsync(Canvas measuringCanvas, Func<PageDisclosure, ValueTask>? visit)
+    {
         _ = Pages;
         if (_disclosures is not null)
-            return _disclosures;
+        {
+            if (visit is not null)
+                await VisitListedAsync(_disclosures, measuringCanvas, visit);
 
-        if (_source is null || _options is null || _container.Root is not { } root)
+            return _disclosures;
+        }
+
+        if (_source is null || _options is null || _container.Root is not { } root || _container.FragmentTree?.Fragmentainers is not { } baseFragmentainers)
             return _disclosures = [];
 
         var closed = new List<CssBox>();
@@ -64,88 +85,144 @@ public sealed partial class HtmlDocument
         if (closed.Count == 0 && open.Count == 0)
             return _disclosures = [];
 
-        ReleaseTwin();
-        var found = new List<PageDisclosure>();
+        // Everything read of the page as it is now, before the document is put in another state: where each details is, how tall each page is, what each is called.
         var here = PlaceBoxes(this);
+        var baseSheetHeights = Pages.Select(page => page.HeightPoints).ToArray();
+        var names = new Dictionary<CssBox, string?>();
+        foreach (var box in closed.Concat(open.Take(MaxCollapsibleDetails)))
+            names[box] = NameOf(box);
 
-        if (closed.Count > 0)
+        var found = new List<PageDisclosure>();
+        var collapsible = new List<PageDisclosure>();
+        var wasHolding = _holding;
+        _holding = true;
+        try
         {
-            _closedDetails = [.. closed.Select(box => box.HtmlTag!.Node!)];
-            var twin = await TwinAsync(AllClosedOpened, measuringCanvas);
-            var there = PlaceBoxes(twin);
-            foreach (var box in closed)
+            // An open details collapses to what the page is with it closed: its heading, and the rest of the page as the closed layout has it. The collapsed ones come first in the
+            // list: widgets later in it are drawn over the earlier ones and the content a reader opens must cover the page the collapsed ones show.
+            foreach (var box in open.Take(MaxCollapsibleDetails))
             {
                 var element = box.HtmlTag!.Node!;
-                if (!here.TryGetValue(element, out var summaryOn) || !_twinPairs.TryGetValue(element, out var twinElement) || !there.TryGetValue(twinElement, out var openOn))
+                if (!here.TryGetValue(element, out var openOn) || !openOn.OnePage)
                     continue;
 
-                // The details box itself is where a reader clicks and where the content goes; the twin's is how far down it would reach.
-                var toggle = summaryOn.Bounds;
-                var sheetHeight = Pages[summaryOn.PageIndex].HeightPoints;
-                var twinSheetHeight = twin.Pages[openOn.PageIndex].HeightPoints;
-                var height = Math.Min(Math.Min(openOn.Bounds.Height, sheetHeight - toggle.Y), twinSheetHeight - openOn.Bounds.Y);
-                if (toggle.Width <= 0 || toggle.Height <= 0 || height <= toggle.Height + 0.5)
-                    continue;
-
-                found.Add(new PageDisclosure
+                var closedState = await PlaceInStateAsync([(Wrap(box), false)], element, measuringCanvas);
+                try
                 {
-                    PageIndex = summaryOn.PageIndex,
-                    ToggleBounds = toggle,
-                    ContentBounds = new Rect(toggle.X, toggle.Y, toggle.Width, height),
-                    AccessibleName = NameOf(box),
-                    TwinKey = AllClosedOpened,
-                    TwinPageIndex = openOn.PageIndex,
-                    Source = new Rect(openOn.Bounds.X, openOn.Bounds.Y, toggle.Width, height),
-                });
+                    if (!closedState.Placed.TryGetValue(element, out var closedOn) || closedOn.PageIndex != openOn.PageIndex)
+                        continue;
+
+                    var geometry = baseFragmentainers[openOn.PageIndex].Geometry;
+                    var left = geometry.ContentLeftPt;
+                    var right = geometry.SheetWidthPt - (geometry.MarginRightPt + geometry.BorderRightPt + geometry.PaddingRightPt);
+                    var bottom = geometry.SheetHeightPt - (geometry.MarginBottomPt + geometry.BorderBottomPt + geometry.PaddingBottomPt);
+                    var toggle = new Rect(openOn.Bounds.X, openOn.Bounds.Y, openOn.Bounds.Width, closedOn.Bounds.Height);
+                    var bodyHeight = bottom - toggle.Bottom;
+                    if (toggle.Width <= 0 || toggle.Height <= 0 || bodyHeight <= 1 || right <= left)
+                        continue;
+
+                    var disclosure = new PageDisclosure
+                    {
+                        PageIndex = openOn.PageIndex,
+                        InitiallyOpen = true,
+                        ToggleBounds = toggle,
+                        ContentBounds = new Rect(left, toggle.Bottom, right - left, bodyHeight),
+                        AccessibleName = names[box],
+                        StateKey = element,
+                        StatePageIndex = closedOn.PageIndex,
+                        Source = new Rect(left, closedOn.Bounds.Bottom, right - left, bodyHeight),
+                        HeadingSource = closedOn.Bounds,
+                    };
+
+                    collapsible.Add(disclosure);
+                    await VisitHeldAsync(disclosure, visit);
+                }
+                finally
+                {
+                    await ReleaseHeldStateAsync(measuringCanvas);
+                }
+            }
+
+            if (closed.Count > 0)
+            {
+                _closedDetails = [.. closed.Select(box => box.HtmlTag!.Node!)];
+                var opened = await PlaceInStateAsync([.. closed.Select(box => (Wrap(box), true))], AllClosedOpened, measuringCanvas);
+                try
+                {
+                    var there = opened.Placed;
+                    foreach (var box in closed)
+                    {
+                        var element = box.HtmlTag!.Node!;
+                        if (!here.TryGetValue(element, out var summaryOn) || !there.TryGetValue(element, out var openOn))
+                            continue;
+
+                        // The details box itself is where a reader clicks and where the content goes; the other state's is how far down it would reach.
+                        var toggle = summaryOn.Bounds;
+                        var sheetHeight = baseSheetHeights[summaryOn.PageIndex];
+                        var openSheetHeight = opened.SheetHeights[openOn.PageIndex];
+                        var height = Math.Min(Math.Min(openOn.Bounds.Height, sheetHeight - toggle.Y), openSheetHeight - openOn.Bounds.Y);
+                        if (toggle.Width <= 0 || toggle.Height <= 0 || height <= toggle.Height + 0.5)
+                            continue;
+
+                        var disclosure = new PageDisclosure
+                        {
+                            PageIndex = summaryOn.PageIndex,
+                            ToggleBounds = toggle,
+                            ContentBounds = new Rect(toggle.X, toggle.Y, toggle.Width, height),
+                            AccessibleName = names[box],
+                            StateKey = AllClosedOpened,
+                            StatePageIndex = openOn.PageIndex,
+                            Source = new Rect(openOn.Bounds.X, openOn.Bounds.Y, toggle.Width, height),
+                        };
+
+                        found.Add(disclosure);
+                        await VisitHeldAsync(disclosure, visit);
+                    }
+                }
+                finally
+                {
+                    await ReleaseHeldStateAsync(measuringCanvas);
+                }
             }
         }
-
-        // An open details collapses to what the page is with it closed: its heading, and the rest of the page as the closed layout has it.
-        // The last twin made stays for painting, and the first thing painted is the first open one, so they are made from the last to the first.
-        var collapsible = new List<PageDisclosure>();
-        foreach (var box in open.Take(MaxCollapsibleDetails).Reverse())
+        finally
         {
-            var element = box.HtmlTag!.Node!;
-            if (!here.TryGetValue(element, out var openOn) || !openOn.OnePage || _container.FragmentTree?.Fragmentainers is not { } fragmentainers)
-                continue;
-
-            var twin = await TwinAsync(element, measuringCanvas);
-            if (!_twinPairs.TryGetValue(element, out var twinElement) || !PlaceBoxes(twin).TryGetValue(twinElement, out var closedOn) || closedOn.PageIndex != openOn.PageIndex)
-                continue;
-
-            var geometry = fragmentainers[openOn.PageIndex].Geometry;
-            var left = geometry.ContentLeftPt;
-            var right = geometry.SheetWidthPt - (geometry.MarginRightPt + geometry.BorderRightPt + geometry.PaddingRightPt);
-            var bottom = geometry.SheetHeightPt - (geometry.MarginBottomPt + geometry.BorderBottomPt + geometry.PaddingBottomPt);
-            var toggle = new Rect(openOn.Bounds.X, openOn.Bounds.Y, openOn.Bounds.Width, closedOn.Bounds.Height);
-            var bodyHeight = bottom - toggle.Bottom;
-            if (toggle.Width <= 0 || toggle.Height <= 0 || bodyHeight <= 1 || right <= left)
-                continue;
-
-            collapsible.Add(new PageDisclosure
-            {
-                PageIndex = openOn.PageIndex,
-                InitiallyOpen = true,
-                ToggleBounds = toggle,
-                ContentBounds = new Rect(left, toggle.Bottom, right - left, bodyHeight),
-                AccessibleName = NameOf(box),
-                TwinKey = element,
-                TwinPageIndex = closedOn.PageIndex,
-                Source = new Rect(left, closedOn.Bounds.Bottom, right - left, bodyHeight),
-                HeadingSource = closedOn.Bounds,
-            });
+            _holding = wasHolding;
+            _visiting = null;
         }
 
-        // Widgets later in the list are drawn over the earlier ones and the content a reader opens must cover the page the collapsed ones show, so the
-        // collapsible open ones come first.
-        collapsible.Reverse();
         return _disclosures = [.. collapsible, .. found];
     }
 
-    // How many documents made for the disclosures are alive now, and the most there were at once: what the tests of the twins' lifetime read.
-    internal int LiveDisclosureTwins => _liveTwins;
+    // The disclosure is handed to the visitor while the document is in its state (held by PlaceInStateAsync), which is what draws it.
+    private async ValueTask VisitHeldAsync(PageDisclosure disclosure, Func<PageDisclosure, ValueTask>? visit)
+    {
+        if (visit is null)
+            return;
 
-    internal int DisclosureTwinPeak { get; private set; }
+        _visiting = disclosure;
+        await visit(disclosure);
+    }
+
+    // Visits disclosures that were listed before: each state is laid out once for all the disclosures of it.
+    private async ValueTask VisitListedAsync(IReadOnlyList<PageDisclosure> listed, Canvas measuringCanvas, Func<PageDisclosure, ValueTask> visit)
+    {
+        var wasHolding = _holding;
+        _holding = true;
+        try
+        {
+            foreach (var disclosure in listed)
+                await visit(disclosure);
+        }
+        finally
+        {
+            _holding = wasHolding;
+            if (!wasHolding)
+                await ReleaseHeldStateAsync(measuringCanvas);
+        }
+    }
+
+    private PageDisclosure? _visiting;
 
     private string? NameOf(CssBox box) => GetAccessibilityTree().NodeFor(box)?.Name is { Length: > 0 } name ? name : null;
 
@@ -162,7 +239,7 @@ public sealed partial class HtmlDocument
     public ValueTask PaintDisclosureAsync(PageDisclosure disclosure, Canvas canvas)
     {
         ArgumentNullException.ThrowIfNull(disclosure);
-        return PaintFromTwinAsync(disclosure, disclosure.Source, canvas);
+        return PaintInStateAsync(disclosure, disclosure.Source, canvas);
     }
 
     /// <summary>
@@ -180,133 +257,67 @@ public sealed partial class HtmlDocument
         if (!disclosure.InitiallyOpen)
             throw new InvalidOperationException("Only a disclosure that starts open has a heading to draw.");
 
-        return PaintFromTwinAsync(disclosure, disclosure.HeadingSource, canvas);
+        return PaintInStateAsync(disclosure, disclosure.HeadingSource, canvas);
     }
 
-    private async ValueTask PaintFromTwinAsync(PageDisclosure disclosure, Rect source, Canvas canvas)
+    private async ValueTask PaintInStateAsync(PageDisclosure disclosure, Rect source, Canvas canvas)
     {
         ArgumentNullException.ThrowIfNull(canvas);
-        if (_disclosures is null || !_disclosures.Contains(disclosure))
+        if (!ReferenceEquals(disclosure, _visiting) && (_disclosures is null || !_disclosures.Contains(disclosure)))
             throw new InvalidOperationException("The disclosure is not one of this document's.");
 
-        // The canvas measures the text of a twin made again for it (nothing is drawn on it by that), as the one GetDisclosuresAsync was given does.
-        var twin = await TwinAsync(disclosure.TwinKey, canvas);
+        // The document is put in the state the content is of, laid out as far as the details reach, painted, and put back. Inside VisitDisclosuresAsync it is put back
+        // when a paint of another state comes, or when the scope ends, so the paints of one state share the layout.
+        if (_held is not null && !ReferenceEquals(_heldKey, disclosure.StateKey))
+            await ReleaseHeldStateAsync(canvas);
 
-        var ppp = _unitsPerPoint;
+        if (_held is null)
+        {
+            var toggles = ReferenceEquals(disclosure.StateKey, AllClosedOpened)
+                ? _closedDetails.Select(element => (Wrap(BoxOfElement(element)!), true)).ToList()
+                : [(Wrap(BoxOfElement((PeachBrackets.Dom.Element)disclosure.StateKey)!), false)];
+            _held = await BeginScratchToggleAsync(toggles, canvas);
+            _heldKey = disclosure.StateKey;
+        }
+
+        var scale = _unitsPerPoint;
 
         // Paper is white; the page's own background, if it has one, is drawn over it.
-        canvas.DrawRectangle(canvas.GetSolidBrush(PaintColor.White), 0, 0, source.Width * ppp, source.Height * ppp);
-        canvas.PushTransform(Matrix3x2.CreateTranslation((float)(-source.X * ppp), (float)(-source.Y * ppp)));
+        canvas.DrawRectangle(canvas.GetSolidBrush(PaintColor.White), 0, 0, source.Width * scale, source.Height * scale);
+        canvas.PushTransform(Matrix3x2.CreateTranslation((float)(-source.X * scale), (float)(-source.Y * scale)));
         try
         {
-            await twin.PaintPageRegionAsync(disclosure.TwinPageIndex, canvas, source);
+            await PaintPageRegionAsync(disclosure.StatePageIndex, canvas, source);
         }
         finally
         {
             canvas.PopTransform();
+            if (!_holding)
+                await ReleaseHeldStateAsync(canvas);
         }
     }
 
-    // The twin for a key: the one in the slot, or else the document made again with that change, laid out; it takes the slot, and the one that was there goes.
-    private async ValueTask<HtmlDocument> TwinAsync(object key, Canvas measuringCanvas)
+    private ScratchToggle? _held;
+    private object? _heldKey;
+
+    private bool _holding;
+
+    private async ValueTask ReleaseHeldStateAsync(Canvas measuringCanvas)
     {
-        if (_twin is { } held && ReferenceEquals(_twinKey, key))
-            return held;
-
-        ReleaseTwin();
-
-        // What the host changed in the page (attributes, form state, the details it opened or closed) is in the twin, so it differs from the page by the one change.
-        var overrides = new Dictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>>();
-        foreach (var (element, changes) in AttributeOverridesForReload())
-            overrides[element] = new Dictionary<string, string?>(changes, StringComparer.OrdinalIgnoreCase);
-
-        if (ReferenceEquals(key, AllClosedOpened))
-        {
-            foreach (var element in _closedDetails)
-                OverrideOpen(overrides, element, string.Empty);
-        }
-        else
-        {
-            OverrideOpen(overrides, (PeachBrackets.Dom.Element)key, null);
-        }
-
-        // The twin is a copy of the DOM this page was parsed into, so it is not parsed again. A page whose boxes another parser made (scripts, XML) is loaded from its
-        // source, and the twin's elements are found by walking both documents together once the twin has them.
-        var markup = _container.MarkupDocumentFor(_source!);
-        var live = markup ?? DocumentOf(this);
-        var markupCopy = markup is not null ? PeachBrackets.Html.Parse.DocumentCopy.Of(markup) : null;
-        Dictionary<PeachBrackets.Dom.Element, PeachBrackets.Dom.Element> pairs = [];
-        IReadOnlyDictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>> ByTwinElement(PeachBrackets.Dom.Document twinDom)
-        {
-            pairs = live is null ? [] : PeachBrackets.Html.Parse.ElementPairing.Pair(live, twinDom);
-            var mapped = new Dictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>>();
-            foreach (var (element, changes) in overrides)
-            {
-                if (pairs.TryGetValue(element, out var other))
-                    mapped[other] = changes;
-            }
-
-            return mapped;
-        }
-
-        var twin = await LoadWithOverridesAsync(_source!, _renderContext, _options, ByTwinElement, markupCopy: markupCopy);
-        _twinPairs = pairs;
-        _liveTwins++;
-        DisclosureTwinPeak = Math.Max(DisclosureTwinPeak, _liveTwins);
-        try
-        {
-            await twin.LayoutAsync(measuringCanvas);
-        }
-        catch
-        {
-            twin.Dispose();
-            _liveTwins--;
-            throw;
-        }
-
-        _twin = twin;
-        _twinKey = key;
-        return twin;
-    }
-
-    private static void OverrideOpen(Dictionary<PeachBrackets.Dom.Element, Dictionary<string, string?>> overrides, PeachBrackets.Dom.Element element, string? value)
-    {
-        if (!overrides.TryGetValue(element, out var changes))
-            overrides[element] = changes = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-
-        changes["open"] = value;
-    }
-
-    // The DOM the document's boxes were made from, or null when none has an element.
-    private static PeachBrackets.Dom.Document? DocumentOf(HtmlDocument document)
-    {
-        static PeachBrackets.Dom.Element? First(CssBox box)
-        {
-            if (box.HtmlTag?.Node is { } element)
-                return element;
-
-            foreach (var child in box.Boxes)
-            {
-                if (First(child) is { } found)
-                    return found;
-            }
-
-            return null;
-        }
-
-        return document._container.Root is { } root ? First(root)?.OwnerDocument : null;
-    }
-
-    private void ReleaseTwin()
-    {
-        if (_twin is not { } twin)
+        if (_held is not { } held)
             return;
 
-        _twin = null;
-        _twinKey = NoTwin;
-        _twinPairs = [];
-        twin.Dispose();
-        _liveTwins--;
+        _held = null;
+        _heldKey = null;
+        await EndScratchToggleAsync(held, measuringCanvas);
+    }
+
+    // Puts the document in a state, held until ReleaseHeldStateAsync, and says where each details box is and how tall each page is.
+    private async ValueTask<(Dictionary<PeachBrackets.Dom.Element, Placed> Placed, double[] SheetHeights)> PlaceInStateAsync(IReadOnlyList<(DocumentElement Element, bool Open)> toggles, object key, Canvas measuringCanvas)
+    {
+        _held = await BeginScratchToggleAsync(toggles, measuringCanvas);
+        _heldKey = key;
+        return (PlaceBoxes(this), [.. Pages.Select(page => page.HeightPoints)]);
     }
 
     // The closed details that are on a page: not inside the content of another closed one, which is not laid out.
@@ -419,9 +430,9 @@ public sealed class PageDisclosure
     /// </summary>
     public bool InitiallyOpen { get; init; }
 
-    internal object TwinKey { get; init; } = null!;
+    internal object StateKey { get; init; } = null!;
 
-    internal int TwinPageIndex { get; init; }
+    internal int StatePageIndex { get; init; }
 
     internal Rect Source { get; init; }
 

@@ -84,6 +84,7 @@ internal static class SlotAlgorithms
             given.Add(node);
         }
 
+        ShadowRoot.AnyManualAssignment = true;
         shadow.ManualAssignments[slot] = given;
         shadow.OwnerDocument?.RaiseMutation(new MutationRecord(MutationKind.Attributes, slot, [], [], AttributeName: "slot-assignment"), observable: false);
     }

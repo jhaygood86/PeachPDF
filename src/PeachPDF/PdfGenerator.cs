@@ -1142,31 +1142,26 @@ namespace PeachPDF
                 return;
 
             var first = htmlDocument.Pages[0];
-            IReadOnlyList<PageDisclosure> disclosures;
-            using (var measuring = PdfCanvas.CreateMeasuring(_renderContext, new Size(first.WidthPoints, first.HeightPoints)))
-                disclosures = await htmlDocument.GetDisclosuresAsync(measuring);
-
-            if (disclosures.Count == 0)
-                return;
-
             var builder = composer.CreateFormBuilder(_renderContext, "PeachPDFDetails");
-            foreach (var disclosure in disclosures)
+
+            // Each disclosure is drawn while the document is in its state, so the states are laid out once, not once to list and once more to draw.
+            using var measuring = PdfCanvas.CreateMeasuring(_renderContext, new Size(first.WidthPoints, first.HeightPoints));
+            await htmlDocument.VisitDisclosuresAsync(measuring, async disclosure =>
             {
                 if (disclosure.PageIndex + pageBase >= composer.Pages.Count)
-                    continue;
+                    return;
 
-                var captured = disclosure;
                 await builder.AddDisclosureAsync(composer.Pages[disclosure.PageIndex + pageBase], new PdfDisclosureDefinition
                 {
                     ToggleBounds = disclosure.ToggleBounds,
                     ContentBounds = disclosure.ContentBounds,
                     PixelsPerPoint = _renderContext.LayoutUnitsPerPoint,
                     AccessibleName = disclosure.AccessibleName,
-                    PaintContent = canvas => htmlDocument.PaintDisclosureAsync(captured, canvas),
+                    PaintContent = canvas => htmlDocument.PaintDisclosureAsync(disclosure, canvas),
                     InitiallyOpen = disclosure.InitiallyOpen,
-                    PaintHeading = disclosure.InitiallyOpen ? canvas => htmlDocument.PaintDisclosureHeadingAsync(captured, canvas) : null,
+                    PaintHeading = disclosure.InitiallyOpen ? canvas => htmlDocument.PaintDisclosureHeadingAsync(disclosure, canvas) : null,
                 });
-            }
+            });
         }
 
         /// <summary>

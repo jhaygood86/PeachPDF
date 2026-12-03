@@ -43,7 +43,6 @@ namespace PeachBrackets.Html.Dom
         internal bool IsFootnoteCallPseudoElement;
         internal bool IsFootnoteMarkerPseudoElement;
         internal CssBox? FootnoteSourceBox;
-        internal PeachBrackets.Dom.PseudoElement? PseudoSource;
         internal bool IsFirstLetterPseudoElement;
         internal CssBox? FirstLetterOriginatingBox;
         internal bool FirstLetterProcessed;

@@ -169,18 +169,28 @@ namespace PeachBrackets.Html.Parse
 
         private sealed class Builder(LayoutTreeOptions options)
         {
-            // The boxes made for the nodes a manual slot assignment names.
-            private readonly Dictionary<Node, CssBox> _boxOf = new(ReferenceEqualityComparer.Instance);
+            // The boxes made for the nodes a manual slot assignment names. Only a script makes one, so until some node has been given a slot by hand there is no map
+            // (a box for every node of the page, in a dictionary that grows as the tree does, is not free).
+            private Dictionary<Node, CssBox>? _boxOf;
 
-            public void NoteBox(Node node, CssBox box) => _boxOf[node] = box;
+            private void Remember(Node node, CssBox box)
+            {
+                if (ShadowRoot.AnyManualAssignment)
+                    (_boxOf ??= new(ReferenceEqualityComparer.Instance))[node] = box;
+            }
+
+            public void NoteBox(Node node, CssBox box) => Remember(node, box);
 
             public void AppendChildren(Node source, CssBox parent, int from = 0, int to = -1)
             {
                 PeachBrackets.Utilities.StackGuard.Ensure();
 
                 CssBox? previousText = null;
-                foreach (var child in from == 0 && to < 0 ? source.ChildNodes : to < 0 ? source.ChildNodes.Skip(from) : source.ChildNodes.Skip(from).Take(to - from))
+                var children = source.ChildNodes;
+                var end = to < 0 ? children.Count : Math.Min(to, children.Count);
+                for (var index = from; index < end; index++)
                 {
+                    var child = children[index];
                     switch (child)
                     {
                         case Element element:
@@ -193,7 +203,7 @@ namespace PeachBrackets.Html.Parse
                             {
                                 previousText.Text += text.Data;
                                 if (previousText.TextOrigin is { } textOrigin) textOrigin.Count++;
-                                _boxOf[text] = previousText;
+                                Remember(text, previousText);
                             }
                             else if (!options.KeepTokenText && parent.TryAbsorbForeignText(text.Data))
                             {
@@ -204,7 +214,7 @@ namespace PeachBrackets.Html.Parse
                                 previousText = CssBox.CreateBox(parent);
                                 previousText.Text = text.Data;
                                 previousText.TextOrigin = new TextOrigin(text);
-                                _boxOf[text] = previousText;
+                                Remember(text, previousText);
                             }
 
                             break;
@@ -218,9 +228,10 @@ namespace PeachBrackets.Html.Parse
 
             private void Build(Element element, CssBox parent)
             {
-                var attributes = element.Attributes.Count == 0 ? null : new Dictionary<string, string>(element.Attributes.Count, StringComparer.OrdinalIgnoreCase);
-                foreach (var attribute in element.Attributes)
-                    attributes!.TryAdd(attribute.Name, attribute.Value);
+                var own = element.AttributeList;
+                var attributes = own.Count == 0 ? null : new Dictionary<string, string>(own.Count, StringComparer.OrdinalIgnoreCase);
+                for (var i = 0; i < own.Count; i++)
+                    attributes!.TryAdd(own[i].Name, own[i].Value);
 
                 // The language an XHTML document says with xml:lang as well as, or instead of, lang.
                 if (options.Xml && attributes is not null && attributes.TryGetValue("xml:lang", out var xmlLang))
@@ -238,7 +249,7 @@ namespace PeachBrackets.Html.Parse
                 var box = IsBoxFactoryName(element) ? CssBox.CreateBox(tag, parent) : new CssBox(parent, tag);
 
                 element.PrimaryBox = box;
-                _boxOf[element] = box;
+                Remember(element, box);
 
                 if (options.MathAsSource && box is CssBoxMath math && !IsInsideMath(element) && CanBeSource(element))
                 {
@@ -282,13 +293,13 @@ namespace PeachBrackets.Html.Parse
 
                 foreach (var (slot, nodes) in shadow.ManualAssignments)
                 {
-                    if (!_boxOf.TryGetValue(slot, out var slotBox))
+                    if (_boxOf is null || !_boxOf.TryGetValue(slot, out var slotBox))
                         continue;
 
                     var boxes = new List<CssBox>();
                     foreach (var node in nodes)
                     {
-                        if (_boxOf.TryGetValue(node, out var box))
+                        if (_boxOf!.TryGetValue(node, out var box))
                             boxes.Add(box);
                     }
 

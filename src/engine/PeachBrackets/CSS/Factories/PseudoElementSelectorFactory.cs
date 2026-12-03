@@ -18,7 +18,7 @@ namespace PeachBrackets.Css
 
         // Pseudo-element names are ASCII case-insensitive (CSS Pseudo-Elements 4 §2) and the lexer does
         // not normalize an ident's case, so the lookup has to.
-        private readonly FrozenDictionary<string, ISelector> _selectors =
+        private static readonly FrozenDictionary<string, ISelector> _selectors =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                 {
                     // ::before/::after/::marker/::first-line/::first-letter/::footnote-call/

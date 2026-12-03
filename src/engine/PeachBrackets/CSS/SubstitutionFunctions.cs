@@ -83,9 +83,9 @@ namespace PeachBrackets.Css
 
         private static bool HasTypedAttr(IReadOnlyList<Token> tokens)
         {
-            foreach (var token in tokens)
+            for (var i = 0; i < tokens.Count; i++)
             {
-                if (token is not { Type: TokenType.Function } function)
+                if (tokens[i] is not { Type: TokenType.Function } function)
                     continue;
 
                 if (function.Data.Isi(FunctionNames.Attr) && IsTypedAttrArguments(function.ArgumentTokens))

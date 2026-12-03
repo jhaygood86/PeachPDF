@@ -576,7 +576,6 @@ public sealed partial class HtmlDocument : IDisposable
         _container.MaxSize = Utils.ToPixels(new Size(pageSize.Width, 0), _unitsPerPoint);
 
         _disclosures = null;
-        ReleaseTwin();
         int? resumedSlot = null;
         if (changed is not null)
             resumedSlot = await _container.TryResumeLayoutAt(changed, measuringCanvas);
@@ -584,6 +583,18 @@ public sealed partial class HtmlDocument : IDisposable
         if (resumedSlot is null)
             await _container.PerformLayout(measuringCanvas);
 
+        RefreshPagesAfterLayout();
+
+        // Which content-visibility: auto elements are relevant depends on where the boxes ended up, so it is settled once they have.
+        if (!_settlingContentVisibility)
+            await SettleContentVisibilityAsync(measuringCanvas, allowRemoval: false);
+
+        return resumedSlot;
+    }
+
+    // The painter and the pages of the layout the container has now.
+    private void RefreshPagesAfterLayout()
+    {
         var fragmentainers = _container.FragmentTree?.Fragmentainers ?? [];
         _painter?.Dispose();
         _painter = new PagePainter(_container, _renderContext);
@@ -597,12 +608,6 @@ public sealed partial class HtmlDocument : IDisposable
         // A new layout puts fixed and sticky boxes back at the top; they are moved to where the host is showing the document.
         if (_viewport is not null)
             ApplyViewport();
-
-        // Which content-visibility: auto elements are relevant depends on where the boxes ended up, so it is settled once they have.
-        if (!_settlingContentVisibility)
-            await SettleContentVisibilityAsync(measuringCanvas, allowRemoval: false);
-
-        return resumedSlot;
     }
 
     private bool _settlingContentVisibility;
@@ -2173,7 +2178,6 @@ public sealed partial class HtmlDocument : IDisposable
         _painter?.Dispose();
         _painter = null;
         _disclosures = null;
-        ReleaseTwin();
         _container.ClipReport.Words.Clear();
         _container.SelectionModel = null;
         _container.HighlightLayers = [];
@@ -2893,7 +2897,6 @@ public sealed partial class HtmlDocument : IDisposable
 
         _disposed = true;
         _painter?.Dispose();
-        ReleaseTwin();
         _container.Dispose();
     }
 
