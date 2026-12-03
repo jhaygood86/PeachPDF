@@ -125,6 +125,18 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.True(starts[1] - starts[0] >= 100, $"unsized columns share the span's width: {starts[1] - starts[0]}");
         }
 
+        [Fact]
+        public async Task ASpanningCellsShortfall_GoesToTheColumnThatStatedNoWidth()
+        {
+            var starts = await ColumnStartsAsync("""
+                <tr><td colspan='2' style='width:300pt'>Heading</td><td id='c2'>T</td></tr>
+                <tr><td id='c0' style='width:50pt'>A</td><td id='c1'>B</td><td>T</td></tr>
+                """, "");
+
+            Assert.True(starts[1] - starts[0] >= 49, $"stated column keeps its width: {starts[1] - starts[0]}");
+            Assert.True(starts[2] - starts[0] >= 299, $"the span still totals its width: {starts[2] - starts[0]}");
+        }
+
         /// <summary>
         /// The laid-out <c>Location.X</c> of the cells marked <c>c0</c>/<c>c1</c>/<c>c2</c> — the
         /// column boundaries the intrinsic widths decide.
