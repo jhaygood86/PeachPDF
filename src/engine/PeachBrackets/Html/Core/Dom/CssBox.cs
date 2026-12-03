@@ -11191,7 +11191,11 @@ namespace PeachBrackets.Html.Dom
                 // this exclusion it would end the chain right there with a 0 fold, instead of reaching
                 // the table's real first-in-flow child (its caption) and that caption's own block-start
                 // margin.
-                var firstInFlowChild = current.Boxes.FirstOrDefault(b => !b.IsExcludedFromFlow && b.DerivedStyle.ActualDisplay != Keywords.None && !b.IsTableGridDecorationBox);
+                // An outside ::marker is Boxes[0] of its list item but is not in the item's flow (CSS 2.1 §12.5.1,
+                // CSS Lists 3 §3.1: it sits beside the principal block box), so it must not stand in for the item's
+                // first child: otherwise it ends the chain here and a paragraph's top margin never collapses
+                // through the item (§8.3.1), leaving the marker a margin above its paragraph's first line.
+                var firstInFlowChild = current.Boxes.FirstOrDefault(b => !b.IsExcludedFromFlow && b.DerivedStyle.ActualDisplay != Keywords.None && !b.IsTableGridDecorationBox && !IsOutsideMarker(b));
                 if (firstInFlowChild == null || firstInFlowChild.Clear.Value != ClearMode.None || firstInFlowChild == current) break;
 
                 // Only a block-level child's margin is adjoining (CSS 2.1 section 8.3.1): the first child of a box that holds inline content is an inline-level

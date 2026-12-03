@@ -13,4 +13,6 @@ abandoned by leaves stale line boxes behind in it, and a marker positioned again
 claimed by no fragmentainer and painted on no page at all
 (`StraddlingListMarkerTests.ABlockContentItemAColumnFillAttemptAbandons_ClaimsItsMarkerExactlyOnce`
 states this and fails on the wider walk). The two placements coincide unless the marker's font
-differs from its item's.
+differs from its item's. (A paragraph's top margin collapses through the item per CSS 2.1 §8.3.1, so
+the marker and the paragraph's first line share a line; see
+[`.claude/recent-fixes/2026-12-02-list-item-first-child-margin-collapses-past-the-marker.md`](../recent-fixes/2026-12-02-list-item-first-child-margin-collapses-past-the-marker.md).)
