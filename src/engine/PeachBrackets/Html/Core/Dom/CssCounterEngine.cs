@@ -570,6 +570,12 @@ namespace PeachBrackets.Html.Dom
                             continue;
                         }
                     }
+                    else if (CounterNameAppears(GetEffectiveCounterReset(childBox), counterName))
+                    {
+                        // Counters resolve lazily and this child has not been reached yet, but it will reset the counter and so open a scope of
+                        // its own (a nested <ol> in a list item): what is inside it is not the last box of the enclosing scope.
+                        continue;
+                    }
 
                     lastChild = childBox;
                 }
