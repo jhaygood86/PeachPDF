@@ -63,6 +63,41 @@ namespace PeachBrackets.Engine.Tests.Integration
         }
 
         [Fact]
+        public async Task FloatedBlocksBeforeUnfloatedText_AreFragmentsAtTheirSides()
+        {
+            // Letterhead shape: block-level floats first, then in-flow text, a margin box as wide as the page area.
+            var html = """
+                <!DOCTYPE html>
+                <html><head><style>
+                @page { size: A4; margin: 40mm 20mm 20mm 20mm; @top-center { content: element(pageHeader); width: 100%; } }
+                #pageHeader { position: running(pageHeader); font: 16px Arial; }
+                </style></head><body>
+                <div id="pageHeader">
+                    <div id="left" style="float: left;">FLOATLEFT</div>
+                    <div id="right" style="float: right;">FLOATRIGHT</div>
+                    NOTFLOATED
+                </div>
+                <p>Body text</p>
+                </body></html>
+                """;
+
+            var config = new PdfGenerateConfig { MarginTop = 0, MarginBottom = 0, MarginLeft = 0, MarginRight = 0 };
+            var (_, container) = await PdfGeneratorLayoutHarness.LayoutAsync(html, config);
+
+            var header = Assert.Single(container.FragmentTree!.Fragmentainers[0].MarginBoxes!, m => m.BoxName == "top-center").Content;
+            var left = Assert.Single(All(header), f => ById(f, "left"));
+            var right = Assert.Single(All(header), f => ById(f, "right"));
+
+            Assert.True(left.Rect.Width > 0 && left.Rect.Height > 0, $"left float has an area: {left.Rect}");
+            Assert.True(right.Rect.Width > 0 && right.Rect.Height > 0, $"right float has an area: {right.Rect}");
+            Assert.True(left.Rect.X <= header.Rect.X + 1, $"left float at the header's left edge: {left.Rect} in {header.Rect}");
+            Assert.True(right.Rect.Right >= header.Rect.Right - 1, $"right float at the header's right edge: {right.Rect} in {header.Rect}");
+            Assert.Contains(All(header), f => f.Box.Text?.Contains("NOTFLOATED") == true);
+            Assert.Contains(All(left), f => f.Words.Count > 0);
+            Assert.Contains(All(right), f => f.Words.Count > 0);
+        }
+
+        [Fact]
         public async Task AbsolutelyPositionedText_InsideARelativeBox_IsAFragmentAtItsOffsets()
         {
             var headers = await HeadersAsync(
