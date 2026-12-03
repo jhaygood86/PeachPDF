@@ -213,6 +213,14 @@ namespace PeachBrackets.Css
                 builder.Append('"').Append(Data).Append('"');
             else if (Type is TokenType.Url && StringExtensions.IsPlainStringContent(Data))
                 builder.Append(FunctionName).Append("(\"").Append(Data).Append("\")");
+            else if (Type is TokenType.Function)
+            {
+                // The arguments go straight into the builder: through ToValue each nesting level would cost three frames instead of one.
+                builder.Append(Data).Append('(');
+                var arguments = _extra!.Arguments!;
+                for (var i = 0; i < arguments.Count; i++)
+                    arguments[i].AppendValueTo(builder);
+            }
             else
                 builder.Append(ToValue());
         }
