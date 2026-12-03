@@ -118,8 +118,15 @@ namespace PeachBrackets.Html.Dom
                 var initialValue = entry.Value
                     ?? (entry.IsReversed ? ReversedInitialValue(box, entry.Name) : 0);
 
-                var parentScopeCounter = box.GetCounterOrNull(entry.Name);
-                box.Counters[entry.Name] = new CssCounter(entry.Name, initialValue, entry.IsReversed, true, parentScopeCounter, ScopeParentOf(box, entry.Name));
+                var inherited = box.GetCounterOrNull(entry.Name);
+
+                // CSS Lists 3 §4.4.1: a counter the box itself or one of its previous siblings created is replaced by the new one, not
+                // nested inside it; only a counter from an ancestor (or an ancestor's earlier sibling) is nested in.
+                var parentScopeCounter = inherited is { Creator: { } creator } && IsSelfOrPreviousSibling(creator, box)
+                    ? inherited.ParentScope
+                    : inherited;
+
+                box.Counters[entry.Name] = new CssCounter(entry.Name, initialValue, entry.IsReversed, true, parentScopeCounter, ScopeParentOf(box, entry.Name), box, inherited);
             }
         }
 
@@ -137,7 +144,18 @@ namespace PeachBrackets.Html.Dom
             var existing = box.GetCounterOrNull(counterName);
             box.Counters[counterName] = existing is not null
                 ? existing with { Value = value }
-                : new CssCounter(counterName, value, false, false, null, ScopeParentOf(box, counterName));
+                : new CssCounter(counterName, value, false, false, null, ScopeParentOf(box, counterName), box);
+        }
+
+        private static bool IsSelfOrPreviousSibling(CssBox creator, CssBox box)
+        {
+            if (ReferenceEquals(creator, box)) return true;
+
+            var parent = box.ParentBox;
+            if (parent is null || !ReferenceEquals(creator.ParentBox, parent)) return false;
+
+            var creatorIndex = parent.IndexOfChild(creator);
+            return creatorIndex >= 0 && creatorIndex < parent.IndexOfChild(box);
         }
 
         private static void ApplyCounterIncrements(CssBox box)
@@ -179,7 +197,7 @@ namespace PeachBrackets.Html.Dom
                 }
                 else
                 {
-                    var newCounter = new CssCounter(incrementEntry.Key, 1, false, true, null, ScopeParentOf(box, incrementEntry.Key));
+                    var newCounter = new CssCounter(incrementEntry.Key, 1, false, true, null, ScopeParentOf(box, incrementEntry.Key), box);
                     box.Counters[incrementEntry.Key] = newCounter;
                 }
             }
@@ -387,33 +405,32 @@ namespace PeachBrackets.Html.Dom
 
                 InheritAndApplyCounter(parentBox, counterName);
 
-                if (parentBox is not null && parentBox.TryGetCounter(counterName, out var parentCounterValue)
-                    && IsInScope(currentBox, parentCounterValue))
-                {
-                    currentBox.Counters[counterName] = parentCounterValue with
-                    {
-                        IsNewScope = false
-                    };
-                }
-
+                // CSS Lists 3 §4.4.1: the counter source is the previous sibling's counters (the parent's when there is none); the value
+                // source is the element preceding this one in tree order (the previous sibling's last descendant, or the parent). Each of the
+                // value source's counters that the counter source also has - same name and creator - is inherited, with the value source's value.
                 var previousSibling = GetPreviousSibling(currentBox);
+                CssCounter? sourceChain;
+                CssCounter? valueChain;
 
                 if (previousSibling is not null)
                 {
-                    var lastChildInScope = GetLastChildInScope(previousSibling, counterName);
+                    var valueBox = GetPrecedingInTreeOrder(previousSibling, counterName);
 
-                    InheritAndApplyCounter(lastChildInScope, counterName);
+                    InheritAndApplyCounter(previousSibling, counterName);
+                    InheritAndApplyCounter(valueBox, counterName);
 
-                    if (TryGetOutgoingCounter(lastChildInScope, counterName, out var lastChildCounterValue)
-                        && IsInScope(currentBox, lastChildCounterValue))
-                    {
-                        currentBox.Counters[counterName] = lastChildCounterValue with
-                        {
-                            IsNewScope = false
-                        };
-                    }
+                    TryGetOutgoingCounter(previousSibling, counterName, out sourceChain);
+                    TryGetOutgoingCounter(valueBox, counterName, out valueChain);
+                }
+                else
+                {
+                    sourceChain = valueChain = parentBox?.GetCounterOrNull(counterName);
                 }
 
+                if (InheritedCounters(currentBox, sourceChain, valueChain) is { } inherited)
+                {
+                    currentBox.Counters[counterName] = inherited;
+                }
             }
 
             ApplyCounterResets(currentBox);
@@ -423,22 +440,66 @@ namespace PeachBrackets.Html.Dom
         }
 
         /// <summary>
+        /// The innermost of the counters in <paramref name="valueChain"/> that <paramref name="sourceChain"/> also holds (the same counter: the
+        /// same creator), as a chain of copies carrying the value source's values, outermost first; null when there are none.
+        /// </summary>
+        private static CssCounter? InheritedCounters(CssBox box, CssCounter? sourceChain, CssCounter? valueChain)
+        {
+            List<CssCounter> kept = [];
+
+            for (var counter = valueChain; counter is not null; counter = counter.ParentScope)
+            {
+                if (counter.Creator is null || !IsInScope(box, counter)) continue;
+
+                for (var candidate = sourceChain; candidate is not null; candidate = candidate.ParentScope)
+                {
+                    if (ReferenceEquals(candidate.Creator, counter.Creator))
+                    {
+                        kept.Add(counter);
+                        break;
+                    }
+                }
+            }
+
+            CssCounter? result = null;
+
+            for (var i = kept.Count - 1; i >= 0; i--)
+            {
+                result = kept[i] with { ParentScope = result, IsNewScope = false };
+            }
+
+            return result;
+        }
+
+        /// <summary>The element that precedes the box after <paramref name="box"/> in tree order: <paramref name="box"/>'s last descendant that generates a box, or the box itself.</summary>
+        private static CssBox GetPrecedingInTreeOrder(CssBox box, string counterName)
+        {
+            while (!IsolatesCounter(box, counterName))
+            {
+                CssBox? last = null;
+
+                foreach (var child in box.Boxes)
+                {
+                    if (child.DerivedStyle.ActualDisplay == Keywords.None || child.IsTableGridDecorationBox) continue;
+                    last = child;
+                }
+
+                if (last is null) break;
+                box = last;
+            }
+
+            return box;
+        }
+
+        /// <summary>
         /// The element a <c>list-item</c> counter created by <paramref name="box"/> is confined to, when the
         /// box tree cannot say so itself: the innermost <c>display: contents</c> element <paramref name="box"/>
         /// was lifted out of, which is its element parent (CSS Display 3 §2.5 removes only that element's own
         /// box, so its children stay its children in the element tree, which is what CSS Lists 3 §4.4.1
         /// scopes a counter by). Null for a box no such element lifted - the box tree is the element tree
-        /// there - and for every counter but <c>list-item</c>.
+        /// there - and for every counter but <c>list-item</c>, which the web-platform-tests (and every browser) carry through a
+        /// <c>display: contents</c> element like a plain wrapper.
         /// </summary>
-        /// <remarks>
-        /// Only <c>list-item</c>, deliberately. Browsers number the items of a list by the list element that
-        /// owns them, contents or not, so the items of a second list start again at 1; but a counter an author
-        /// increments without ever resetting it leaks past the element it was first incremented in - through a
-        /// plain wrapper as much as through a <c>display: contents</c> one (Chrome and this engine's ordinary
-        /// inheritance agree). Scoping those strictly for a lifted box alone would make a contents wrapper
-        /// number differently from the same markup with a plain <c>div</c>, which is exactly what
-        /// <c>display: contents</c> must not do.
-        /// </remarks>
         private static CssBox? ScopeParentOf(CssBox box, string counterName) =>
             counterName == Keywords.ListItem && box.DisplayContentsAncestors is { Count: > 0 } shells ? shells[^1] : null;
 
@@ -533,7 +594,7 @@ namespace PeachBrackets.Html.Dom
         {
             if (IsolatesCounter(box, counterName))
             {
-                if (box.TryGetCounter(counterName, out var inner) && inner.ParentScope is { } outer)
+                if (box.TryGetCounter(counterName, out var inner) && inner.Shadowed is { } outer)
                 {
                     counter = outer;
                     return true;
@@ -544,47 +605,6 @@ namespace PeachBrackets.Html.Dom
             }
 
             return box.TryGetCounter(counterName, out counter!);
-        }
-
-        private static CssBox GetLastChildInScope(CssBox box, string counterName)
-        {
-            while (true)
-            {
-                // A box that isolates the counter is where the walk stops: what is under it is not seen from outside.
-                if (box.Boxes.Count == 0 || IsolatesCounter(box, counterName))
-                {
-                    return box;
-                }
-
-                var lastChild = box;
-
-                foreach (var childBox in box.Boxes)
-                {
-                    // A box with display: none generates nothing, so it does not take part in counting (CSS Lists 3 §4.3), as GetPreviousSibling already has it.
-                    if (childBox.DerivedStyle.ActualDisplay == Keywords.None || childBox.IsTableGridDecorationBox) continue;
-
-                    if (childBox.TryGetCounter(counterName, out var counter))
-                    {
-                        if (counter.IsNewScope)
-                        {
-                            continue;
-                        }
-                    }
-                    else if (CounterNameAppears(GetEffectiveCounterReset(childBox), counterName))
-                    {
-                        // Counters resolve lazily and this child has not been reached yet, but it will reset the counter and so open a scope of
-                        // its own (a nested <ol> in a list item): what is inside it is not the last box of the enclosing scope.
-                        continue;
-                    }
-
-                    lastChild = childBox;
-                }
-
-                // Every child was skipped (display: none, or a scope of its own): the box itself is the last one in scope.
-                if (ReferenceEquals(lastChild, box)) return box;
-
-                box = lastChild;
-            }
         }
     }
 }

@@ -519,12 +519,11 @@ namespace PeachBrackets.Engine.Tests.Integration
         }
 
         [Fact]
-        public async Task UnresetCounterIncrementedInsideAContentsElement_LeaksLikeThroughAPlainWrapper()
+        public async Task UnresetCounterIncrementedInsideAContentsElement_CarriesPastIt()
         {
-            // Read off Chrome 152: a counter that is only ever incremented, never reset, is instantiated at its
-            // first increment and stays in scope for the rest of that element's parent - through a plain `div`
-            // as much as a `display: contents` one. Only the list-item counter is scoped to the list element
-            // (see ScopeParentOf), so an author counter must number exactly as it does with a plain wrapper.
+            // CSS Lists 3 section 4.4.1: a counter that is only ever incremented is instantiated at its first increment, on that element, so the
+            // element after the wrapper (whose own counters are its previous sibling's) does not hold it and starts again. A `display: contents`
+            // wrapper is not scoped for a custom counter: the web-platform-tests (counter-order-display-contents, counter-reset-inside-display-contents) and Chrome carry it past the contents element, while a plain `div` follows the spec text.
             const string Style = "<style>h2{counter-increment:n}</style>";
 
             var (contents, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
@@ -533,7 +532,7 @@ namespace PeachBrackets.Engine.Tests.Integration
                 Style + "<div><h2 id='a'>a</h2><h2 id='b'>b</h2></div><h2 id='c'>c</h2>"));
 
             Assert.Equal([1, 2, 3], [CounterValue(contents, "a", "n"), CounterValue(contents, "b", "n"), CounterValue(contents, "c", "n")]);
-            Assert.Equal([1, 2, 3], [CounterValue(plain, "a", "n"), CounterValue(plain, "b", "n"), CounterValue(plain, "c", "n")]);
+            Assert.Equal([1, 2, 1], [CounterValue(plain, "a", "n"), CounterValue(plain, "b", "n"), CounterValue(plain, "c", "n")]);
         }
 
         [Fact]
