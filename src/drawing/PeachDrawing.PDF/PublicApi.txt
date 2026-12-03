@@ -56,7 +56,7 @@ PeachDrawing.PDF.PdfAnnotationAppearance : static class
   method static String IconName(PdfAnnotationIcon icon)
   property static PaintColor DefaultIconColor { get; }
 PeachDrawing.PDF.PdfAnnotationBuilder : sealed class
-  method Void AddAnnotation(PdfComposerPage page, PdfAnnotationDefinition annotation)
+  method PdfAnnotationHandle AddAnnotation(PdfComposerPage page, PdfAnnotationDefinition annotation)
 PeachDrawing.PDF.PdfAnnotationDefinition : sealed class
   ctor()
   property Action<Canvas> PaintAppearance { get; init; }
@@ -87,6 +87,7 @@ PeachDrawing.PDF.PdfAnnotationDefinition : sealed class
   property String Subject { get; init; }
   property String Subtype { get; init; }
   property String Title { get; init; }
+PeachDrawing.PDF.PdfAnnotationHandle : sealed class
 PeachDrawing.PDF.PdfAnnotationIcon : enum Int32
   Comment = 1
   Graph = 9
@@ -608,6 +609,7 @@ PeachDrawing.PDF.PdfTagRecorder : sealed class
   method Void Finish()
   method Void LinkAnnotation(Object key, PdfLink link)
   method Void LinkAnnotation(Object key, PdfLink link, String contents, Object target)
+  method Void TagAnnotation(Object key, PdfAnnotationHandle annotation, String contents)
   property Boolean IsInMarkedContent { get; }
 PeachDrawing.PDF.PdfTagSession : sealed class
 PeachDrawing.PDF.PdfTextRange : struct
