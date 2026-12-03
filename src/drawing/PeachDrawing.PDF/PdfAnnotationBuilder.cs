@@ -113,6 +113,20 @@ public sealed class PdfAnnotationDefinition
     public bool NotPrinted { get; init; }
 }
 
+/// <summary>An annotation placed on a page, returned when it is added so it can be tied to the structure element of what it marks.</summary>
+public sealed class PdfAnnotationHandle
+{
+    internal PdfAnnotationHandle(PdfAnnotation annotation, PdfComposerPage page)
+    {
+        Annotation = annotation;
+        Page = page;
+    }
+
+    internal PdfAnnotation Annotation { get; }
+
+    internal PdfComposerPage Page { get; }
+}
+
 /// <summary>
 /// Adds annotations that are not links or form fields (highlights, notes, stamps, drawings) to the pages of a document, each with the
 /// appearance it is given, so a reader shows it as drawn.
@@ -132,7 +146,8 @@ public sealed class PdfAnnotationBuilder
     /// <summary>Puts an annotation on a page.</summary>
     /// <param name="page">the page it goes on</param>
     /// <param name="annotation">what it is, where it is and how it looks</param>
-    public void AddAnnotation(PdfComposerPage page, PdfAnnotationDefinition annotation)
+    /// <returns>the annotation as placed, to tie to the structure element of what it marks with <see cref="PdfTagRecorder.TagAnnotation"/></returns>
+    public PdfAnnotationHandle AddAnnotation(PdfComposerPage page, PdfAnnotationDefinition annotation)
     {
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(annotation);
@@ -223,6 +238,8 @@ public sealed class PdfAnnotationBuilder
             popupEngine.SetReference("/Parent", engine);
             engine.SetReference("/Popup", popupEngine);
         }
+
+        return new PdfAnnotationHandle(engine, page);
     }
 
     private static IEnumerable<double> Components(PaintColor color)

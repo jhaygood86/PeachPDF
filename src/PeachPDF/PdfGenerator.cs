@@ -909,7 +909,7 @@ namespace PeachPDF
             // document that asks for none collects none and adds nothing.
             if (annotations.Annotations.Count > 0)
             {
-                HandleAnnotations(document.Composer, annotations, pageBase);
+                HandleAnnotations(document.Composer, annotations, pageBase, structureTagBuilder?.Recorder);
             }
 
             // PDF outline (bookmarks) - CSS-default-driven (h1-h6 default to bookmark-level 1-6 via the
@@ -1168,9 +1168,9 @@ namespace PeachPDF
         /// Writes the collected <c>-peachpdf-pdf-annotation-*</c> annotations onto their pages. An attached-file annotation points at a file
         /// the document already embeds (<see cref="PdfGenerateConfig.Attachments"/>), so the file is stored once.
         /// </summary>
-        private void HandleAnnotations(PdfComposer composer, DocumentAnnotations annotations, int pageBase)
+        private void HandleAnnotations(PdfComposer composer, DocumentAnnotations annotations, int pageBase, PdfTagRecorder? tags)
         {
-            var builder = new AnnotationBuilder(composer.CreateAnnotationBuilder(_renderContext), _renderContext, composer.EmbeddedFileNames);
+            var builder = new AnnotationBuilder(composer.CreateAnnotationBuilder(_renderContext), _renderContext, composer.EmbeddedFileNames, tags);
             foreach (var annotation in annotations.Annotations)
             {
                 if (annotation.PageIndex + pageBase >= composer.Pages.Count)

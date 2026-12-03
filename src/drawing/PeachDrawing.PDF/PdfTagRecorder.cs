@@ -457,13 +457,41 @@ public sealed class PdfTagRecorder
         if (element == null)
             return;
 
-        var page = link.Page.Page;
         var annotation = link.Annotation;
 
         if (target is not null && _document.Version >= 20 && TryGetStructureElement(target) is { } targetElement)
             annotation.SetStructureDestination(targetElement);
 
-        if (!string.IsNullOrEmpty(contents))
+        TieToStructure(element, link.Page.Page, annotation, contents);
+    }
+
+    /// <summary>
+    /// Ties an annotation that is not a link (a note, an attached file, a stamp) to the structure element of the content it marks, so a reader
+    /// reaches one from the other (PDF/UA, and Acrobat's "Tagged annotations" check): the element holds the annotation as an object reference, and
+    /// the annotation gets <paramref name="contents"/> as its description when it has none. A bare <c>Span</c> element, which is what an empty
+    /// element becomes, is made an <c>Annot</c> element. Call it after <see cref="Finish"/>, once per annotation. Does nothing if the key never
+    /// opened a structure element.
+    /// </summary>
+    /// <param name="key">the key of the structure element of what the annotation marks</param>
+    /// <param name="annotation">the annotation, as returned when it was added to its page</param>
+    /// <param name="contents">the annotation's accessible name, or null for none</param>
+    public void TagAnnotation(object key, PdfAnnotationHandle annotation, string? contents)
+    {
+        ArgumentNullException.ThrowIfNull(annotation);
+
+        var element = TryGetStructureElement(key);
+        if (element == null)
+            return;
+
+        if (element.StructureType == "/Span" && element.Elements.GetObject(PdfStructureElement.Keys.K) is null)
+            element.StructureType = "/Annot";
+
+        TieToStructure(element, annotation.Page.Page, annotation.Annotation, contents);
+    }
+
+    void TieToStructure(PdfStructureElement element, PdfPage page, PdfAnnotation annotation, string? contents)
+    {
+        if (!string.IsNullOrEmpty(contents) && string.IsNullOrEmpty(annotation.Elements.GetString(PdfAnnotation.Keys.Contents)))
             annotation.Elements.SetString(PdfAnnotation.Keys.Contents, contents, PdfStringEncoding.Unicode);
 
         var objectReference = new PdfObjectReference(_document) { Page = page, Object = annotation };

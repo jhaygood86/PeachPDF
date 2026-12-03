@@ -12,7 +12,7 @@ namespace PeachPDF.PdfFeatures
     /// properties) into the PDF writer's annotations. It only translates: the writer's <see cref="PdfAnnotationBuilder"/> makes the objects
     /// and <see cref="PdfAnnotationAppearance"/> draws the appearance stream every annotation carries (PDF/A requires one).
     /// </summary>
-    internal sealed class AnnotationBuilder(PdfAnnotationBuilder builder, PdfRenderContext renderContext, IReadOnlyCollection<string> embeddedFileNames)
+    internal sealed class AnnotationBuilder(PdfAnnotationBuilder builder, PdfRenderContext renderContext, IReadOnlyCollection<string> embeddedFileNames, PdfTagRecorder? tags = null)
     {
         private static readonly PaintColor Yellow = PaintColor.FromArgb(255, 255, 214, 64);
         private static readonly PaintColor HighlightYellow = PaintColor.FromArgb(255, 255, 235, 0);
@@ -30,7 +30,7 @@ namespace PeachPDF.PdfFeatures
                 string subtype, Action<Canvas>? paint, Rect? rect = null, string? iconName = null, PaintColor? color = null, string? embeddedFileName = null,
                 IReadOnlyList<PaintPoint>? quads = null, IReadOnlyList<PaintPoint>? lineEnds = null, IReadOnlyList<IReadOnlyList<PaintPoint>>? strokes = null)
             {
-                builder.AddAnnotation(page, new PdfAnnotationDefinition
+                var placed = builder.AddAnnotation(page, new PdfAnnotationDefinition
                 {
                     Subtype = subtype,
                     Bounds = rect ?? bounds,
@@ -49,6 +49,11 @@ namespace PeachPDF.PdfFeatures
                     LineEnds = lineEnds ?? [],
                     InkStrokes = strokes ?? [],
                 });
+
+                // A tagged document ties each annotation to the element it was collected from (Acrobat's "Tagged annotations" check),
+                // described by its text, its subject or the file it attaches.
+                if (tags is not null && annotation.Source is { } source)
+                    tags.TagAnnotation(source, placed, annotation.Contents ?? annotation.Title ?? embeddedFileName ?? subtype);
             }
 
             switch (annotation.Kind)

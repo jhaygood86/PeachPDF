@@ -70,6 +70,49 @@ namespace PeachPDF.Tests.Integration
         }
 
         [Fact]
+        public async Task FileAttachment_InATaggedDocument_IsTiedToItsStructureElement()
+        {
+            var config = Config(PdfAConformance.PdfA3B);
+            config.EnableTaggedPdf = true;
+            var document = await Make(
+                "<p>Q3 sales by region <span style=\"-peachpdf-pdf-annotation-type: file-attachment; -peachpdf-pdf-annotation-attachment: 'q3-sales.csv'; display: inline-block; width: 14pt; height: 14pt\"></span></p>",
+                config);
+
+            var file = document.Inspect();
+            var annotation = Assert.Single(file.Annotations(file.Pages[0]));
+
+            // The annotation leads to its element, and the element holds it by an object reference (Acrobat's "Tagged annotations").
+            var structParent = (int)annotation.Number("/StructParent")!.Value;
+            Assert.NotNull(file.Pages[0].Name("/Tabs"));
+            Assert.Equal("/S", file.Pages[0].Name("/Tabs"));
+            Assert.False(string.IsNullOrEmpty(annotation.Text("/Contents")));
+
+            var element = Walk(file.StructureRoot).Single(e => e.AllKids.Any(kid => kid is PdfDict dict && dict.Name("/Type") == "/OBJR"));
+            Assert.Equal("/Annot", element.StructureType);
+            Assert.True(structParent > 0);
+        }
+
+        [Fact]
+        public async Task FileAttachment_InAnUntaggedDocument_HasNoStructureParent()
+        {
+            var document = await Make(
+                "<p>Q3 sales by region <span style=\"-peachpdf-pdf-annotation-type: file-attachment; -peachpdf-pdf-annotation-attachment: 'q3-sales.csv'\"></span></p>",
+                Config());
+
+            Assert.Null(Assert.Single(document.PageAnnotations()).Number("/StructParent"));
+        }
+
+        static System.Collections.Generic.IEnumerable<StructElem> Walk(System.Collections.Generic.IEnumerable<StructElem> elements)
+        {
+            foreach (var element in elements)
+            {
+                yield return element;
+                foreach (var child in Walk(element.Kids))
+                    yield return child;
+            }
+        }
+
+        [Fact]
         public async Task FileAttachment_NamingAFileTheDocumentDoesNotEmbed_IsSkipped()
         {
             var document = await Make(
