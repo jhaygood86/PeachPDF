@@ -16,7 +16,7 @@ public sealed class HistoryEntry
     public Uri Address { get; internal set; }
 
     /// <summary>What the page stored with the entry (<c>history.state</c>), or null.</summary>
-    public object? State { get; internal set; }
+    public object? State { get; set; }
 
     /// <summary>The unique key of the entry in its history, which stays the same when the entry is replaced.</summary>
     public int Key { get; internal init; }

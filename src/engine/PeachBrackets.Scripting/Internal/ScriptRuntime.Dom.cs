@@ -98,6 +98,18 @@ internal sealed partial class ScriptRuntime
     // The window an iframe's document has: its document and the interfaces a page reaches through it.
     private readonly Dictionary<DomDocument, ObjectInstance> _windows = [];
 
+    // The window of the document of a frame of this page is the one object the frame's element gives (a WindowProxy), so defaultView and contentWindow agree.
+    private JsValue? FrameWindowOf(DomDocument document)
+    {
+        foreach (var (element, frame) in _frames)
+        {
+            if (ReferenceEquals(frame.Document, document) && _frameWindowProxy is { } proxyOf)
+                return proxyOf(element);
+        }
+
+        return null;
+    }
+
     // The address a document's relative references resolve against: its first base element's href resolved against the document's address, else the address.
     private string BaseOf(DomDocument document)
     {
@@ -633,14 +645,14 @@ internal sealed partial class ScriptRuntime
         Js.Accessor(Engine, p, "documentURI", self => Js.Str(_blankDocuments.Contains(D(self)) ? "about:blank" : ServicesOf(D(self)).BaseUri?.AbsoluteUri ?? "about:blank"));
         Js.Accessor(Engine, p, "baseURI", self => Js.Str(BaseOf(DocumentOf(Sn(self)))));
         Js.Accessor(Engine, p, "location", self => ReferenceEquals(D(self), Document) ? Engine.Global.Get("location") : _windows.TryGetValue(D(self), out var frame) && frame is ObjectInstance frameWindow ? frameWindow.Get("location") : JsValue.Null);
-        Js.Accessor(Engine, p, "defaultView", self => ReferenceEquals(D(self), Document) ? Engine.Global : _windows.TryGetValue(D(self), out var window) ? window : JsValue.Null);
+        Js.Accessor(Engine, p, "defaultView", self => ReferenceEquals(D(self), Document) ? Engine.Global : FrameWindowOf(D(self)) is { } held ? held : _windows.TryGetValue(D(self), out var window) ? window : JsValue.Null);
         Js.Accessor(Engine, p, "currentScript", self => WrapOrNull(CurrentScript));
         Js.Accessor(Engine, p, "permissionsPolicy", self => PermissionsPolicyObject(D(self)));
         Js.Accessor(Engine, p, "featurePolicy", self => PermissionsPolicyObject(D(self)));
         Js.Accessor(Engine, p, "visibilityState", self => Js.Str("visible"));
         Js.Accessor(Engine, p, "hidden", self => JsBoolean.False);
         Js.Accessor(Engine, p, "cookie", self => Js.Str(ReadCookies(D(self))), (self, value) => WriteCookie(D(self), Js.AsText(value)));
-        Js.Accessor(Engine, p, "domain", self => Js.Str(ServicesOf(D(self)).BaseUri is { IsAbsoluteUri: true } domainUri && domainUri.Scheme is "http" or "https" ? domainUri.Host : string.Empty), (self, _) => { });
+        Js.Accessor(Engine, p, "domain", self => GetDocumentDomain(D(self)), (self, value) => SetDocumentDomain(D(self), Js.AsText(value)));
         Js.Accessor(Engine, p, "referrer", self => Js.Str(string.Empty));
         Js.Accessor(Engine, p, "scripts", self => WrapLive(D(self), () => D(self).GetElementsByTagName("script"), true));
         Js.Accessor(Engine, p, "forms", self => WrapLive(D(self), () => ElementsByTagName(D(self), "form"), true));

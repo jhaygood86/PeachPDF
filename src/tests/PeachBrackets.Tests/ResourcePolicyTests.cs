@@ -6,7 +6,7 @@ namespace PeachBrackets.Tests;
 /// <summary>A document's Content Security Policy decides which style sheets and images it may fetch.</summary>
 public class ResourcePolicyTests
 {
-    private static async Task<(RasterCanvas Canvas, List<Uri> Requests)> RenderAsync(string policy, string body, Dictionary<string, string[]>? headers = null)
+    private static async Task<(RasterCanvas Canvas, List<Uri> Requests)> RenderAsync(string policy, string body, Dictionary<string, string[]>? headers = null, Func<Uri, RNetworkResponse?>? serve = null)
     {
         var requests = new List<Uri>();
         var context = await TestDocument.NewContextAsync();
@@ -14,6 +14,9 @@ public class ResourcePolicyTests
         context.ResourceLoader = uri =>
         {
             requests.Add(uri);
+            if (serve?.Invoke(uri) is { } served)
+                return ValueTask.FromResult<RNetworkResponse?>(served);
+
             return ValueTask.FromResult<RNetworkResponse?>(uri.Host == "css.test"
                 ? new RNetworkResponse(new MemoryStream(System.Text.Encoding.UTF8.GetBytes("body { background: rgb(255,0,0) }")), new Dictionary<string, string[]> { ["Content-Type"] = ["text/css"] })
                 : null);
@@ -48,6 +51,58 @@ public class ResourcePolicyTests
             Assert.Equal(applied, requests.Any(r => r.Host == "css.test"));
             Assert.Equal(applied ? (byte)0 : (byte)255, TestDocument.Pixel(canvas, 100, 100).G);
         }
+    }
+
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("font-src https://font.test", true)]
+    [InlineData("font-src 'none'", false)]
+    [InlineData("default-src 'unsafe-inline'", false)]
+    [InlineData("default-src 'unsafe-inline'; font-src https://font.test", true)]
+    public async Task AWebFontIsRequestedOnlyWhenFontSrcAllowsIt(string policy, bool requested)
+    {
+        var (canvas, requests) = await RenderAsync(policy, "<style>@font-face { font-family: F; src: url(https://font.test/f.woff2); } p { font-family: F }</style><p>x</p>");
+        using (canvas)
+            Assert.Equal(requested, requests.Any(r => r.Host == "font.test"));
+    }
+
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("object-src https://obj.test", true)]
+    [InlineData("object-src 'none'", false)]
+    [InlineData("default-src 'none'", false)]
+    public async Task AnObjectIsRequestedOnlyWhenObjectSrcAllowsIt(string policy, bool requested)
+    {
+        var (canvas, requests) = await RenderAsync(policy, "<object data='https://obj.test/o.png' type='image/png'></object>");
+        using (canvas)
+            Assert.Equal(requested, requests.Any(r => r.Host == "obj.test"));
+    }
+
+    [Theory]
+    [InlineData("", "", true)]
+    [InlineData("same-origin", "", false)]
+    [InlineData("cross-origin", "require-corp", true)]
+    [InlineData("", "require-corp", false)]
+    [InlineData("", "credentialless", true)]
+    public async Task AnImageOfAnotherOriginIsShownOnlyWhenItsResourcePolicyAndTheEmbedderPolicyAgree(string corp, string coep, bool shown)
+    {
+        var picture = "<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><rect width='100' height='100' fill='rgb(255,0,0)'/></svg>";
+        RNetworkResponse? Serve(Uri uri)
+        {
+            if (uri.Host != "img.test")
+                return null;
+
+            Dictionary<string, string[]> responseHeaders = new() { ["Content-Type"] = ["image/svg+xml"] };
+            if (corp.Length > 0)
+                responseHeaders["Cross-Origin-Resource-Policy"] = [corp];
+
+            return new RNetworkResponse(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(picture)), responseHeaders);
+        }
+
+        Dictionary<string, string[]>? headers = coep.Length == 0 ? null : new() { ["Cross-Origin-Embedder-Policy"] = [coep] };
+        var (canvas, _) = await RenderAsync(string.Empty, "<img src='https://img.test/a.svg' width=100 height=100 style='display:block'>", headers, Serve);
+        using (canvas)
+            Assert.Equal(shown ? (byte)0 : (byte)255, TestDocument.Pixel(canvas, 20, 20).G);
     }
 
     [Theory]

@@ -80,13 +80,16 @@ public sealed class ScriptHostServices : IDocumentStyleHost
     /// <param name="headers">the response headers</param>
     /// <param name="ancestors">the addresses of the documents around the frame, outermost first; null stands for one with no origin of its own (a sandboxed or opaque one)</param>
     /// <returns>false when the response forbids being framed there</returns>
-    public bool MayEmbed(Uri frameAddress, IEnumerable<KeyValuePair<string, string>> headers, IReadOnlyList<Uri?> ancestors)
+    /// <param name="credentialless">whether the iframe element has the <c>credentialless</c> attribute (it then needs no embedder policy of its own under this document's <c>Cross-Origin-Embedder-Policy</c>)</param>
+    public bool MayEmbed(Uri frameAddress, IEnumerable<KeyValuePair<string, string>> headers, IReadOnlyList<Uri?> ancestors, bool credentialless = false)
     {
         ArgumentNullException.ThrowIfNull(frameAddress);
         ArgumentNullException.ThrowIfNull(headers);
         ArgumentNullException.ThrowIfNull(ancestors);
         var grouped = headers.GroupBy(h => h.Key, StringComparer.OrdinalIgnoreCase).Select(g => new KeyValuePair<string, string[]>(g.Key, [.. g.Select(h => h.Value)]));
-        return PeachBrackets.Html.Frames.FrameEmbedding.Allows(frameAddress, grouped, [.. ancestors.Select(a => a is null ? null : PeachBrackets.Html.Frames.FrameEmbedding.OriginOf(a))]);
+        return PeachBrackets.Html.Frames.FrameEmbedding.Allows(frameAddress, grouped, [.. ancestors.Select(a => a is null ? null : PeachBrackets.Html.Frames.FrameEmbedding.OriginOf(a))])
+            && (_container.DocumentBaseUri is not { IsAbsoluteUri: true } embedder
+                || PeachBrackets.Security.CrossOriginPolicy.FrameAllowed(PeachBrackets.Security.CrossOriginPolicy.EmbedderOf(_container.ResponseHeaders), embedder, frameAddress, grouped, credentialless));
     }
 
     /// <summary>
@@ -154,6 +157,12 @@ public sealed class ScriptHostServices : IDocumentStyleHost
         return values is { Count: > 0 } ? string.Join(", ", values) : null;
     }
 
+    /// <summary>The embedder policy of the document (its <c>Cross-Origin-Embedder-Policy</c> header).</summary>
+    public PeachBrackets.Security.EmbedderPolicy EmbedderPolicy => PeachBrackets.Security.CrossOriginPolicy.EmbedderOf(_container.ResponseHeaders);
+
+    /// <summary>The opener policy of the document (its <c>Cross-Origin-Opener-Policy</c> header).</summary>
+    public PeachBrackets.Security.OpenerPolicy OpenerPolicy => PeachBrackets.Security.CrossOriginPolicy.OpenerOf(_container.ResponseHeaders);
+
     /// <summary>The referrer policy of the document: its <c>Referrer-Policy</c> header, else its <c>&lt;meta name="referrer"&gt;</c>, else the default.</summary>
     public PeachBrackets.Security.ReferrerPolicy ReferrerPolicy
     {
@@ -174,6 +183,18 @@ public sealed class ScriptHostServices : IDocumentStyleHost
     {
         ArgumentNullException.ThrowIfNull(target);
         return PeachBrackets.Security.Referrers.ReferrerFor(PeachBrackets.Security.Referrers.Parse(elementPolicy) ?? ReferrerPolicy, SelfAddress, target);
+    }
+
+    /// <summary>Whether the document's policies let it request <paramref name="address"/> for the kind of request <paramref name="directive"/> names (<c>worker-src</c>, <c>media-src</c>, <c>font-src</c>...); a document with no policy allows everything.</summary>
+    /// <param name="directive">the fetch directive of the request</param>
+    /// <param name="address">where the request goes</param>
+    /// <returns>true when it is allowed</returns>
+    public bool MayLoad(string directive, Uri address)
+    {
+        ArgumentNullException.ThrowIfNull(directive);
+        ArgumentNullException.ThrowIfNull(address);
+        var policy = ContentSecurityPolicy;
+        return policy.IsEmpty || policy.AllowsResource(directive, address, DocumentSelf);
     }
 
     /// <summary>Whether the policies let a script's <c>fetch</c> or <c>XMLHttpRequest</c> reach <paramref name="address"/> (<c>connect-src</c>).</summary>
@@ -892,7 +913,7 @@ public sealed class ScriptHostServices : IDocumentStyleHost
                 }
             }
 
-            await Html.Parse.DomParser.CascadeApplyStyleFonts(css, renderContext, _container.SynchronousOnly);
+            await Html.Parse.DomParser.CascadeApplyStyleFonts(css, renderContext, _container.SynchronousOnly, mayLoad: address => _container.MayLoad("font-src", address));
         }
         catch (Exception ex) when (ex is not SynchronousOnlyViolationException and not OutOfMemoryException)
         {

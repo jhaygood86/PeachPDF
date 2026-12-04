@@ -92,6 +92,17 @@ internal sealed partial class ScriptRuntime
         if (context.TryNavigateFrameTarget(target, url, link))
             return;
 
+        // A host that shows the windows the page opens gets a new browsing context for a name no context has (_blank, or a name not yet used), as window.open makes one; the
+        // others still get the navigation and decide themselves. A link to _blank does not give the new window an opener (the standard's implied noopener).
+        var browsing = context.Services.BrowsingContext;
+        if (browsing.HasAuxiliaryOpenedHandler && browsing.ChooseNavigable(target) is null && Uri.TryCreate(url, UriKind.Absolute, out var opened) && opened.Scheme != "javascript")
+        {
+            var rel = (link.GetAttribute("rel") ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var noOpener = target.Equals("_blank", StringComparison.OrdinalIgnoreCase) || rel.Any(token => token.Equals("noopener", StringComparison.OrdinalIgnoreCase) || token.Equals("noreferrer", StringComparison.OrdinalIgnoreCase));
+            browsing.OpenAuxiliary(target.StartsWith('_') ? string.Empty : target, opened, noOpener);
+            return;
+        }
+
         ServicesOf(document).RequestNavigation(new ScriptNavigation(url, target, link.GetAttribute("rel") ?? string.Empty, (PeachBrackets.Dom.Element)link));
     }
 
@@ -115,6 +126,9 @@ internal sealed partial class ScriptRuntime
         return !chosen.IsTop && context.Navigate(target, address, userActivated: true) == PeachBrackets.Navigation.NavigationOutcome.Navigated;
     }
 
+    // The body of the POST form being submitted, until the frame it navigates takes it.
+    private (byte[] Body, string ContentType)? _pendingPost;
+
     // A submitted form of a frame goes to the address its action and entries make, in the frame its target names. Only a GET form is followed here: a POST has a body the frame loader
     // cannot send, and a form of the page itself is submitted by the host (HtmlDocument.CreateFormSubmission).
     private void SubmitForm(DomElement form, DomElement? submitter)
@@ -126,7 +140,7 @@ internal sealed partial class ScriptRuntime
 
         string Pick(string attribute) => (submitter?.GetAttribute("form" + attribute) ?? form.GetAttribute(attribute) ?? string.Empty).Trim();
         var method = Pick("method").ToLowerInvariant();
-        if (method is "post" or "dialog")
+        if (method is "dialog")
             return;
 
         var target = Pick("target");
@@ -135,7 +149,36 @@ internal sealed partial class ScriptRuntime
         if (!Uri.TryCreate(baseAddress, action.Length == 0 ? baseAddress?.AbsoluteUri ?? string.Empty : action, out var destination) || destination.Scheme is not ("http" or "https"))
             return;
 
-        var query = string.Join('&', form.ConstructEntryList(submitter).Select(entry => FormEncode(entry.Key) + "=" + FormEncode(entry.Value)));
+        var entries = form.ConstructEntryList(submitter);
+        if (method == "post")
+        {
+            // The body of a POST goes with the navigation of the frame that takes it (urlencoded and plain text; a multipart body is the host's).
+            var enctype = Pick("enctype").ToLowerInvariant();
+            if (enctype == "multipart/form-data")
+                return;
+
+            var plain = enctype == "text/plain";
+            var text = plain
+                ? string.Concat(entries.Select(entry => entry.Key + "=" + entry.Value + "\r\n"))
+                : string.Join('&', entries.Select(entry => FormEncode(entry.Key) + "=" + FormEncode(entry.Value)));
+            context.TopRuntime._pendingPost = (System.Text.Encoding.UTF8.GetBytes(text), plain ? "text/plain" : "application/x-www-form-urlencoded");
+            try
+            {
+                if (context.TryNavigateFrameTarget(target, destination.AbsoluteUri, form))
+                    return;
+            }
+            finally
+            {
+                context.TopRuntime._pendingPost = null;
+            }
+
+            // The page's own POST (or a new window) is the host's, with its form.
+            if (!(context._framesParent is null && target.Length == 0))
+                ServicesOf(document).RequestNavigation(new ScriptNavigation(destination.AbsoluteUri, target, string.Empty, form));
+            return;
+        }
+
+        var query = string.Join('&', entries.Select(entry => FormEncode(entry.Key) + "=" + FormEncode(entry.Value)));
         var url = new UriBuilder(destination) { Query = query }.Uri.AbsoluteUri;
         if (context.TryNavigateFrameTarget(target, url, form))
             return;

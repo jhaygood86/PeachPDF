@@ -253,18 +253,33 @@ internal sealed partial class ScriptRuntime
         DispatchEvent(Window, made);
     }
 
+    private bool _unloaded;
+
     /// <summary>Tells the page's frames, then its window, that the page is being left.</summary>
-    internal void UnloadPage()
+    internal void UnloadPage(bool navigating = true)
     {
         foreach (var child in _frameRuntimes.ToList())
-            child.UnloadPage();
+            child.UnloadPage(navigating);
 
-        UnloadDocument();
+        UnloadDocument(navigating);
     }
 
     /// <summary>Tells the window its document is being left for another: <c>pagehide</c>, then <c>unload</c>, and no more of its timers or messages are played.</summary>
-    internal void UnloadDocument()
+    internal void UnloadDocument(bool navigating = true)
     {
+        // A handler that navigates must not make the document leave again: it is left once.
+        if (_unloaded)
+            return;
+
+        _unloaded = true;
+        if (navigating)
+        {
+            // A page may ask to be asked about leaving; there is nobody to ask here, so the event is delivered and its answer (returnValue, preventDefault) is not acted on.
+            var asking = MakeEventObject(_eventPrototypes["BeforeUnloadEvent"], "BeforeUnloadEvent", "beforeunload", new EventInit { Cancelable = true }, null);
+            asking.Trusted = true;
+            DispatchEvent(Window, asking);
+        }
+
         FirePageTransition("pagehide");
         FireEvent(Window, "unload", bubbles: false, cancelable: false);
         RunMicrotasks();

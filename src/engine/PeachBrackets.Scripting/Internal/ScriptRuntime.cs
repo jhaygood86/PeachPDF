@@ -78,6 +78,46 @@ internal sealed partial class ScriptRuntime
         Set("columnNumber", Js.Num(0));
         Set("sourceFile", Js.Str(string.Empty));
         DispatchEvent(DocumentObject, made);
+        SendPolicyReports(violation);
+    }
+
+    // The legacy report-uri: the violation is posted as a JSON "csp-report" (application/csp-report) to each address the policy names. A report that cannot be sent is lost, as in a browser.
+    private void SendPolicyReports(PeachBrackets.Security.ContentSecurityPolicyViolation violation)
+    {
+        var directive = violation.OriginalPolicy.Split(';').Select(part => part.Trim()).FirstOrDefault(part => part.StartsWith("report-uri", StringComparison.OrdinalIgnoreCase) && (part.Length == 10 || char.IsWhiteSpace(part[10])));
+        if (directive is null || Services.BaseUri is not { } baseUri)
+            return;
+
+        using var stream = new System.IO.MemoryStream();
+        using (var writer = new System.Text.Json.Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteStartObject("csp-report");
+            writer.WriteString("document-uri", baseUri.AbsoluteUri);
+            writer.WriteString("blocked-uri", violation.BlockedUri);
+            writer.WriteString("effective-directive", violation.EffectiveDirective);
+            writer.WriteString("violated-directive", violation.ViolatedDirective);
+            writer.WriteString("original-policy", violation.OriginalPolicy);
+            writer.WriteString("disposition", violation.ReportOnly ? "report" : "enforce");
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+        }
+
+        var body = stream.ToArray();
+        foreach (var token in directive.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Skip(1))
+        {
+            if (!Uri.TryCreate(baseUri, token, out var target) || target.Scheme is not ("http" or "https"))
+                continue;
+
+            try
+            {
+                Services.SendAsync(new ScriptNetworkRequest("POST", target, [new("Content-Type", "application/csp-report")], body)).AsTask().GetAwaiter().GetResult();
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                // A report that could not be delivered is not the page's concern.
+            }
+        }
     }
 
     public Engine Engine { get; }

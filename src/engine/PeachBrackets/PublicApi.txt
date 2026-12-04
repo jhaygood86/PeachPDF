@@ -2278,6 +2278,7 @@ PeachBrackets.Navigation.BrowsingContext : sealed class
   method NavigationOutcome Navigate(String target, Uri address, Boolean userActivated, Boolean replace = False)
   method Void Detach()
   property Action<Uri> Navigator { get; set; }
+  property Boolean HasAuxiliaryOpenedHandler { get; }
   property Boolean IsAuxiliary { get; }
   property Boolean IsClosed { get; }
   property Boolean IsTop { get; }
@@ -2294,7 +2295,7 @@ PeachBrackets.Navigation.BrowsingContext : sealed class
   property Uri Address { get; set; }
 PeachBrackets.Navigation.HistoryEntry : sealed class
   property Int32 Key { get; }
-  property Object State { get; }
+  property Object State { get; set; }
   property Uri Address { get; }
 PeachBrackets.Navigation.HistoryTraversal : sealed class
   ctor(HistoryEntry From, HistoryEntry To)
@@ -2453,8 +2454,9 @@ PeachBrackets.ScriptHosting.ScriptHostServices : sealed class
   method Boolean IsSvgImage(String address)
   method Boolean KnowsProperty(String property)
   method Boolean MayConnect(Uri address)
-  method Boolean MayEmbed(Uri frameAddress, IEnumerable<KeyValuePair<String, String>> headers, IReadOnlyList<Uri> ancestors)
+  method Boolean MayEmbed(Uri frameAddress, IEnumerable<KeyValuePair<String, String>> headers, IReadOnlyList<Uri> ancestors, Boolean credentialless = False)
   method Boolean MayFrame(Uri frame)
+  method Boolean MayLoad(String directive, Uri address)
   method Boolean MayRunScript(Element script, String address, String inlineText)
   method Boolean TryParseColor(String css, Element element, out PaintColor color)
   method Boolean TryParseColor(String css, Element element, out PaintColor color, out String serialized)
@@ -2508,6 +2510,7 @@ PeachBrackets.ScriptHosting.ScriptHostServices : sealed class
   property CookieJar Cookies { get; }
   property Document Document { get; }
   property Element FocusedElement { get; set; }
+  property EmbedderPolicy EmbedderPolicy { get; }
   property Func<Element, TimeSpan?> LiveMediaPosition { get; set; }
   property IReadOnlyList<ScriptApi> Apis { get; }
   property Int32 ProbeBuilds { get; }
@@ -2515,6 +2518,7 @@ PeachBrackets.ScriptHosting.ScriptHostServices : sealed class
   property Int32 Version { get; }
   property Int64 EngineWorkBytes { get; }
   property Object HostState { get; set; }
+  property OpenerPolicy OpenerPolicy { get; }
   property ReferrerPolicy ReferrerPolicy { get; }
   property SessionHistory History { get; }
   property String ContentType { get; }
@@ -2722,6 +2726,22 @@ PeachBrackets.Security.ContentSecurityPolicyViolation : sealed class
   property String EffectiveDirective { get; init; }
   property String OriginalPolicy { get; init; }
   property String ViolatedDirective { get; init; }
+PeachBrackets.Security.CrossOriginPolicy : static class
+  method static Boolean FrameAllowed(EmbedderPolicy embedder, Uri embedderAddress, Uri frame, IEnumerable<KeyValuePair<String, String[]>> frameHeaders, Boolean credentialless)
+  method static Boolean IsCrossOriginIsolated(IEnumerable<KeyValuePair<String, String[]>> headers)
+  method static Boolean KeepsOpener(OpenerPolicy opener, Uri openerAddress, OpenerPolicy opened, Uri openedAddress)
+  method static Boolean ResourceAllows(Uri requestor, Uri resource, IEnumerable<KeyValuePair<String, String[]>> responseHeaders, EmbedderPolicy embedder)
+  method static EmbedderPolicy EmbedderOf(IEnumerable<KeyValuePair<String, String[]>> headers)
+  method static OpenerPolicy OpenerOf(IEnumerable<KeyValuePair<String, String[]>> headers)
+PeachBrackets.Security.EmbedderPolicy : enum Int32
+  Credentialless = 2
+  RequireCorp = 1
+  UnsafeNone = 0
+PeachBrackets.Security.OpenerPolicy : enum Int32
+  NoopenerAllowPopups = 3
+  SameOrigin = 2
+  SameOriginAllowPopups = 1
+  UnsafeNone = 0
 PeachBrackets.Security.PermissionsPolicy : sealed class
   method Boolean IsAllowed(String feature)
   method Boolean IsAllowedFor(String feature, Uri origin)

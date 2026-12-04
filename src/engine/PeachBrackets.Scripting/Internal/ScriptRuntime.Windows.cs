@@ -49,6 +49,8 @@ internal sealed partial class ScriptRuntime
             return opened is null ? JsValue.Null : WindowOf(opened);
         });
 
+        InstallOriginProperties(global);
+
         Js.Method(Engine, global, "close", 0, (_, _) =>
         {
             context.Close();

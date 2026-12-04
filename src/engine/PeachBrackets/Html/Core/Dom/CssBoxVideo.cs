@@ -139,7 +139,7 @@ namespace PeachBrackets.Html.Dom
         {
             var src = GetAttribute("src", null);
             if (!string.IsNullOrWhiteSpace(src))
-                return (Absolute(container, src), null);
+                return (Allowed(container, Absolute(container, src)), null);
 
             foreach (var child in Boxes)
             {
@@ -154,12 +154,15 @@ namespace PeachBrackets.Html.Dom
                 if (!string.IsNullOrWhiteSpace(type) && provider.CanPlayType(type).Length == 0)
                     continue;
 
-                if (Absolute(container, childSrc) is { } address)
+                if (Allowed(container, Absolute(container, childSrc)) is { } address)
                     return (address, string.IsNullOrWhiteSpace(type) ? null : type);
             }
 
             return (null, null);
         }
+
+        // The document's media-src policy: a resource it does not allow is not opened.
+        private static Uri? Allowed(HtmlContainerInt container, Uri? address) => address is not null && container.MayLoad("media-src", address) ? address : null;
 
         private static Uri? Absolute(HtmlContainerInt container, string src) =>
             CommonUtils.ResolveAgainstDocumentBase(container, src.Trim()) is { IsAbsoluteUri: true } uri ? uri : null;

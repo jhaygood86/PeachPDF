@@ -2316,7 +2316,7 @@ namespace PeachBrackets.Html
 
             if (stylesheet is not null)
             {
-                await DomParser.CascadeApplyStyleFonts(CssData, RenderContext, SynchronousOnly);
+                await DomParser.CascadeApplyStyleFonts(CssData, RenderContext, SynchronousOnly, mayLoad: address => MayLoad("font-src", address));
 
                 var cssValueParser = new CssValueParser(RenderContext);
                 RegisteredProperties = RegisteredProperty.BuildRegistry(CssData, cssValueParser);

@@ -149,7 +149,10 @@ public sealed partial class HtmlDocument
                 loadedFrom = read?.FinalAddress ?? found.Address;
 
                 // The response says who may frame it: a frame it forbids to this page is not shown (the frame still has its box and its load).
-                if (read is not null && !PeachBrackets.Html.Frames.FrameEmbedding.Allows(loadedFrom!, read.Headers, FrameAncestorOrigins(options)))
+                if (read is not null && (!PeachBrackets.Html.Frames.FrameEmbedding.Allows(loadedFrom!, read.Headers, FrameAncestorOrigins(options))
+                    // A page of an isolated document (a Cross-Origin-Embedder-Policy) shows only frames that opt in (CORP, the frame's own embedder policy) unless the iframe is credentialless.
+                    || (_container.DocumentBaseUri is { IsAbsoluteUri: true } coepEmbedder
+                        && !PeachBrackets.Security.CrossOriginPolicy.FrameAllowed(PeachBrackets.Security.CrossOriginPolicy.EmbedderOf(_container.ResponseHeaders), coepEmbedder, loadedFrom!, read.Headers, frame.HtmlTag?.HasAttribute("credentialless") == true))))
                 {
                     _frames[frame] = new FrameContent(null, key) { Source = "blocked", Address = found.Address?.AbsoluteUri, WidthPoints = widthPoints, HeightPoints = heightPoints };
                     return;

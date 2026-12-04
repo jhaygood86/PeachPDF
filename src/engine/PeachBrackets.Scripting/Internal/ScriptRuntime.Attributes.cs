@@ -375,6 +375,7 @@ internal sealed partial class ScriptRuntime
 
     private readonly Dictionary<NodeObject, (ObjectInstance Window, DomDocument Document)> _frames = [];
     private readonly Dictionary<DomNode, string> _frameNavigations = [];
+    private readonly Dictionary<DomNode, (byte[] Body, string ContentType)> _framePosts = [];
     private readonly Dictionary<DomNode, PeachBrackets.Navigation.BrowsingContext> _frameContexts = [];
     private readonly Dictionary<ObjectInstance, NodeObject> _frameElements = [];
     private Action<DomNode, string>? _frameNavigator;
@@ -393,6 +394,20 @@ internal sealed partial class ScriptRuntime
     {
         if (mutation.Kind != MutationKind.ChildList)
             return;
+
+        // An iframe taken out of the page says its document is gone (pagehide, unload) and its runtime stops.
+        foreach (var removed in mutation.RemovedNodes ?? [])
+        {
+            if (removed is not DomElement removedElement)
+                continue;
+
+            var gone = removedElement.QuerySelectorAll("iframe").ToList();
+            if (string.Equals(removedElement.LocalName, "iframe", StringComparison.OrdinalIgnoreCase))
+                gone.Insert(0, removedElement);
+
+            foreach (var frame in gone)
+                DiscardFrame(frame);
+        }
 
         foreach (var added in mutation.AddedNodes ?? [])
         {
@@ -420,6 +435,27 @@ internal sealed partial class ScriptRuntime
         }
     }
 
+    private void DiscardFrame(DomNode frame)
+    {
+        var element = (NodeObject)Wrap(frame);
+        if (!_frames.Remove(element, out var old))
+            return;
+
+        if (FindFrameRuntimeIn(old.Document) is { } leaving)
+        {
+            leaving.UnloadPage(navigating: false);
+            _frameRuntimes.Remove(leaving);
+        }
+
+        _windows.Remove(old.Document);
+        _framesLoaded.Remove(frame);
+        _windowProxies.Remove(element);
+        _frameNavigations.Remove(frame);
+        _framePosts.Remove(frame);
+        if (_frameContexts.Remove(frame, out var context))
+            context.Detach();
+    }
+
     // The frame's document is made again (after a navigation or a change of its src or srcdoc) and the iframe element gets a load event, as a browser queues one for each document it finishes loading.
     private void ReloadFrame(NodeObject element)
     {
@@ -428,7 +464,7 @@ internal sealed partial class ScriptRuntime
             // The document being left says so (pagehide, unload) and is then dropped: its timers and messages are not played any more.
             if (FindFrameRuntimeIn(old.Document) is { } leaving)
             {
-                leaving.UnloadDocument();
+                leaving.UnloadPage();
                 _frameRuntimes.Remove(leaving);
             }
 
@@ -458,6 +494,7 @@ internal sealed partial class ScriptRuntime
         }
 
         _frameNavigations.Remove(iframe);
+        _framePosts.Remove(iframe);
         ReloadFrame((NodeObject)Wrap(iframe));
     }
 
@@ -577,7 +614,14 @@ internal sealed partial class ScriptRuntime
                     if (Services.ReferrerFor(frameAddress, element.Node.GetAttribute("referrerpolicy")) is { } referrer)
                         requestHeaders.Add(new("Referer", referrer.AbsoluteUri));
 
-                    response = Services.SendAsync(new ScriptNetworkRequest("GET", frameAddress, requestHeaders, null)).AsTask().GetAwaiter().GetResult();
+                    byte[]? postBody = null;
+                    if (navigatedTo is not null && _framePosts.TryGetValue(element.Node, out var post))
+                    {
+                        requestHeaders.Add(new("Content-Type", post.ContentType));
+                        postBody = post.Body;
+                    }
+
+                    response = Services.SendAsync(new ScriptNetworkRequest(postBody is null ? "GET" : "POST", frameAddress, requestHeaders, postBody)).AsTask().GetAwaiter().GetResult();
                 }
                 catch (Exception error) when (error is not OutOfMemoryException)
                 {
@@ -586,7 +630,7 @@ internal sealed partial class ScriptRuntime
             }
 
             // A response that forbids being framed here is not shown: the frame is blank, as in a browser, and its load still fires.
-            if (response is { Status: >= 200 and < 300 } && frameAddress is not null && !Services.MayEmbed(frameAddress, response.Headers, FrameAncestorAddresses()))
+            if (response is { Status: >= 200 and < 300 } && frameAddress is not null && !Services.MayEmbed(frameAddress, response.Headers, FrameAncestorAddresses(), element.Node.HasAttribute("credentialless")))
             {
                 response = null;
                 frameAddress = null;
@@ -699,6 +743,11 @@ internal sealed partial class ScriptRuntime
 
             // The frame shows the new address: its document and window are made again from it, and the page lays out and paints that document.
             _frameNavigations[node] = target.AbsoluteUri;
+            if (TopRuntime._pendingPost is { } post)
+                _framePosts[node] = post;
+            else
+                _framePosts.Remove(node);
+
             ReloadFrame(element);
         };
         // Only a frame of the page's own origin gives a script its document and its whole window; any other gives a stand-in that has what every window has and refuses the rest.
@@ -730,6 +779,15 @@ internal sealed partial class ScriptRuntime
                 })
                 """).AsObject().Call(JsValue.Undefined, [current]);
         }
+
+        // credentialless: the frame loads in an anonymous context, which is how it is embedded under a Cross-Origin-Embedder-Policy without opting in itself.
+        Js.Accessor(Engine, iframe, "credentialless", self => Js.Bool(Node(self).Node.HasAttribute("credentialless")), (self, value) =>
+        {
+            if (Jint.Runtime.TypeConverter.ToBoolean(value))
+                Node(self).Node.SetAttribute("credentialless", string.Empty);
+            else
+                Node(self).Node.RemoveAttribute("credentialless");
+        });
 
         _frameWindowProxy = WindowProxyOf;
     }

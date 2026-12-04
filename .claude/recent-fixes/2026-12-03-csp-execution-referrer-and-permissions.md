@@ -9,3 +9,7 @@
 - A scripted multi-line replacement of CRLF files with Python silently matched nothing; use the Edit tool.
 
 **Not done:** report delivery (`report-uri`/`report-to`), `font-src`/`media-src`/`worker-src` gates beyond what loads through the shared handlers, CSP on inline styles from a header (only `meta`).
+
+## Remaining fetch directives and report-uri
+
+`font-src` gates `@font-face` url() sources (`CascadeApplyStyleFonts(mayLoad:)`, the next source is tried), `media-src` gates a video's `src` and `<source>` choices (`CssBoxVideo.Allowed`), `object-src` an `<object data>` (before the image handler, which still applies `img-src` to what it loads), `worker-src` (then `child-src`, `script-src`, `default-src`) a worker script (`ScriptHostServices.MayLoad`, public). `report-uri` is delivered: each violation is POSTed as `application/csp-report` JSON to the addresses of the violated policy, synchronously, failures swallowed. Not done: `report-to`, `<embed>`/`<applet>` (no loader of their own here), `manifest-src`.

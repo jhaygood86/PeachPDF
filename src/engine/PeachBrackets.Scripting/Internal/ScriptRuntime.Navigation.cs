@@ -21,6 +21,13 @@ internal sealed partial class ScriptRuntime
         var bridge = Js.NewObject(Engine);
         Js.Method(Engine, bridge, "current", 0, (_, _) => Js.Str(history.Current.Address.AbsoluteUri));
         Js.Method(Engine, bridge, "key", 0, (_, _) => Js.Num(history.Current.Key));
+        // The state of an entry is kept on the entry as JSON text, so a page loaded again for that entry (a traversal across documents) reads it back.
+        Js.Method(Engine, bridge, "setState", 1, (_, args) =>
+        {
+            history.Current.State = Js.Arg(args, 0) is { } text && text.IsString() ? text.AsString() : null;
+            return JsValue.Undefined;
+        });
+        Js.Method(Engine, bridge, "getState", 1, (_, args) => history.Current.State is string stored ? Js.Str(stored) : JsValue.Null);
         Js.Method(Engine, bridge, "length", 0, (_, _) => Js.Num(history.Length));
         Js.Method(Engine, bridge, "push", 1, (_, args) => Js.Num(history.PushState(new Uri(Js.AsText(Js.Arg(args, 0)), UriKind.Absolute)).Key));
         Js.Method(Engine, bridge, "replace", 1, (_, args) => Js.Num(history.ReplaceState(new Uri(Js.AsText(Js.Arg(args, 0)), UriKind.Absolute)).Key));
@@ -112,13 +119,26 @@ internal sealed partial class ScriptRuntime
 
             var history = {};
             Object.defineProperty(history, "length", { get: function () { return n.length(); }, enumerable: true });
-            Object.defineProperty(history, "state", { get: function () { var s = states[n.key()]; return s === undefined ? null : s; }, enumerable: true });
+            Object.defineProperty(history, "state", { get: function () { return readState(n.key()); }, enumerable: true });
             Object.defineProperty(history, "scrollRestoration", {
                 get: function () { return scrollRestoration; },
                 set: function (v) { v = String(v); if (v === "auto" || v === "manual") scrollRestoration = v; },
                 enumerable: true
             });
 
+            function readState(key) {
+                var s = states[key];
+                if (s !== undefined) return s;
+                var stored = n.getState();
+                if (stored === null) return null;
+                try { return (states[key] = JSON.parse(stored)); } catch (e) { return null; }
+            }
+            function keepState(key, value) {
+                states[key] = value;
+                var text;
+                try { text = JSON.stringify(value); } catch (e) { text = undefined; }
+                n.setState(text === undefined ? null : text);
+            }
             function change(replace, state, title, url) {
                 var cloned = state === undefined ? null : structuredClone(state);
                 if (url !== undefined && url !== null) {
@@ -128,10 +148,10 @@ internal sealed partial class ScriptRuntime
                     if (target.protocol !== current.protocol || target.host !== current.host || (target.protocol !== "http:" && target.protocol !== "https:" && target.href !== current.href))
                         throw new DOMException("A history state object with URL '" + target.href + "' cannot be created in a document with origin '" + (current.origin) + "' and URL '" + current.href + "'.", "SecurityError");
                     var key = replace ? n.replace(target.href) : n.push(target.href);
-                    states[key] = cloned;
+                    keepState(key, cloned);
                 } else {
                     var kept = replace ? n.key() : n.push(n.current());
-                    states[kept] = cloned;
+                    keepState(kept, cloned);
                 }
             }
             history.pushState = function pushState(state, title, url) { change(false, state, title, url); };
@@ -143,8 +163,7 @@ internal sealed partial class ScriptRuntime
 
             n.onTraversal(function (key, from, to, fragmentOnly) {
                 later(function () {
-                    var s = states[key];
-                    window.dispatchEvent(Object.assign(new Event("popstate"), { state: s === undefined ? null : s }));
+                    window.dispatchEvent(Object.assign(new Event("popstate"), { state: readState(key) }));
                     if (fragmentOnly) window.dispatchEvent(Object.assign(new Event("hashchange"), { oldURL: from, newURL: to }));
                 });
             });

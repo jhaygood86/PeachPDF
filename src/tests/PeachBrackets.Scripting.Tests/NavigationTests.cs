@@ -143,6 +143,30 @@ public class NavigationTests
         Assert.Equal(["hide first", "unload first", "show next false"], logger.Texts);
     }
 
+    [Fact]
+    public async Task GoingBackToAPageLoadedAgainGivesItsScriptsTheStateOfTheEntry()
+    {
+        var logger = new CollectingLogger();
+        var context = await TestDocument.NewContextAsync();
+        context.ResourceLoader = uri => ValueTask.FromResult<PeachDrawing.Core.RNetworkResponse?>(new PeachDrawing.Core.RNetworkResponse(
+            new MemoryStream(System.Text.Encoding.UTF8.GetBytes(TestDocument.Wrap(uri.AbsolutePath == "/dir/page.html" ? "<script>Log.info('state ' + JSON.stringify(history.state));</script>" : "<p>other</p>"))), new Dictionary<string, string[]>()));
+        var options = new HtmlDocumentOptions
+        {
+            MediaType = MediaType.Screen,
+            PageWidthPoints = 300,
+            ScriptHost = new JintScriptHost(new JintScriptOptions { Logger = logger, KeepAliveForInput = true }),
+            MeasuringCanvasFactory = () => context.CreateCanvas(1, 1),
+        };
+
+        using var first = await HtmlDocument.LoadAsync(TestDocument.Wrap("<script>history.replaceState({n: 7}, '');</script>", "<base href='https://pub.test/dir/page.html'>"), context, options);
+        using var next = await first.NavigateAsync(new Uri("https://pub.test/other.html"));
+        Assert.NotNull(next);
+        using var back = await next.GoAsync(-1);
+
+        Assert.NotNull(back);
+        Assert.Equal(["state {\"n\":7}"], logger.Texts);
+    }
+
     private static async Task<(HtmlDocument Document, List<PeachBrackets.Navigation.NavigationRequest> Requests, CollectingLogger Log)> LoadListeningAsync(string script)
     {
         var logger = new CollectingLogger();

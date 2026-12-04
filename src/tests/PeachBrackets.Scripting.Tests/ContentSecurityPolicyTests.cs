@@ -16,7 +16,9 @@ public class ContentSecurityPolicyTests
             Urls.Add(request.Url);
             Requests.Add(request);
             var name = request.Url.AbsolutePath.Split('/')[^1].Replace(".html", string.Empty);
-            var body = name is "ev1" or "ev2" ? $"<script>addEventListener('pageshow', function (e) {{ Log.info('show {name} ' + e.persisted); }}); addEventListener('pagehide', function (e) {{ Log.info('hide {name} ' + e.persisted); }}); addEventListener('unload', function () {{ Log.info('unload {name}'); }});</script>"
+            var body = name is "dom" ? "<script>document.domain = 'pub.test';</script>"
+                : name is "ev3" ? "<script>addEventListener('pageshow', function () { Log.info('show ev3'); }); addEventListener('beforeunload', function () { Log.info('before ev3'); }); addEventListener('pagehide', function () { Log.info('hide ev3'); });</script>"
+                : name is "ev1" or "ev2" ? $"<script>addEventListener('pageshow', function (e) {{ Log.info('show {name} ' + e.persisted); }}); addEventListener('pagehide', function (e) {{ Log.info('hide {name} ' + e.persisted); }}); addEventListener('unload', function () {{ Log.info('unload {name}'); }});</script>"
                 : request.Url.AbsolutePath.EndsWith(".js", StringComparison.Ordinal) ? "Log.info('external ran');"
                 : request.Url.AbsolutePath.EndsWith(".html", StringComparison.Ordinal) && request.Url.Query.Length > 1 ? "<script>Log.info(String(document.permissionsPolicy.allowsFeature(document.URL.split('?')[1])))</script>"
                 : "ok";
@@ -51,6 +53,99 @@ public class ContentSecurityPolicyTests
         using var document = await HtmlDocument.LoadAsync(TestDocument.Wrap(body, head), context, options);
         Assert.True(logger.Errors.Count == 0, string.Join(" / ", logger.Errors));
         return (logger, network);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("worker-src https://pub.test", true)]
+    [InlineData("worker-src 'none'", false)]
+    [InlineData("child-src 'none'; script-src 'unsafe-inline'", false)]
+    [InlineData("default-src 'unsafe-inline'", false)]
+    public async Task AWorkerScriptIsRequestedOnlyWhenWorkerSrcAllowsIt(string? policy, bool requested)
+    {
+        var (_, network) = await RunAsync("<script>var w = new Worker('https://pub.test/w.js'); setTimeout(function () {}, 10);</script>", policy);
+
+        Assert.Equal(requested, network.Urls.Any(u => u.AbsolutePath == "/w.js"));
+    }
+
+    [Fact]
+    public async Task AViolationIsPostedToTheReportUriOfTheViolatedPolicy()
+    {
+        var (_, network) = await RunAsync("<script>fetch('https://other.test/data').catch(function () {});</script>", "default-src 'unsafe-inline'; connect-src 'self'; report-uri /csp-report");
+
+        var report = Assert.Single(network.Requests, r => r.Url.AbsolutePath == "/csp-report");
+        Assert.Equal("POST", report.Method);
+        Assert.Contains(report.Headers, h => h.Key == "Content-Type" && h.Value == "application/csp-report");
+        var text = System.Text.Encoding.UTF8.GetString(report.Body!);
+        Assert.Contains("\"violated-directive\":\"connect-src\"", text);
+        Assert.Contains("\"blocked-uri\":\"https://other.test/data\"", text);
+    }
+
+    [Fact]
+    public async Task TwoDocumentsThatSetTheSameDocumentDomainCanReachEachOther()
+    {
+        var (log, _) = await RunAsync("<iframe id=f src='https://a.pub.test/dom.html'></iframe><script>var f = document.getElementById('f'); f.contentWindow; var before = f.contentDocument === null; document.domain = 'pub.test'; Log.info(before + ' ' + (f.contentDocument !== null) + ' ' + document.domain);</script>");
+
+        Assert.Equal(["true true pub.test"], log.Texts);
+    }
+
+    [Theory]
+    [InlineData("com")]
+    [InlineData("other.test")]
+    [InlineData("")]
+    public async Task ADocumentDomainThatIsNotASuffixOfTheHostIsASecurityError(string value)
+    {
+        var (log, _) = await RunAsync($"<script>try {{ document.domain = '{value}'; Log.info('set'); }} catch (e) {{ Log.info(e.name); }}</script>");
+
+        Assert.Equal(["SecurityError"], log.Texts);
+    }
+
+    [Fact]
+    public async Task AnOriginKeyedAgentClusterKeepsItsDocumentDomain()
+    {
+        var (log, _) = await RunAsync("<script>document.domain = 'pub.test'; Log.info(document.domain + ' ' + originAgentCluster);</script>", headers: new() { ["Origin-Agent-Cluster"] = ["?1"] });
+
+        Assert.Equal(["pub.test true"], log.Texts);
+    }
+
+    [Theory]
+    [InlineData("same-origin", "require-corp", true)]
+    [InlineData("same-origin", "credentialless", true)]
+    [InlineData("same-origin", "", false)]
+    [InlineData("", "require-corp", false)]
+    [InlineData("same-origin-allow-popups", "require-corp", false)]
+    public async Task APageIsCrossOriginIsolatedWithAnOpenerAndEmbedderPolicy(string opener, string embedder, bool isolated)
+    {
+        Dictionary<string, string[]> headers = [];
+        if (opener.Length > 0)
+            headers["Cross-Origin-Opener-Policy"] = [opener];
+        if (embedder.Length > 0)
+            headers["Cross-Origin-Embedder-Policy"] = [embedder];
+
+        var (log, _) = await RunAsync("<script>Log.info(String(crossOriginIsolated));</script>", headers: headers);
+
+        Assert.Equal([isolated ? "true" : "false"], log.Texts);
+    }
+
+    [Theory]
+    [InlineData("", "", true)]
+    [InlineData("require-corp", "", false)]
+    [InlineData("credentialless", "", false)]
+    [InlineData("require-corp", "credentialless", true)]
+    public async Task ACrossOriginFrameWithoutAnEmbedderPolicyIsNotShownUnderOnesOfItsEmbedder(string embedder, string attribute, bool shown)
+    {
+        Dictionary<string, string[]>? headers = embedder.Length == 0 ? null : new() { ["Cross-Origin-Embedder-Policy"] = [embedder] };
+        var (log, _) = await RunAsync($"<iframe id=f src='https://other.test/ev1.html' {attribute}></iframe><script>document.getElementById('f').contentWindow;</script>", headers: headers);
+
+        Assert.Equal(shown, log.Texts.Contains("show ev1 false"));
+    }
+
+    [Fact]
+    public async Task TheCredentiallessPropertyReflectsItsAttribute()
+    {
+        var (log, _) = await RunAsync("<iframe id=f></iframe><script>var f = document.getElementById('f'); var a = f.credentialless; f.credentialless = true; var b = f.hasAttribute('credentialless'); f.credentialless = false; Log.info([a, b, f.credentialless].join());</script>");
+
+        Assert.Equal(["false,true,false"], log.Texts);
     }
 
     [Theory]
@@ -289,6 +384,56 @@ public class ContentSecurityPolicyTests
     }
 
     [Fact]
+    public async Task ARemovedIframeGetsPagehideAndUnloadButNoBeforeunload()
+    {
+        var (log, _) = await RunWithFrameAsync(
+            "<iframe id=f src='https://pub.test/ev1.html'></iframe><script>var f = document.getElementById('f'); f.contentWindow; setTimeout(function () { f.remove(); }, 5);</script>",
+            string.Empty);
+
+        Assert.Equal(["show ev1 false", "hide ev1 false", "unload ev1"], log.Texts);
+    }
+
+    [Fact]
+    public async Task ANavigatedFrameGetsBeforeunloadFirst()
+    {
+        var (log, _) = await RunWithFrameAsync(
+            "<iframe id=f src='https://pub.test/ev3.html'></iframe><script>var f = document.getElementById('f'); var w = f.contentWindow; setTimeout(function () { w.location = 'https://pub.test/ev2.html'; }, 5);</script>",
+            string.Empty);
+
+        Assert.Equal(["before ev3", "hide ev3", "show ev2 false"], log.Texts.SkipWhile(t => t.StartsWith("show ev3")).ToList());
+    }
+
+    [Fact]
+    public async Task AFramesDocumentDefaultViewIsItsContentWindow()
+    {
+        var (log, _) = await RunWithFrameAsync(
+            "<iframe id=f src='https://pub.test/ev1.html'></iframe><script>var f = document.getElementById('f'); var w = f.contentWindow; Log.info(String(f.contentDocument.defaultView === w));</script>",
+            string.Empty);
+
+        Assert.Contains("true", log.Texts);
+    }
+
+    [Fact]
+    public async Task DefaultViewIsTheContentWindowEvenWhenTheWindowWasNotReadFirst()
+    {
+        var (log, _) = await RunWithFrameAsync(
+            "<iframe id=f src='https://pub.test/ev1.html'></iframe><script>var f = document.getElementById('f'); var view = f.contentDocument.defaultView; Log.info('view ' + (view === f.contentWindow));</script>",
+            string.Empty);
+
+        Assert.Contains("view true", log.Texts);
+    }
+
+    [Fact]
+    public async Task ARemovedAndReinsertedFrameLoadsItsSrcAgainNotTheAddressItWasNavigatedTo()
+    {
+        var (log, network) = await RunWithFrameAsync(
+            "<iframe id=f src='https://pub.test/ev1.html'></iframe><script>var f = document.getElementById('f'); var w = f.contentWindow; w.location = 'https://pub.test/ev2.html'; var p = f.parentNode; setTimeout(function () { f.remove(); p.appendChild(f); f.contentWindow; }, 10);</script>",
+            string.Empty);
+
+        Assert.Equal(2, network.Urls.Count(u => u.AbsolutePath == "/ev1.html"));
+    }
+
+    [Fact]
     public async Task ANavigationBeforeTheFirstLoadEventIsCoveredByThatEvent()
     {
         var (log, _) = await RunWithFrameAsync(
@@ -307,12 +452,25 @@ public class ContentSecurityPolicyTests
     }
 
     [Fact]
-    public async Task ACanceledSubmitEventStopsTheSubmissionAndPostIsNotFollowed()
+    public async Task APostFormInAFrameSendsItsBodyToItsAction()
+    {
+        var (_, network) = await RunWithFrameAsync(
+            "<iframe srcdoc=\"&lt;form action='https://pub.test/save.html' method=post&gt;&lt;input name=q value='a b'&gt;&lt;input id=go type=submit&gt;&lt;/form&gt;&lt;script&gt;document.getElementById('go').click()&lt;/script&gt;\"></iframe>", string.Empty);
+
+        var request = Assert.Single(network.Requests, r => r.Url.AbsolutePath == "/save.html");
+        Assert.Equal("POST", request.Method);
+        Assert.Equal("q=a+b", System.Text.Encoding.UTF8.GetString(request.Body!));
+        Assert.Contains(request.Headers, h => h.Key == "Content-Type" && h.Value == "application/x-www-form-urlencoded");
+    }
+
+    [Fact]
+    public async Task ACanceledSubmitEventStopsTheSubmissionAndFormSubmitSkipsTheEvent()
     {
         var (_, network) = await RunWithFrameAsync(
             "<iframe srcdoc=\"&lt;form id=a action='https://pub.test/a.html'&gt;&lt;/form&gt;&lt;form id=b method=post action='https://pub.test/b.html'&gt;&lt;/form&gt;&lt;script&gt;document.getElementById('a').addEventListener('submit', function (e) { e.preventDefault(); }); document.getElementById('a').requestSubmit(); document.getElementById('b').submit();&lt;/script&gt;\"></iframe>", string.Empty);
 
-        Assert.DoesNotContain(network.Urls, u => u.AbsolutePath is "/a.html" or "/b.html");
+        Assert.DoesNotContain(network.Urls, u => u.AbsolutePath == "/a.html");
+        Assert.Equal("POST", Assert.Single(network.Requests, r => r.Url.AbsolutePath == "/b.html").Method);
     }
 
     [Fact]

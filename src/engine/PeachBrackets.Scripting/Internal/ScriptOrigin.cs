@@ -46,7 +46,19 @@ internal sealed class ScriptOrigin
         }
     }
 
-    /// <summary>Whether two origins are the same origin: the very same opaque one, or equal tuples.</summary>
+    /// <summary>The domain the document set with <c>document.domain</c> (a suffix of its host), or null while it has not.</summary>
+    public string? Domain { get; set; }
+
+    /// <summary>The host of a web origin (<c>example.com</c> of <c>https://example.com:8080</c>), or null for one that has none.</summary>
+    public string? Host => !Opaque && Uri.TryCreate(Serialized, UriKind.Absolute, out var address) && address.Scheme is "http" or "https" ? address.IdnHost : null;
+
+    /// <summary>
+    /// Whether two origins are the same origin: the very same opaque one, equal tuples, or (the same origin-domain) two web origins of one scheme whose documents both set
+    /// <c>document.domain</c> to the same value.
+    /// </summary>
     public static bool Same(ScriptOrigin? a, ScriptOrigin? b) =>
-        ReferenceEquals(a, b) || (a is { Opaque: false } && b is { Opaque: false } && string.Equals(a.Serialized, b.Serialized, StringComparison.Ordinal));
+        ReferenceEquals(a, b) || (a is { Opaque: false } && b is { Opaque: false } && (string.Equals(a.Serialized, b.Serialized, StringComparison.Ordinal)
+            || (a.Domain is not null && string.Equals(a.Domain, b.Domain, StringComparison.Ordinal) && SchemeOf(a) == SchemeOf(b))));
+
+    private static string SchemeOf(ScriptOrigin origin) => origin.Serialized.Split(':')[0];
 }

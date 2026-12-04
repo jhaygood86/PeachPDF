@@ -68,6 +68,9 @@ public sealed class BrowsingContext
     /// <summary>Raised on a top-level context when it, or a context in it, opened an auxiliary context with <see cref="OpenAuxiliary"/>: the host shows a window and loads <see cref="Address"/> of the new context into it.</summary>
     public event Action<BrowsingContext>? AuxiliaryOpened;
 
+    /// <summary>Whether something listens for <see cref="AuxiliaryOpened"/> on the top-level context of this one: the host shows the windows the page opens, so a link may open one itself.</summary>
+    public bool HasAuxiliaryOpenedHandler => Top.AuxiliaryOpened is not null;
+
     /// <summary>Raised when <see cref="Close"/> closes this context: the host closes the window.</summary>
     public event Action<BrowsingContext>? Closing;
 
