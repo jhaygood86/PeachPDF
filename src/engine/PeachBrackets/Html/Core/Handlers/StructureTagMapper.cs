@@ -177,9 +177,9 @@ namespace PeachBrackets.Html.Handlers
             }
 
             // A figure that groups its picture and caption is a Figure of its own, and PDF/UA wants every Figure described: the name the
-            // accessibility tree gives it (from its caption or label).
+            // accessibility tree gives it (from its caption or label). A table that is named the same way carries its name too.
             string? groupAlt = null;
-            if (classification.Kind == StructureTagKind.Grouping && classification.StructureType == "Figure"
+            if (classification.Kind == StructureTagKind.Grouping && classification.StructureType is "Figure" or "Table"
                 && box.HtmlContainer?.SemanticTree.NodeFor(box) is { Name: { Length: > 0 } figureName })
             {
                 groupAlt = figureName;
