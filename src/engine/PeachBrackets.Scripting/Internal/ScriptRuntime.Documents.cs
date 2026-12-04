@@ -47,6 +47,15 @@ internal sealed partial class ScriptRuntime
         return parsed;
     }
 
+    /// <summary>Parses HTML as the page of an iframe: its scripts are kept and run.</summary>
+    internal DomDocument ParseFramePage(string html)
+    {
+        ArgumentNullException.ThrowIfNull(html);
+        var parsed = new DomParser().ParseScriptedDocument(html);
+        ServicesOf(parsed);
+        return parsed;
+    }
+
     /// <summary>Parses markup the way it is parsed for an element it goes into (or, with no context, for a document) and holds the nodes in a holder that is not in the tree.</summary>
     /// <param name="document">the document the nodes belong to</param>
     /// <param name="html">the markup</param>

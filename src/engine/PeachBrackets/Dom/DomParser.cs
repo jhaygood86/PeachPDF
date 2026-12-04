@@ -79,6 +79,15 @@ public sealed class DomParser
         return type == DomParserType.TextHtml ? PeachBrackets.Html.Parse.HtmlDomParser.ParseDocument(markup, scripting: false) : ParseXml(markup, MediaType(type));
     }
 
+    /// <summary>Parses HTML as the page of a browsing context (an iframe's) is parsed: scripting is enabled, so the text of a script is kept for a host to run and the content of a <c>noscript</c> is raw text. <see cref="ParseFromString"/> is for markup a script parses, which never runs.</summary>
+    /// <param name="markup">the HTML</param>
+    /// <returns>the document</returns>
+    public Document ParseScriptedDocument(string markup)
+    {
+        ArgumentNullException.ThrowIfNull(markup);
+        return PeachBrackets.Html.Parse.HtmlDomParser.ParseDocument(markup, scripting: true);
+    }
+
     /// <summary>Parses XML into a document whose media type is the one given (any XML type: <c>image/svg+xml</c>, <c>application/mathml+xml</c>...). XML that is not well formed gives a document whose one element, <c>parsererror</c>, holds the message.</summary>
     /// <param name="markup">the XML</param>
     /// <param name="mediaType">the document's <see cref="Document.ContentType"/></param>

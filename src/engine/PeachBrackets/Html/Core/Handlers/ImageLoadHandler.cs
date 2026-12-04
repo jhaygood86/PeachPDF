@@ -332,6 +332,13 @@ namespace PeachBrackets.Html.Handlers
                 return;
             }
 
+            // The document's policy (img-src) may refuse the address; a refused picture is a picture that did not load.
+            if (!_htmlContainer.MayLoad("img-src", source))
+            {
+                ImageLoadComplete();
+                return;
+            }
+
             var networkResponse = await AsyncGuard.Require(_htmlContainer.RenderContext.GetResourceStream(source), _htmlContainer.SynchronousOnly, "load the image", source.AbsoluteUri);
 
             if (networkResponse?.ResourceStream is not null)

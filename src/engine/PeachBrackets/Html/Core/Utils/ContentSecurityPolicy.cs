@@ -14,11 +14,16 @@ namespace PeachBrackets.Html.Utils
     internal sealed class ContentSecurityPolicy
     {
         private readonly List<Dictionary<string, string[]>> _policies = [];
+        private readonly List<string> _raw = [];
+
+        /// <summary>The text of each policy added, as it was written.</summary>
+        public IReadOnlyList<string> RawPolicies => _raw;
 
         /// <summary>Adds the policy a <c>content</c> attribute carries.</summary>
         /// <param name="content">the policy text: directives separated by semicolons</param>
         public void Add(string content)
         {
+            _raw.Add(content);
             var directives = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
             foreach (var directive in content.Split(';'))
             {

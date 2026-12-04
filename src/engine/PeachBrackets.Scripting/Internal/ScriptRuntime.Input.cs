@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Jint;
 using Jint.Native;
 using Jint.Runtime;
@@ -84,6 +85,128 @@ internal sealed partial class ScriptRuntime
 
         var document = DocumentOf(link);
         var url = Uri.TryCreate(ServicesOf(document).BaseAddress, href, out var resolved) ? resolved.AbsoluteUri : href;
-        ServicesOf(document).RequestNavigation(new ScriptNavigation(url, link.GetAttribute("target") ?? string.Empty, link.GetAttribute("rel") ?? string.Empty, (PeachBrackets.Dom.Element)link));
+        var target = link.GetAttribute("target") ?? string.Empty;
+        var context = ReferenceEquals(document, Document) ? this : FrameRuntimeOf(document) ?? this;
+
+        // A link names the browsing context it opens in: its own frame, the frame around it, the whole page, or a frame by name. Only what is not a frame goes to the host.
+        if (context.TryNavigateFrameTarget(target, url, link))
+            return;
+
+        ServicesOf(document).RequestNavigation(new ScriptNavigation(url, target, link.GetAttribute("rel") ?? string.Empty, (PeachBrackets.Dom.Element)link));
+    }
+
+    /// <summary>
+    /// Asks the browsing context tree to navigate: <see cref="PeachBrackets.Navigation.BrowsingContext.Navigate"/> chooses the context the target names and applies the sandbox rules. True when a frame
+    /// took the address or the sandbox refused it; false leaves it to the host (the page itself, a new window, an unknown name).
+    /// </summary>
+    private bool TryNavigateFrameTarget(string target, string url, DomNode source)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var address) || address.Scheme == "javascript")
+            return false;
+
+        var context = Services.BrowsingContext;
+        if (context.ChooseNavigable(target) is not { } chosen)
+            return false;
+
+        // The sandbox refuses: the click is swallowed. The page itself (a top-level context) is the host's to load, as is a window it opened.
+        if (!context.MayNavigate(chosen, userActivated: true))
+            return true;
+
+        return !chosen.IsTop && context.Navigate(target, address, userActivated: true) == PeachBrackets.Navigation.NavigationOutcome.Navigated;
+    }
+
+    // A submitted form of a frame goes to the address its action and entries make, in the frame its target names. Only a GET form is followed here: a POST has a body the frame loader
+    // cannot send, and a form of the page itself is submitted by the host (HtmlDocument.CreateFormSubmission).
+    private void SubmitForm(DomElement form, DomElement? submitter)
+    {
+        var document = DocumentOf(form);
+        var context = ReferenceEquals(document, Document) ? this : FrameRuntimeOf(document) ?? this;
+        if ((context.Services.BrowsingContext.Sandboxing & PeachBrackets.Security.SandboxingFlags.Forms) != 0)
+            return;
+
+        string Pick(string attribute) => (submitter?.GetAttribute("form" + attribute) ?? form.GetAttribute(attribute) ?? string.Empty).Trim();
+        var method = Pick("method").ToLowerInvariant();
+        if (method is "post" or "dialog")
+            return;
+
+        var target = Pick("target");
+        var action = Pick("action");
+        var baseAddress = ServicesOf(document).BaseAddress;
+        if (!Uri.TryCreate(baseAddress, action.Length == 0 ? baseAddress?.AbsoluteUri ?? string.Empty : action, out var destination) || destination.Scheme is not ("http" or "https"))
+            return;
+
+        var query = string.Join('&', form.ConstructEntryList(submitter).Select(entry => FormEncode(entry.Key) + "=" + FormEncode(entry.Value)));
+        var url = new UriBuilder(destination) { Query = query }.Uri.AbsoluteUri;
+        if (context.TryNavigateFrameTarget(target, url, form))
+            return;
+
+        // The page's own form (or a new window) is the host's.
+        if (context._framesParent is null && target.Length == 0)
+            return;
+
+        ServicesOf(document).RequestNavigation(new ScriptNavigation(url, target, string.Empty, form));
+    }
+
+    // application/x-www-form-urlencoded: UTF-8, line breaks as CRLF, a space as a plus, everything but ASCII letters, digits and *-._ percent-encoded.
+    private static string FormEncode(string text)
+    {
+        var builder = new System.Text.StringBuilder();
+        foreach (var b in System.Text.Encoding.UTF8.GetBytes(text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r\n")))
+        {
+            if (b is (>= (byte)'a' and <= (byte)'z') or (>= (byte)'A' and <= (byte)'Z') or (>= (byte)'0' and <= (byte)'9') or (byte)'*' or (byte)'-' or (byte)'.' or (byte)'_')
+                builder.Append((char)b);
+            else if (b == (byte)' ')
+                builder.Append('+');
+            else
+                builder.Append('%').Append(b.ToString("X2", System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        return builder.ToString();
+    }
+
+    // <meta http-equiv=refresh content="seconds; url=...">: the frame goes to the address after that long (on the virtual clock), or reloads the same document when there is no address.
+    private void ScheduleMetaRefresh(DomNode frameElement, DomDocument loaded, Uri? loadedAddress)
+    {
+        foreach (var meta in loaded.QuerySelectorAll("meta[http-equiv]"))
+        {
+            if (!string.Equals(meta.GetAttribute("http-equiv")?.Trim(), "refresh", StringComparison.OrdinalIgnoreCase) || meta.GetAttribute("content") is not { } content)
+                continue;
+
+            var text = content.Trim();
+            var split = text.IndexOfAny([';', ',', ' ', '\t', '\n', '\f', '\r']);
+            var delayText = split < 0 ? text : text[..split];
+            if (!double.TryParse(delayText.TrimEnd('.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var seconds) || seconds < 0)
+                continue;
+
+            var rest = split < 0 ? string.Empty : text[(split + 1)..].TrimStart(';', ',', ' ', '\t', '\n', '\f', '\r');
+            var address = string.Empty;
+            if (rest.StartsWith("url", StringComparison.OrdinalIgnoreCase))
+            {
+                rest = rest[3..].TrimStart();
+                if (rest.StartsWith('='))
+                    address = rest[1..].Trim().Trim('\'', '"');
+            }
+            else if (rest.Length > 0)
+            {
+                address = rest.Trim('\'', '"');
+            }
+
+            var resolved = address.Length == 0 ? loadedAddress : Uri.TryCreate(loadedAddress ?? Services.BaseUri, address, out var made) ? made : null;
+            if (resolved is null || resolved.Scheme is not ("http" or "https"))
+                return;
+
+            // A refresh to the very address loaded with no delay would loop for ever.
+            if (seconds == 0 && resolved == loadedAddress)
+                return;
+
+            AddTimer(Js.Function(Engine, "metaRefresh", 0, (_, _) =>
+            {
+                if (frameElement.IsConnected)
+                    _frameNavigator?.Invoke(frameElement, resolved.AbsoluteUri);
+
+                return JsValue.Undefined;
+            }), seconds * 1000, [], repeat: false, frame: false);
+            return;
+        }
     }
 }

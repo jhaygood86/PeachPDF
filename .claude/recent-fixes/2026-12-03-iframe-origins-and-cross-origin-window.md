@@ -1,0 +1,16 @@
+# An iframe has an origin: cross-origin frames are walled off in script
+
+`ScriptOrigin` (PeachBrackets.Scripting/Internal) is the one origin type: tuple scheme/host/port for http(s), one shared origin for `file:`, opaque (equal only to itself) for anything else. `ScriptRuntime.InstallFrames` gives each frame one: a frame with no address of its own (blank, `srcdoc`) inherits the page's instance, a `src` frame gets its address's, and a `sandbox` without `allow-same-origin` gets a new opaque one.
+
+- `contentDocument` is `null` unless same origin.
+- `contentWindow` of another origin is a `Proxy` (`CrossOriginWindow`) that answers only `postMessage, parent, top, self, window, frames, length, closed, opener, close, focus, blur, location` and throws a `SecurityError` DOMException for anything else; `location.href` reads throw, writes validate the URL.
+- `postMessage(data, targetOrigin)` validates the target (`"*"`, `"/"`, or a URL; anything else is a `SyntaxError`), drops a message to an origin the frame lacks, and delivers `origin`/`source` of the sender.
+- `srcdoc` frames load their markup.
+
+**A frame's scripts run in their own engine** (`ScriptRuntime.Frames.cs`, `FrameBridge.cs`). `StartFrameRuntime` makes a `ScriptRuntime` over the frame's document when the frame has a `<script>` and its sandbox allows scripts (`allow-scripts`), and runs it before the frame's `load`. The page's loop drives it like a worker (`PumpFramesAsync`, `DeliverFrameMessages`, `NextFrameWake`, same virtual clock), so frame timers and messages need no threads. The two windows see each other through `BridgeObject` (reads, writes, calls go to the owning engine; DOM nodes are the same C# nodes re-wrapped; functions become calling-through functions; a bridge handed back to its owner unwraps), so `w.answer`, `w.twice(4)`, `parent.fromChild = 1`, `w.parent === window` work. For a cross-origin frame both directions go through the `CrossOriginWindow` proxy. `postMessage` through a bridge is encoded in the sender's engine with the worker message codec and delivered in the receiver's next turn with the sender's origin and a bridged `source`.
+
+Two traps: `DomParser.ParseFromString` parses with scripting off and **drops the text of every `<script>`** (a frame ran an empty script, silently), so a frame's page is parsed with the new public `DomParser.ParseScriptedDocument`; and `ScriptHostServices.BaseUri` was the container's for every document, so a frame's address needed the new public `DocumentAddress`. The bridge needs `LoadWebBundle()` on the receiving side before delivery, or the codec is not registered and messages wait forever.
+
+**Not done:** frames with no script of their own get the old shim window (no `document.write` into a blank frame's `contentDocument` running scripts, no frame-to-parent messages from them), no per-origin cookies/storage, sandbox flags other than `allow-same-origin`/`allow-scripts` are not enforced, the frame's `load` is fired by the page after the frame's scripts but the page's `load` does not wait on frame timers, arrays and `instanceof` across a bridge are not faithful.
+
+Evidence: `FrameOriginTests` and `FrameScriptTests` (8), `PeachBrackets.Scripting.Tests` 798, `PeachBrackets.Engine.Tests` 20900 on net10.0. Jint was raised to 4.18.2 in the same change.

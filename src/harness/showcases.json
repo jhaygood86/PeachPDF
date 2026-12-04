@@ -1,0 +1,2682 @@
+[
+  {
+    "slug": "gradients",
+    "category": "Backgrounds \u0026 Borders",
+    "title": "CSS Gradients",
+    "description": "linear-gradient, radial-gradient, and conic-gradient: directions, angles, multi-stop and hard-stop color lists, gradient layers over a background color, and CSS Color Level 4 interpolation spaces.",
+    "pdf": "gradients.pdf",
+    "html": "gradients.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "vertical_multicol",
+    "category": "Layout",
+    "title": "Multi-column Under a Vertical Writing Mode",
+    "description": "Columns of a vertical-rl and a vertical-lr container are horizontal strips stacked along the inline axis, the text of each flowing along the block axis and continuing in the next strip, with horizontal column rules, a balanced block size, and a column-span heading that splits the flow into two runs.",
+    "pdf": "vertical_multicol.pdf",
+    "html": "vertical_multicol.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "scripting",
+    "category": "Layout",
+    "title": "JavaScript Builds the Page",
+    "description": "A page that fills itself in with JavaScript while it loads, with the opt-in PeachBrackets.Scripting package: a table made from data, bars sized from layout reads, a class set by a timer and a computed style copied into text. Without a script host the same page shows only its noscript fallback.",
+    "pdf": "scripting.pdf",
+    "html": "scripting.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "tex_math",
+    "category": "Layout",
+    "title": "LaTeX Math",
+    "description": "LaTeX in running text (\\( \\), $ $), in display form (\\[ \\], $$ $$) and in the span and div class=\u0022math\u0022 elements Markdown processors write, converted to MathML: scripts, fractions, roots, large operators with limits, stretchy delimiters, matrices, cases, font commands, accents and text. An unknown command shows as an error.",
+    "pdf": "tex_math.pdf",
+    "html": "tex_math.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "shadow_dom",
+    "category": "Layout",
+    "title": "Shadow DOM: Scoped Styles, Slots and Parts",
+    "description": "Declarative shadow roots (template shadowrootmode) and one a script attaches: each tree is styled by its own sheet (the page\u0027s p rule does not reach inside), slotted text takes the host\u0027s color from the document, :host styles the host from inside, ::slotted() and ::part() reach across the boundary, and named and default slots place the host\u0027s children.",
+    "pdf": "shadow_dom.pdf",
+    "html": "shadow_dom.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "canvas_2d",
+    "category": "Layout",
+    "title": "Canvas 2D drawn by JavaScript",
+    "description": "A canvas element a script draws on with the 2D context (gradient fill, a translucent circle, a dashed round-capped curve, a shadow and text). The drawing is replayed as vector content in the PDF, not rasterized.",
+    "pdf": "canvas_2d.pdf",
+    "html": "canvas_2d.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "progress_meter",
+    "category": "Forms \u0026 Interaction",
+    "title": "Progress \u0026 Meter",
+    "description": "\u003Cprogress\u003E bars filled to their value in the accent color (a blue by default), an indeterminate bar, and \u003Cmeter\u003E gauges that turn green, yellow or red by the region their value is in.",
+    "pdf": "progress_meter.pdf",
+    "html": "progress_meter.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "svg_vector_effect_math_depth",
+    "category": "SVG",
+    "title": "vector-effect and math-depth",
+    "description": "Three lines under a viewBox that scales 10x: the plain stroke grows with the scale, vector-effect: non-scaling-stroke keeps the width it declares. Beside them, a formula whose math-depth makes one term a script-sized one.",
+    "pdf": "svg_vector_effect_math_depth.pdf",
+    "html": "svg_vector_effect_math_depth.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "pointer_interaction",
+    "category": "Interaction",
+    "title": "Pointer Interaction",
+    "description": "cursor and pointer-events: the cursor a screen host shows is read from the document, while in the PDF a link under pointer-events: none is not written as an annotation.",
+    "pdf": "pointer_interaction.pdf",
+    "html": "pointer_interaction.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "border_radius",
+    "category": "Backgrounds \u0026 Borders",
+    "title": "Border Radius",
+    "description": "border-radius from simple uniform rounding to per-corner and elliptical radii, on filled and bordered boxes, plus overflow:hidden clipping descendant content to the curve and background-clip\u0027s inset curves reduced by border width.",
+    "pdf": "border_radius.pdf",
+    "html": "border_radius.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "corner_shape",
+    "category": "Backgrounds \u0026 Borders",
+    "title": "Corner Shape",
+    "description": "CSS Borders 4 corner-shape: round, squircle, bevel, scoop, notch, square and superellipse() corners, set per corner or through the corner-* and border-*-radius shorthands, with solid, dashed and double borders, outlines, shadows and overflow clipping following the shaped corner.",
+    "pdf": "corner_shape.pdf",
+    "html": "corner_shape.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "image_resolution",
+    "category": "Images",
+    "title": "Image Resolution",
+    "description": "image-resolution sizes a raster by its own density (from-image), an explicit resolution or a snapped one: the same 300 dpi image at 96 dpi, from-image, 150dpi, 2dppx, snapped, and as a background.",
+    "pdf": "image_resolution.pdf",
+    "html": "image_resolution.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "page_bleed_marks",
+    "category": "Paged Media",
+    "title": "Page Bleed and Marks",
+    "description": "@page bleed and marks: the sheet grows around the trimmed page, the background runs into the bleed area, crop and cross marks are drawn outside it, and the PDF carries a TrimBox and BleedBox.",
+    "pdf": "page_bleed_marks.pdf",
+    "html": "page_bleed_marks.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "shape_outside",
+    "category": "Layout",
+    "title": "Shape Outside",
+    "description": "shape-outside with circle(), ellipse(), polygon() and inset(round) shapes, shape-margin growing the shape outward, and a right float: text follows each shape\u0027s outline instead of the float\u0027s rectangle.",
+    "pdf": "shape_outside.pdf",
+    "html": "shape_outside.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "border_radius_scaled",
+    "category": "Backgrounds \u0026 Borders",
+    "title": "Border Radius (PixelsPerInch 144)",
+    "description": "The same border-radius coverage as the Border Radius showcase, rendered at PixelsPerInch=144 instead of the default 96: a CSS pixel is half a point rather than three quarters, so the whole page is drawn at two thirds the size and every rounded border, background and overflow-clip curve scales with it.",
+    "pdf": "border_radius_scaled.pdf",
+    "html": "border_radius_scaled.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "shrink_to_fit",
+    "category": "Layout",
+    "title": "Shrink to Fit",
+    "description": "Content wider than the page - a 1200px table and a line that cannot wrap - laid out on a wider sheet and drawn at the scale that fits it across the page, with the page size and its 20mm margins kept: every word is on the page, and the link, as on every shrunk page, stays over its text.",
+    "pdf": "shrink_to_fit.pdf",
+    "html": "shrink_to_fit.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "border_pixel_snapping_exact",
+    "category": "Backgrounds \u0026 Borders",
+    "title": "Border Pixel Snapping: Exact (default)",
+    "description": "A 1px border at a fractional position drawn on its exact geometry, the default: at 100% zoom it straddles two device columns, each about half covered, so it reads wider and paler than in a browser. Compare with the snapped showcase.",
+    "pdf": "border_pixel_snapping_exact.pdf",
+    "html": "border_pixel_snapping_exact.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "border_pixel_snapping_snapped",
+    "category": "Backgrounds \u0026 Borders",
+    "title": "Border Pixel Snapping: SnapBoxDecorationsToCssPixels",
+    "description": "The same document with SnapBoxDecorationsToCssPixels on: each border edge is rounded to a whole CSS pixel like a browser does, so a 1px border covers exactly one device column at 100% zoom. Backgrounds, outlines and shadows move to the same snapped edges, so they still meet the border.",
+    "pdf": "border_pixel_snapping_snapped.pdf",
+    "html": "border_pixel_snapping_snapped.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "border_width_snapping_exact",
+    "category": "Backgrounds \u0026 Borders",
+    "title": "Border Width Snapping: As Written (default)",
+    "description": "Border widths used exactly as written: 0.5px is drawn 0.5px wide and 1.5px 1.5px wide.",
+    "pdf": "border_width_snapping_exact.pdf",
+    "html": "border_width_snapping_exact.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "border_width_snapping_snapped",
+    "category": "Backgrounds \u0026 Borders",
+    "title": "Border Width Snapping: SnapBorderWidthsToCssPixels",
+    "description": "The same document with SnapBorderWidthsToCssPixels on: 0.5px becomes a visible 1px line, 1.5px becomes 1px and 2.9px becomes 2px, as in a browser. Box sizes follow the snapped widths.",
+    "pdf": "border_width_snapping_snapped.pdf",
+    "html": "border_width_snapping_snapped.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "box_shadow",
+    "category": "Backgrounds \u0026 Borders",
+    "title": "Box Shadow",
+    "description": "box-shadow: drop shadows, Gaussian blur, spread, inset (following the padding edge\u0027s rounded corners), colored and multiple layered shadows, with border-radius and calc() lengths.",
+    "pdf": "box_shadow.pdf",
+    "html": "box_shadow.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "border_image",
+    "category": "Backgrounds \u0026 Borders",
+    "title": "Border Image",
+    "description": "border-image: the standard 9-slice algorithm (corners scaled, edges stretched/tiled per border-image-repeat \u2014 stretch, repeat, round or space \u2014 with an optional filled center) from a raster texture or any CSS \u003Cimage\u003E including gradients, plus border-image-outset extending the painted frame past the border box.",
+    "pdf": "border_image.pdf",
+    "html": "border_image.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "box_decoration_break",
+    "category": "Backgrounds \u0026 Borders",
+    "title": "Box Decoration Break",
+    "description": "box-decoration-break: slice vs clone at both line-box and page breaks \u2014 continuous sliced decorations against independently wrapped per-fragment ones, for backgrounds, gradients, border-radius, borders and box-shadow.",
+    "pdf": "box_decoration_break.pdf",
+    "html": "box_decoration_break.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "background_origin_clip",
+    "category": "Backgrounds \u0026 Borders",
+    "title": "Background Origin \u0026 Clip",
+    "description": "background-origin and background-clip controlling where a background paints relative to the border, padding, and content boxes.",
+    "pdf": "background_origin_clip.pdf",
+    "html": "background_origin_clip.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "background_clip_text",
+    "category": "Backgrounds \u0026 Borders",
+    "title": "background-clip: text (Gradient Text)",
+    "description": "Clips a background gradient to the shape of the text itself, with the glyphs still selectable and extractable in the PDF.",
+    "pdf": "background_clip_text.pdf",
+    "html": "background_clip_text.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "background_position_size",
+    "category": "Backgrounds \u0026 Borders",
+    "title": "Background Position \u0026 Size",
+    "description": "background-position and background-size combinations: keywords, lengths, percentages, cover, and contain.",
+    "pdf": "background_position_size.pdf",
+    "html": "background_position_size.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "list_style_image",
+    "category": "Lists \u0026 Generated Content",
+    "title": "List Style Image",
+    "description": "Custom list bullets supplied through list-style-image.",
+    "pdf": "list_style_image.pdf",
+    "html": "list_style_image.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "marker_styling",
+    "category": "Lists \u0026 Generated Content",
+    "title": "::marker Styling",
+    "description": "Styling list markers with the ::marker pseudo-element, including real per-item numbering via the list-item counter.",
+    "pdf": "marker_styling.pdf",
+    "html": "marker_styling.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "details_summary",
+    "category": "Lists \u0026 Generated Content",
+    "title": "details and summary",
+    "description": "The disclosure triangle of a summary (closed and open), list-style: none and ::marker styling, and a closed details a PDF reader can open.",
+    "pdf": "details_summary.pdf",
+    "html": "details_summary.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "list_style_type",
+    "category": "Lists \u0026 Generated Content",
+    "title": "List Style Type Coverage",
+    "description": "The full CSS Counter Styles Level 3 predefined-style coverage list-style-type now supports - numeric, fixed, symbolic, and additive systems, plus a literal \u003Cstring\u003E marker.",
+    "pdf": "list_style_type.pdf",
+    "html": "list_style_type.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "counter_styles",
+    "category": "Lists \u0026 Generated Content",
+    "title": "symbols() and @counter-style",
+    "description": "Inline symbols() counter styles and author-defined @counter-style rules (cyclic, alphabetic, additive, numeric with pad, extends) driving list markers.",
+    "pdf": "counter_styles.pdf",
+    "html": "counter_styles.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "content_image",
+    "category": "Lists \u0026 Generated Content",
+    "title": "Generated Content Images",
+    "description": "Images inserted through the CSS content property on generated content.",
+    "pdf": "content_image.pdf",
+    "html": "content_image.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "quotes",
+    "category": "Lists \u0026 Generated Content",
+    "title": "quotes \u0026 open-quote/close-quote",
+    "description": "The CSS 2.1 quotes property and the open-quote/close-quote/no-open-quote/no-close-quote content keywords, including nesting-depth pair selection and the default q::before/::after UA styling.",
+    "pdf": "quotes.pdf",
+    "html": "quotes.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "paged_media",
+    "category": "Paged Media",
+    "title": "Paged Media",
+    "description": "@page rules with margin boxes, running headers and footers, and page counters, including a url() logo image in a margin box (@top-left-corner).",
+    "pdf": "paged_media.pdf",
+    "html": "paged_media.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "tall_floats_across_pages",
+    "category": "Layout",
+    "title": "Floats Taller Than A Page",
+    "description": "A float taller than a page continues onto the following pages with the text beside it, a block that clears the float starts below its last line, and a tall float inside a break-inside: avoid box keeps its content.",
+    "pdf": "tall_floats_across_pages.pdf",
+    "html": "tall_floats_across_pages.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "panels_at_the_page_foot",
+    "category": "Paged Media",
+    "title": "Panels At The Page Foot",
+    "description": "A panel whose top border or padding crosses the page foot moves whole to the next page, and its first child\u0027s text starts inside the child\u0027s own box instead of above it.",
+    "pdf": "panels_at_the_page_foot.pdf",
+    "html": "panels_at_the_page_foot.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "margin_box_image_alignment",
+    "category": "Paged Media",
+    "title": "Margin-box Image Alignment",
+    "description": "An image in a @page margin box follows the box\u0027s alignment like text does: default from the box position (@top-left/@top-center/@top-right) plus an explicit text-align override.",
+    "pdf": "margin_box_image_alignment.pdf",
+    "html": "margin_box_image_alignment.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "paged_media_named_strings",
+    "category": "Paged Media",
+    "title": "Named Strings",
+    "description": "Running headers populated from document content with string-set and string().",
+    "pdf": "paged_media_named_strings.pdf",
+    "html": "paged_media_named_strings.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "paged_media_running_elements",
+    "category": "Paged Media",
+    "title": "Running Elements",
+    "description": "Running headers with full formatting fidelity via position: running() and content: element() - unlike string-set/string(), the margin box shows a real, laid-out element (colors, badges, nested spans), not just captured text.",
+    "pdf": "paged_media_running_elements.pdf",
+    "html": "paged_media_running_elements.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "paged_media_footnotes",
+    "category": "Paged Media",
+    "title": "Footnotes",
+    "description": "css-gcpm-3\u0027s float: footnote: a numbered in-flow reference, a note area whose height is reserved dynamically per page based on how many footnotes land there, break-inside: avoid content correctly kept clear of the reserved strip, an @footnote rule styling the note area\u0027s own divider and giving it a fixed height, a real cascaded footnote counter (continuous numbering via @page counter-reset), column-scoped areas via float-reference: column, footnote-display: compact packing short notes onto one row, and footnote-policy: block/line forcing a page break when a note doesn\u0027t fit.",
+    "pdf": "paged_media_footnotes.pdf",
+    "html": "paged_media_footnotes.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "paged_media_page_floats",
+    "category": "Paged Media",
+    "title": "Page floats",
+    "description": "css-page-floats\u0027 float: top/bottom/top-bottom/snap/inside/outside: a float: top figure landing flush at the true top of its landing page with flow content starting below the reserved strip, a float: bottom callout landing flush at the true bottom with flow content stopping above it, float: top-bottom falling back to the bottom edge once the top edge has no room left, inside/outside resolving to opposite physical sides depending on whether the landing page is a right-hand (recto) or left-hand (verso) page, and float-reference: column pinning a float to the edge of the column its anchor sits in so only that column gives up room.",
+    "pdf": "paged_media_page_floats.pdf",
+    "html": "paged_media_page_floats.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "scroll_containers_across_pages",
+    "category": "Paged Media",
+    "title": "Scroll Containers Across Pages",
+    "description": "An auto-height overflow: auto code listing and an overflow: hidden panel breaking cleanly between their lines across page boundaries, and a fixed-height overflow: auto box moving whole to the next page instead.",
+    "pdf": "scroll_containers_across_pages.pdf",
+    "html": "scroll_containers_across_pages.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "capped_scroll_containers_across_pages",
+    "category": "Paged Media",
+    "title": "Capped Scroll Containers Across Pages",
+    "description": "An auto-height overflow: auto or hidden box with a max-height breaking between its lines across a page boundary, ending where its lines reach the cap, with the content after it kept.",
+    "pdf": "capped_scroll_containers_across_pages.pdf",
+    "html": "capped_scroll_containers_across_pages.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "cards_at_the_page_foot",
+    "category": "Paged Media",
+    "title": "Cards At The Page Foot",
+    "description": "An auto-height overflow: hidden or auto card whose title has a top margin, starting just above the page foot, is drawn whole on the following pages instead of vanishing.",
+    "pdf": "cards_at_the_page_foot.pdf",
+    "html": "cards_at_the_page_foot.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "absolute_boxes_across_pages",
+    "category": "Paged Media",
+    "title": "Absolute Boxes Across Pages",
+    "description": "An absolutely positioned sidebar taller than a page breaking between its lines across pages while the paragraphs after it flow on undisturbed, and a DRAFT stamp declared at the end of the document drawn at the top of the first page.",
+    "pdf": "absolute_boxes_across_pages.pdf",
+    "html": "absolute_boxes_across_pages.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "target_counter_toc",
+    "category": "Paged Media",
+    "title": "Table of Contents \u0026 Cross-References (target-counter / target-text / leader)",
+    "description": "A hand-authored table of contents with real, non-stale page numbers - leader(dotted) fills the gap and target-counter(attr(href), page) resolves the actual page each chapter lands on after pagination, including split across separate elements on the same line. A cross-reference list demonstrates all four target-text() modes: content, before, after, and first-letter.",
+    "pdf": "target_counter_toc.pdf",
+    "html": "target_counter_toc.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "paged_media_per_page_margins",
+    "category": "Paged Media",
+    "title": "Per-page Margins",
+    "description": "Layout-affecting per-page margins: each page\u0027s own @page margins define its content band, so text flows into visibly different-height pages (deep first page, mirrored :left/:right bands) - with relative units (%, em) supported in per-page rules too.",
+    "pdf": "paged_media_per_page_margins.pdf",
+    "html": "paged_media_per_page_margins.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "paged_media_horizontal_reflow",
+    "category": "Paged Media",
+    "title": "Per-page Reflow",
+    "description": "Left/right per-page margins reflow content to each page\u0027s own width: mirrored :left/:right binding gutters re-wrap the justified body text to each page\u0027s own measure (CSS Paged Media page-area containing block), not just shift it.",
+    "pdf": "paged_media_horizontal_reflow.pdf",
+    "html": "paged_media_horizontal_reflow.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "paged_media_flex_per_page_reflow",
+    "category": "Paged Media",
+    "title": "Flex Across Pages of Different Widths",
+    "description": "A flex container that continues onto a page of a different width sizes each fragment to its own page (CSS Fragmentation 5.1): the columns of a row re-fit as they cross a page boundary, a wrapping row collects its later lines against the measure of the page each lands on, and the container\u0027s own frame follows.",
+    "pdf": "paged_media_flex_per_page_reflow.pdf",
+    "html": "paged_media_flex_per_page_reflow.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "paged_media_grid_per_page_reflow",
+    "category": "Paged Media",
+    "title": "Grid Across Pages of Different Widths",
+    "description": "A grid container that continues onto a page of a different width sizes each row to the page it lands on (CSS Fragmentation 5.1): the \u00601fr\u0060 columns are wider on the full-bleed first page than on the pages after it, and the container\u0027s own frame follows.",
+    "pdf": "paged_media_grid_per_page_reflow.pdf",
+    "html": "paged_media_grid_per_page_reflow.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "full_bleed",
+    "category": "Paged Media",
+    "title": "Full-Bleed Pages",
+    "description": "An edge-to-edge cover via @page :first { margin: 0 } - the first page\u0027s content band is the entire sheet (corner marks touch all four paper edges), followed by a normally margined page.",
+    "pdf": "full_bleed.pdf",
+    "html": "full_bleed.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "paged_media_named_pages",
+    "category": "Paged Media",
+    "title": "Named Pages",
+    "description": "Routing content to differently-styled pages with named @page rules and the page property.",
+    "pdf": "paged_media_named_pages.pdf",
+    "html": "paged_media_named_pages.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "paged_media_mixed_orientation",
+    "category": "Paged Media",
+    "title": "Mixed Page Orientation",
+    "description": "One PDF mixing portrait and landscape pages via a named @page rule\u0027s own size - the landscape section\u0027s body text genuinely re-wraps to its own wider measure, and a fixed-position corner badge (percentage left/top/width) stays correctly placed and sized on every page despite the sheet itself changing shape.",
+    "pdf": "paged_media_mixed_orientation.pdf",
+    "html": "paged_media_mixed_orientation.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "paged_media_directional_breaks",
+    "category": "Paged Media",
+    "title": "Directional Page Breaks",
+    "description": "Chapters that always open on a right-hand page: break-before: recto inserts a blank verso page when it needs one, and the outer-edge folios show the left/right alternation. The closing colophon declares its break on the heading rather than the division, so it is resolved against the division\u0027s own predecessor.",
+    "pdf": "paged_media_directional_breaks.pdf",
+    "html": "paged_media_directional_breaks.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "paged_media_monolithic_content",
+    "category": "Paged Media",
+    "title": "Monolithic Content",
+    "description": "A box with break-inside: avoid moves to the next page whole instead of being cut in half by the page boundary. A flex line and a grid row that ask not to be broken move as a unit for the same reason, and the lines below a moved one follow it rather than staying put. A forced break is taken from either side of a break point, so break-after on one line opens the next page for the line after it \u2014 and break-after: avoid there moves the earlier line too, so a heading is not stranded on the page its section body just left. Under flex-wrap: wrap-reverse all of this is read down the page rather than down the source, which is the reverse order there.",
+    "pdf": "paged_media_monolithic_content.pdf",
+    "html": "paged_media_monolithic_content.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "paged_media_orphans_widows",
+    "category": "Paged Media",
+    "title": "Orphans and Widows",
+    "description": "CSS Fragmentation \u00A75.4\u0027s line minimums either side of a page break. widows moves the minimum number of lines across the break rather than relocating the whole paragraph; orphans is decided at the break point, so too few lines before it makes the break fall before the paragraph instead.",
+    "pdf": "paged_media_orphans_widows.pdf",
+    "html": "paged_media_orphans_widows.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "paged_media_keep_with_next",
+    "category": "Paged Media",
+    "title": "Keep With Next",
+    "description": "CSS Fragmentation \u00A73.1\u0027s break-after: avoid, honored even where the heading was placed in a fragmentainer the layout driver had already finished with.",
+    "pdf": "paged_media_keep_with_next.pdf",
+    "html": "paged_media_keep_with_next.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "paged_media_table_cell_lines",
+    "category": "Paged Media",
+    "title": "Table Cell Text Across Pages",
+    "description": "CSS Fragmentation \u00A74.1: a line box is a monolithic break unit, so a table cell\u0027s own text breaks between lines rather than through one.",
+    "pdf": "paged_media_table_cell_lines.pdf",
+    "html": "paged_media_table_cell_lines.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "paged_media_table_row_breaks",
+    "category": "Paged Media",
+    "title": "Table Row Break Values",
+    "description": "CSS Fragmentation \u00A73.1\u0027s forced break values honored at the break point between two table rows, with the table\u0027s repeating header carried onto the page the break opens.",
+    "pdf": "paged_media_table_row_breaks.pdf",
+    "html": "paged_media_table_row_breaks.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "paged_media_table_row_continuation",
+    "category": "Paged Media",
+    "title": "Table Row Continuation",
+    "description": "css-tables-3 \u00A76.1: a row whose cell runs out of room continues on the next page, and the cells of that row are fragmented independently - a short cell finishes where it finishes, while its box continues with the row, its tint and borders running the full depth of each continuation with no content in it. The repeating header is carried onto every page the row reaches, above the continuation rather than over it, and the repeating footer closes each of those pages below it - css-tables-3 \u00A76.2\u0027s \u0022leave room\u0022 applied at both ends of the band.",
+    "pdf": "paged_media_table_row_continuation.pdf",
+    "html": "paged_media_table_row_continuation.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "paged_media_table_tall_row",
+    "category": "Paged Media",
+    "title": "Table Row Taller Than a Page",
+    "description": "CSS Fragmentation \u00A74.3: a table row whose cell holds a block taller than the page\u0027s content band has no page that could hold it, so it is left where it is and overflows across pages - and the rows after it continue immediately below where it ends, rather than being placed back on a page it is still filling and drawn over its content. The repeating header is carried onto every page the table spans, including the ones the row only overflows through: css-tables-3 6.2 asks for room to be left for it there, and 4.3 allows a UA to slice the graphical representation of content it cannot break, so the block resumes below the header on each page rather than running under it.",
+    "pdf": "paged_media_table_tall_row.pdf",
+    "html": "paged_media_table_tall_row.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "paged_media_table_rowspan_break",
+    "category": "Paged Media",
+    "title": "Rowspan Across a Page Break",
+    "description": "css-tables-3 \u00A76.1: a cell whose rowspan reaches out of the page it was placed in is fragmented like any other content - its box closes at the foot of that page and continues at the head of the next, its tint and borders running the full depth of each fragment. The row that ends the span is carried onto the next page whole, like any other row, rather than being left straddling the boundary and drawn cut through by it. This is what both other engines do: Gecko re-reflows the spanning cell against the remaining space and continues it, and Blink treats every cell as its own \u00A72.1 parallel flow. Q4 adds the case where the cell\u0027s own content, not just its span, overflows the page it opened on: it is fragmented across every page it passes through rather than left stretched from where it opened to where the span ends (issue #521).",
+    "pdf": "paged_media_table_rowspan_break.pdf",
+    "html": "paged_media_table_rowspan_break.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "paged_media_table_group_repetition",
+    "category": "Paged Media",
+    "title": "Repeating a Header, or Not",
+    "description": "css-tables-3 \u00A76.2 makes repeating a \u003Cthead\u003E/\u003Ctfoot\u003E conditional: the group repeats only where it carries an avoiding break-inside and where doing so costs under a quarter of the page. The user-agent print stylesheet supplies break-inside: avoid, so repetition is what a table gets by default - and break-inside: auto is the author\u0027s way to turn it off, laying the group out once, in flow, and giving the pages after it wholly to the rows.",
+    "pdf": "paged_media_table_group_repetition.pdf",
+    "html": "paged_media_table_group_repetition.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "paged_media_margin_box_sizing",
+    "category": "Paged Media",
+    "title": "Margin Box Sizing",
+    "description": "Explicit width and height sizing of @page margin boxes.",
+    "pdf": "paged_media_margin_box_sizing.pdf",
+    "html": "paged_media_margin_box_sizing.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "paged_media_page_and_margin_box_background",
+    "category": "Paged Media",
+    "title": "Page \u0026 Margin Box Background/Border",
+    "description": "css-page-3 \u00A73.1\u0027s @page box background (a cover page tinted independently of the body pages via @page :first, painted below the CSS2.1 canvas fill and the document\u0027s own content) plus a footer margin box with its own background-color and border-top. The cover page also gives the page box itself a border and padding (issue #1147), genuinely reserving layout space so the cover\u0027s own heading sits inset from the border rather than under it, with background-clip: content-box confining the cover gradient to inside the padding.",
+    "pdf": "paged_media_page_and_margin_box_background.pdf",
+    "html": "paged_media_page_and_margin_box_background.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "flexbox",
+    "category": "Layout",
+    "title": "Flexbox",
+    "description": "Flexbox layout: direction, wrapping, justification (including start/right and self-start/self-end), alignment, gaps, auto margins on both axes, flexible item sizing, and replaced elements (img/svg) as flex items.",
+    "pdf": "flexbox.pdf",
+    "html": "flexbox.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "stretch_sizing",
+    "category": "Layout",
+    "title": "Stretch Sizing",
+    "description": "width: stretch (and the legacy -webkit-fill-available): flex items that fill and equally share their container, plus a border-box column flex container that centres its items in the content box.",
+    "pdf": "stretch_sizing.pdf",
+    "html": "stretch_sizing.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "grid_replaced_items",
+    "category": "Layout",
+    "title": "Replaced Grid Items",
+    "description": "Replaced content as grid items: images keep their size or stretch by their ratio (clamped by max-width against the grid area), percentage widths resolve against the area, iframes and one-sided SVGs take the 300x150px default size, and justify-self: baseline lines items of a column up.",
+    "pdf": "grid_replaced_items.pdf",
+    "html": "grid_replaced_items.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "grid_lanes",
+    "category": "Layout",
+    "title": "Grid Lanes",
+    "description": "display: grid-lanes packs items of different heights into lanes (the layout formerly called masonry): each item goes where it can start highest, within fit-tolerance of the shortest lane; spans cover several lanes; grid-lanes-direction: row turns the rows into lanes, and dense packing backfills the room a spanning item skipped.",
+    "pdf": "grid_lanes.pdf",
+    "html": "grid_lanes.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "grid_lanes_paged",
+    "category": "Layout",
+    "title": "Grid Lanes Across Pages",
+    "description": "A grid-lanes container breaks across pages lane by lane: an item that may not be cut moves to the next page with the items below it in its lane while the other lane carries on, and an item the boundary cuts continues on the next page, with what follows it in its lane starting below the continuation.",
+    "pdf": "grid_lanes_paged.pdf",
+    "html": "grid_lanes_paged.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "custom_properties",
+    "category": "CSS Values \u0026 Functions",
+    "title": "Custom Properties",
+    "description": "CSS custom properties resolved through var(), including fallbacks and cascading overrides.",
+    "pdf": "custom_properties.pdf",
+    "html": "custom_properties.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "transform",
+    "category": "Graphics \u0026 Effects",
+    "title": "Transforms",
+    "description": "CSS transforms - translate, rotate, scale, skew - with transform-origin control.",
+    "pdf": "transform.pdf",
+    "html": "transform.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "inline_block_effects",
+    "category": "Graphics \u0026 Effects",
+    "title": "Effects on inline-block boxes",
+    "description": "transform, clip-path and filter on inline-block boxes and images that sit in a line of text.",
+    "pdf": "inline_block_effects.pdf",
+    "html": "inline_block_effects.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "calc",
+    "category": "CSS Values \u0026 Functions",
+    "title": "calc() \u0026 Math Functions",
+    "description": "calc(), min(), max(), and clamp() expressions resolving against real box dimensions.",
+    "pdf": "calc.pdf",
+    "html": "calc.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "svg",
+    "category": "Graphics \u0026 Effects",
+    "title": "SVG",
+    "description": "Inline and embedded SVG rendered as true vector PDF content: shapes, paths, gradients, patterns, masks, and text.",
+    "pdf": "svg.pdf",
+    "html": "svg.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "svg_display",
+    "category": "Graphics \u0026 Effects",
+    "title": "SVG: display",
+    "description": "display on SVG elements: none removes an element and its subtree from rendering, and contents strips a group, use or text content child while keeping its content and what it inherits.",
+    "pdf": "svg_display.pdf",
+    "html": "svg_display.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "svg_stylesheet_properties",
+    "category": "Graphics \u0026 Effects",
+    "title": "SVG: styled from a stylesheet",
+    "description": "Rules in the document\u0027s stylesheet reach a gradient stop\u0027s stop-color and stop-opacity, a rule\u0027s fill: url(#id) paints a gradient, unitless stroke-width and stroke-dashoffset work as SVG allows, and a CSS transform with units (turn, grad, translateX, skew) is read on SVG elements.",
+    "pdf": "svg_stylesheet_properties.pdf",
+    "html": "svg_stylesheet_properties.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "svg_form_reuse",
+    "category": "Graphics \u0026 Effects",
+    "title": "SVG Form XObject Reuse",
+    "description": "The same SVG logo and SVG border-image on all twelve pages, plus a small icon referenced by four separate \u003Cimg\u003E elements on one page: each is stored once as a document-local Form XObject and invoked wherever it appears, rather than written into the PDF again per page or per element - three copies of the artwork instead of twenty-eight, and a file around 18% smaller.",
+    "pdf": "svg_form_reuse.pdf",
+    "html": "svg_form_reuse.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "svg_text_advanced",
+    "category": "Graphics \u0026 Effects",
+    "title": "SVG Text: Gradient, Stroke \u0026 Path",
+    "description": "SVG text with gradient/pattern fill, stroke, and glyphs laid along a path (textPath) - all rendered as real vector PDF content.",
+    "pdf": "svg_text_advanced.pdf",
+    "html": "svg_text_advanced.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "svg_textpath_stretch",
+    "category": "Graphics \u0026 Effects",
+    "title": "SVG textPath: Stretch \u0026 Fixed Paint",
+    "description": "textPath method=stretch bends glyph outlines along the curve; gradients on curved text stay fixed or span the whole text; objectBoundingBox clip-path on text uses the text bounds.",
+    "pdf": "svg_textpath_stretch.pdf",
+    "html": "svg_textpath_stretch.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "svg_foreign_object",
+    "category": "Graphics \u0026 Effects",
+    "title": "SVG foreignObject",
+    "description": "HTML embedded in an inline SVG with foreignObject: wrapped text, lists, a table, and a rotated, translucent box, laid out by the HTML engine and painted in SVG user space.",
+    "pdf": "svg_foreign_object.pdf",
+    "html": "svg_foreign_object.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "unicode_line_breaking",
+    "category": "Typography \u0026 Text",
+    "title": "Unicode Line Breaking",
+    "description": "Where a line may end follows the Unicode line breaking algorithm (UAX #14): kana and ideographs break between characters, word-break:keep-all keeps them together, break-all also breaks Latin letters, and hyphens, slashes, numbers and punctuation get the algorithm\u0027s rules.",
+    "pdf": "unicode_line_breaking.pdf",
+    "html": "unicode_line_breaking.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "line_break_language",
+    "category": "Typography \u0026 Text",
+    "title": "line-break and Language",
+    "description": "The breaks CSS Text 3 allows for line-break: normal and loose only in Chinese and Japanese text follow the lang attribute: the wave dash and centred punctuation may start a line, and a suffix or prefix of East Asian width may be split from its number, while English text keeps them together.",
+    "pdf": "line_break_language.pdf",
+    "html": "line_break_language.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "dictionary_line_breaking",
+    "category": "Typography \u0026 Text",
+    "title": "Thai, Lao, Khmer and Burmese Line Breaking",
+    "description": "Scripts written without spaces wrap at the words a dictionary finds and never inside a syllable: Thai, Lao and Khmer paragraphs in real Noto Sans glyphs at three widths each (Khmer also shaped with real coeng/subjoined-consonant stacking), and Burmese as blocks in the line breaking test font, where the word boundaries are visible.",
+    "pdf": "dictionary_line_breaking.pdf",
+    "html": "dictionary_line_breaking.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "svg_vertical_text",
+    "category": "Graphics \u0026 Effects",
+    "title": "SVG Text: Vertical Writing Mode",
+    "description": "SVG \u003Ctext\u003E under writing-mode: vertical-rl/vertical-lr with real per-character text-orientation - CJK glyphs upright, Latin/digits rotated, composing with gradient fill.",
+    "pdf": "svg_vertical_text.pdf",
+    "html": "svg_vertical_text.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "opacity",
+    "category": "Graphics \u0026 Effects",
+    "title": "Opacity",
+    "description": "Element opacity composited as real group transparency over text, images, and nested content.",
+    "pdf": "opacity.pdf",
+    "html": "opacity.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "stacking_context",
+    "category": "Graphics \u0026 Effects",
+    "title": "Stacking Contexts",
+    "description": "z-index and stacking contexts: paint order across positioned, floated, and transformed boxes.",
+    "pdf": "stacking_context.pdf",
+    "html": "stacking_context.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "text_transform",
+    "category": "Typography \u0026 Text",
+    "title": "text-transform",
+    "description": "text-transform variants - uppercase, lowercase, capitalize - applied at render time.",
+    "pdf": "text_transform.pdf",
+    "html": "text_transform.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "multicol",
+    "category": "Layout",
+    "title": "Multi-column Layout",
+    "description": "CSS multi-column layout: column counts, widths, gaps, and column rules.",
+    "pdf": "multicol.pdf",
+    "html": "multicol.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "css_grid_fragmentation",
+    "category": "Layout",
+    "title": "Grid Item Content Across Pages",
+    "description": "A grid row\u0027s own content now fragments across a page break instead of being lost or duplicated: CssLayoutEngineGrid\u0027s commit pass lays each row\u0027s items out for real once they sit at their final position, live against the fragmentainer they land in - the same content-fragmentation guarantee flex and ordinary block flow already had (issues #517/#526).",
+    "pdf": "css_grid_fragmentation.pdf",
+    "html": "css_grid_fragmentation.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "flex_multiline_fragmentation",
+    "category": "Layout",
+    "title": "Flex Line Content Across Pages",
+    "description": "A wrapped flex row container\u0027s own item content now fragments across a page break for every line, not only a single-line container: CssLayoutEngineFlex\u0027s commit pass walks every line in one pass, committing as many as fit before a later line\u0027s content continues on the next page (issues #517/#526).",
+    "pdf": "flex_multiline_fragmentation.pdf",
+    "html": "flex_multiline_fragmentation.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "flex_column_fragmentation",
+    "category": "Layout",
+    "title": "Flex Column Item Content Across Pages",
+    "description": "A flex-direction:column container\u0027s items are a sequential flow, and each one\u0027s own content now fragments across a page break the same way a row-direction line\u0027s items already did: CssLayoutEngineFlex walks a column-direction line\u0027s items in turn, committing each one\u0027s content live and continuing a later item\u0027s remaining content on the next page (issues #517/#526).",
+    "pdf": "flex_column_fragmentation.pdf",
+    "html": "flex_column_fragmentation.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "automatic_minimum_size",
+    "category": "Layout",
+    "title": "Automatic Minimum Size of Flex and Grid Items",
+    "description": "min-height: auto on a column flex item and min-width: auto on a grid item in a 1fr track stop the item shrinking below its content (css-flexbox-1 section 4.5, css-grid-1 section 6.6); min-height: 0 and minmax(0, 1fr) opt out.",
+    "pdf": "automatic_minimum_size.pdf",
+    "html": "automatic_minimum_size.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "flex_column_break_points",
+    "category": "Layout",
+    "title": "Break Points Between Column Flex Items",
+    "description": "A break-before/break-after/break-inside:avoid value between two items of the same flex-direction:column line is now honored, moving just that item (and whatever follows it in the line) rather than being read only from the container\u0027s own first child - each line of a wrapping column container relocates independently of the others (issue #455).",
+    "pdf": "flex_column_break_points.pdf",
+    "html": "flex_column_break_points.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "flex_item_pinned_height_background",
+    "category": "Layout",
+    "title": "Flex Item Background Past Its Pinned Height",
+    "description": "A flex-direction:column item whose own content is entirely block-level children (no direct text on the item itself) and whose committed content-box size falls short of what it actually holds now keeps its background and border on every page its content spills onto, not only the first - FragmentEmitter.BuildDraft previously had a decoration rectangle only for a box with no content at all in a fragmentainer (a pure continuation shell) or one whose own bounds already reached it, missing the case where a page-grid box\u0027s item-content-commit-pinned bounds fall short of the children it genuinely holds there (issue #569).",
+    "pdf": "flex_item_pinned_height_background.pdf",
+    "html": "flex_item_pinned_height_background.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "blockified_flex_grid_items",
+    "category": "Layout",
+    "title": "Blockified Flex and Grid Items",
+    "description": "Every in-flow child of a flex or grid container now computes to its block-level display (inline-block to block, inline-flex to flex, inline-grid to grid, inline-table to table), so a nested inline-flex, inline-grid or inline-table item lays out its own gap, alignment, tracks and cells instead of collapsing them. Images stay the item themselves and keep their natural size in a flex row and in a grid, including under the common img { display: block } reset.",
+    "pdf": "blockified_flex_grid_items.pdf",
+    "html": "blockified_flex_grid_items.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "overflow_wrap",
+    "category": "Typography \u0026 Text",
+    "title": "overflow-wrap",
+    "description": "CSS Text emergency wrapping with overflow-wrap:anywhere, overflow-wrap:break-word, the legacy word-wrap alias, and their distinct min-content sizing behavior.",
+    "pdf": "overflow_wrap.pdf",
+    "html": "overflow_wrap.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "hyphenation_en_us",
+    "category": "Typography \u0026 Text",
+    "title": "Hyphenation \u2014 English (en-US)",
+    "description": "Automatic hyphenation (hyphens: auto) splitting long words at real, language-appropriate break points in a narrow justified column.",
+    "pdf": "hyphenation_en_us.pdf",
+    "html": "hyphenation_en_us.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "hyphenation_de_de",
+    "category": "Typography \u0026 Text",
+    "title": "Hyphenation \u2014 German (de-DE, reformed orthography default)",
+    "description": "Automatic hyphenation (hyphens: auto) splitting long words at real, language-appropriate break points in a narrow justified column.",
+    "pdf": "hyphenation_de_de.pdf",
+    "html": "hyphenation_de_de.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "hyphenation_fr",
+    "category": "Typography \u0026 Text",
+    "title": "Hyphenation \u2014 French (fr)",
+    "description": "Automatic hyphenation (hyphens: auto) splitting long words at real, language-appropriate break points in a narrow justified column.",
+    "pdf": "hyphenation_fr.pdf",
+    "html": "hyphenation_fr.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "hyphenation_ru",
+    "category": "Typography \u0026 Text",
+    "title": "Hyphenation \u2014 Russian (ru, Cyrillic script)",
+    "description": "Automatic hyphenation (hyphens: auto) splitting long words at real, language-appropriate break points in a narrow justified column.",
+    "pdf": "hyphenation_ru.pdf",
+    "html": "hyphenation_ru.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "hyphenation_controls",
+    "category": "Typography \u0026 Text",
+    "title": "Hyphenation Control Properties",
+    "description": "CSS Text 4\u0027s hyphenate-character, hyphenate-limit-chars, hyphenate-limit-zone and hyphenate-limit-lines shown side by side against default hyphens:auto behavior: a custom hyphen glyph, wider before/after character minimums moving where a word breaks, a wide limit-zone accepting a larger ragged gap at a line\u0027s end rather than hyphenating its last word, and a limit-lines of 1 stopping two hyphenated lines in a row (issue #713).",
+    "pdf": "hyphenation_controls.pdf",
+    "html": "hyphenation_controls.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "hyphenate_limit_last",
+    "category": "Typography \u0026 Text",
+    "title": "hyphenate-limit-last",
+    "description": "CSS Text 4\u0027s hyphenate-limit-last preventing a hyphen from ending the last line before a page break: the default none lets it hyphenate right up to the boundary, always moves the whole word onto the following page instead.",
+    "pdf": "hyphenate_limit_last.pdf",
+    "html": "hyphenate_limit_last.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "text_wrap",
+    "category": "Typography \u0026 Text",
+    "title": "text-wrap and white-space-collapse",
+    "description": "CSS Text 4: text-wrap: balance evens out the lines of a short heading (and keeps text-align: center centred in the full measure), text-wrap: nowrap, and the white-space-collapse keywords preserve-breaks, preserve-spaces and break-spaces beside pre-wrap.",
+    "pdf": "text_wrap.pdf",
+    "html": "text_wrap.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "tagged_pdf",
+    "category": "Standards \u0026 Accessibility",
+    "title": "Tagged PDF (PDF/UA)",
+    "description": "Accessible, tagged PDF output: a logical structure tree with headings, lists, tables, alt text, links, and tag-type overrides.",
+    "pdf": "tagged_pdf.pdf",
+    "html": "tagged_pdf.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "pdf_a_conformance",
+    "category": "Standards \u0026 Accessibility",
+    "title": "PDF/A Conformance",
+    "description": "Archival PDF/A output: an embedded sRGB ICC output intent, XMP metadata with pdfaid:part/conformance, and (at the accessible \u0022A\u0022 level shown here) a tagged structure tree.",
+    "pdf": "pdf_a_conformance.pdf",
+    "html": "pdf_a_conformance.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "pdf_a3_attachments",
+    "category": "Standards \u0026 Accessibility",
+    "title": "PDF/A-3 Attachments",
+    "description": "Embedded files in a PDF/A-3 document, added through PdfGenerateConfig.Attachments: a CSV holding the report\u0027s data and a text note, each with its own MIME type and AFRelationship, indexed in both /AF and /Names /EmbeddedFiles.",
+    "pdf": "pdf_a3_attachments.pdf",
+    "html": "pdf_a3_attachments.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "pdf_annotations",
+    "category": "Standards \u0026 Accessibility",
+    "title": "PDF Annotations",
+    "description": "Elements become real PDF annotations with -peachpdf-pdf-annotation-*: a clickable paperclip that opens an already-embedded file, sticky notes, highlight/underline/wavy/strike-out marks, shapes, free text, a stamp and ink - all with appearance streams, in a PDF/A-3 file.",
+    "pdf": "pdf_annotations.pdf",
+    "html": "pdf_annotations.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "zugferd_factur_x_invoice",
+    "category": "Standards \u0026 Accessibility",
+    "title": "ZUGFeRD / Factur-X Invoice",
+    "description": "A hybrid e-invoice: a readable invoice laid out with the declarative API, plus the same invoice as EN 16931 Cross Industry Invoice XML - generated by the open-source ZUGFeRD-csharp library and embedded by PdfGenerateConfig.FacturX in a PDF/A-3 file, with the Factur-X XMP metadata and extension schema.",
+    "pdf": "zugferd_factur_x_invoice.pdf",
+    "html": "zugferd_factur_x_invoice.html",
+    "sourceKind": "csharp",
+    "svg": null
+  },
+  {
+    "slug": "zugferd_xrechnung_invoice",
+    "category": "Standards \u0026 Accessibility",
+    "title": "ZUGFeRD XRechnung Invoice",
+    "description": "The same hybrid e-invoice in the German XRECHNUNG profile, for an invoice to a public body: the XML is embedded as xrechnung.xml and the buyer reference (Leitweg-ID) is carried both in the XML and on the page.",
+    "pdf": "zugferd_xrechnung_invoice.pdf",
+    "html": "zugferd_xrechnung_invoice.html",
+    "sourceKind": "csharp",
+    "svg": null
+  },
+  {
+    "slug": "cmyk_colors",
+    "category": "Standards \u0026 Accessibility",
+    "title": "CMYK Colors",
+    "description": "CSS device-cmyk() colors, carried through natively as real DeviceCMYK PDF operators (including gradients and color-mix() between two CMYK colors), coexisting on the same page as ordinary RGB colors.",
+    "pdf": "cmyk_colors.pdf",
+    "html": "cmyk_colors.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "color_function_and_none",
+    "category": "Backgrounds \u0026 Borders",
+    "title": "color(), Missing Components and Relative Colors",
+    "description": "The CSS color() function in every predefined space (sRGB, linear sRGB, Display P3, A98, ProPhoto, Rec. 2020, XYZ), none as a missing color component that takes the other color\u0027s value in a mix, and relative color syntax.",
+    "pdf": "color_function_and_none.pdf",
+    "html": "color_function_and_none.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "pdf_x1a_conformance",
+    "category": "Standards \u0026 Accessibility",
+    "title": "PDF/X-1a Conformance",
+    "description": "Print-production PDF/X-1a output: a caller-supplied CMYK ICC output intent, CMYK-only content, and the achromatic-RGB TrueBlack conversion that keeps un-set default text colors working under the CMYK-only restriction.",
+    "pdf": "pdf_x1a_conformance.pdf",
+    "html": "pdf_x1a_conformance.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "bookmarks",
+    "category": "Standards \u0026 Accessibility",
+    "title": "PDF Bookmarks (Outline)",
+    "description": "Automatic PDF outline generation from headings, with full CSS control via bookmark-level/bookmark-label/bookmark-state and -peachpdf-bookmark-target.",
+    "pdf": "bookmarks.pdf",
+    "html": "bookmarks.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "border_style",
+    "category": "Backgrounds \u0026 Borders",
+    "title": "Border Styles",
+    "description": "The full set of CSS border styles, from solid and dashed to groove, ridge, inset, and outset.",
+    "pdf": "border_style.pdf",
+    "html": "border_style.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "block_inline_placement",
+    "category": "Layout",
+    "title": "Block Placement in ltr and rtl",
+    "description": "Where a narrower block-level box sits in a left-to-right and a right-to-left container, including auto margins and overflow.",
+    "pdf": "block_inline_placement.pdf",
+    "html": "block_inline_placement.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "positioned_inline",
+    "category": "Layout",
+    "title": "Positioned Boxes and Inline Content",
+    "description": "Absolutely positioned boxes among inline text, anchored to wrapped inlines, and isolated from a preceding float.",
+    "pdf": "positioned_inline.pdf",
+    "html": "positioned_inline.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "hr_attributes",
+    "category": "Layout",
+    "title": "Horizontal Rule Attributes",
+    "description": "Horizontal rules with their default margins, align, size, color and noshade attributes, and an author margin overriding them.",
+    "pdf": "hr_attributes.pdf",
+    "html": "hr_attributes.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "outline",
+    "category": "Backgrounds \u0026 Borders",
+    "title": "Outline",
+    "description": "outline / outline-color / outline-style / outline-width / outline-offset: a layout-neutral ring drawn outside the border edge, including a true per-pixel color inversion for outline-color: invert.",
+    "pdf": "outline.pdf",
+    "html": "outline.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "vertical_align",
+    "category": "Typography \u0026 Text",
+    "title": "Vertical Align",
+    "description": "vertical-align behaviors for inline content, from baseline and middle to explicit offsets, including its length and percentage forms.",
+    "pdf": "vertical_align.pdf",
+    "html": "vertical_align.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "atomic_inline_width",
+    "category": "Layout",
+    "title": "Atomic Inline Sizing",
+    "description": "CSS 2.1 \u00A710.3.9/\u00A710.6.3: a declared width, height, or min-height on a display: inline-block sizes the box itself \u2014 fixed-width labels, empty checkbox glyphs, percentage sizing, box-sizing, and the block axis.",
+    "pdf": "atomic_inline_width.pdf",
+    "html": "atomic_inline_width.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "display_contents",
+    "category": "Layout",
+    "title": "display: contents",
+    "description": "CSS Display 3 \u00A72.5: an element with display: contents generates no box \u2014 its children become flex items, table cells and inline content of its parent \u2014 while its id, string-set, links and the body\u0027s canvas background still work.",
+    "pdf": "display_contents.pdf",
+    "html": "display_contents.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "flow_root",
+    "category": "Layout",
+    "title": "display: flow-root",
+    "description": "CSS Display 3 section 2.4: display: flow-root is a block that establishes its own formatting context - it contains its floats and its margins do not collapse with its children\u0027s.",
+    "pdf": "flow_root.pdf",
+    "html": "flow_root.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "line_height_normal",
+    "category": "Typography \u0026 Text",
+    "title": "line-height: normal",
+    "description": "line-height: normal resolved from each font\u0027s own ascent/descent/line-gap metrics, matching browser behavior, rather than a flat 1.2\u00D7 font-size.",
+    "pdf": "line_height_normal.pdf",
+    "html": "line_height_normal.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "line_height_declared",
+    "category": "Typography \u0026 Text",
+    "title": "Declared line-height",
+    "description": "A declared line-height sets the line box height in both directions - including shorter than the font, where the glyphs overflow - plus the block\u0027s strut on every line.",
+    "pdf": "line_height_declared.pdf",
+    "html": "line_height_declared.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "baseline_alignment",
+    "category": "Typography \u0026 Text",
+    "title": "Baseline alignment \u0026 leading",
+    "description": "Every inline box on a line shares one baseline - images, inline-blocks and markers included - with a declared line-height\u0027s leading split half above the text and half below.",
+    "pdf": "baseline_alignment.pdf",
+    "html": "baseline_alignment.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "letter_word_spacing",
+    "category": "Typography \u0026 Text",
+    "title": "Letter \u0026 Word Spacing",
+    "description": "letter-spacing and word-spacing adjustments across text runs.",
+    "pdf": "letter_word_spacing.pdf",
+    "html": "letter_word_spacing.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "text_decoration_thickness",
+    "category": "Typography \u0026 Text",
+    "title": "text-decoration-thickness",
+    "description": "text-decoration-thickness (CSS Text Decoration 4): auto, from-font, and explicit length/percentage underline thickness.",
+    "pdf": "text_decoration_thickness.pdf",
+    "html": "text_decoration_thickness.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "text_decoration_style",
+    "category": "Typography \u0026 Text",
+    "title": "text-decoration-style",
+    "description": "text-decoration-style (CSS Text Decoration 3 \u00A72.2): solid, dotted and dashed as pen patterns, double as two strokes \u2014 the accounting rule under a grand total \u2014 and wavy as a stroked curve.",
+    "pdf": "text_decoration_style.pdf",
+    "html": "text_decoration_style.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "text_decoration_skipping",
+    "category": "Typography \u0026 Text",
+    "title": "Decoration Skipping",
+    "description": "text-decoration-skip-ink (CSS Text Decoration 4) breaking underlines around descenders, and CSS Text Decoration 3\u0027s rule that atomic inlines are not decorated.",
+    "pdf": "text_decoration_skipping.pdf",
+    "html": "text_decoration_skipping.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "line_box_rhythm",
+    "category": "Typography \u0026 Text",
+    "title": "Line Height, Rhythm and Text Box Trim",
+    "description": "line-height computed where it is declared, line-height-step and block-step snapping lines and blocks to a grid, text-box-trim cutting the leading off, and emphasis marks and text-combine-upright in vertical text.",
+    "pdf": "line_box_rhythm.pdf",
+    "html": "line_box_rhythm.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "text_emphasis",
+    "category": "Typography \u0026 Text",
+    "title": "Text Emphasis Marks",
+    "description": "text-emphasis (CSS Text Decoration 4): a mark over or under every character in a chosen shape and colour, and text-decoration-inset pulling an underline in from both ends.",
+    "pdf": "text_emphasis.pdf",
+    "html": "text_emphasis.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "text_decoration_inline_block",
+    "category": "Typography \u0026 Text",
+    "title": "Decorated Inline-Block",
+    "description": "A decorated inline-block (an \u003Ca\u003E, say) is underlined only under its own text, per CSS Text Decoration 3 \u00A72.4: an icon-only link has no line, and a wide box is underlined only as far as its text.",
+    "pdf": "text_decoration_inline_block.pdf",
+    "html": "text_decoration_inline_block.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "tab_size",
+    "category": "Typography \u0026 Text",
+    "title": "tab-size",
+    "description": "tab-size (CSS Text 4): controlling how far a preserved tab character indents inside white-space:pre content.",
+    "pdf": "tab_size.pdf",
+    "html": "tab_size.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "webkit_legacy_properties",
+    "category": "Typography \u0026 Text",
+    "title": "WebKit-era properties",
+    "description": "initial-letter drop caps, -webkit-text-fill-color gradient text, -webkit-text-security bullets and -webkit-box-reflect reflections.",
+    "pdf": "webkit_legacy_properties.pdf",
+    "html": "webkit_legacy_properties.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "first_letter",
+    "category": "Typography \u0026 Text",
+    "title": "::first-letter",
+    "description": "The ::first-letter pseudo-element: drop-cap style initial letter formatting.",
+    "pdf": "first_letter.pdf",
+    "html": "first_letter.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "first_line",
+    "category": "Typography \u0026 Text",
+    "title": "::first-line",
+    "description": "The ::first-line pseudo-element styling the first rendered line of a paragraph.",
+    "pdf": "first_line.pdf",
+    "html": "first_line.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "text_indent",
+    "category": "Typography \u0026 Text",
+    "title": "text-indent",
+    "description": "text-indent\u0027s plain, hanging, and each-line forms (CSS Text 3), including their combination and interaction with text-align: center.",
+    "pdf": "text_indent.pdf",
+    "html": "text_indent.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "hanging_punctuation",
+    "category": "Typography \u0026 Text",
+    "title": "hanging-punctuation",
+    "description": "hanging-punctuation (CSS Text 3): first hangs an opening quote or bracket outside the start edge; force-end, allow-end and last hang a closing stop, comma, bracket or quote outside the end edge so the column\u0027s optical edges stay straight.",
+    "pdf": "hanging_punctuation.pdf",
+    "html": "hanging_punctuation.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "text_align_last",
+    "category": "Typography \u0026 Text",
+    "title": "Justification \u0026 text-align-last",
+    "description": "text-align: justify leaves every line that ends a paragraph ragged - the block\u0027s last line and the last line before a \u003Cbr\u003E - and text-align-last (auto, justify, center, right) says how those lines are aligned instead. text-align is a real shorthand (CSS Text 3 \u00A76.1) over text-align-all and text-align-last: justify-all forces both to justify, and match-parent resolves a logical start/end against the parent\u0027s own direction rather than the element\u0027s own.",
+    "pdf": "text_align_last.pdf",
+    "html": "text_align_last.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "writing_mode",
+    "category": "Typography \u0026 Text",
+    "title": "writing-mode (Vertical Text)",
+    "description": "Real vertical-rl/vertical-lr line flow: columns stacking along the block axis, text running top-to-bottom within each column, real per-character text-orientation (upright CJK next to rotated Latin), writing-mode-aware Flexbox and Table layout (including captions, thead/tfoot, collapsed borders, vertical-align and rowspan row-axis sizing), block-level/orthogonal-flow content inside a vertical box, direction: rtl block children anchoring to the physical bottom edge, real CSS2.1 margin collapse (sibling-to-sibling and box-own-edge) between block-axis-stacked children, and text-align, Unicode Bidi Algorithm reordering, hyphenation, position: absolute/fixed, and float column wrap-around all working inside vertical line flow.",
+    "pdf": "writing_mode.pdf",
+    "html": "writing_mode.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "vertical_floats",
+    "category": "Typography \u0026 Text",
+    "title": "Floats and clear in vertical text",
+    "description": "float and clear in a vertical writing mode: left and right are line-relative (top and bottom), floats slide along the inline axis and text wraps around them.",
+    "pdf": "vertical_floats.pdf",
+    "html": "vertical_floats.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "text_overflow",
+    "category": "Typography \u0026 Text",
+    "title": "text-overflow: ellipsis",
+    "description": "Per-line-box truncation with a trailing ellipsis wherever content overflows an overflow:hidden container\u0027s content edge - Tailwind\u0027s truncate idiom for the common single nowrap line, a wrapping paragraph whose one unbreakable line overflows, and both horizontal directions plus vertical-rl/vertical-lr writing modes, each finding the correct end edge (right/left/bottom/top) for its own writing-mode/direction combination.",
+    "pdf": "text_overflow.pdf",
+    "html": "text_overflow.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "line_clamp",
+    "category": "Typography \u0026 Text",
+    "title": "line-clamp",
+    "description": "line-clamp (CSS Overflow 4): a layout-time cutoff limiting a block to a fixed number of visible lines, with a generated ellipsis on the last one whenever content is actually truncated - the block\u0027s own height shrinks to fit only the visible lines, and content past the limit is never laid out at all.",
+    "pdf": "line_clamp.pdf",
+    "html": "line_clamp.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "canvas_background",
+    "category": "Backgrounds \u0026 Borders",
+    "title": "Canvas Background",
+    "description": "CSS1 canvas background propagation: body and html backgrounds covering the full page.",
+    "pdf": "canvas_background.pdf",
+    "html": "canvas_background.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "font_resolution_showcase",
+    "category": "Typography \u0026 Text",
+    "title": "Font Resolution",
+    "description": "CSS font selection compliance: nearest-weight matching across a six-weight family, faux-bold/italic synthesis, oblique angles, font-stretch face selection, and generic family resolution.",
+    "pdf": "font_resolution_showcase.pdf",
+    "html": "font_resolution_showcase.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "acid2",
+    "category": "Standards \u0026 Accessibility",
+    "title": "Acid2",
+    "description": "The unmodified Acid2 test rendered by PeachPDF - the classic CSS compliance smiley.",
+    "pdf": "acid2.pdf",
+    "html": "acid2.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "table_header_repeat",
+    "category": "Real-World Documents",
+    "title": "Repeating Table Headers",
+    "description": "A 60-row sales ledger spanning three pages - the table header repeats automatically on every page, framed by @page margin-box running headers and page counters.",
+    "pdf": "table_header_repeat.pdf",
+    "html": "table_header_repeat.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "invoice",
+    "category": "Real-World Documents",
+    "title": "Modern Invoice",
+    "description": "A one-page, full-bleed invoice in a dark green palette: custom properties, oklch gradient interpolation, gradient-border cards, zero-padded line numbers via counter(line, decimal-leading-zero), a transform stamp, and an inline SVG logo.",
+    "pdf": "invoice.pdf",
+    "html": "invoice.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "print_catalog",
+    "category": "Real-World Documents",
+    "title": "Print Catalog",
+    "description": "A ten-page furniture catalog designed as a book: true four-edge full-bleed gradient cover via @page :first { margin: 0 }, per-item SVG art, string-set running headers, a margin-box image logo, and mirrored gutter folios via :left/:right page selectors.",
+    "pdf": "print_catalog.pdf",
+    "html": "print_catalog.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "unicode_range",
+    "category": "Typography \u0026 Text",
+    "title": "@font-face unicode-range",
+    "description": "Per-character font matching: a monospaced webfont declared only for the digit range (U\u002B0030-0039) supplies the digits, while letters in the same text run fall back to serif - each character resolved to the family whose unicode-range (or glyph coverage) covers it.",
+    "pdf": "unicode_range.pdf",
+    "html": "unicode_range.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "system_fallback_font",
+    "category": "Typography \u0026 Text",
+    "title": "Last-Resort System Font Fallback",
+    "description": "The final step of the CSS Fonts 4 matching algorithm: when no font in the declared font-family stack covers a character, PeachPDF searches every OTHER font registered with the document - here a Noto Sans Arabic subset registered but never referenced in any font-family - instead of drawing a missing-glyph box.",
+    "pdf": "system_fallback_font.pdf",
+    "html": "system_fallback_font.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "emoji",
+    "category": "Typography \u0026 Text",
+    "title": "Emoji (astral codepoints)",
+    "description": "Supplementary-plane glyph rendering and grapheme-aware wrapping: adjacent emoji resolve through a bundled Noto Emoji subset and wrap as complete clusters; the separate Color Fonts showcase covers COLR/CPAL.",
+    "pdf": "emoji.pdf",
+    "html": "emoji.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "clip_path",
+    "category": "Backgrounds \u0026 Borders",
+    "title": "clip-path basic shapes",
+    "description": "CSS clip-path with basic shapes: polygon(), inset() (including a round \u003Cborder-radius\u003E), circle(), ellipse(), path(), and url(#id) clip an element (here a gradient fill) to a shape resolved against its border-box by default, or another box a \u003Cgeometry-box\u003E keyword (e.g. padding-box) selects. A shared basic-shape grammar validates the value at parse time (path() by parsing its SVG path-data string with the same parser \u003Cpath d=\u0022...\u0022\u003E uses; url() by referencing a \u003CclipPath\u003E defined in a hidden, defs-only \u003Csvg\u003E elsewhere in the document) and the resolved region is pushed as a PDF clip path.",
+    "pdf": "clip_path.pdf",
+    "html": "clip_path.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "clip_rect",
+    "category": "Backgrounds \u0026 Borders",
+    "title": "Legacy clip: rect()",
+    "description": "The legacy CSS 2.1 clip property (rect(top, right, bottom, left), superseded by clip-path) clipping an absolutely positioned element to a rectangle, including auto edges and its position:static no-op.",
+    "pdf": "clip_rect.pdf",
+    "html": "clip_rect.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "aspect_ratio",
+    "category": "Layout",
+    "title": "aspect-ratio",
+    "description": "CSS aspect-ratio in both directions: width\u2192height (with a percentage-height child resolving against the ratio-derived height) and height\u2192width for shrink-to-fit boxes, replaced-element natural ratio vs. a specified/auto ratio, and indefinite-percentage-height sizing.",
+    "pdf": "aspect_ratio.pdf",
+    "html": "aspect_ratio.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "charts_css",
+    "category": "Charts \u0026 Data Viz",
+    "title": "Charts.css",
+    "description": "The Charts.css framework (MIT) rendering column, bar, area, line, and pie charts \u2014 plus a multi-series example and the documented customizations (extruded 3D bars via stacked box-shadows, a skewY tilt, and shadowed bars with inset\u002Boutset box-shadow) \u2014 purely from CSS. The full official stylesheet is embedded, exercising @property, aspect-ratio, clip-path, box-shadow, logical properties, and conic/linear gradients together.",
+    "pdf": "charts_css.pdf",
+    "html": "charts_css.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "object_fit",
+    "category": "Images \u0026 Replaced Content",
+    "title": "object-fit \u0026 object-position",
+    "description": "The CSS object-fit (fill/contain/cover/none/scale-down) and object-position properties applied to a replaced \u003Cimg\u003E: the same 2:1 image sized/cropped/positioned inside a fixed square box, with corner markers making each fit and crop obvious.",
+    "pdf": "object_fit.pdf",
+    "html": "object_fit.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "embed_element",
+    "category": "Images \u0026 Replaced Content",
+    "title": "The embed element",
+    "description": "\u003Cembed\u003E as a void replaced element: an image or SVG src is drawn at the size given by width/height, a transform applies to it, and an embed with no drawable resource still reserves its box. The text after each embed stays in the paragraph.",
+    "pdf": "embed_element.pdf",
+    "html": "embed_element.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "image_rendering",
+    "category": "Images \u0026 Replaced Content",
+    "title": "image-rendering",
+    "description": "The CSS image-rendering property (auto, smooth, high-quality, crisp-edges, pixelated) on a small pixel-art image enlarged sixteen times: blended pixels versus hard-edged ones, inherited down the tree and applied to a repeating background as well as an img.",
+    "pdf": "image_rendering.pdf",
+    "html": "image_rendering.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "responsive_images",
+    "category": "Images \u0026 Replaced Content",
+    "title": "srcset, sizes \u0026 \u003Cpicture\u003E",
+    "description": "Responsive image markup resolved for a fixed page: srcset with x and w descriptors, sizes, and \u003Cpicture\u003E/\u003Csource\u003E selected by media and type, each cell showing which candidate was chosen.",
+    "pdf": "responsive_images.pdf",
+    "html": "responsive_images.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "cmyk_jpeg",
+    "category": "Images \u0026 Replaced Content",
+    "title": "CMYK JPEG Images",
+    "description": "A CMYK JPEG embedded via byte-for-byte pass-through (DeviceCMYK, with a Decode array undoing Adobe\u0027s inverted-CMYK convention) instead of being converted to RGB - preserving the original print separations exactly rather than destroying them with a naive, color-management-free conversion.",
+    "pdf": "cmyk_jpeg.pdf",
+    "html": "cmyk_jpeg.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "cmyk_tiff",
+    "category": "Images \u0026 Replaced Content",
+    "title": "CMYK TIFF Images",
+    "description": "A CMYK TIFF decoded natively and embedded as a raw FlateDecode DeviceCMYK stream - TIFF has no DCTDecode-equivalent PDF pass-through filter, so this is a genuinely new encode path rather than a byte-for-byte copy, preserving the source\u0027s CMYK separations without ever touching RGB.",
+    "pdf": "cmyk_tiff.pdf",
+    "html": "cmyk_tiff.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "png_passthrough",
+    "category": "Images \u0026 Replaced Content",
+    "title": "PNG Lossless Pass-through",
+    "description": "An opaque PNG (no real per-pixel alpha, not interlaced) embeds byte-for-byte via /FlateDecode pass-through - the PNG\u0027s own compressed IDAT data, unchanged, with an /Indexed color space for a palette source or a color-key /Mask array for tRNS chroma-key transparency - instead of being decoded and re-encoded as a lossy JPEG at quality 75.",
+    "pdf": "png_passthrough.pdf",
+    "html": "png_passthrough.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "modern_colors",
+    "category": "Color",
+    "title": "Modern CSS Colors (oklch, color-mix)",
+    "description": "A wide-gamut palette authored in oklch() with oklab()/lab()/lch()/hsl()/hwb() companions, plus color-mix() opacity modifiers (including hex operands of either form) and blends composited over a checkerboard \u2014 the CSS Color 4/5 function set modern utility frameworks emit, resolved to real PDF colors.",
+    "pdf": "modern_colors.pdf",
+    "html": "modern_colors.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "css_value_functions",
+    "category": "CSS Values \u0026 Functions",
+    "title": "CSS Value Functions",
+    "description": "The math functions beyond calc() (round(), mod(), rem(), trigonometric, pow(), sqrt(), hypot(), log(), exp(), abs(), sign()), env() with fallbacks, sibling-index()/sibling-count(), contrast-color() and calc-size(), each resolved to real PDF geometry and colors.",
+    "pdf": "css_value_functions.pdf",
+    "html": "css_value_functions.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "cascade_layers",
+    "category": "Selectors \u0026 Cascade",
+    "title": "@layer Cascade Layers",
+    "description": "CSS cascade layers: an @layer order declaration makes a later layer\u0027s low-specificity rule win over an earlier layer\u0027s high-specificity (#id) rule, and an unlayered rule beat every layer; for !important the layer order reverses (earlier layer wins), and revert-layer reveals a lower layer \u2014 the layering model modern utility frameworks rely on.",
+    "pdf": "cascade_layers.pdf",
+    "html": "cascade_layers.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "css_nesting",
+    "category": "Selectors \u0026 Cascade",
+    "title": "CSS Nesting",
+    "description": "CSS Nesting: a card styled entirely by rules nested inside \u0060.card\u0060 \u2014 the \u0060\u0026\u0060 nesting selector (\u0060\u0026.accent\u0060), an implicit-descendant nested selector (\u0060.body\u0060), a child combinator (\u0060\u003E .tag\u0060), and a two-level-deep nested combinator (\u0060\u0026 \u002B .tag\u0060), resolved against the parent exactly like \u0060:is(.card)\u0060.",
+    "pdf": "css_nesting.pdf",
+    "html": "css_nesting.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "unmatchable_selectors",
+    "category": "Selectors \u0026 Cascade",
+    "title": "Unmatchable Selectors",
+    "description": "Selectors PeachPDF recognizes but can never match \u2014 \u0060:host\u0060, \u0060:host()\u0060, \u0060::placeholder\u0060, and vendor extensions like \u0060::-webkit-file-upload-button\u0060 \u2014 no longer invalidate the selector list they share with a real selector. Every token, colour and measure here arrives through such a list, including a Tailwind-v4-shaped \u0060:root, :host\u0060 design-token block.",
+    "pdf": "unmatchable_selectors.pdf",
+    "html": "unmatchable_selectors.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "document_tree_selectors",
+    "category": "Selectors \u0026 Cascade",
+    "title": "Document-Tree Pseudo-Classes",
+    "description": "\u0060:empty\u0060, \u0060:any-link\u0060 and \u0060:scope\u0060 \u2014 the three pseudo-classes that depend only on the document tree, so a static renderer can evaluate them. The design tokens here come from a \u0060:scope\u0060 block, the link styling from \u0060:any-link\u0060, and the table\u0027s flagged gaps plus the collapsed callout from \u0060:empty\u0060 (which counts white space as no content, and ignores generated \u0060::before\u0060/\u0060::after\u0060 boxes entirely).",
+    "pdf": "document_tree_selectors.pdf",
+    "html": "document_tree_selectors.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "css_grid",
+    "category": "Layout",
+    "title": "CSS Grid",
+    "description": "CSS Grid layout: fixed and \u0060fr\u0060 tracks, item spanning (\u0060grid-column: span 2\u0060, \u0060grid-row: span 2\u0060), dense auto-placement backfilling a hole, and the responsive \u0060repeat(auto-fill, minmax(150pt, 1fr))\u0060 card idiom \u2014 all laid out by PeachPDF\u0027s own grid track-sizing and placement engine.",
+    "pdf": "css_grid.pdf",
+    "html": "css_grid.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "css_grid_areas",
+    "category": "Layout",
+    "title": "CSS Grid Template Areas",
+    "description": "CSS \u0060grid-template-areas\u0060: a classic \u0022holy grail\u0022 page layout where each region places itself with \u0060grid-area: \u003Cname\u003E\u0060, plus named grid lines (\u0060[main-start]\u0060) referenced from \u0060grid-column\u0060 \u2014 the named placement model of PeachPDF\u0027s grid engine.",
+    "pdf": "css_grid_areas.pdf",
+    "html": "css_grid_areas.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "css_grid_subgrid",
+    "category": "Layout",
+    "title": "CSS Grid Subgrid",
+    "description": "CSS Grid Level 2 \u0060subgrid\u0060: independent rows adopting the parent\u0027s columns (\u0060grid-template-columns: subgrid\u0060) so their cells align, a card deck adopting the parent\u0027s rows (\u0060grid-template-rows: subgrid\u0060) so title/body/footer bands line up across cards, and a padded subgrid that keeps its tracks on the parent\u0027s lines, inherits its line names and sizes its auto columns \u2014 the nested grid adopts its parent\u0027s tracks.",
+    "pdf": "css_grid_subgrid.pdf",
+    "html": "css_grid_subgrid.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "css_grid_intrinsic",
+    "category": "Layout",
+    "title": "CSS Grid Intrinsic Sizing \u0026 Baseline",
+    "description": "CSS Grid sizing/placement depth: \u0060min-content\u0060 vs \u0060max-content\u0060 tracks, \u0060calc()\u0060 inside \u0060minmax()\u0060/\u0060fit-content()\u0060, a spanning item growing the shared intrinsic columns it covers, an explicit line past the grid generating implicit columns, \u0060auto\u0060 tracks stopping at the container rather than overflowing it, and \u0060align-items: baseline\u0060 sharing one text baseline.",
+    "pdf": "css_grid_intrinsic.pdf",
+    "html": "css_grid_intrinsic.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "responsive_media_wide",
+    "category": "Responsive Design",
+    "title": "Responsive @media (wide page)",
+    "description": "A mobile-first stylesheet rendered on a wide (A4 landscape) page: the \u0060@media (min-width: 60rem)\u0060 breakpoint matches the page-box width, so the grid becomes three columns and the badge flips to \u0022desktop\u0022.",
+    "pdf": "responsive_media_wide.pdf",
+    "html": "responsive_media_wide.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "responsive_media_narrow",
+    "category": "Responsive Design",
+    "title": "Responsive @media (narrow page)",
+    "description": "The identical stylesheet rendered on a narrow (A4 portrait) page: the breakpoint does not match, so the grid stays a single column and the badge reads \u0022mobile\u0022 \u2014 proof the width feature actually gates.",
+    "pdf": "responsive_media_narrow.pdf",
+    "html": "responsive_media_narrow.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "responsive_media_dark",
+    "category": "Responsive Design",
+    "title": "Dark Mode (prefers-color-scheme)",
+    "description": "The same page rendered with \u0060PdfGenerateConfig.PreferredColorScheme = PdfColorScheme.Dark\u0060, so the \u0060@media (prefers-color-scheme: dark)\u0060 rules apply \u2014 the dark surface and light text render, a utility framework\u0027s \u0060dark:\u0060 variants included.",
+    "pdf": "responsive_media_dark.pdf",
+    "html": "responsive_media_dark.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "container_queries",
+    "category": "Responsive Design",
+    "title": "Responsive @container (size queries)",
+    "description": "Three \u0060container-type: inline-size\u0060 containers of different declared widths on one page, all using the identical \u0060.card\u0060 component. The \u0060@container card-shelf (min-width: 400px)\u0060 rule applies independently per container - the 500px one flips to a horizontal layout while the 220px and 320px ones stay stacked, proving the breakpoint reads each container\u0027s own resolved width rather than the page\u0027s.",
+    "pdf": "container_queries.pdf",
+    "html": "container_queries.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "viewport_units",
+    "category": "Responsive Design",
+    "title": "Viewport units (vw/vh/vmin/vmax)",
+    "description": "Bars and boxes sized entirely from \u0060vw\u0060/\u0060vmin\u0060/\u0060vmax\u0060 against a fixed A4 page - proving the page box is a real, working viewport numerator. Also includes a \u0060cqw\u0060 box with no ancestor \u0060container-type\u0060, which now falls back to the small-viewport unit instead of collapsing to a zero-width box, and a \u0060ch\u0060-sized box (the \u00600.5em\u0060 approximation).",
+    "pdf": "viewport_units.pdf",
+    "html": "viewport_units.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "color_emoji",
+    "category": "Typography \u0026 Text",
+    "title": "Color Fonts (COLR/CPAL)",
+    "description": "COLR/CPAL color-glyph fonts \u2014 including the real COLR v1 build of Noto Color Emoji \u2014 rendered as native PDF vector content: layered palette colors, gradients, transforms, and blend-mode compositing, with an invisible embedded subset for searchable, selectable, exact-copy text.",
+    "pdf": "color_emoji.pdf",
+    "html": "color_emoji.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "font_variant_emoji",
+    "category": "Typography \u0026 Text",
+    "title": "font-variant-emoji",
+    "description": "Choosing between the text (outline) and emoji (colour) form of a character: the four font-variant-emoji keywords, and how an explicit U\u002BFE0E / U\u002BFE0F variation selector overrides them, shown with a colour font and an outline font that both cover the same heart.",
+    "pdf": "font_variant_emoji.pdf",
+    "html": "font_variant_emoji.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "font_palette",
+    "category": "Typography \u0026 Text",
+    "title": "CSS font-palette",
+    "description": "Selecting among a COLR/CPAL color font\u0027s palettes with the CSS font-palette property: the light/dark keywords, custom palettes via @font-palette-values (base-palette \u002B override-colors), and palette-mix(). Rendered against a subset of Nabla, a real 7-palette COLR v1 font.",
+    "pdf": "font_palette.pdf",
+    "html": "font_palette.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "svg_text_font_palette_alternates",
+    "category": "Typography \u0026 Text",
+    "title": "SVG text: font-palette and font-variant-alternates",
+    "description": "SVG \u003Ctext\u003E selecting a color font\u0027s CPAL palette with font-palette / @font-palette-values and a font\u0027s stylistic sets with font-variant-alternates / @font-feature-values, exactly as HTML text does.",
+    "pdf": "svg_text_font_palette_alternates.pdf",
+    "html": "svg_text_font_palette_alternates.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "svg_text_css_parity",
+    "category": "Typography \u0026 Text",
+    "title": "SVG text: CSS text properties",
+    "description": "SVG \u003Ctext\u003E with a font-family fallback list, the font and text-decoration shorthands, decoration thickness and skip-ink, text-shadow, paint-order, dominant-baseline and baseline-shift (also on a textPath), -webkit-text-stroke, textLength and xml:space.",
+    "pdf": "svg_text_css_parity.pdf",
+    "html": "svg_text_css_parity.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "svg_text_wrapping",
+    "category": "Typography \u0026 Text",
+    "title": "SVG text: auto-wrapping",
+    "description": "SVG \u003Ctext\u003E laid out with inline-size and shape-inside: text-indent, line-height, text-align (including justify and the text-anchor fallback), hyphens, white-space: pre-line hard breaks, and wrapping inside a triangle and a circle.",
+    "pdf": "svg_text_wrapping.pdf",
+    "html": "svg_text_wrapping.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "variable_fonts",
+    "category": "Typography \u0026 Text",
+    "title": "Variable fonts",
+    "description": "font-weight, font-stretch and font-variation-settings choosing locations in a variable font\u0027s design space: the glyph outlines, advances and metrics follow the axes, and each location is embedded in the PDF as a static instance. Rendered against a small synthetic variable font with weight and width axes.",
+    "pdf": "variable_fonts.pdf",
+    "html": "variable_fonts.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "variable_fonts_cff2",
+    "category": "Typography \u0026 Text",
+    "title": "Variable fonts with CFF2 outlines",
+    "description": "A variable font with CFF2 (variable CFF) outlines at different weights, widths and font-variation-settings locations: the charstrings blend at the location, and each location is embedded in the PDF as a static CFF font. Rendered against a small synthetic font.",
+    "pdf": "variable_fonts_cff2.pdf",
+    "html": "variable_fonts_cff2.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "variable_fonts_avar2_vertical",
+    "category": "Typography \u0026 Text",
+    "title": "Variable fonts: avar 2 and vertical metrics",
+    "description": "An avar version 2 font, whose axes move each other, beside the same design without the cross-axis mapping, and vertical text whose glyph advances follow the axes through VVAR. Rendered against small synthetic variable fonts.",
+    "pdf": "variable_fonts_avar2_vertical.pdf",
+    "html": "variable_fonts_avar2_vertical.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "variable_font_ranges",
+    "category": "Typography \u0026 Text",
+    "title": "Variable font ranges",
+    "description": "@font-face weight, width and oblique ranges for a variable font: the face covers its whole range in font matching, the weight, width and slant of the text set the font\u0027s axes inside the range, font-stretch takes percentages, and nothing is faked that an axis supplies. Rendered against a small synthetic variable font with weight, width and slant axes.",
+    "pdf": "variable_font_ranges.pdf",
+    "html": "variable_font_ranges.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "variable_fonts_color",
+    "category": "Typography \u0026 Text",
+    "title": "Variable colour fonts",
+    "description": "A COLR version 1 colour font whose paints vary with the font\u0027s axes: opacities, gradient geometry and colours, and transforms all follow the location, as font-weight and font-stretch move it. Rendered against a small synthetic colour font, one glyph per variable paint format.",
+    "pdf": "variable_fonts_color.pdf",
+    "html": "variable_fonts_color.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "face_matching_order",
+    "category": "Typography \u0026 Text",
+    "title": "Face matching order",
+    "description": "CSS Fonts 4 face matching: a family\u0027s faces are narrowed by width, then style, then weight, so a condensed italic request gets the condensed face; the requested oblique angle chooses among faces that declare oblique ranges; and font-weight takes fractions such as 350.5.",
+    "pdf": "face_matching_order.pdf",
+    "html": "face_matching_order.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "svg_opentype_glyphs",
+    "category": "Typography \u0026 Text",
+    "title": "SVG-in-OpenType glyphs",
+    "description": "Colour glyphs drawn from a font\u0027s SVG table: the SVG document of each glyph is rendered as vector content, its palette variables follow font-palette, and context-fill and context-stroke follow the text and the \u003Cuse\u003E they are inside, also inside a filtered (rasterized) element; artwork that lies outside the em box is drawn, not clipped. Rendered against a small synthetic font.",
+    "pdf": "svg_opentype_glyphs.pdf",
+    "html": "svg_opentype_glyphs.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "svg_context_paint",
+    "category": "Graphics \u0026 Effects",
+    "title": "SVG context paint",
+    "description": "SVG 2 context-fill and context-stroke: a shape defined once takes the fill and stroke of each \u003Cuse\u003E that instantiates it, a marker draws with the fill and stroke of the shape it is placed on - including a gradient or pattern, mapped through the marker\u0027s own placement - and a use\u0027s context paint follows a transform between what it instantiates and the shape that actually paints it, including when the use targets a symbol or a nested svg.",
+    "pdf": "svg_context_paint.pdf",
+    "html": "svg_context_paint.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "gsub_ligatures",
+    "category": "Typography \u0026 Text",
+    "title": "GSUB Ligatures",
+    "description": "Real GSUB liga/clig ligature substitution (not a synthesized effect): font-variant-ligatures actually turns a font\u0027s ligatures on and off, for both ordinary text and gradient-filled SVG text.",
+    "pdf": "gsub_ligatures.pdf",
+    "html": "gsub_ligatures.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "font_variant_caps",
+    "category": "Typography \u0026 Text",
+    "title": "Font Variant: Caps, Numerals \u0026 Position",
+    "description": "font-variant-caps prefers a font\u0027s real GSUB smcp/c2sc/titl substitution, falling back to a synthesized approximation only where the standard allows it; font-variant-numeric activates a font\u0027s real oldstyle/tabular/slashed-zero GSUB features the same way, and font-variant-position uses real sups/subs glyphs where a font has them and synthesizes them from its OS/2 metrics where it doesn\u0027t.",
+    "pdf": "font_variant_caps.pdf",
+    "html": "font_variant_caps.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "font_variant_alternates",
+    "category": "Typography \u0026 Text",
+    "title": "font-variant-alternates \u0026 @font-feature-values",
+    "description": "Named aliases for a font\u0027s numbered stylistic-set GSUB features: @font-feature-values maps a readable name to a feature index per font family, and font-variant-alternates\u0027s styleset()/character-variant()/swash()/ornaments()/annotation()/stylistic() functions select them by name. Rendered against a subset of Recursive, a real font with genuine ss01/ss02 stylistic-set data.",
+    "pdf": "font_variant_alternates.pdf",
+    "html": "font_variant_alternates.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "bidi_text",
+    "category": "Typography \u0026 Text",
+    "title": "Bidirectional Text (dir, bdo, bdi)",
+    "description": "A real Unicode Bidi Algorithm (UAX #9): the dir global attribute (incl. auto-detection), bdo/bdi, and CSS direction/unicode-bidi, with per-character reordering, digit/Latin run embedding, and bracket mirroring in real Hebrew text.",
+    "pdf": "bidi_text.pdf",
+    "html": "bidi_text.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "arabic_joining",
+    "category": "Typography \u0026 Text",
+    "title": "Arabic-Family Complex-Script Joining",
+    "description": "Positional initial/medial/final/isolated GSUB joining forms resolved from each character\u0027s own Unicode Joining_Type, a font\u0027s rlig lam-alef ligature, and GPOS cursive attachment (curs) for a calligraphic font whose joining relies on it.",
+    "pdf": "arabic_joining.pdf",
+    "html": "arabic_joining.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "devanagari_use",
+    "category": "Typography \u0026 Text",
+    "title": "Devanagari Universal Shaping Engine (USE)",
+    "description": "Indic_Syllabic_Category/Indic_Positional_Category-driven syllable classification, GSUB conjunct (cjct)/reph (rphf) formation, and the resulting glyph reorder (repha repositioning, pre-base matra movement) - ported from HarfBuzz\u0027s own Universal Shaping Engine.",
+    "pdf": "devanagari_use.pdf",
+    "html": "devanagari_use.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "bengali_gujarati_tamil_use",
+    "category": "Typography \u0026 Text",
+    "title": "USE: Bengali, Gujarati \u0026 Tamil",
+    "description": "Universal Shaping Engine syllable reordering extended to three more Brahmic scripts - pre-base matra movement, conjunct (cjct)/reph (rphf) formation, and Bengali\u0027s own two additional USE categories (Consonant Placeholder, Syllable Modifier) no Devanagari codepoint reaches.",
+    "pdf": "bengali_gujarati_tamil_use.pdf",
+    "html": "bengali_gujarati_tamil_use.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "svg_arabic_devanagari_shaping",
+    "category": "Graphics \u0026 Effects",
+    "title": "SVG Text: Arabic-Family Joining \u0026 Devanagari USE",
+    "description": "Native SVG \u003Ctext\u003E/\u003Ctspan\u003E content shaped with the same real per-character joining-form resolution, GSUB substitution (including a font\u0027s own rlig lam-alef ligature and GPOS cursive attachment), and Devanagari USE syllable reordering HTML text already had - previously SVG rendered this text as isolated, unjoined, unreordered nominal glyphs only.",
+    "pdf": "svg_arabic_devanagari_shaping.pdf",
+    "html": "svg_arabic_devanagari_shaping.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "table_visibility_collapse",
+    "category": "Layout",
+    "title": "Table Row/Column Collapse",
+    "description": "visibility: collapse on table rows, row-groups, columns, and column-groups (CSS 2.1 \u00A717.6.1): the collapsed row/column takes no layout space and its neighbors shift in to close the gap, unlike visibility: hidden which still reserves the space.",
+    "pdf": "table_visibility_collapse.pdf",
+    "html": "table_visibility_collapse.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "table_caption",
+    "category": "Layout",
+    "title": "Table Captions (caption-side)",
+    "description": "caption-side: top (the initial value) and bottom (CSS 2.1 \u00A717.4), stacking a \u003Ctable\u003E\u0027s \u003Ccaption\u003E above or below its row grid and stretching it to the table\u0027s own content width, with the \u003Ctable\u003E\u0027s own border/background wrapping the row grid only.",
+    "pdf": "table_caption.pdf",
+    "html": "table_caption.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "table_track_backgrounds",
+    "category": "Layout",
+    "title": "Table Row \u0026 Column Backgrounds",
+    "description": "Backgrounds on \u003Ctr\u003E, \u003Ctbody\u003E, \u003Ccol\u003E and \u003Ccolgroup\u003E cover exactly the cells that originate in them, beneath every cell (CSS 2.1 \u00A717.5.1): zebra stripes stay behind a rowspan cell, a colspan cell takes the column it starts in, border-spacing shows the table\u0027s background, and a row gradient runs across all of its cells.",
+    "pdf": "table_track_backgrounds.pdf",
+    "html": "table_track_backgrounds.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "table_row_height",
+    "category": "Layout",
+    "title": "Table \u0026 Row Height (height / min-height)",
+    "description": "height/min-height on a \u003Ctable\u003E or \u003Ctr\u003E (CSS 2.1 \u00A717.5.3): a minimum, never a clip - the table grows to fit an explicit height taller than its content, with the surplus distributed proportionally across rows, giving vertical-align real room to differ within a row.",
+    "pdf": "table_row_height.pdf",
+    "html": "table_row_height.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "table_layout_fixed",
+    "category": "Layout",
+    "title": "Fixed vs Automatic Table Layout (table-layout)",
+    "description": "CSS 2.1 \u00A717.5.2\u0027s two column-width algorithms on identical markup: auto measures every cell and lets the widest content win its column, while fixed sizes columns from \u003Ccol\u003E elements and the first row alone - never measuring cell content - and splits the remaining space equally, so long text wraps inside its column instead of widening it. Also shows fixed layout\u0027s priority order (\u003Ccol\u003E beats a first-row cell), a colspan width divided over its spanned columns, and a later row\u0027s width being correctly ignored.",
+    "pdf": "table_layout_fixed.pdf",
+    "html": "table_layout_fixed.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "table_auto_margins",
+    "category": "Layout",
+    "title": "Auto Margins on Tables",
+    "description": "A fixed-width table with one auto horizontal margin takes all remaining space on that side: margin-left:auto aligns it to the end edge, margin-right:auto leaves it at the start, and two auto margins center it.",
+    "pdf": "table_auto_margins.pdf",
+    "html": "table_auto_margins.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "table_collapsed_border_resolution",
+    "category": "Layout",
+    "title": "Collapsed Table Border Resolution",
+    "description": "CSS 2.1 \u00A717.6.2\u0027s full border-conflict resolution for border-collapse: collapse - width, then style priority, then cell/row/row-group/column/column-group/table origin, then position - plus \u003Ccol\u003E/\u003Ccolgroup\u003E border/background participation and a repeated \u003Cthead\u003E whose boundary to the body re-resolves correctly on every page (issue #735).",
+    "pdf": "table_collapsed_border_resolution.pdf",
+    "html": "table_collapsed_border_resolution.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "interactive_pdf_forms",
+    "category": "Interactivity",
+    "title": "Interactive PDF Forms",
+    "description": "Real, fillable AcroForm text/checkbox/radio/select fields generated from ordinary \u003Cinput\u003E/\u003Cselect\u003E markup via EnableInteractivePdfForms - including readonly/required/maxlength/password/placeholder, and a drawn placeholder hint.",
+    "pdf": "interactive_pdf_forms.pdf",
+    "html": "interactive_pdf_forms.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "mathml",
+    "category": "Math",
+    "title": "MathML",
+    "description": "Inline \u003Cmath\u003E formulas rendered as true vector PDF content: fraction bars, radical signs, sub/superscripts, and MATH-table stretchy fences, using STIX Two Math\u0027s own OpenType MATH table.",
+    "pdf": "mathml.pdf",
+    "html": "mathml.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "css_filter",
+    "category": "Graphics \u0026 Effects",
+    "title": "CSS Filter",
+    "description": "filter: opacity(), brightness(), contrast(), and invert() - genuinely native PDF color math via ExtGState /TR, composed into a single transfer function per element.",
+    "pdf": "css_filter.pdf",
+    "html": "css_filter.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "css_filter_portable",
+    "category": "Graphics \u0026 Effects",
+    "title": "CSS Filter (Portable)",
+    "description": "filter: brightness(), contrast(), and invert() written as blend-mode layers instead of a transfer function, so readers that ignore /TR still show them.",
+    "pdf": "css_filter_portable.pdf",
+    "html": "css_filter_portable.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "css_filter_raster",
+    "category": "Graphics \u0026 Effects",
+    "title": "CSS Filter (Rasterized)",
+    "description": "filter: blur(), grayscale(), sepia(), saturate(), and hue-rotate() - rendered into a bitmap at the configured RasterizationDpi and embedded at exactly the element\u0027s own size, while the rest of the page stays vector.",
+    "pdf": "css_filter_raster.pdf",
+    "html": "css_filter_raster.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "text_hinting_standard",
+    "category": "Graphics \u0026 Effects",
+    "title": "Hinted Raster Text",
+    "description": "PdfGenerateConfig.TextHinting = Standard: text that has to be drawn into a bitmap (here under filter: grayscale(1), at a deliberately low RasterizationDpi of 72) follows the font\u0027s own TrueType hinting, so stems and baselines land on pixel edges. The PDF\u0027s vector text is not affected.",
+    "pdf": "text_hinting_standard.pdf",
+    "html": "text_hinting_standard.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "text_hinting_none",
+    "category": "Graphics \u0026 Effects",
+    "title": "Raster Text Without Hinting",
+    "description": "The same page as the hinted raster text showcase with TextHinting left at its default, None: outlines are only scaled, so edges cut through pixels and small text is softer.",
+    "pdf": "text_hinting_none.pdf",
+    "html": "text_hinting_none.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "text_hinting_cff_standard",
+    "category": "Graphics \u0026 Effects",
+    "title": "Hinted Raster Text (CFF Outlines)",
+    "description": "PdfGenerateConfig.TextHinting = Standard with a font whose outlines are CFF (Source Code Pro, an OpenType font): the stem hints and blue zones of its charstrings, run by a port of Adobe\u0027s CFF engine, put stems, x-heights and baselines on pixel edges in the bitmaps this page rasterizes at 72 dpi.",
+    "pdf": "text_hinting_cff_standard.pdf",
+    "html": "text_hinting_cff_standard.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "text_hinting_cff_none",
+    "category": "Graphics \u0026 Effects",
+    "title": "Raster Text Without Hinting (CFF Outlines)",
+    "description": "The same page as the hinted CFF raster text showcase with TextHinting left at its default, None: the outlines are only scaled, so edges cut through pixels.",
+    "pdf": "text_hinting_cff_none.pdf",
+    "html": "text_hinting_cff_none.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "text_hinting_cff_stem_darkening",
+    "category": "Graphics \u0026 Effects",
+    "title": "Stem-Darkened Raster Text (CFF Outlines)",
+    "description": "PdfGenerateConfig.TextStemDarkening = true on top of TextHinting = Standard, with a font whose outlines are CFF: Adobe\u0027s stem darkening makes the thinnest stems a little heavier, which offsets the way anti-aliasing thins small text; stems of more than about two and a third pixels are left alone. Compare with the hinted CFF page without it.",
+    "pdf": "text_hinting_cff_stem_darkening.pdf",
+    "html": "text_hinting_cff_stem_darkening.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "text_hinting_cff2_standard",
+    "category": "Graphics \u0026 Effects",
+    "title": "Hinted Raster Text (CFF2 Variable Font)",
+    "description": "PdfGenerateConfig.TextHinting = Standard with a variable font whose outlines are CFF2: the hints and blue zones of its charstrings are blended for the weight of each line (300 to 900) before Adobe\u0027s CFF engine applies them, so the top, the bars and the baseline of the letters land on pixel edges at every weight, in the bitmaps this page rasterizes at 72 dpi.",
+    "pdf": "text_hinting_cff2_standard.pdf",
+    "html": "text_hinting_cff2_standard.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "text_hinting_cff2_none",
+    "category": "Graphics \u0026 Effects",
+    "title": "Raster Text Without Hinting (CFF2 Variable Font)",
+    "description": "The same page as the hinted CFF2 raster text showcase with TextHinting left at its default, None: the outlines are only scaled at each weight, so bars and tops cut through pixels.",
+    "pdf": "text_hinting_cff2_none.pdf",
+    "html": "text_hinting_cff2_none.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "raster_antialiasing_on",
+    "category": "Graphics \u0026 Effects",
+    "title": "Raster Anti-Aliasing (On, Default)",
+    "description": "PdfGenerateConfig.RasterAntiAliasing left at its default, true: a circle, a rotated square and small text, all drawn into a bitmap (here under filter: grayscale(1), at a deliberately low RasterizationDpi of 72), have smoothed, fractional-coverage edges. This is a whole-graphics setting - it affects shape fills, images and text alike, not text alone. Compare with the same page with it off.",
+    "pdf": "raster_antialiasing_on.pdf",
+    "html": "raster_antialiasing_on.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "raster_antialiasing_off",
+    "category": "Graphics \u0026 Effects",
+    "title": "Raster Anti-Aliasing (Off)",
+    "description": "The same page with PdfGenerateConfig.RasterAntiAliasing = false: every pixel PeachPDF rasterizes itself is thresholded to fully transparent or fully opaque instead of smoothed, so the curved and diagonal edges look stair-stepped and the small text looks harder-edged. The PDF\u0027s own vector text and paths are unaffected either way, since a viewer anti-aliases those itself.",
+    "pdf": "raster_antialiasing_off.pdf",
+    "html": "raster_antialiasing_off.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "shadows_raster",
+    "category": "Graphics \u0026 Effects",
+    "title": "Shadows (Gaussian blur)",
+    "description": "text-shadow, blurred box-shadow (outer and inset), and filter: drop-shadow() - real Gaussian blurs rendered into bitmaps beneath vector content, following the actual glyph, image, and SVG shapes.",
+    "pdf": "shadows_raster.pdf",
+    "html": "shadows_raster.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "svg_filters_raster",
+    "category": "Graphics \u0026 Effects",
+    "title": "SVG Filters (Rasterized)",
+    "description": "SVG filter primitives PDF has no operator for - blur, drop shadow, morphology, convolution, turbulence, displacement and lighting, cross-channel colour matrices, table/gamma transfer functions, arithmetic compositing - evaluated over pixels in linear light and embedded at the document\u0027s raster resolution.",
+    "pdf": "svg_filters_raster.pdf",
+    "html": "svg_filters_raster.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "svg_filter_inputs",
+    "category": "Graphics \u0026 Effects",
+    "title": "SVG Filter Inputs (feImage, FillPaint, BackgroundImage)",
+    "description": "feImage with a stand-alone image (fitted by preserveAspectRatio into its subregion) and with a reference to an element, plus the FillPaint / StrokePaint / BackgroundImage / BackgroundAlpha inputs: a filter can paint the element\u0027s own gradient, stroke a halo in its stroke colour, or blur the page and the SVG content painted behind it.",
+    "pdf": "svg_filter_inputs.pdf",
+    "html": "svg_filter_inputs.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "backdrop_filter",
+    "category": "Graphics \u0026 Effects",
+    "title": "Backdrop Filter",
+    "description": "backdrop-filter on frosted-glass panels over a gradient and text: blur, grayscale \u002B contrast, blur \u002B saturate, and invert \u002B hue-rotate, each applied to what was painted behind the panel and clipped to its rounded corners.",
+    "pdf": "backdrop_filter.pdf",
+    "html": "backdrop_filter.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "vendor_prefixed_css",
+    "category": "Graphics \u0026 Effects",
+    "title": "Legacy Vendor-Prefixed CSS",
+    "description": "A stylesheet written only with the legacy -webkit-/-moz- spellings (autoprefixer-era output): prefixed linear, radial and repeating gradients in their pre-standard syntax, box-shadow, border-radius, box-sizing, transform, flex and sticky, the -webkit-box flexbox model (box-pack, box-align) and the -webkit-box \u002B -webkit-line-clamp text-truncation idiom - each renders exactly as its standard spelling.",
+    "pdf": "vendor_prefixed_css.pdf",
+    "html": "vendor_prefixed_css.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "pdfa1_flattened_transparency",
+    "category": "Standards \u0026 Accessibility",
+    "title": "PDF/A-1 with Flattened Transparency",
+    "description": "A PDF/A-1b document that uses rgba backgrounds, opacity, a blurred shadow, mix-blend-mode and translucent text - all forbidden by PDF/A-1 - generated with TransparencyPolicy.Flatten, which renders each affected region as an opaque bitmap.",
+    "pdf": "pdfa1_flattened_transparency.pdf",
+    "html": "pdfa1_flattened_transparency.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "perspective_3d_transforms",
+    "category": "Graphics \u0026 Effects",
+    "title": "Perspective and 3D Transforms",
+    "description": "CSS perspective on a parent and perspective() in a transform: rotateX/rotateY cards foreshortened in real perspective, translateZ scaling, backface-visibility, and a perspective card with opacity - warped from a bitmap of the element at the raster resolution.",
+    "pdf": "perspective_3d_transforms.pdf",
+    "html": "perspective_3d_transforms.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "svg_3d_transforms",
+    "category": "Graphics \u0026 Effects",
+    "title": "3D Transforms on SVG Elements",
+    "description": "The 3D transform functions on SVG elements: rotateX/rotateY, translateZ and perspective() in a transform, a container\u0027s perspective and perspective-origin, backface-visibility, transform-style: preserve-3d with intersecting planes, a group carrying its children, and a filtered element warped with its filter.",
+    "pdf": "svg_3d_transforms.pdf",
+    "html": "svg_3d_transforms.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "preserve_3d_rendering_context",
+    "category": "Graphics \u0026 Effects",
+    "title": "3D Rendering Contexts (preserve-3d)",
+    "description": "transform-style: preserve-3d: a cube, a carousel, flip cards with hidden back faces and intersecting planes, each depth-tested per pixel in one shared 3D space, with the parent\u0027s perspective reaching every nested plane - against the same planes flattened.",
+    "pdf": "preserve_3d_rendering_context.pdf",
+    "html": "preserve_3d_rendering_context.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "mix_blend_mode",
+    "category": "Graphics \u0026 Effects",
+    "title": "mix-blend-mode",
+    "description": "mix-blend-mode composites overlapping content via a real PDF blend mode (ExtGState /BM) - normal, multiply, screen, and difference shown over overlapping circles.",
+    "pdf": "mix_blend_mode.pdf",
+    "html": "mix_blend_mode.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "background_blend_mode_and_isolation",
+    "category": "Graphics \u0026 Effects",
+    "title": "background-blend-mode and isolation",
+    "description": "background-blend-mode blends each background layer with the ones beneath it and the colour in a group of its own; isolation: isolate makes an element an isolated group, so a descendant\u0027s mix-blend-mode blends with the element\u0027s own paint instead of the page behind.",
+    "pdf": "background_blend_mode_and_isolation.pdf",
+    "html": "background_blend_mode_and_isolation.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "contain_and_content_visibility",
+    "category": "Layout",
+    "title": "contain and content-visibility",
+    "description": "contain: layout and paint make a box contain its floats and be the containing block of its absolutely positioned descendants; paint containment also clips to the padding edge, rounded corners included; size containment sizes a box as if it were empty (or by contain-intrinsic-size) and style containment scopes counters and quotes. content-visibility: auto turns layout, style and paint containment on and hidden also skips the contents.",
+    "pdf": "contain_and_content_visibility.pdf",
+    "html": "contain_and_content_visibility.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "color_scheme_and_light_dark",
+    "category": "Graphics \u0026 Effects",
+    "title": "color-scheme and light-dark()",
+    "description": "color-scheme picks the scheme an element is drawn in; light-dark() and the Canvas/CanvasText system colours follow it, down to gradient stops, and a descendant can override it.",
+    "pdf": "color_scheme_and_light_dark.pdf",
+    "html": "color_scheme_and_light_dark.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "mask_image",
+    "category": "Graphics \u0026 Effects",
+    "title": "mask-image",
+    "description": "mask-image with gradient layers fades or cuts out an element and its content through a real PDF soft mask: alpha and luminance modes, tiled masks, and opacity on the masked result.",
+    "pdf": "mask_image.pdf",
+    "html": "mask_image.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "sideways_writing_modes",
+    "category": "Typography \u0026 Text",
+    "title": "writing-mode: sideways-rl and sideways-lr",
+    "description": "sideways-rl lays out like vertical-rl and sideways-lr like vertical-lr, with every glyph turned sideways; sideways-lr reads bottom to top, so a line starts at the bottom edge and text-align: end is the top.",
+    "pdf": "sideways_writing_modes.pdf",
+    "html": "sideways_writing_modes.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "css_animation",
+    "category": "Graphics \u0026 Effects",
+    "title": "CSS Animations: Start, Midpoint and End",
+    "description": "One page animated with CSS, rendered at three points by PdfGenerateConfig.AnimationProgress: page 1 at 0 (the start of every animation), page 2 at 0.5 (half way through each animation\u0027s own run) and page 3 at 1 (the end). The two logos cross-fade (without the option they are drawn on top of each other), and a bar, a color, a rotating tile with a growing shadow, a stepped box, a box on a linear() spring curve, a border that mixes toward currentcolor, a gradient whose stops mix with currentcolor, an oklch() color mixed in Oklab and a box whose two transform lists differ in their functions (mixed through matrix decomposition) move between the states, and in an inline SVG a path that morphs, dash lists of different lengths, a \u003Cuse\u003E instance and text under an em ancestor do too. With animation-direction: alternate the first cycle still runs forward, so the end is the 100% keyframe.",
+    "pdf": "css_animation.pdf",
+    "html": "css_animation.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "css_filter_drop_shadow",
+    "category": "Graphics \u0026 Effects",
+    "title": "filter: drop-shadow()",
+    "description": "CSS filter: drop-shadow() approximated with box-shadow\u0027s own vector blur technique, keyed off the filtered element\u0027s own rectangle - not a true alpha silhouette.",
+    "pdf": "css_filter_drop_shadow.pdf",
+    "html": "css_filter_drop_shadow.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "svg_filter_blend_color_matrix",
+    "category": "Graphics \u0026 Effects",
+    "title": "SVG Filter: feBlend \u0026 feColorMatrix",
+    "description": "Native SVG \u003Cfilter\u003E primitives - feBlend (a real PDF blend mode) and feColorMatrix (a channel-independent matrix via PDF\u0027s /TR transfer function) - never rasterized.",
+    "pdf": "svg_filter_blend_color_matrix.pdf",
+    "html": "svg_filter_blend_color_matrix.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "svg_filter_graph",
+    "category": "Graphics \u0026 Effects",
+    "title": "SVG Filter: Multi-Primitive Graph",
+    "description": "A real SVG \u003Cfilter\u003E primitive graph (feFlood, feComposite, feOffset, feMerge) building a drop shadow from named, non-adjacently-referenced results - the general filter graph evaluator, not a simple linear chain.",
+    "pdf": "svg_filter_graph.pdf",
+    "html": "svg_filter_graph.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "lossless_webp_avif",
+    "category": "Images \u0026 Replaced Content",
+    "title": "Lossless WebP \u0026 AVIF Embedding",
+    "description": "A WebP or AVIF source that was itself encoded losslessly (VP8L, or AV1\u0027s lossless coding path) is detected via PeachImage\u0027s ImageInfo.IsLosslessEncoding and embedded as a raw /FlateDecode stream under ImageCompression.Auto/Lossless, instead of always being re-encoded as lossy JPEG the way every earlier PeachPDF version did regardless of the source\u0027s own encoding.",
+    "pdf": "lossless_webp_avif.pdf",
+    "html": "lossless_webp_avif.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "jpeg_xl",
+    "category": "Images \u0026 Replaced Content",
+    "title": "JPEG XL Images",
+    "description": "JPEG XL (decode only, via PeachImage 0.5.0): lossy and lossless, alpha, 16-bit samples, animation (first frame), ICC profiles, and files made by recompressing a JPEG, which are turned back into the original JPEG and then embedded under the usual JPEG rules (a CMYK or ICC-tagged one byte for byte).",
+    "pdf": "jpeg_xl.pdf",
+    "html": "jpeg_xl.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "image_orientation",
+    "category": "Images \u0026 Replaced Content",
+    "title": "image-orientation",
+    "description": "image-orientation: from-image honors the image\u0027s own Exif orientation (a photo taken with the phone held sideways renders upright), none ignores it, and an angle with an optional flip replaces it. The orientation is applied as a placement transform, so JPEG, PNG and CMYK pass-through embedding stays byte for byte.",
+    "pdf": "image_orientation.pdf",
+    "html": "image_orientation.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "gif_passthrough",
+    "category": "Images \u0026 Replaced Content",
+    "title": "GIF Lossless Pass-through",
+    "description": "A GIF that isn\u0027t interlaced, whose LZW minimum code size is exactly 8, and whose frame covers the full logical canvas embeds the same LZW codes its own encoder produced as /LZWDecode with an /Indexed color space - re-packed from GIF\u0027s bit order into PDF\u0027s, instead of being decoded and re-encoded.",
+    "pdf": "gif_passthrough.pdf",
+    "html": "gif_passthrough.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "png_alpha_split",
+    "category": "Images \u0026 Replaced Content",
+    "title": "PNG Alpha-Channel /SMask Split",
+    "description": "A PNG with a real per-pixel alpha channel (color type 4/6, or a palette source with a genuine partial-alpha tRNS entry) embeds as a color /FlateDecode XObject plus a child /SMask, both split out of the source\u0027s own interleaved IDAT data, instead of a full pixel decode and a raw alpha mask.",
+    "pdf": "png_alpha_split.pdf",
+    "html": "png_alpha_split.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "icc_profile_preservation",
+    "category": "Images \u0026 Replaced Content",
+    "title": "ICC Color Profile Preservation",
+    "description": "A PNG, WebP, or AVIF source\u0027s embedded ICC color profile is now extracted and embedded as an /ICCBased color space (/N \u002B /Alternate \u002B the raw profile bytes) instead of being silently dropped in favor of a bare /DeviceRGB or /DeviceGray - preserving the source\u0027s actual color intent for wide-gamut or non-sRGB-tagged images.",
+    "pdf": "icc_profile_preservation.pdf",
+    "html": "icc_profile_preservation.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "svg_color_management",
+    "category": "Graphics \u0026 Effects",
+    "title": "SVG Color Management",
+    "description": "SVG icc-color() resolved through a \u003Ccolor-profile\u003E, and color-interpolation: linearRGB blending gradient stops in linear light.",
+    "pdf": "svg_color_management.pdf",
+    "html": "svg_color_management.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "text_underline_offset_position",
+    "category": "Typography \u0026 Text",
+    "title": "text-underline-offset \u0026 text-underline-position",
+    "description": "text-underline-offset moves an underline further from (or closer to) the text it decorates; text-underline-position chooses auto/from-font/under as the position that offset is measured from. Both were previously unimplemented and silently dropped at parse time.",
+    "pdf": "text_underline_offset_position.pdf",
+    "html": "text_underline_offset_position.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "vertical_writing_mode_decoration",
+    "category": "Typography \u0026 Text",
+    "title": "Vertical Writing Mode: text-decoration",
+    "description": "Under a true vertical writing mode (vertical-rl/vertical-lr), a text-decoration line now runs along the column\u0027s own extent on the correct physical side of the glyphs, instead of being drawn as a short horizontal stroke across its top. Also covers text-decoration-skip-ink now applying to a rotated run and text-underline-position: left/right pinning the underline to a literal physical edge, switching a same-line overline to the opposite edge when they would otherwise collide.",
+    "pdf": "vertical_writing_mode_decoration.pdf",
+    "html": "vertical_writing_mode_decoration.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "vertical_writing_mode_background_clip_text",
+    "category": "Typography \u0026 Text",
+    "title": "Vertical Writing Mode: background-clip: text",
+    "description": "background-clip: text now clips to the real glyph-outline union under a true vertical writing mode (vertical-rl/vertical-lr), for both a rotated (sideways) run and an upright run - including one whose font carries real vhea/vmtx vertical metrics - instead of falling back to a plain border-box fill.",
+    "pdf": "vertical_writing_mode_background_clip_text.pdf",
+    "html": "vertical_writing_mode_background_clip_text.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "font_relative_units",
+    "category": "Typography \u0026 Text",
+    "title": "Font-relative units: ex, ch, cap, ic, lh",
+    "description": "ex, ch, cap, ic and lh - and their root-element rex/rch/rcap/ric/rlh forms - measured from the font an element actually uses instead of a fixed 0.5em, in HTML lengths, SVG geometry/stroke/text and MathML spacing.",
+    "pdf": "font_relative_units.pdf",
+    "html": "font_relative_units.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "all_shorthand",
+    "category": "Selectors \u0026 Cascade",
+    "title": "The all shorthand",
+    "description": "all: initial / inherit / unset / revert reset every property at once (except direction, unicode-bidi and custom properties), in HTML, SVG and MathML, and obey declaration order.",
+    "pdf": "all_shorthand.pdf",
+    "html": "all_shorthand.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "encrypted_read_only",
+    "category": "Standards \u0026 Accessibility",
+    "title": "AES-256 encryption: a read-only document",
+    "description": "PdfGenerateConfig.Encryption writes an AES-256 encrypted PDF. This one has an owner password and no user password, so it opens anywhere, while its permissions forbid editing, annotating, form filling and page assembly.",
+    "pdf": "encrypted_read_only.pdf",
+    "html": "encrypted_read_only.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "file_layers",
+    "category": "Document Building",
+    "title": "Overlay and Underlay PDF Files",
+    "description": "IDocumentBuilder.UnderlayFile/OverlayFile: pages of an existing PDF (here a letterhead with a band and a frame) are drawn under or over the document\u0027s own pages, paired with target pages by a range such as \u00221-z\u0022, and cycled with RepeatSourcePages.",
+    "pdf": "file_layers.pdf",
+    "html": "file_layers.html",
+    "sourceKind": "csharp",
+    "svg": null
+  },
+  {
+    "slug": "document_merge",
+    "category": "Document Building",
+    "title": "Merging Documents",
+    "description": "DocumentMerge: declarative documents written into one PDF, with UseContinuousPageNumbers() making their footers read as one run (here two reports of 2 and 3 pages, pages 1 to 5 of 5) and UseOriginalPageNumbers() leaving each its own.",
+    "pdf": "document_merge.pdf",
+    "html": "document_merge.html",
+    "sourceKind": "csharp",
+    "svg": null
+  },
+  {
+    "slug": "css_barcodes",
+    "category": "Document Building",
+    "title": "Barcodes as CSS Images",
+    "description": "-peachpdf-barcode() is an \u003Cimage\u003E function: QR codes, Data Matrix, Code 128, GS1-128, EAN-13, EAN-8 and UPC-A as backgrounds and generated content, drawn as vector shapes with colors and sizing from ordinary CSS.",
+    "pdf": "css_barcodes.pdf",
+    "html": "css_barcodes.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "document_mode_quirks",
+    "category": "Selectors \u0026 Cascade",
+    "title": "Document modes: no DOCTYPE (quirks mode)",
+    "description": "HTML with no DOCTYPE is laid out in quirks mode, as in a browser: the first paragraph of the body has no top margin, the table takes the initial font and the body\u0027s color, the form has a bottom margin, and \u0060.Note\u0060 matches \u0060class=\u0022note\u0022\u0060, \u0060width: 120\u0060 is 120px and \u0060color: c0392b\u0060 is a color. The next showcase is the same HTML with a DOCTYPE.",
+    "pdf": "document_mode_quirks.pdf",
+    "html": "document_mode_quirks.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "page_counter_and_labels",
+    "category": "Paged Media",
+    "title": "Page Counter, Styles and PDF Page Labels",
+    "description": "\u0060counter-reset\u0060 on an \u0060@page\u0060 restarts the page counter, \u0060counter(page, lower-roman)\u0060 prints it in a counter style, and \u0060-peachpdf-pdf-page-label\u0060 writes the same numbering into the PDF\u0027s page labels, so a viewer\u0027s page box and thumbnails read i, ii, 1 and App-A as the margins do.",
+    "pdf": "page_counter_and_labels.pdf",
+    "html": "page_counter_and_labels.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "document_mode_standards",
+    "category": "Selectors \u0026 Cascade",
+    "title": "Document modes: with a DOCTYPE (standards)",
+    "description": "The same HTML with \u0060\u003C!DOCTYPE html\u003E\u0060: the standards. The paragraph keeps its top margin, the table inherits the italic, the size and the color of the \u0060div\u0060 around it, and the rules that rely on quirks (\u0060.Note\u0060, \u0060width: 120\u0060, \u0060color: c0392b\u0060) do not apply. \u0060PdfGenerateConfig.DocumentMode = PdfDocumentMode.NoQuirks\u0060 does the same to HTML with no DOCTYPE.",
+    "pdf": "document_mode_standards.pdf",
+    "html": "document_mode_standards.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "iframes",
+    "category": "Replaced Elements",
+    "title": "Iframes: srcdoc, nested frames and a sandbox",
+    "description": "An \u0060\u003Ciframe\u003E\u0060 loads its \u0060src\u0060 or \u0060srcdoc\u0060 as a separate document, lays it out at the frame\u0027s content-box size and paints it as vector content, clipped to the frame (here also by \u0060border-radius\u0060). Frames nest, and a \u0060sandbox\u0060 frame gets an opaque origin with no scripts.",
+    "pdf": "iframes.pdf",
+    "html": "iframes.html",
+    "sourceKind": "html",
+    "svg": null
+  },
+  {
+    "slug": "barcodes",
+    "category": "Document Building",
+    "title": "Barcodes",
+    "description": "QrCode, DataMatrix, Code128, Gs1128, Ean13, Ean8 and UpcA on the container: every barcode is drawn as vector rectangles of one path, so it stays sharp at any zoom and prints with razor-sharp bars.",
+    "pdf": "barcodes.pdf",
+    "html": "barcodes.html",
+    "sourceKind": "csharp",
+    "svg": null
+  },
+  {
+    "slug": "page_labels",
+    "category": "Document Building",
+    "title": "PDF Page Labels",
+    "description": "A section\u0027s PageLabel puts roman numerals, a restart and a prefix in the PDF\u0027s page labels: a viewer\u0027s page box and thumbnails read i, 1, 2 and A-1 where the pages\u0027 positions are 1 to 4. Open the PDF in a viewer to see them; the pages say what to expect.",
+    "pdf": "page_labels.pdf",
+    "html": "page_labels.html",
+    "sourceKind": "csharp",
+    "svg": null
+  },
+  {
+    "slug": "document_append_pdf",
+    "category": "Document Building",
+    "title": "Adding Existing PDFs",
+    "description": "Append and Prepend on the document builder: a static two-page PDF is copied in front of a generated page and its first page is redrawn behind it, so the generated page\u0027s footer reads 3 of 4 while the whole file follows the document\u0027s own settings.",
+    "pdf": "document_append_pdf.pdf",
+    "html": "document_append_pdf.html",
+    "sourceKind": "csharp",
+    "svg": null
+  },
+  {
+    "slug": "declarative_api",
+    "category": "Document Building",
+    "title": "Declarative Document-Building API",
+    "description": "PdfGenerator.CreateDocument: pages, a padded/bordered/shadowed card, a table with a repeating header, a dashed divider, a bulleted list, a line-clamped paragraph with a custom ellipsis, auto-detected per-span text direction, hand-authored and ScottPlot-generated standalone SVG, a dynamically-generated raster chart sized to its own container, and a repeating page-numbered footer, built directly in C# with no HTML/CSS strings - layered entirely on PeachPDF\u0027s own flexbox, table, list, line-clamp, bidi-detection, SVG, and running-header/footer machinery.",
+    "pdf": "declarative_api.pdf",
+    "html": "declarative_api.html",
+    "sourceKind": "csharp",
+    "svg": null
+  },
+  {
+    "slug": "declarative_sectioned_page_numbers",
+    "category": "Document Building",
+    "title": "Sectioned Page Numbers",
+    "description": "BeginPageNumberOfSection/EndPageNumberOfSection mark a chapter\u0027s own page range; PageNumberWithinSection/TotalPagesWithinSection then resolve \u0022page 2 of 5\u0022 scoped to just that chapter, shown here alongside the document-wide CurrentPageNumber/TotalPages for comparison - unsectioned front matter and an appendix bracket the chapter to make the difference visible.",
+    "pdf": "declarative_sectioned_page_numbers.pdf",
+    "html": "declarative_sectioned_page_numbers.html",
+    "sourceKind": "csharp",
+    "svg": null
+  },
+  {
+    "slug": "declarative_stylesheet_and_html",
+    "category": "Document Building",
+    "title": "Stylesheet, Class/Id, and HTML Fragments",
+    "description": "IDocumentBuilder.Stylesheet attaches a document-level stylesheet so IContainer.Class/Id/Tag can target declaratively-built containers with real CSS selectors (including compound classes like \u0022line-item highlight\u0022), a base @page rule\u0027s margin merges with the page\u0027s own Header, and IContainer.Html(...) splices a real parsed HTML fragment into the tree with a \u003Cslot\u003E filled in from C#.",
+    "pdf": "declarative_stylesheet_and_html.pdf",
+    "html": "declarative_stylesheet_and_html.html",
+    "sourceKind": "csharp",
+    "svg": null
+  },
+  {
+    "slug": "declarative_transforms_and_flow",
+    "category": "Document Building",
+    "title": "Transforms, Opacity, Stacking and Columns",
+    "description": "Container methods that set a CSS property directly: Rotate/Flip/Translate/TransformScale move the painting while the layout stays put, Opacity fades a box and everything in it, ZIndex raises a box over its siblings, MaxWidth caps a percentage width, and MultiColumn flows items through balanced columns.",
+    "pdf": "declarative_transforms_and_flow.pdf",
+    "html": "declarative_transforms_and_flow.html",
+    "sourceKind": "csharp",
+    "svg": null
+  }
+]

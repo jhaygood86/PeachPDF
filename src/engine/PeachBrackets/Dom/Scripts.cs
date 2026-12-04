@@ -33,6 +33,13 @@ public interface IScriptExecutor
     void LoadFailed(Element script, string address)
     {
     }
+
+    /// <summary>Whether a policy lets the script run: asked before an external script is fetched (<paramref name="address"/> is its <c>src</c>) and before an inline one runs (<paramref name="address"/> is null).</summary>
+    /// <param name="script">the <c>script</c> element</param>
+    /// <param name="address">the <c>src</c> as written, or null for an inline script</param>
+    /// <param name="code">the text of an inline script, or null</param>
+    /// <returns>false to skip the script (an external one gets an <c>error</c> event)</returns>
+    bool MayRun(Element script, string? address, string? code) => true;
 }
 
 public sealed partial class Document
@@ -81,6 +88,12 @@ public sealed partial class Document
 
                 external = true;
                 source = src;
+                if (!executor.MayRun(next, src, null))
+                {
+                    next.DispatchTrustedEvent(new Event("error"));
+                    continue;
+                }
+
                 if (await executor.LoadAsync(src) is not { } loaded)
                 {
                     executor.LoadFailed(next, src);
@@ -93,6 +106,10 @@ public sealed partial class Document
             else
             {
                 code = next.TextContent ?? string.Empty;
+                if (!executor.MayRun(next, null, code))
+                {
+                    continue;
+                }
             }
 
             var classic = !string.Equals(next.GetAttribute("type")?.Trim(), "module", StringComparison.OrdinalIgnoreCase);

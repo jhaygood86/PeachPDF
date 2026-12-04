@@ -662,6 +662,33 @@ family it stands for) and `ToAxisSettings` (the encoded `font-variation-settings
 percent-decoding before base64-decoding as the URL standard does, and `PeachBrackets.Svg.SvgGlyphPainter` is the `ISvgGlyphPainter` that paints
 SVG-in-OpenType glyphs onto the canvas a `RenderContext` hands out.
 
+## Iframes
+
+An `<iframe>` shows the page its `src` or `srcdoc` names: the engine loads it as a document of its own, lays it out at the frame's content-box size once the page around it is laid out, and paints it onto the same canvas, so the output stays vector. Pointer input, scrolling and focus reach into the frame. `HtmlDocument.Frames` lists the frames of a document, in document order, as `DocumentFrame` records (what each was loaded from, its address and size, whether it loaded, how many text runs its page has, and the frames inside it), which is how a host or a test can tell an empty frame from one that showed nothing. A document loaded with a script host paints a frame as its scripts left it. A document's cookies are held by `HtmlDocument.CookieJar`, shared by its frames (see [PeachBrackets.Scripting](peachbrackets-scripting.md#cookies)).
+
+### Who may be framed
+
+A page decides what it shows in a frame, and a response decides who may frame it; the engine applies both whether or not a script host is set.
+
+- **The framed response.** [`X-Frame-Options`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/X-Frame-Options) (`DENY`, `SAMEORIGIN`; disagreeing values block) and the `frame-ancestors` directive of [`Content-Security-Policy`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors) are checked against every document around the frame; when a policy has `frame-ancestors`, `X-Frame-Options` is not consulted. A frame the response forbids is blank (`DocumentFrame.Source` is `"blocked"`), still has its box and its `load`, and a script sees a window of no origin.
+- **The framing page.** Its policy's [`frame-src`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-src) (else `child-src`, else `default-src`) says which addresses it may load; one it does not allow is never requested. The policy is the page's `<meta http-equiv="Content-Security-Policy">` elements plus the headers a host gives in `HtmlDocumentOptions.ResponseHeaders` (a frame gets the headers of its own response). A `Report-Only` policy never blocks, and a policy in a `meta` element cannot carry `frame-ancestors` or `sandbox`, as the standard says. `srcdoc` and documents a script makes are not addresses and are not checked.
+- **Sandbox.** The `sandbox` attribute of the frame and the `sandbox` directive of its response's policy add up. `Sandboxing.Parse` turns either into `SandboxingFlags` (each flag set is something the document may not do); a frame without `allow-same-origin` has an opaque origin and one without `allow-scripts` runs no scripts.
+
+### What a page may run and load
+
+A document's [Content Security Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP) (its `meta` elements plus `HtmlDocumentOptions.ResponseHeaders`) also governs what it fetches and does, with or without a script host:
+
+- **Resources.** `img-src`, `style-src` (`style-src-elem` for a `<link>` or `<style>`), `font-src`, `media-src`, `object-src`, `frame-src` and the rest each fall back to `default-src` as the standard says; a request a policy refuses is never made, and a `Report-Only` policy only reports. `base-uri` makes a `<base>` it forbids not apply, and `form-action` makes `HtmlDocument.CreateFormSubmission` return null for a form whose target it forbids.
+- **Scripts and the network.** With `PeachBrackets.Scripting`, `script-src` (`script-src-elem`, `script-src-attr`) decides which inline and external scripts and event handlers run, a policy without `'unsafe-eval'` turns `eval` and `new Function` into a `TypeError`, and `connect-src` governs `fetch`, `XMLHttpRequest`, `WebSocket` and `EventSource`. A refusal fires `securitypolicyviolation` on the document; `ContentSecurityPolicyList.Violated` carries the same record to a host with no script host.
+- **Referrers.** `ReferrerPolicy` (the `Referrer-Policy` header, `<meta name=referrer>`, and the `referrerpolicy` attribute and `rel=noreferrer` on an element) decides the `Referer` a frame, script request or navigation sends; `Referrers.Compute` is the shared rule.
+- **Permissions.** `PermissionsPolicy` reads the `Permissions-Policy` header and a frame's `allow` attribute; a feature a frame is not delegated is refused to its document (`document.permissionsPolicy.allowsFeature`).
+
+`HtmlDocument.ContentSecurityPolicy` is the page's own policies as a `ContentSecurityPolicyList`, whose `AllowsFrameSource`, `AllowsFrameAncestors` and `Sandbox` answer these questions for a host that does its own loading.
+
+## Session history
+
+`HtmlDocument.History` is the document's `SessionHistory`: the addresses it has been at (`Entries`, each a `HistoryEntry` with its `Address` and `State`), which one it is at (`Current`, `Index`), and `PushState`, `ReplaceState` and `Go` (`Back`, `Forward`) to move. Adding an entry drops the ones after the current entry, as a browser does; `Go` moves along the list without loading anything and raises `Traversed` with a `HistoryTraversal` (`FragmentOnly` tells a change of the fragment alone). A host with no script host can drive and observe it. With [scripting](peachbrackets-scripting.md#navigation) the page's `history` and `location` work on this same object.
+
 ## Errors
 
 A failure of the engine itself - no font can be found for the text (neither the named family nor the default), a document nested deeper than the engine will follow, a style sheet imported without a container, a margin box that cannot be built - is thrown as `PeachPDF.HtmlRenderException`. The class keeps the `PeachPDF` namespace so PeachPDF and this package share one exception type. Its `RenderErrorType` (`HtmlRenderErrorType`: `General`, `CssParsing`, `HtmlParsing`, `Image`, `Paint`, `Layout`, `KeyboardMouse`, `Iframe`, `ContextMenu`) names the pipeline phase it came from, and `InnerException` carries the cause when there is one. A `SynchronousOnly` document that needs something asynchronous throws `InvalidOperationException` instead (see [Synchronous layout](#synchronous-layout)).
@@ -676,3 +703,21 @@ different document format, your own canvas), or to inspect how a document pagina
 
 `PeachBrackets` is BSD 3-Clause. The CSS parser descends from [ExCSS](https://github.com/TylerBrinks/ExCSS) and the layout engine from
 [HTML Renderer](https://github.com/ArthurHub/HTML-Renderer); their notices ship in the package. See [License](license.md) for the whole list.
+
+## Browsing contexts
+
+`HtmlDocument.BrowsingContext` is the top-level browsing context of the document; each iframe a script host made is a nested `BrowsingContext` (`Children`, `Parent`, `Top`, `Name`, `Sandboxing`, `Address`). The tree answers the two questions every navigation asks. `ChooseNavigable(target)` applies the HTML rules for choosing a navigable: the empty name and `_self` are the context itself, `_parent` its parent, `_top` the top-level context, any other name the context of that name in the tree; `_blank` and unknown names choose none. `MayNavigate(target, userActivated)` applies the sandbox rules: a sandboxed context may navigate only itself and the contexts inside it, and the top-level context when `allow-top-navigation` (or, with a user's activation, `allow-top-navigation-by-user-activation`) lets it. `Navigate(target, address, userActivated)` does both and calls the chosen context's `Navigator`, returning a `NavigationOutcome`. A host sets `Navigator` on the top-level context to load what a navigation of the page itself asks for; without a script host the tree has only that one context.
+
+### Navigating the page itself
+
+`HtmlDocument.NavigateAsync(address, replace)` loads the page at an address (through the render context's resource loader, with its response headers and final address) and returns it as a new `HtmlDocument` that carries this document's `History` on: the entry is added (or replaces the current one), and the new page's scripts see it from the start. A change of the fragment alone keeps the document and adds the entry. `GoAsync(delta)` moves along the history and shows that entry: the same document for a fragment change, otherwise the entry's page loaded as a new document with the history unchanged; `ReloadAsync()` loads the current address again. The old document is not disposed: the host shows the new one and disposes the old. They return null when the address cannot be read, leaving the page and the history as they were. A host wires a script's request (`ScriptInputResult.Navigations`) or a click on a link to `NavigateAsync`.
+
+### Opening windows
+
+`BrowsingContext.OpenAuxiliary(name, address, noOpener)` opens a new top-level context beside the page, as `window.open` and `target=_blank` do: it is refused (null) when the context's sandbox lacks `allow-popups`, it carries the sandbox over unless `allow-popups-to-escape-sandbox` is set, and unless `noOpener` is set it has an `Opener` and can be found by name from the page's tree (`ChooseNavigable`). The page's top-level context raises `AuxiliaryOpened`; the host shows a window and loads the page into it, passing the new context as `HtmlDocumentOptions.BrowsingContext` (a navigation of that document keeps the context). `Close()` marks an auxiliary context closed and raises `Closing` for the host to close the window.
+
+A script that sets the page's own `location` (or calls `assign`/`replace`) goes through the top-level context's `Navigator`. A host that wants to follow it subscribes to `HtmlDocument.NavigationRequested` (or sets `BrowsingContext.Navigator` itself, for instance before the scripts run, through `HtmlDocumentOptions.BrowsingContext`): the `NavigationRequest` has the address and whether it replaces the entry, and the host calls `NavigateAsync` later, not from inside the event. Without a listener nothing changes: the request reaches the host as a `ScriptNavigation` of `ScriptInputResult.Navigations`, as does a click on a link whose target names the page itself or a new window.
+
+### Lazy iframes
+
+On a screen document (`MediaType.Screen` with a viewport height), an iframe with `loading=lazy` whose `src` page is more than about 1250 CSS pixels from the viewport is not fetched when the document is laid out: `Frames` lists it with the source `deferred` and `HasDeferredFrames` is true. A host that scrolls tells the document with `SetViewport` and then calls `LoadDeferredFramesAsync`, which loads the frames the viewport has come near and returns their regions to paint again. `srcdoc` frames, frames of a paged (print/PDF) document and frames of a document with a script host (which loads every frame when its scripts run) are loaded as usual.

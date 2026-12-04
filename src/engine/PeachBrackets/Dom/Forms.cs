@@ -72,4 +72,106 @@ public partial class Element
             return [.. candidates.Where(each => ReferenceEquals(each.Form, this) && !(each.LocalName == "input" && string.Equals(each.GetAttribute("type"), "image", StringComparison.OrdinalIgnoreCase)))];
         }
     }
+
+    /// <summary>
+    /// For a <c>form</c> element, submits it as a click on a submit button does (the standard's <c>requestSubmit</c>): the controls are validated unless the form has <c>novalidate</c> or the button
+    /// <c>formnovalidate</c>, a cancelable <c>submit</c> event is fired, and when neither stops it <see cref="Document.FormSubmitted"/> is raised.
+    /// </summary>
+    /// <param name="submitter">the submit button, or null</param>
+    public void RequestSubmit(Element? submitter = null)
+    {
+        if (!IsHtmlElement || LocalName != "form" || OwnerDocument is not { } document)
+        {
+            return;
+        }
+
+        if (!HasAttribute("novalidate") && submitter?.HasAttribute("formnovalidate") != true && !CheckValidity())
+        {
+            return;
+        }
+
+        if (!DispatchEvent(new Event("submit", new EventInit { Bubbles = true, Cancelable = true })))
+        {
+            return;
+        }
+
+        document.RaiseFormSubmitted(this, submitter);
+    }
+
+    /// <summary>For a <c>form</c> element, submits it without validation and without a <c>submit</c> event (the standard's <c>submit()</c>): <see cref="Document.FormSubmitted"/> is raised.</summary>
+    public void Submit()
+    {
+        if (IsHtmlElement && LocalName == "form")
+        {
+            OwnerDocument?.RaiseFormSubmitted(this, null);
+        }
+    }
+
+    /// <summary>
+    /// For a <c>form</c> element, the name and value of each control that takes part in a submission, in tree order (the standard's "constructing the entry list"): controls with a name that are not
+    /// disabled; a check box or radio button only when checked; each selected option of a drop-down; the button that submitted the form (an image button sends <c>name.x</c> and <c>name.y</c> as 0).
+    /// File inputs are left out. Empty for any other element.
+    /// </summary>
+    /// <param name="submitter">the submit button, or null</param>
+    /// <returns>the entries</returns>
+    public IReadOnlyList<KeyValuePair<string, string>> ConstructEntryList(Element? submitter = null)
+    {
+        var entries = new List<KeyValuePair<string, string>>();
+        foreach (var control in FormElements)
+        {
+            var name = control.GetAttribute("name");
+            if (string.IsNullOrEmpty(name) || control.IsDisabledControl())
+            {
+                continue;
+            }
+
+            switch (control.LocalName)
+            {
+                case "button":
+                    if (ReferenceEquals(control, submitter))
+                    {
+                        entries.Add(new(name, control.GetAttribute("value") ?? string.Empty));
+                    }
+
+                    break;
+                case "select":
+                    entries.AddRange(control.SelectedOptions.Where(option => !option.HasAttribute("disabled")).Select(option => new KeyValuePair<string, string>(name, option.Value)));
+                    break;
+                case "textarea":
+                    entries.Add(new(name, control.Value));
+                    break;
+                case "input":
+                    var type = control.InputType;
+                    if (type is "checkbox" or "radio")
+                    {
+                        if (control.Checked)
+                        {
+                            entries.Add(new(name, control.GetAttribute("value") ?? "on"));
+                        }
+                    }
+                    else if (type is "submit" or "image")
+                    {
+                        if (ReferenceEquals(control, submitter))
+                        {
+                            entries.Add(new(name, control.GetAttribute("value") ?? string.Empty));
+                        }
+                    }
+                    else if (type is not ("button" or "reset" or "file"))
+                    {
+                        entries.Add(new(name, control.Value));
+                    }
+
+                    break;
+            }
+        }
+
+        if (submitter is { LocalName: "input" } image && image.InputType == "image")
+        {
+            var imageName = image.GetAttribute("name");
+            entries.Add(new(string.IsNullOrEmpty(imageName) ? "x" : imageName + ".x", "0"));
+            entries.Add(new(string.IsNullOrEmpty(imageName) ? "y" : imageName + ".y", "0"));
+        }
+
+        return entries;
+    }
 }

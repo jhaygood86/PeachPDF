@@ -8,7 +8,7 @@ namespace PeachBrackets.Scripting.Internal;
 internal static class StorageScripts
 {
     public const string Source = """
-        (function (global, randomBytes) {
+        (function (global, randomBytes, store) {
             "use strict";
 
             function define(name, value) {
@@ -20,7 +20,20 @@ internal static class StorageScripts
             function Storage(token) {
                 if (token !== IllegalToken) throw new TypeError("Illegal constructor");
             }
+            // The items are the host's, kept by origin (and, for session storage, by browsing context): the frames of one origin share them, and a document with an
+            // opaque origin cannot reach any (the host throws the SecurityError).
             var items = new WeakMap();
+            function backing(kind) {
+                return {
+                    has: function (k) { return store("has", kind, k) === true; },
+                    get: function (k) { return store("get", kind, k); },
+                    set: function (k, v) { store("set", kind, k, v); return this; },
+                    delete: function (k) { store("remove", kind, k); },
+                    clear: function () { store("clear", kind); },
+                    keys: function () { return store("keys", kind); },
+                    get size() { return store("length", kind); }
+                };
+            }
             function itemsOf(storage) {
                 var map = items.get(storage);
                 if (!map) throw new TypeError("Illegal invocation");
@@ -46,7 +59,7 @@ internal static class StorageScripts
             method("clear", 0, function clear() { itemsOf(this).clear(); });
             method("key", 1, function key(index) {
                 if (arguments.length < 1) throw new TypeError("1 argument required, but only 0 present.");
-                var keys = Array.from(itemsOf(this).keys()), i = index >>> 0;
+                var keys = itemsOf(this).keys(), i = index >>> 0;
                 return i < keys.length ? keys[i] : null;
             });
             Object.defineProperty(proto, "length", { get: function () { return itemsOf(this).size; }, enumerable: true, configurable: true });
@@ -54,9 +67,9 @@ internal static class StorageScripts
             define("Storage", Storage);
 
             // An item is a property of the storage as well as what getItem answers: storage.name, storage["name"] = value, delete storage.name.
-            function makeStorage() {
+            function makeStorage(kind) {
                 var target = Object.create(proto);
-                items.set(target, new Map());
+                items.set(target, backing(kind));
                 return new Proxy(target, {
                     get: function (t, p, receiver) {
                         if (typeof p === "string" && !(p in t)) { var map = items.get(t); return map.has(p) ? map.get(p) : undefined; }
@@ -71,7 +84,7 @@ internal static class StorageScripts
                     },
                     has: function (t, p) { return (typeof p === "string" && items.get(t).has(p)) || p in t; },
                     deleteProperty: function (t, p) { if (typeof p === "string") items.get(t).delete(p); return true; },
-                    ownKeys: function (t) { return Array.from(items.get(t).keys()); },
+                    ownKeys: function (t) { return items.get(t).keys(); },
                     getOwnPropertyDescriptor: function (t, p) {
                         if (typeof p === "string" && items.get(t).has(p))
                             return { value: items.get(t).get(p), writable: true, enumerable: true, configurable: true };
@@ -80,8 +93,13 @@ internal static class StorageScripts
                     getPrototypeOf: function () { return proto; }
                 });
             }
-            Object.defineProperty(global, "localStorage", { value: makeStorage(), enumerable: true, configurable: true });
-            Object.defineProperty(global, "sessionStorage", { value: makeStorage(), enumerable: true, configurable: true });
+            var made = {};
+            ["localStorage", "sessionStorage"].forEach(function (name) {
+                Object.defineProperty(global, name, {
+                    get: function () { store("check", name); return made[name] || (made[name] = makeStorage(name)); },
+                    enumerable: true, configurable: true
+                });
+            });
 
             // ---------------------------------------------------------------- Web Crypto (the random part)
             function Crypto() { throw new TypeError("Illegal constructor"); }

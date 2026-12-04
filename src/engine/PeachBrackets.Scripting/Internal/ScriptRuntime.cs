@@ -35,6 +35,8 @@ internal sealed partial class ScriptRuntime
         {
             if (options.ScriptTimeout > TimeSpan.Zero) engine.TimeoutInterval(options.ScriptTimeout);
             if (options.MaxRecursionDepth > 0) engine.LimitRecursion(options.MaxRecursionDepth);
+            // A policy without 'unsafe-eval' stops eval() and the Function constructor from compiling a string.
+            if (!services.ContentSecurityPolicy.AllowsEval()) engine.Host.StringCompilationAllowed = false;
             if (options.MemoryLimitBytes > 0) engine.Constraint(_memoryConstraint = new ScriptMemoryConstraint(options.MemoryLimitBytes, () => Services.EngineWorkBytes));
             engine.CancellationToken(cancellationToken);
         });
@@ -52,8 +54,30 @@ internal sealed partial class ScriptRuntime
         // Web Storage, and the random part of Web Crypto, whose bytes are the platform's cryptographic generator's.
         var randomBytes = Js.Function(Engine, "randomBytes", 1, (_, args) =>
             Js.Array(Engine, [.. System.Security.Cryptography.RandomNumberGenerator.GetBytes(Math.Clamp((int)TypeConverter.ToNumber(Js.Arg(args, 0)), 0, 65536)).Select(b => Js.Num(b))]));
-        Engine.Evaluate(StorageScripts.Source).Call(JsValue.Undefined, [Engine.Global, randomBytes]);
+        Engine.Evaluate(StorageScripts.Source).Call(JsValue.Undefined, [Engine.Global, randomBytes, Js.Function(Engine, "store", 4, (_, args) => StoreOperation(args))]);
+        InstallCookieStore();
         InstallHostApis();
+        services.PolicyViolated += ReportPolicyViolation;
+    }
+
+    // The standard's securitypolicyviolation event: fired at the document, bubbling to the window.
+    private void ReportPolicyViolation(PeachBrackets.Security.ContentSecurityPolicyViolation violation)
+    {
+        var made = CreateEvent("securitypolicyviolation", bubbles: true, cancelable: false);
+        made.Trusted = true;
+        void Set(string name, JsValue value) => made.FastSetProperty(name, new PropertyDescriptor(value, PropertyFlag.AllForbidden));
+        Set("documentURI", Js.Str(Services.BaseUri?.AbsoluteUri ?? string.Empty));
+        Set("blockedURI", Js.Str(violation.BlockedUri));
+        Set("effectiveDirective", Js.Str(violation.EffectiveDirective));
+        Set("violatedDirective", Js.Str(violation.ViolatedDirective));
+        Set("originalPolicy", Js.Str(violation.OriginalPolicy));
+        Set("disposition", Js.Str(violation.ReportOnly ? "report" : "enforce"));
+        Set("statusCode", Js.Num(0));
+        Set("sample", Js.Str(string.Empty));
+        Set("lineNumber", Js.Num(0));
+        Set("columnNumber", Js.Num(0));
+        Set("sourceFile", Js.Str(string.Empty));
+        DispatchEvent(DocumentObject, made);
     }
 
     public Engine Engine { get; }
@@ -211,7 +235,7 @@ internal sealed partial class ScriptRuntime
     }
 
     /// <summary>Runs the document's scripts, fires its load events and plays the timers until the page settles.</summary>
-    public async ValueTask RunAsync()
+    public async ValueTask RunAsync(bool playTimers = true)
     {
         // The host's scripts run first, whether or not the document's own do.
         foreach (var userScript in _options.UserScripts)
@@ -244,13 +268,15 @@ internal sealed partial class ScriptRuntime
         ReadyState = "complete";
         FireEvent(DocumentObject, "readystatechange", bubbles: false, cancelable: false);
         FireEvent(Window, "load", bubbles: false, cancelable: false);
+        FirePageTransition("pageshow");
         RunMicrotasks();
 
         // The canvases that make their children drawable paint once the page has loaded.
         StartInitialCanvasPaints();
         StartInitialMedia();
         phase.Restart();
-        await PlayTimersAsync();
+        if (playTimers)
+            await PlayTimersAsync();
         if (phase.ElapsedMilliseconds >= 500)
             WriteLog(LogLevel.Information, ScriptLogEvents.PendingWork, $"Timers took {phase.ElapsedMilliseconds} ms");
         if (Services.ProbeBuilds > 0 || Services.ProbeUpdates > 0)
@@ -274,6 +300,8 @@ internal sealed partial class ScriptRuntime
                 runtime.WriteLog(LogLevel.Information, ScriptLogEvents.PendingWork, $"Script fetch took {fetch.ElapsedMilliseconds} ms [{address}]");
             return code;
         }
+
+        public bool MayRun(PeachBrackets.Dom.Element script, string? address, string? code) => runtime.Services.MayRunScript(script, address, code);
 
         public void Execute(PeachBrackets.Dom.Element script, string code, string source) => runtime.Execute(code, source);
 
