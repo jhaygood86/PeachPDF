@@ -112,6 +112,17 @@ namespace PeachPDF.Tests.Integration
         }
 
         [Fact]
+        public async Task ANamedTableCarriesItsCaptionOrLabelAsAlternativeText()
+        {
+            var file = await RenderAsync("<table><caption>Q3 Sales</caption><tr><th>A</th></tr><tr><td>1</td></tr></table>"
+                + "<table aria-label='Labelled sales'><tr><td>1</td></tr></table>"
+                + "<table aria-label='Wins'><caption>Loses</caption><tr><td>1</td></tr></table>"
+                + "<table><tr><td>1</td></tr></table>");
+
+            Assert.Equal(["Q3 Sales", "Labelled sales", "Wins", null], Elements(file).Where(e => e.StructureType == "/Table").Select(e => e.AlternateText).ToArray());
+        }
+
+        [Fact]
         public async Task ADocumentWithNoSuchDetailsIsTaggedAsBefore()
         {
             var file = await RenderAsync("<h1>Title</h1><p>Body</p><table><tr><td>a</td></tr></table>");
