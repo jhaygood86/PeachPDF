@@ -55,16 +55,17 @@ internal sealed partial class ScriptRuntime
         {
             // Requests the scripts have sent are answered before the clock moves on: they take no virtual time, and are delivered as a zero-delay timer.
             await DeliverRequestsAsync();
-            var workersMoved = DeliverPortMessages() | await PumpWorkersAsync(NowMs);
+            var workersMoved = DeliverPortMessages() | DeliverFrameMessages() | await PumpWorkersAsync(NowMs) | await PumpFramesAsync(NowMs);
             if (workersMoved)
                 continue;
 
             // A worker's timer that is due before the page's next one comes first, the clock moving to it.
             var nextPage = _timers.Count > 0 && _callbacks < _options.MaxCallbacks ? _timers.Min(t => t.Due) : (double?)null;
-            if (NextWorkerWake() is { } wake && wake <= limit && wake > NowMs && (nextPage is null || wake < nextPage))
+            var nextWake = NextWorkerWake() is { } workerWake ? (NextFrameWake() is { } frameWake ? Math.Min(workerWake, frameWake) : workerWake) : NextFrameWake();
+            if (nextWake is { } wake && wake <= limit && wake > NowMs && (nextPage is null || wake < nextPage))
             {
                 NowMs = wake;
-                if (await PumpWorkersAsync(NowMs))
+                if (await PumpWorkersAsync(NowMs) | await PumpFramesAsync(NowMs))
                     continue;
             }
 
@@ -184,7 +185,7 @@ internal sealed partial class ScriptRuntime
         InstallLazyWebGlobals();
         InstallTypedOmGlobals();
 
-        Define("location", LocationObject());
+        if (FramesParent is not null && Services.DocumentAddress is null) Define("location", LocationObject());
         Define("navigator", NavigatorObject());
         Engine.Execute(ExtrasScripts.NavigatorHandlers);
         InstallPopover();
@@ -195,7 +196,8 @@ internal sealed partial class ScriptRuntime
             Define("Prince", PrinceObject());
         }
         Define("performance", PerformanceObject());
-        Define("history", HistoryObject());
+        if (FramesParent is not null && Services.DocumentAddress is null) Define("history", HistoryObject());
+        else InstallNavigation();
 
         Js.Method(Engine, global, "setTimeout", 2, (_, args) =>
             Js.Num(AddTimer(Js.Arg(args, 0), TypeConverter.ToNumber(Js.Arg(args, 1)), [.. args.Skip(2)], repeat: false, frame: false)));
@@ -273,7 +275,7 @@ internal sealed partial class ScriptRuntime
 
             return Js.Str(Convert.ToBase64String(Encoding.Latin1.GetBytes(text)));
         });
-        foreach (var no in new[] { "alert", "focus", "blur", "print", "close", "stop" })
+        foreach (var no in new[] { "alert", "focus", "blur", "print", "stop" })
             Js.Method(Engine, global, no, 0, (_, _) => JsValue.Undefined);
 
         // The page is scrolled by the host, which is told where a script asked for (DomDocument.RequestScroll); window.scrollX and scrollY read back what was asked for.
@@ -311,26 +313,18 @@ internal sealed partial class ScriptRuntime
             return JsValue.Undefined;
         });
 
-        // window.open: an address that is not a URL is a SyntaxError; otherwise a window the page cannot see (there are no other windows) that can be closed.
-        Js.Method(Engine, global, "open", 0, (_, args) =>
-        {
-            if (args.Length > 0 && !args[0].IsUndefined())
-                RequireValidUrl(Js.AsText(args[0]));
-
-            var opened = Js.NewObject(Engine);
-            Js.Value(opened, "closed", JsBoolean.False);
-            Js.Method(Engine, opened, "close", 0, (_, _) => JsValue.Undefined);
-            return opened;
-        });
+        // window.open: an address that is not a URL is a SyntaxError. The name chooses a window that exists (a frame or an opened window) and navigates it, else a new auxiliary
+        // browsing context is opened beside the page and the host is told; what comes back is the new window, which the host's page may later fill.
+        InstallWindowOpening(global);
 
         Js.Method(Engine, global, "confirm", 1, (_, _) => JsBoolean.False);
         Js.Method(Engine, global, "prompt", 1, (_, _) => JsValue.Null);
 
         // The viewport the host laid the page out for: read when asked, since a host that resizes loads the document again.
         foreach (var name in new[] { "innerWidth", "outerWidth" })
-            Js.Accessor(Engine, global, name, _ => Js.Num(Services.ViewportSize.Width), (_, _) => { });
+            Js.Accessor(Engine, global, name, _ => Js.Num(FramesParent is null ? Services.ViewportSize.Width : ViewportOf(Document).Width), (_, _) => { });
         foreach (var name in new[] { "innerHeight", "outerHeight" })
-            Js.Accessor(Engine, global, name, _ => Js.Num(Services.ViewportSize.Height), (_, _) => { });
+            Js.Accessor(Engine, global, name, _ => Js.Num(FramesParent is null ? Services.ViewportSize.Height : ViewportOf(Document).Height), (_, _) => { });
         Define("devicePixelRatio", Js.Num(1));
         foreach (var name in new[] { "scrollX", "pageXOffset" })
             Js.Accessor(Engine, global, name, _ => Js.Num(scrollX));
@@ -420,14 +414,49 @@ internal sealed partial class ScriptRuntime
     private ObjectInstance NavigatorObject()
     {
         var navigator = Js.NewObject(Engine);
-        Js.Value(navigator, "userAgent", Js.Str("Mozilla/5.0 (compatible; PeachBrackets)"));
+        // The same string the host sends as the User-Agent header, so a page that compares the two (an ad stack's bot checks do) finds them alike.
+        var userAgent = PeachBrackets.HostResourceLoader.UserAgent;
+        Js.Value(navigator, "userAgent", Js.Str(userAgent));
+        Js.Value(navigator, "appVersion", Js.Str(userAgent.StartsWith("Mozilla/", StringComparison.Ordinal) ? userAgent["Mozilla/".Length..] : userAgent));
         Js.Value(navigator, "appName", Js.Str("Netscape"));
-        Js.Value(navigator, "platform", Js.Str("PeachBrackets"));
+        Js.Value(navigator, "vendor", Js.Str("Google Inc."));
+        Js.Value(navigator, "platform", Js.Str(userAgent.Contains("Windows", StringComparison.Ordinal) ? "Win32" : userAgent.Contains("Macintosh", StringComparison.Ordinal) ? "MacIntel" : userAgent.Contains("Android", StringComparison.Ordinal) ? "Linux armv81" : "Linux x86_64"));
         Js.Value(navigator, "language", Js.Str("en-US"));
         Js.Value(navigator, "languages", Js.Array(Engine, [Js.Str("en-US")]));
         Js.Value(navigator, "onLine", JsBoolean.True);
-        Js.Value(navigator, "cookieEnabled", JsBoolean.False);
-        Js.Value(navigator, "hardwareConcurrency", Js.Num(1));
+        Js.Value(navigator, "cookieEnabled", JsBoolean.True);
+        // What a browser reports of the machine: the processor count as it is, and the memory in the bucket Chromium rounds it to (8 GiB is its ceiling).
+        Js.Value(navigator, "hardwareConcurrency", Js.Num(Math.Clamp(Environment.ProcessorCount, 1, 16)));
+        Js.Value(navigator, "deviceMemory", Js.Num(8));
+
+        // User-agent client hints, which ad stacks send to the server as the `uach` of a request; they say what the User-Agent string does.
+        var windows = userAgent.Contains("Windows", StringComparison.Ordinal);
+        var android = userAgent.Contains("Android", StringComparison.Ordinal);
+        var platformName = windows ? "Windows" : userAgent.Contains("Macintosh", StringComparison.Ordinal) ? "macOS" : android ? "Android" : "Linux";
+        var major = "156";
+        var marker = userAgent.IndexOf("Chrome/", StringComparison.Ordinal);
+        if (marker >= 0)
+            major = new string([.. userAgent[(marker + 7)..].TakeWhile(char.IsDigit)]);
+
+        Js.Value(navigator, "userAgentData", Engine.Evaluate("""
+            (function (platform, major, mobile, architecture, bitness, platformVersion) {
+                var brands = [{ brand: "Chromium", version: major }, { brand: "Not.A/Brand", version: "99" }];
+                var full = [{ brand: "Chromium", version: major + ".0.0.0" }, { brand: "Not.A/Brand", version: "99.0.0.0" }];
+                var data = {
+                    brands: brands, mobile: mobile, platform: platform,
+                    getHighEntropyValues: function (hints) {
+                        var all = { architecture: architecture, bitness: bitness, brands: brands, formFactors: [mobile ? "Mobile" : "Desktop"], fullVersionList: full,
+                            model: "", platformVersion: platformVersion, uaFullVersion: major + ".0.0.0", wow64: false };
+                        var out = { brands: brands, mobile: mobile, platform: platform };
+                        (hints || []).forEach(function (h) { if (h in all) out[h] = all[h]; });
+                        return Promise.resolve(out);
+                    },
+                    toJSON: function () { return { brands: brands, mobile: mobile, platform: platform }; }
+                };
+                return data;
+            })
+            """).AsObject().Call(JsValue.Undefined, [Js.Str(platformName), Js.Str(major), android ? JsBoolean.True : JsBoolean.False,
+                Js.Str(android ? "" : "x86"), Js.Str(android ? "" : "64"), Js.Str(windows ? "10.0.0" : android ? "10.0.0" : platformName == "macOS" ? "10.15.7" : "6.0.0")]));
         return navigator;
     }
 

@@ -13,6 +13,9 @@ internal static class WptHandlers
     {
         foreach (var (path, handler) in NetworkHandlers.All())
             Table.TryAdd(path, handler);
+
+        foreach (var (path, handler) in BrowsingHandlers.All())
+            Table.TryAdd(path, handler);
     }
 
     private static readonly Dictionary<string, Action<ServerRequest, ServerResponse>> Table = new(StringComparer.Ordinal)

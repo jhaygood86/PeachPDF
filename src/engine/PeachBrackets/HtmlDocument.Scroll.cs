@@ -27,6 +27,10 @@ public sealed partial class HtmlDocument
     {
         ArgumentNullException.ThrowIfNull(element);
         ThrowIfDisposed();
+        if (ChildFor(element) is { } frameDocument)
+            return frameDocument.IsScrollContainer(element);
+        if (FrameScrollMetrics(element) is not null)
+            return true;
         return _container.View.IsScrollContainer(_container, element.Box);
     }
 
@@ -36,6 +40,11 @@ public sealed partial class HtmlDocument
     {
         ArgumentNullException.ThrowIfNull(element);
         ThrowIfDisposed();
+
+        if (ChildFor(element) is { } frameDocument)
+            return frameDocument.GetScrollMetrics(element);
+        if (FrameScrollMetrics(element) is { } frameMetrics)
+            return frameMetrics;
 
         if (_container.View.ScrollStateOf(_container, element.Box) is not { } state)
             return null;
@@ -60,6 +69,11 @@ public sealed partial class HtmlDocument
         ArgumentNullException.ThrowIfNull(element);
         ThrowIfDisposed();
 
+        if (ChildFor(element) is { } frameDocument)
+            return FromRegions(frameDocument, frameDocument.SetScrollPosition(element, x, y, behavior));
+        if (FrameScrollerOf(element) is not null)
+            return ScrollFrameTo(element, y);
+
         var ppp = _unitsPerPoint;
         if (_container.View.Navigate(_container, element.Box, double.IsNaN(x) ? double.NaN : x * ppp, double.IsNaN(y) ? double.NaN : y * ppp, snap: true, (int)behavior) is not { } port)
             return [];
@@ -77,6 +91,8 @@ public sealed partial class HtmlDocument
     {
         ArgumentNullException.ThrowIfNull(element);
         ThrowIfDisposed();
+        if (ChildFor(element) is { } frameDocument)
+            return FromRegions(frameDocument, frameDocument.SettleScroll(element, behavior));
         return _container.View.Settle(_container, element.Box, (int)behavior) is { } port ? AfterScroll(element, port) : [];
     }
 
@@ -87,6 +103,10 @@ public sealed partial class HtmlDocument
     {
         ArgumentNullException.ThrowIfNull(element);
         ThrowIfDisposed();
+        if (ChildFor(element) is { } frameDocument)
+            return FromRegions(frameDocument, frameDocument.DragScrollBy(element, dx, dy));
+        if (FrameScrollMetrics(element) is { } frameMetrics)
+            return ScrollFrameTo(element, frameMetrics.Y + dy);
         var offset = _container.View.ScrollOffsetOf(element.Box);
         var ppp = _unitsPerPoint;
         return ScrollExactly(element, (offset.X / ppp) + dx, (offset.Y / ppp) + dy);
@@ -835,6 +855,11 @@ public sealed partial class HtmlDocument
         ArgumentNullException.ThrowIfNull(element);
         ThrowIfDisposed();
 
+        if (ChildFor(element) is { } frameDocument)
+            return FromRegions(frameDocument, frameDocument.ScrollBy(element, dx, dy, behavior));
+        if (FrameScrollMetrics(element) is { } frameMetrics)
+            return ScrollFrameTo(element, frameMetrics.Y + dy);
+
         var offset = _container.View.ScrollOffsetOf(element.Box);
         var ppp = _unitsPerPoint;
         return SetScrollPosition(element, (offset.X / ppp) + dx, (offset.Y / ppp) + dy, behavior);
@@ -853,6 +878,9 @@ public sealed partial class HtmlDocument
     public DocumentElement? GetScrollContainerAt(int pageIndex, double x, double y, double dx = 0, double dy = 0)
     {
         ThrowIfDisposed();
+        if (_frames.Count > 0 && GetScrollContainerInFrames(pageIndex, x, y, dx, dy) is { } inFrame)
+            return inFrame;
+
         if (pageIndex != 0 || !_container.View.HasScrollContainers(_container))
             return null;
 
@@ -930,6 +958,12 @@ public sealed partial class HtmlDocument
     public ScrollbarHit? GetScrollbarAt(int pageIndex, double x, double y)
     {
         ThrowIfDisposed();
+        if (FrameHit(pageIndex, x, y) is { } inFrame && inFrame.Child.GetScrollbarAt(0, x - inFrame.X, y - inFrame.Y) is { } frameBar)
+        {
+            var along = frameBar.Axis == ScrollbarAxis.Vertical ? inFrame.Y : inFrame.X;
+            return frameBar with { TrackStart = frameBar.TrackStart + along, ThumbStart = frameBar.ThumbStart + along };
+        }
+
         if (pageIndex != 0 || !_container.View.HasScrollContainers(_container))
             return null;
 
@@ -956,6 +990,9 @@ public sealed partial class HtmlDocument
     {
         ArgumentNullException.ThrowIfNull(element);
         ThrowIfDisposed();
+
+        if (ChildFor(element) is { } frameDocument && OriginOfFrameDocument(frameDocument) is { } origin)
+            return FromRegions(frameDocument, frameDocument.ScrollThumbTo(element, axis, thumbStart - (axis == ScrollbarAxis.Vertical ? origin.Y : origin.X)));
 
         if (_container.View.ScrollStateOf(_container, element.Box) is not { } state)
             return [];
@@ -1006,6 +1043,16 @@ public sealed partial class HtmlDocument
     {
         ArgumentNullException.ThrowIfNull(element);
         ThrowIfDisposed();
+        if (ChildFor(element) is { } frameDocument)
+        {
+            // What holds the element in the frame's page, then the frame's page, then what holds the frame.
+            if (frameDocument.GetScrollContainerFor(element, dx, dy) is { } inner)
+                return inner;
+
+            if (_frames.FirstOrDefault(f => ReferenceEquals(f.Value.Document, frameDocument)).Key is { } owner)
+                return FrameScrollerFor(owner, dx, dy) ?? GetScrollContainerFor(Wrap(owner), dx, dy);
+        }
+
         return _container.View.ScrollContainerFor(_container, element.Box, dx, dy) is { } found ? Wrap(found) : null;
     }
 

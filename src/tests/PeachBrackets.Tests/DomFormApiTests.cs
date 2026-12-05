@@ -267,4 +267,33 @@ public class DomFormApiTests
         Assert.Null(document.QuerySelector("#g:placeholder-shown"));
         Assert.Null(document.QuerySelector("#h:placeholder-shown"));
     }
+
+    [Fact]
+    public void ClickingASubmitButtonRaisesFormSubmittedWithTheEntriesOfTheForm()
+    {
+        var document = Parse("<form id=f><input name=a value='1 2'><input type=checkbox name=c checked><input type=checkbox name=d><textarea name=t>x</textarea><input name=off disabled value=z><input type=submit id=go name=go value=Go><button name=other value=2></button></form>");
+        var seen = new List<(string Form, string? Submitter, string Entries)>();
+        document.FormSubmitted += (form, submitter) => seen.Add((form.Id, submitter?.Id, string.Join('&', form.ConstructEntryList(submitter).Select(e => e.Key + "=" + e.Value))));
+
+        document.GetElementById("go")!.DispatchTrustedEvent(new MouseEvent("click", new EventInit { Bubbles = true, Cancelable = true }));
+
+        Assert.Equal([("f", "go", "a=1 2&c=on&t=x&go=Go")], seen);
+    }
+
+    [Fact]
+    public void ACanceledSubmitEventOrAnInvalidControlStopsRequestSubmit_ButSubmitSkipsBoth()
+    {
+        var document = Parse("<form id=a></form><form id=b><input required name=r></form><form id=c novalidate><input required name=r></form>");
+        var count = 0;
+        document.FormSubmitted += (_, _) => count++;
+        document.GetElementById("a")!.AddEventListener("submit", e => e.PreventDefault());
+
+        document.GetElementById("a")!.RequestSubmit();
+        document.GetElementById("b")!.RequestSubmit();
+        Assert.Equal(0, count);
+
+        document.GetElementById("c")!.RequestSubmit();
+        document.GetElementById("b")!.Submit();
+        Assert.Equal(2, count);
+    }
 }

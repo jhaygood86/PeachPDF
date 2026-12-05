@@ -16867,6 +16867,25 @@ await SaveShowcaseAsync("document_mode_standards", "Selectors & Cascade", "Docum
     "do not apply. `PdfGenerateConfig.DocumentMode = PdfDocumentMode.NoQuirks` does the same to HTML with no DOCTYPE.",
     "<!DOCTYPE html>" + documentModeBody, new PdfGenerateConfig { PageSize = PageSize.A5 });
 
+const string iframesHtml = """
+    <!DOCTYPE html>
+    <style>
+      body { font: 12pt sans-serif; margin: 16px; }
+      iframe { border: 2px solid #34495e; margin: 6px; vertical-align: top; }
+      .row { display: flex; flex-wrap: wrap; gap: 12px; }
+    </style>
+    <h2>Iframes</h2>
+    <div class="row">
+      <iframe width="160" height="120" srcdoc="&lt;body style='margin:0;background:#fdebd0;font:14px sans-serif'&gt;&lt;h3 style='color:#d35400;margin:8px'&gt;srcdoc page&lt;/h3&gt;&lt;p style='margin:8px'&gt;Laid out at the frame's own size.&lt;/p&gt;"></iframe>
+      <iframe width="160" height="120" srcdoc="&lt;body style='margin:0;background:#d6eaf8'&gt;&lt;iframe width='120' height='60' style='border:2px dashed #2874a6' srcdoc='&amp;lt;body style=&amp;quot;margin:4px;font:14px sans-serif&amp;quot;&amp;gt;nested frame&amp;lt;/body&amp;gt;'&gt;&lt;/iframe&gt;"></iframe>
+      <iframe width="160" height="120" sandbox srcdoc="&lt;body style='margin:0;background:#fadbd8;font:14px sans-serif'&gt;&lt;p style='margin:8px'&gt;sandboxed: no scripts, opaque origin&lt;/p&gt;"></iframe>
+    </div>
+    """;
+
+await SaveShowcaseAsync("iframes", "Replaced Elements", "Iframes: srcdoc, nested frames and a sandbox",
+    "An `<iframe>` loads its `src` or `srcdoc` as a separate document, lays it out at the frame's content-box size and paints it as vector content, clipped to the frame (here also by `border-radius`). Frames nest, and a `sandbox` frame gets an opaque origin with no scripts.",
+    iframesHtml, new PdfGenerateConfig { PageSize = PageSize.A5 });
+
 const string barcodesSource =
     """"
     var document = await generator.CreateDocument(doc => doc.Page(page =>

@@ -1295,26 +1295,49 @@ namespace PeachBrackets.Html
                 // ParsingRoot: a <link>/@import stylesheet then resolves against the document's <base href> too. The early return is only a fast
                 // path - the memo key already handles a null tree, since the next read against a real one fails ReferenceEquals and re-walks.
                 object? tree = ParsingDocument ?? Root ?? (object?)ParsingRoot;
-                if (tree is null) return RenderContext.BaseUri;
+                if (tree is null) return DocumentAddress ?? RenderContext.BaseUri;
 
                 if (!ReferenceEquals(_documentBaseRoot, tree))
                 {
                     // HTML "document base URL": the first <base> that has an href, resolved against the host's own base address (the fallback
                     // base URL). A href that does not make an absolute address is ignored rather than failing the render.
                     var href = tree is CssBox box ? FirstBaseHref(box) : FirstBaseHref((PeachBrackets.Dom.Node)tree);
-                    _documentBase = href is not null && Uri.TryCreate(RenderContext.BaseUri, href, out var resolved) && resolved.IsAbsoluteUri ? resolved : null;
+                    _documentBase = href is not null && Uri.TryCreate(DocumentAddress ?? RenderContext.BaseUri, href, out var resolved) && resolved.IsAbsoluteUri ? resolved : null;
+
+                    // base-uri: a <base> the policy does not allow is ignored, as the standard has the element not apply.
+                    if (_documentBase is not null && GetContentSecurityPolicy() is { IsEmpty: false } policy
+                        && !policy.AllowsBaseUri(_documentBase, (DocumentAddress ?? RenderContext.BaseUri) is { IsAbsoluteUri: true } self ? self : new Uri("about:blank")))
+                    {
+                        _documentBase = null;
+                    }
+
                     _documentBaseRoot = tree;
                 }
 
-                return _documentBase ?? RenderContext.BaseUri;
+                return _documentBase ?? DocumentAddress ?? RenderContext.BaseUri;
             }
         }
+
+        /// <summary>The address of this document when it is not the render context's own: the page an iframe shows. Null for a top-level document.</summary>
+        internal Uri? DocumentAddress { get; set; }
+
+        /// <summary>The document an iframe's box shows (loaded and laid out when this document was), or null; what the iframe painter draws.</summary>
+        internal Func<CssBoxFrame, HtmlDocument?>? FrameContentOf { get; set; }
+
+        /// <summary>How far the page an iframe shows is scrolled inside it, in layout units.</summary>
+        internal Func<CssBoxFrame, double>? FrameScrollOf { get; set; }
 
         /// <summary>The tree <see cref="DomParser.GenerateCssTree"/> is building while it collects the stylesheets, or null; see <see cref="DocumentBaseUri"/>.</summary>
         internal CssBox? ParsingRoot { get; set; }
 
         /// <summary>The document the scripts are running over, or null: what <see cref="DocumentBaseUri"/> reads while they do.</summary>
         internal PeachBrackets.Dom.Document? ParsingDocument { get; set; }
+
+        /// <summary>
+        /// The live documents the page's scripts hold for its iframes, by iframe element. A frame whose document is here is laid out and painted from that DOM, as the scripts left it
+        /// and as they go on changing it, and not from its source or from markup made of it.
+        /// </summary>
+        internal Dictionary<PeachBrackets.Dom.Element, (PeachBrackets.Dom.Document Document, Uri? Address)> FrameDocuments { get; } = [];
 
         private readonly Dictionary<int, List<Dictionary<string, string>>> _customPropertySets = [];
 
@@ -1450,6 +1473,66 @@ namespace PeachBrackets.Html
 
         /// <summary>The Content Security Policy the document's <c>meta</c> elements set, as far as it governs inline styles; null when it sets none.</summary>
         internal PeachBrackets.Html.Utils.ContentSecurityPolicy? StylePolicy { get; set; }
+
+        /// <summary>The headers of the response the document was read from (<see cref="HtmlDocumentOptions.ResponseHeaders"/>), or null.</summary>
+        internal IReadOnlyDictionary<string, string[]>? ResponseHeaders { get; set; }
+
+        private PeachBrackets.Security.ContentSecurityPolicyList? _contentSecurityPolicy;
+        private string? _contentSecurityPolicyKey;
+
+        /// <summary>Whether the document's policies let it request <paramref name="address"/> for the kind of request <paramref name="directive"/> names (a document with no policy allows everything).</summary>
+        internal bool MayLoad(string directive, Uri address)
+        {
+            var policy = GetContentSecurityPolicy();
+            if (policy.IsEmpty)
+                return true;
+
+            return policy.AllowsResource(directive, address, PolicySelf);
+        }
+
+        /// <summary>
+        /// Whether the response read for a no-CORS subresource (a stylesheet, a script, a picture, a media file) may be used by this document under the resource's
+        /// <c>Cross-Origin-Resource-Policy</c> and the document's embedder policy. A response that is not allowed is closed.
+        /// </summary>
+        internal bool ResourceAllowed(Uri requested, PeachDrawing.Core.RNetworkResponse? response)
+        {
+            if (response?.ResourceStream is null || DocumentBaseUri is not { IsAbsoluteUri: true } requestor
+                || PeachBrackets.Security.CrossOriginPolicy.ResourceAllows(requestor, response.FinalAddress ?? requested, response.ResponseHeaders, PeachBrackets.Security.CrossOriginPolicy.EmbedderOf(ResponseHeaders)))
+            {
+                return true;
+            }
+
+            response.ResourceStream.Dispose();
+            return false;
+        }
+
+        /// <summary>What <c>'self'</c> means to the document's policies: its address; a document with none (loaded from text) has the address its base names, or nothing <c>'self'</c> can match.</summary>
+        internal Uri PolicySelf => (DocumentAddress ?? RenderContext.BaseUri) is { IsAbsoluteUri: true } own ? own : DocumentBaseUri is { IsAbsoluteUri: true } @base ? @base : new Uri("about:blank");
+
+        /// <summary>Raised when a policy of the document refuses a request or script, or a report-only one would have.</summary>
+        internal event Action<PeachBrackets.Security.ContentSecurityPolicyViolation>? PolicyViolated;
+
+        /// <summary>
+        /// The Content Security Policies that govern the document: those of its response and of its <c>meta</c> elements (<paramref name="metaPolicies"/>, or what the style policy found). The list is kept
+        /// while the policies stay the same, so what listens to it keeps listening.
+        /// </summary>
+        internal PeachBrackets.Security.ContentSecurityPolicyList GetContentSecurityPolicy(IReadOnlyList<string>? metaPolicies = null)
+        {
+            metaPolicies ??= StylePolicy?.RawPolicies ?? [];
+            if (ResponseHeaders is null && metaPolicies.Count == 0)
+                return PeachBrackets.Security.ContentSecurityPolicyList.Empty;
+
+            var key = string.Join('\u0001', metaPolicies);
+            if (_contentSecurityPolicy is null || _contentSecurityPolicyKey != key)
+            {
+                var list = PeachBrackets.Security.ContentSecurityPolicyList.Parse(ResponseHeaders, metaPolicies);
+                list.Violated += violation => PolicyViolated?.Invoke(violation);
+                _contentSecurityPolicy = list;
+                _contentSecurityPolicyKey = key;
+            }
+
+            return _contentSecurityPolicy;
+        }
 
         /// <summary>The syntax the source is parsed with (<see cref="HtmlDocumentOptions.Syntax"/>): decided by the host, never from the text, and kept for every parse of the same source.</summary>
         internal DocumentSyntax DocumentSyntax { get; set; }
@@ -1895,7 +1978,7 @@ namespace PeachBrackets.Html
         /// <summary>Whether an address is of another origin than the document's (scheme, host and port). data:, blob: and file: addresses are not.</summary>
         internal bool IsCrossOriginAddress(Uri source)
         {
-            if (source.Scheme is not ("http" or "https") || RenderContext.BaseUri is not { IsAbsoluteUri: true } document || document.Scheme is not ("http" or "https"))
+            if (source.Scheme is not ("http" or "https") || (DocumentAddress ?? RenderContext.BaseUri) is not { IsAbsoluteUri: true } document || document.Scheme is not ("http" or "https"))
                 return false;
 
             return !string.Equals(source.Scheme, document.Scheme, StringComparison.OrdinalIgnoreCase)
@@ -1923,6 +2006,9 @@ namespace PeachBrackets.Html
 
         /// <summary>How the document's scripts reach the network; null for the render context's loader.</summary>
         internal IScriptNetwork? ScriptNetwork { get; set; }
+
+        /// <summary>The cookies of the document and its frames (see <see cref="HtmlDocumentOptions.CookieJar"/>).</summary>
+        internal PeachBrackets.Cookies.CookieJar CookieJar { get; set; } = new();
 
         /// <summary>Makes the canvas scripts measure text on, when the host gave one.</summary>
         internal System.Func<PeachDrawing.Core.Canvas>? MeasuringCanvasFactory { get; set; }
@@ -1997,6 +2083,28 @@ namespace PeachBrackets.Html
         internal string? CallScriptFunction(string name, IReadOnlyList<string> arguments) =>
             ScriptHost is { } host && LiveScriptDocument is { } document ? host.EvaluateFunction(document, name, arguments) : null;
 
+        private PeachBrackets.Navigation.SessionHistory? _history;
+
+        /// <summary>The session history of the document: where it has been, kept by the engine so a host without a script host can use it too.</summary>
+        internal PeachBrackets.Navigation.SessionHistory History => _history ??= new PeachBrackets.Navigation.SessionHistory(DocumentAddress ?? RenderContext.BaseUri ?? DocumentBaseUri ?? new Uri("about:blank"));
+
+        /// <summary>Makes <paramref name="history"/> this document's session history: a navigation carries the history of the page it left over to the page it loaded.</summary>
+        internal void AdoptHistory(PeachBrackets.Navigation.SessionHistory history) => _history = history;
+
+        /// <summary>Shows the document in a browsing context the host made, dropping the frames of whatever page it showed before.</summary>
+        internal void AdoptBrowsingContext(PeachBrackets.Navigation.BrowsingContext context)
+        {
+            foreach (var nested in context.Children.ToList())
+                nested.Detach();
+
+            _browsingContext = context;
+        }
+
+        private PeachBrackets.Navigation.BrowsingContext? _browsingContext;
+
+        /// <summary>The top-level browsing context of the document: the root of the tree of the frames it holds, which the rules for choosing and navigating a context work on.</summary>
+        internal PeachBrackets.Navigation.BrowsingContext BrowsingContext => _browsingContext ??= new PeachBrackets.Navigation.BrowsingContext { Address = DocumentAddress ?? RenderContext.BaseUri ?? DocumentBaseUri };
+
         /// <summary>How many layouts a script host may ask for; 0 for no limit.</summary>
         internal int MaxLayoutPasses { get; set; } = 16;
 
@@ -2007,7 +2115,7 @@ namespace PeachBrackets.Html
             if (EnableTexMath)
                 Parse.TexMathRewriter.Rewrite(dom);
             dom.Mode = DocumentModeOverride ?? dom.Mode;
-            var document = new ScriptHostServices(this, dom);
+            var document = new ScriptHostServices(this, dom) { OwnsPageHistory = true };
             document.Probe = ScriptProbe;
             document.HostProbe = ScriptHostProbe;
             document.BeginLivePhase();
@@ -2224,7 +2332,7 @@ namespace PeachBrackets.Html
 
             if (stylesheet is not null)
             {
-                await DomParser.CascadeApplyStyleFonts(CssData, RenderContext, SynchronousOnly);
+                await DomParser.CascadeApplyStyleFonts(CssData, RenderContext, SynchronousOnly, mayLoad: address => MayLoad("font-src", address));
 
                 var cssValueParser = new CssValueParser(RenderContext);
                 RegisteredProperties = RegisteredProperty.BuildRegistry(CssData, cssValueParser);

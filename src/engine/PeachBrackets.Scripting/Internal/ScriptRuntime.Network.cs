@@ -223,7 +223,8 @@ internal sealed partial class ScriptRuntime
             if (request.Url.Scheme == "data")
                 return ReadDataUrl(request.Url);
 
-            return await Services.SendAsync(request);
+            // connect-src decides which addresses fetch and XMLHttpRequest may reach.
+            return Services.MayConnect(request.Url) ? await Services.SendAsync(request) : null;
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {

@@ -145,10 +145,21 @@ public sealed partial class HtmlDocument : IDisposable
             container.MediaProvider = options.MediaProvider;
             container.ScriptApis = [.. options.ScriptApis];
             container.ScriptNetwork = options.ScriptNetwork;
+            if (options.CookieJar is { } cookieJar)
+                container.CookieJar = cookieJar;
             container.MeasuringCanvasFactory = options.MeasuringCanvasFactory;
             container.CanvasSurfaces = options.CanvasSurfaces;
             container.LayoutCanvasSubtrees = options.LayoutCanvasSubtrees;
             container.HideCrossOriginImages = options.HideCrossOriginImages;
+            container.DocumentAddress = options.DocumentAddress;
+            if (options.BrowsingContext is { } hostContext)
+                container.AdoptBrowsingContext(hostContext);
+
+            if (options.InheritedHistory is { } inheritedHistory)
+                container.AdoptHistory(inheritedHistory);
+            container.ResponseHeaders = options.ResponseHeaders;
+            container.FrameContentOf = document.ContentOfFrame;
+            container.FrameScrollOf = document.ScrollOfFrame;
             container.MaxLayoutPasses = options.MaxLayoutPasses;
             if (options.ScriptHost is not null && options.MeasuringCanvasFactory is { } canvasFactory)
             {
@@ -584,6 +595,9 @@ public sealed partial class HtmlDocument : IDisposable
             await _container.PerformLayout(measuringCanvas);
 
         RefreshPagesAfterLayout();
+
+        // An iframe's page is loaded once its box has the size it will be shown at; painting then only draws what is loaded.
+        await LoadFramesAsync(measuringCanvas);
 
         // Which content-visibility: auto elements are relevant depends on where the boxes ended up, so it is settled once they have.
         if (!_settlingContentVisibility)
@@ -1179,6 +1193,8 @@ public sealed partial class HtmlDocument : IDisposable
         // A page whose fragments are not there (the layout is being replaced) has nothing at the point.
         if ((uint)pageIndex >= (uint)fragmentainers.Count)
             return new DocumentCursor(CursorShape.Default, []);
+        if (FrameHit(pageIndex, x, y) is { } inFrame)
+            return inFrame.Child.GetCursorAt(0, x - inFrame.X, y - inFrame.Y);
         // A scrollbar is the system's arrow, whatever the box under it asks for.
         if (pageIndex == 0 && _container.View.HasScrollContainers(_container) && _container.View.ScrollbarAt(_container, x * _unitsPerPoint, y * _unitsPerPoint) is not null)
             return new DocumentCursor(CursorShape.Default, []);
@@ -1204,6 +1220,8 @@ public sealed partial class HtmlDocument : IDisposable
         // A page whose fragments are not there (the layout is being replaced) has nothing at the point.
         if ((uint)pageIndex >= (uint)fragmentainers.Count)
             return new DocumentInteraction(false, TouchActions.All, true);
+        if (FrameHit(pageIndex, x, y) is { } inFrame)
+            return inFrame.Child.GetInteractionAt(0, x - inFrame.X, y - inFrame.Y);
         return CursorQueries.InteractionAt(_container, fragmentainers[pageIndex], x, y);
     }
 
@@ -1308,6 +1326,9 @@ public sealed partial class HtmlDocument : IDisposable
         };
     }
 
+    /// <summary>The document's cookies (<see cref="HtmlDocumentOptions.CookieJar"/>, or the jar the document made), shared with its frames; <see cref="PeachBrackets.Cookies.CookieJar.CreateStore"/> is the Cookie Store API of an address.</summary>
+    public PeachBrackets.Cookies.CookieJar CookieJar => _container.CookieJar;
+
     /// <summary>
     /// What the pages hold besides pixels: the links, the outline and the form controls, positioned on their pages in points.
     /// </summary>
@@ -1317,7 +1338,7 @@ public sealed partial class HtmlDocument : IDisposable
         get
         {
             _ = Pages;
-            return _annotations ??= DocumentAnnotationCollector.Collect(_container, _container.FragmentTree?.Fragmentainers ?? [], GetAccessibilityTree);
+            return _annotations ??= WithFrameLinks(DocumentAnnotationCollector.Collect(_container, _container.FragmentTree?.Fragmentainers ?? [], GetAccessibilityTree));
         }
     }
 
@@ -1751,6 +1772,11 @@ public sealed partial class HtmlDocument : IDisposable
     {
         ArgumentNullException.ThrowIfNull(measuringCanvas);
         ThrowIfNotAPage(pageIndex);
+        return _frames.Count > 0 || _pointerFrame is not null ? SetPointerStateInFramesAsync(pageIndex, x, y, pressed, measuringCanvas) : SetPointerStateCoreAsync(pageIndex, x, y, pressed, measuringCanvas);
+    }
+
+    private ValueTask<UpdateResult> SetPointerStateCoreAsync(int pageIndex, double x, double y, bool pressed, Canvas measuringCanvas)
+    {
         var fragmentainers = _container.FragmentTree?.Fragmentainers ?? [];
         var chain = (uint)pageIndex < (uint)fragmentainers.Count && StyleUpdater.ElementAt(_container, fragmentainers[pageIndex], x, y) is { } box ? ChainOf(box) : [];
         return ApplyStateAsync(chain, pressed, _focused, _focusVisible, measuringCanvas);
@@ -1764,6 +1790,11 @@ public sealed partial class HtmlDocument : IDisposable
     {
         ArgumentNullException.ThrowIfNull(measuringCanvas);
         _ = Pages;
+        return _pointerFrame is not null ? ClearPointerStateInFramesAsync(measuringCanvas) : ClearPointerStateCoreAsync(measuringCanvas);
+    }
+
+    private ValueTask<UpdateResult> ClearPointerStateCoreAsync(Canvas measuringCanvas)
+    {
         return ApplyStateAsync([], false, _focused, _focusVisible, measuringCanvas);
     }
 
@@ -1784,6 +1815,14 @@ public sealed partial class HtmlDocument : IDisposable
     {
         ArgumentNullException.ThrowIfNull(measuringCanvas);
         _ = Pages;
+        if (_frames.Count > 0 || _focusFrame is not null)
+            return SetFocusInFramesAsync(element, focusVisible, measuringCanvas);
+
+        return SetFocusCoreAsync(element, focusVisible, measuringCanvas);
+    }
+
+    private ValueTask<UpdateResult> SetFocusCoreAsync(DocumentElement? element, bool focusVisible, Canvas measuringCanvas)
+    {
         // An inert element cannot take focus.
         var node = element is { Box.IsInert: false } ? element.Box.HtmlTag?.Node : null;
         return ApplyStateAsync(_pointerChain, _pressed, node, node is not null && focusVisible, measuringCanvas);
@@ -1794,7 +1833,7 @@ public sealed partial class HtmlDocument : IDisposable
     /// and <see cref="MoveFocusAsync"/>), or null if none does or the element is not in the tree.
     /// </summary>
     /// <exception cref="InvalidOperationException">the document has not been laid out</exception>
-    public AccessibilityNode? FocusedNode => _focused is not null && BoxOfElement(_focused) is not null ? GetAccessibilityTree().FindById(_container.AccessibilityIdOf(_focused)) : null;
+    public AccessibilityNode? FocusedNode => _focusFrame?.FocusedNode ?? (_focused is not null && BoxOfElement(_focused) is not null ? GetAccessibilityTree().FindById(_container.AccessibilityIdOf(_focused)) : null);
 
     /// <summary>
     /// Gives the focus to a node of the accessibility tree, as <see cref="SetFocusAsync(DocumentElement?, bool, Canvas)"/> does for an element, so
@@ -1829,6 +1868,9 @@ public sealed partial class HtmlDocument : IDisposable
     public async ValueTask<FocusMoveResult> MoveFocusAsync(bool forward, Canvas measuringCanvas)
     {
         ArgumentNullException.ThrowIfNull(measuringCanvas);
+        if (_frames.Count > 0 || _focusFrame is not null)
+            return await MoveFocusInFramesAsync(forward, measuringCanvas);
+
         var tree = GetAccessibilityTree();
         var next = tree.NextFocus(FocusedNode, forward);
         if (next is null)
@@ -2305,6 +2347,9 @@ public sealed partial class HtmlDocument : IDisposable
     public DocumentElement? GetElementAt(int pageIndex, double x, double y)
     {
         ThrowIfNotAPage(pageIndex);
+        if (FrameHit(pageIndex, x, y) is { } inFrame && inFrame.Child.GetElementAt(0, x - inFrame.X, y - inFrame.Y) is { } inside)
+            return inside;
+
         var fragmentainers = _container.FragmentTree?.Fragmentainers ?? [];
         return (uint)pageIndex < (uint)fragmentainers.Count && StyleUpdater.ElementAt(_container, fragmentainers[pageIndex], x, y) is { } box ? Wrap(box) : null;
     }
@@ -2896,6 +2941,7 @@ public sealed partial class HtmlDocument : IDisposable
             return;
 
         _disposed = true;
+        DisposeFrames();
         _painter?.Dispose();
         _container.Dispose();
     }

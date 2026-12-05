@@ -16,8 +16,8 @@ public sealed class JintScriptOptions
     /// <summary>How deep a script's calls may nest before it is stopped. The default is 400; 0 means no limit.</summary>
     public int MaxRecursionDepth { get; set; } = 400;
 
-    /// <summary>The most memory, in bytes, the scripts of one document may allocate before they are stopped. The default is 256 MiB; 0 means no limit.</summary>
-    public long MemoryLimitBytes { get; set; } = 256L * 1024 * 1024;
+    /// <summary>The most memory, in bytes, the scripts of one document may allocate before they are stopped. The default is 1 GiB (the ad scripts of a news page alone allocate more than 256 MiB); 0 means no limit.</summary>
+    public long MemoryLimitBytes { get; set; } = 1024L * 1024 * 1024;
 
     /// <summary>
     /// How much time, on the clock the timers and animation frames run on, a document's scripts may take to settle. A document has no wall clock: the

@@ -116,6 +116,14 @@ namespace PeachBrackets.Html.Dom
                 return;
             }
 
+            // An <object> is a request of the object-src policy (a video's poster is an image, which the image handler checks).
+            if (string.Equals(HtmlTag?.Name, "object", StringComparison.OrdinalIgnoreCase) && CommonUtils.ResolveAgainstDocumentBase(HtmlContainer!, source) is { IsAbsoluteUri: true } objectAddress
+                && !HtmlContainer!.MayLoad("object-src", objectAddress))
+            {
+                _isReplaced = false;
+                return;
+            }
+
             _imageLoadHandler = new ImageLoadHandler(HtmlContainer!);
             await _imageLoadHandler.LoadImage(source);
 

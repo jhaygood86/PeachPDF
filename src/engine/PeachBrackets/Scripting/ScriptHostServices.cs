@@ -47,6 +47,14 @@ public sealed class ScriptHostServices : IDocumentStyleHost
     /// <summary>The DOM the scripts change: the document as it is now.</summary>
     internal Document Dom { get; }
 
+    /// <summary>
+    /// The headers of the response this document was read from, when it is not the page's own (an iframe's or a popup's document: the services of the page's document read
+    /// <see cref="HtmlDocumentOptions.ResponseHeaders"/>). Header names are matched without regard to case.
+    /// </summary>
+    public IReadOnlyDictionary<string, string[]>? ResponseHeaders { get; set; }
+
+    private IReadOnlyDictionary<string, string[]>? Headers => ResponseHeaders ?? _container.ResponseHeaders;
+
     /// <summary>The document the scripts run in: the tree they change, which is what the page is styled, laid out and painted from when they are done.</summary>
     public Document Document => Dom;
 
@@ -57,6 +65,152 @@ public sealed class ScriptHostServices : IDocumentStyleHost
     {
         ArgumentNullException.ThrowIfNull(other);
         return new ScriptHostServices(_container, other) { Probe = Probe };
+    }
+
+    /// <summary>
+    /// Tells the page the document an iframe shows is the one a script holds, so the page lays out and paints that DOM, live, instead of loading the frame's source again.
+    /// </summary>
+    /// <param name="iframe">the iframe element of the page</param>
+    /// <param name="document">the document the frame shows</param>
+    /// <param name="address">the address the document was loaded from, or null for one with no address of its own (a blank or <c>srcdoc</c> frame)</param>
+    public void SetFrameDocument(Element iframe, Document document, Uri? address)
+    {
+        ArgumentNullException.ThrowIfNull(iframe);
+        ArgumentNullException.ThrowIfNull(document);
+        _container.FrameDocuments[iframe] = (document, address);
+    }
+
+    /// <summary>
+    /// Whether the response read from <paramref name="frameAddress"/> may be shown in a frame inside the documents at <paramref name="ancestors"/>: what its <c>X-Frame-Options</c> and the
+    /// <c>frame-ancestors</c> of its <c>Content-Security-Policy</c> say. The page applies the same rule to the frames it loads itself.
+    /// </summary>
+    /// <param name="frameAddress">the address the framed document was read from</param>
+    /// <param name="headers">the response headers</param>
+    /// <param name="ancestors">the addresses of the documents around the frame, outermost first; null stands for one with no origin of its own (a sandboxed or opaque one)</param>
+    /// <returns>false when the response forbids being framed there</returns>
+    /// <param name="credentialless">whether the iframe element has the <c>credentialless</c> attribute (it then needs no embedder policy of its own under this document's <c>Cross-Origin-Embedder-Policy</c>)</param>
+    public bool MayEmbed(Uri frameAddress, IEnumerable<KeyValuePair<string, string>> headers, IReadOnlyList<Uri?> ancestors, bool credentialless = false)
+    {
+        ArgumentNullException.ThrowIfNull(frameAddress);
+        ArgumentNullException.ThrowIfNull(headers);
+        ArgumentNullException.ThrowIfNull(ancestors);
+        var grouped = headers.GroupBy(h => h.Key, StringComparer.OrdinalIgnoreCase).Select(g => new KeyValuePair<string, string[]>(g.Key, [.. g.Select(h => h.Value)]));
+        return PeachBrackets.Html.Frames.FrameEmbedding.Allows(frameAddress, grouped, [.. ancestors.Select(a => a is null ? null : PeachBrackets.Html.Frames.FrameEmbedding.OriginOf(a))])
+            && (_container.DocumentBaseUri is not { IsAbsoluteUri: true } embedder
+                || PeachBrackets.Security.CrossOriginPolicy.FrameAllowed(PeachBrackets.Security.CrossOriginPolicy.EmbedderOf(Headers), embedder, frameAddress, grouped, credentialless));
+    }
+
+    /// <summary>
+    /// Whether the Content Security Policy of this document (its <c>meta</c> elements) lets it show <paramref name="frame"/> in a frame: <c>frame-src</c>, else <c>child-src</c>, else <c>default-src</c>.
+    /// </summary>
+    /// <param name="frame">the address the frame would load</param>
+    /// <returns>false when the policy forbids it</returns>
+    public bool MayFrame(Uri frame)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        var policy = ContentSecurityPolicy;
+        return policy.IsEmpty || policy.AllowsFrameSource(frame, DocumentSelf);
+    }
+
+    // The address of the document, which is what 'self' in a policy means.
+    private Uri DocumentSelf => _container.DocumentAddress ?? (_container.RenderContext.BaseUri is { IsAbsoluteUri: true } contextAddress ? contextAddress : BaseUri is { IsAbsoluteUri: true } baseAddress ? baseAddress : new Uri("about:blank"));
+
+    /// <summary>The Content Security Policies that govern the document: those of its response and of the <c>meta</c> elements it has now.</summary>
+    public PeachBrackets.Security.ContentSecurityPolicyList ContentSecurityPolicy
+    {
+        get
+        {
+            var metas = (Dom.Head?.ChildNodes.OfType<Element>() ?? [])
+                .Where(m => string.Equals(m.LocalName, "meta", StringComparison.OrdinalIgnoreCase) && string.Equals(m.GetAttribute("http-equiv")?.Trim(), "content-security-policy", StringComparison.OrdinalIgnoreCase))
+                .Select(m => m.GetAttribute("content")).OfType<string>().ToList();
+            return _container.GetContentSecurityPolicy(metas);
+        }
+    }
+
+    /// <summary>Raised when a policy of the document refuses a request or script, or a report-only one would have (the standard's <c>securitypolicyviolation</c> event).</summary>
+    public event Action<PeachBrackets.Security.ContentSecurityPolicyViolation>? PolicyViolated
+    {
+        add => _container.PolicyViolated += value;
+        remove => _container.PolicyViolated -= value;
+    }
+
+    /// <summary>Whether the policies let a script run: an external one from <paramref name="address"/> (fetched next), or an inline one (<paramref name="address"/> null).</summary>
+    /// <param name="script">the <c>script</c> element</param>
+    /// <param name="address">the <c>src</c> as written, or null for an inline script</param>
+    /// <param name="inlineText">the text of an inline script</param>
+    /// <returns>false when an enforced policy forbids it</returns>
+    public bool MayRunScript(Element script, string? address, string? inlineText)
+    {
+        ArgumentNullException.ThrowIfNull(script);
+        var policy = ContentSecurityPolicy;
+        if (policy.IsEmpty || DocumentSelf is not { } self)
+            return true;
+
+        Uri? resolved = null;
+        if (address is not null && (resolved = CommonUtils.ResolveAgainstDocumentBase(_container, address)) is not { IsAbsoluteUri: true })
+            return true;
+
+        return policy.AllowsScript(resolved, self, script.GetAttribute("nonce"), inlineText);
+    }
+
+    /// <summary>The address of the document, which is what <c>'self'</c> in a policy and the referrer of its requests are made from.</summary>
+    public Uri SelfAddress => DocumentSelf;
+
+    /// <summary>A header of the response the document was read from (<see cref="HtmlDocumentOptions.ResponseHeaders"/>), its values joined by commas, or null.</summary>
+    /// <param name="name">the header's name (matched without regard to case)</param>
+    public string? ResponseHeader(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var values = Headers?.Where(h => h.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).SelectMany(h => h.Value).ToList();
+        return values is { Count: > 0 } ? string.Join(", ", values) : null;
+    }
+
+    /// <summary>The embedder policy of the document (its <c>Cross-Origin-Embedder-Policy</c> header).</summary>
+    public PeachBrackets.Security.EmbedderPolicy EmbedderPolicy => PeachBrackets.Security.CrossOriginPolicy.EmbedderOf(Headers);
+
+    /// <summary>The opener policy of the document (its <c>Cross-Origin-Opener-Policy</c> header).</summary>
+    public PeachBrackets.Security.OpenerPolicy OpenerPolicy => PeachBrackets.Security.CrossOriginPolicy.OpenerOf(Headers);
+
+    /// <summary>The referrer policy of the document: its <c>Referrer-Policy</c> header, else its <c>&lt;meta name="referrer"&gt;</c>, else the default.</summary>
+    public PeachBrackets.Security.ReferrerPolicy ReferrerPolicy
+    {
+        get
+        {
+            var meta = (Dom.Head?.ChildNodes.OfType<Element>() ?? [])
+                .Where(m => string.Equals(m.LocalName, "meta", StringComparison.OrdinalIgnoreCase) && string.Equals(m.GetAttribute("name")?.Trim(), "referrer", StringComparison.OrdinalIgnoreCase))
+                .Select(m => PeachBrackets.Security.Referrers.Parse(m.GetAttribute("content"))).LastOrDefault(p => p is not null);
+            return meta ?? PeachBrackets.Security.Referrers.Parse(ResponseHeader("Referrer-Policy")) ?? PeachBrackets.Security.ReferrerPolicy.Default;
+        }
+    }
+
+    /// <summary>The referrer a request from this document to <paramref name="target"/> carries.</summary>
+    /// <param name="target">where the request goes</param>
+    /// <param name="elementPolicy">the <c>referrerpolicy</c> attribute of the element that makes it, or null</param>
+    /// <returns>the address for the <c>Referer</c> header, or null for none</returns>
+    public Uri? ReferrerFor(Uri target, string? elementPolicy = null)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        return PeachBrackets.Security.Referrers.ReferrerFor(PeachBrackets.Security.Referrers.Parse(elementPolicy) ?? ReferrerPolicy, SelfAddress, target);
+    }
+
+    /// <summary>Whether the document's policies let it request <paramref name="address"/> for the kind of request <paramref name="directive"/> names (<c>worker-src</c>, <c>media-src</c>, <c>font-src</c>...); a document with no policy allows everything.</summary>
+    /// <param name="directive">the fetch directive of the request</param>
+    /// <param name="address">where the request goes</param>
+    /// <returns>true when it is allowed</returns>
+    public bool MayLoad(string directive, Uri address)
+    {
+        ArgumentNullException.ThrowIfNull(directive);
+        ArgumentNullException.ThrowIfNull(address);
+        var policy = ContentSecurityPolicy;
+        return policy.IsEmpty || policy.AllowsResource(directive, address, DocumentSelf);
+    }
+
+    /// <summary>Whether the policies let a script's <c>fetch</c> or <c>XMLHttpRequest</c> reach <paramref name="address"/> (<c>connect-src</c>).</summary>
+    public bool MayConnect(Uri address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        var policy = ContentSecurityPolicy;
+        return policy.IsEmpty || policy.AllowsResource("connect-src", address, DocumentSelf);
     }
 
     /// <summary>The window of the document, the global object the scripts run against: the document is shown in a browsing context the host owns, so the window is made here the first time it is asked for.</summary>
@@ -767,7 +921,7 @@ public sealed class ScriptHostServices : IDocumentStyleHost
                 }
             }
 
-            await Html.Parse.DomParser.CascadeApplyStyleFonts(css, renderContext, _container.SynchronousOnly);
+            await Html.Parse.DomParser.CascadeApplyStyleFonts(css, renderContext, _container.SynchronousOnly, mayLoad: address => _container.MayLoad("font-src", address));
         }
         catch (Exception ex) when (ex is not SynchronousOnlyViolationException and not OutOfMemoryException)
         {
@@ -824,7 +978,29 @@ public sealed class ScriptHostServices : IDocumentStyleHost
     }
 
     /// <summary>The address a script's relative request addresses resolve against: the document's base.</summary>
-    public Uri? BaseUri => _container.DocumentBaseUri;
+    public Uri? BaseUri => DocumentAddress ?? _container.DocumentBaseUri;
+
+    /// <summary>The cookies of the page and its frames.</summary>
+    public PeachBrackets.Cookies.CookieJar Cookies => _container.CookieJar;
+
+    /// <summary>The address of a document that is not the page's own (an iframe's), which its relative addresses resolve against; null for the page's, which has the container's.</summary>
+    public Uri? DocumentAddress { get; set; }
+
+    internal bool OwnsPageHistory { get; set; }
+
+    private PeachBrackets.Navigation.SessionHistory? _history;
+
+    private PeachBrackets.Navigation.BrowsingContext? _browsingContext;
+
+    /// <summary>The browsing context this document is shown in: the page's own top-level one (<see cref="HtmlDocument.BrowsingContext"/>) for the page; for an iframe's document the nested context its embedder made.</summary>
+    public PeachBrackets.Navigation.BrowsingContext BrowsingContext
+    {
+        get => _browsingContext ??= OwnsPageHistory ? _container.BrowsingContext : new PeachBrackets.Navigation.BrowsingContext();
+        set => _browsingContext = value;
+    }
+
+    /// <summary>The session history of this document: the page's own one (<see cref="HtmlDocument.History"/>) for the page, a history of its own for an iframe's document.</summary>
+    public PeachBrackets.Navigation.SessionHistory History => _history ??= OwnsPageHistory ? _container.History : new PeachBrackets.Navigation.SessionHistory(DocumentAddress ?? BaseUri ?? new Uri("about:blank"));
 
     /// <summary>The same as <see cref="BaseUri"/>.</summary>
     public Uri? BaseAddress => BaseUri;
@@ -1314,7 +1490,7 @@ public sealed class ScriptHostServices : IDocumentStyleHost
                 return null;
 
             var response = await AsyncGuard.Require(_container.RenderContext.GetResourceStream(uri), _container.SynchronousOnly, "load the script", uri.AbsoluteUri);
-            if (response?.ResourceStream is not { } stream)
+            if (!_container.ResourceAllowed(uri, response) || response?.ResourceStream is not { } stream)
                 return null;
 
             using var reader = new StreamReader(stream);

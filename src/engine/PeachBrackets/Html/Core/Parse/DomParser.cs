@@ -590,7 +590,7 @@ namespace PeachBrackets.Html.Parse
         /// <see cref="HtmlContainerInt.SetDeclarativeRoot"/> to register fonts from a document-level stylesheet
         /// attached to a declarative document (<c>Layout.IDocumentBuilder.Stylesheet</c>).
         /// </summary>
-        internal static async ValueTask CascadeApplyStyleFonts(CssData cssData, RenderContext renderContext, bool synchronousOnly = false, Uri? documentBaseUri = null)
+        internal static async ValueTask CascadeApplyStyleFonts(CssData cssData, RenderContext renderContext, bool synchronousOnly = false, Uri? documentBaseUri = null, Func<Uri, bool>? mayLoad = null)
         {
             // A sheet fetched from an address resolves its own relative references against that address; an inline <style> has none, so it
             // resolves against the document base (<base href>, else the host's base address), exactly as an <img src> does.
@@ -619,7 +619,7 @@ namespace PeachBrackets.Html.Parse
                             // The same resolution registering the face does; one that is still relative is not loaded at all, so it is not fetched ahead either.
                             var sheetBase = stylesheet.BaseUri ?? fallbackBaseUri;
                             var address = sheetBase is not null ? new Uri(sheetBase, url) : new Uri(url, UriKind.RelativeOrAbsolute);
-                            if (address.IsAbsoluteUri)
+                            if (address.IsAbsoluteUri && (mayLoad is null || mayLoad(address)))
                                 addresses.Add(address);
                         }
                         catch (UriFormatException)
@@ -665,6 +665,10 @@ namespace PeachBrackets.Html.Parse
                             isLoaded = await AsyncGuard.Require(renderContext.AddLocalFontFamily(fontFamilyName, fontFaceDefinition.Local, descriptors, unicodeRanges), synchronousOnly, "load the local font", fontFaceDefinition.Local);
                         }
 
+                        // The document's font-src policy says whether this address may be requested; one it does not allow is never fetched and the next source is tried.
+                        if (!isLoaded && fontFaceDefinition.Url is not null && mayLoad is not null && ResolveFontAddress(fontFaceDefinition.Url, stylesheet.BaseUri ?? fallbackBaseUri) is { } fontAddress && !mayLoad(fontAddress))
+                            continue;
+
                         if (!isLoaded && fontFaceDefinition.Url is not null)
                         {
                             try
@@ -681,6 +685,19 @@ namespace PeachBrackets.Html.Parse
                         if (isLoaded) break;
                     }
                 }
+            }
+        }
+
+        private static Uri? ResolveFontAddress(string url, Uri? sheetBase)
+        {
+            try
+            {
+                var address = sheetBase is not null ? new Uri(sheetBase, url) : new Uri(url, UriKind.RelativeOrAbsolute);
+                return address.IsAbsoluteUri ? address : null;
+            }
+            catch (UriFormatException)
+            {
+                return null;
             }
         }
 
@@ -2019,11 +2036,11 @@ namespace PeachBrackets.Html.Parse
 
             using (EngineTelemetry.Source.StartActivity("fonts"))
             {
-                await CascadeApplyStyleFonts(cssData, htmlContainer.RenderContext, htmlContainer.SynchronousOnly, documentBaseUri);
+                await CascadeApplyStyleFonts(cssData, htmlContainer.RenderContext, htmlContainer.SynchronousOnly, documentBaseUri, address => htmlContainer.MayLoad("font-src", address));
 
                 // A face a shadow tree's sheet declares is the document's: font families are not scoped.
                 foreach (var shadowData in shadowRoots.Select(shadow => shadow.StyleData!).Where(data => !ReferenceEquals(data, scopeBaseData)).Distinct())
-                    await CascadeApplyStyleFonts(shadowData, htmlContainer.RenderContext, htmlContainer.SynchronousOnly, documentBaseUri);
+                    await CascadeApplyStyleFonts(shadowData, htmlContainer.RenderContext, htmlContainer.SynchronousOnly, documentBaseUri, address => htmlContainer.MayLoad("font-src", address));
             }
 
             // Screen media has no pages: @page (size, margins, borders, named pages, margin boxes) only describes a page box, which a
@@ -2148,7 +2165,7 @@ namespace PeachBrackets.Html.Parse
                 var documentBaseUri = container.DocumentBaseUri;
                 foreach (var shadowData in shadowRoots.Select(shadow => shadow.StyleData!).Where(data => !ReferenceEquals(data, scopeBase)).Distinct())
                 {
-                    await CascadeApplyStyleFonts(shadowData, container.RenderContext, container.SynchronousOnly, documentBaseUri);
+                    await CascadeApplyStyleFonts(shadowData, container.RenderContext, container.SynchronousOnly, documentBaseUri, address => container.MayLoad("font-src", address));
                     container.RegisteredProperties = MergeRegistry(container.RegisteredProperties, RegisteredProperty.BuildRegistry(shadowData, valueParser));
                     container.FontPaletteValues = MergeRegistry(container.FontPaletteValues, RegisteredFontPalette.BuildRegistry(shadowData, valueParser));
                     container.FontFeatureValues = MergeRegistry(container.FontFeatureValues, RegisteredFontFeatureValues.BuildRegistry(shadowData));

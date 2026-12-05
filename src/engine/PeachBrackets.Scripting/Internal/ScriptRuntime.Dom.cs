@@ -98,6 +98,18 @@ internal sealed partial class ScriptRuntime
     // The window an iframe's document has: its document and the interfaces a page reaches through it.
     private readonly Dictionary<DomDocument, ObjectInstance> _windows = [];
 
+    // The window of the document of a frame of this page is the one object the frame's element gives (a WindowProxy), so defaultView and contentWindow agree.
+    private JsValue? FrameWindowOf(DomDocument document)
+    {
+        foreach (var (element, frame) in _frames)
+        {
+            if (ReferenceEquals(frame.Document, document) && _frameWindowProxy is { } proxyOf)
+                return proxyOf(element);
+        }
+
+        return null;
+    }
+
     // The address a document's relative references resolve against: its first base element's href resolved against the document's address, else the address.
     private string BaseOf(DomDocument document)
     {
@@ -483,6 +495,20 @@ internal sealed partial class ScriptRuntime
             DispatchEvent(Node(self), click);
             return JsValue.Undefined;
         });
+        Js.Method(Engine, p, "submit", 0, (self, _) =>
+        {
+            if (En(self).LocalName == "form")
+                En(self).Submit();
+
+            return JsValue.Undefined;
+        });
+        Js.Method(Engine, p, "requestSubmit", 0, (self, args) =>
+        {
+            if (En(self).LocalName == "form")
+                En(self).RequestSubmit(Js.Arg(args, 0) is NodeObject { Node: DomElement submitter } ? submitter : null);
+
+            return JsValue.Undefined;
+        });
         foreach (var focus in new[] { "scrollIntoView", "scrollTo", "scroll", "select" })
             Js.Method(Engine, p, focus, 0, (_, _) => JsValue.Undefined);
 
@@ -619,12 +645,14 @@ internal sealed partial class ScriptRuntime
         Js.Accessor(Engine, p, "documentURI", self => Js.Str(_blankDocuments.Contains(D(self)) ? "about:blank" : ServicesOf(D(self)).BaseUri?.AbsoluteUri ?? "about:blank"));
         Js.Accessor(Engine, p, "baseURI", self => Js.Str(BaseOf(DocumentOf(Sn(self)))));
         Js.Accessor(Engine, p, "location", self => ReferenceEquals(D(self), Document) ? Engine.Global.Get("location") : _windows.TryGetValue(D(self), out var frame) && frame is ObjectInstance frameWindow ? frameWindow.Get("location") : JsValue.Null);
-        Js.Accessor(Engine, p, "defaultView", self => ReferenceEquals(D(self), Document) ? Engine.Global : _windows.TryGetValue(D(self), out var window) ? window : JsValue.Null);
+        Js.Accessor(Engine, p, "defaultView", self => ReferenceEquals(D(self), Document) ? Engine.Global : FrameWindowOf(D(self)) is { } held ? held : _windows.TryGetValue(D(self), out var window) ? window : JsValue.Null);
         Js.Accessor(Engine, p, "currentScript", self => WrapOrNull(CurrentScript));
+        Js.Accessor(Engine, p, "permissionsPolicy", self => PermissionsPolicyObject(D(self)));
+        Js.Accessor(Engine, p, "featurePolicy", self => PermissionsPolicyObject(D(self)));
         Js.Accessor(Engine, p, "visibilityState", self => Js.Str("visible"));
         Js.Accessor(Engine, p, "hidden", self => JsBoolean.False);
         Js.Accessor(Engine, p, "cookie", self => Js.Str(ReadCookies(D(self))), (self, value) => WriteCookie(D(self), Js.AsText(value)));
-        Js.Accessor(Engine, p, "domain", self => Js.Str(ServicesOf(D(self)).BaseUri is { IsAbsoluteUri: true } domainUri && domainUri.Scheme is "http" or "https" ? domainUri.Host : string.Empty), (self, _) => { });
+        Js.Accessor(Engine, p, "domain", self => GetDocumentDomain(D(self)), (self, value) => SetDocumentDomain(D(self), Js.AsText(value)));
         Js.Accessor(Engine, p, "referrer", self => Js.Str(string.Empty));
         Js.Accessor(Engine, p, "scripts", self => WrapLive(D(self), () => D(self).GetElementsByTagName("script"), true));
         Js.Accessor(Engine, p, "forms", self => WrapLive(D(self), () => ElementsByTagName(D(self), "form"), true));
@@ -711,10 +739,13 @@ internal sealed partial class ScriptRuntime
             var document = D(self);
             if (_openWrites.Remove(document, out var written))
             {
-                // What was written is parsed as a whole document, whose nodes become this document's.
-                var parsed = ParseDocument(written.ToString());
+                // What was written is parsed as a whole document, whose nodes become this document's. The scripts of a frame's document are kept, and run when it is complete.
+                var frame = FrameRuntimeOf(document);
+                var parsed = frame is null ? ParseDocument(written.ToString()) : ParseFramePage(written.ToString());
                 foreach (var child in parsed.ChildNodes.ToArray())
                     document.AppendChild(document.AdoptNode(child));
+
+                frame?.RunWrittenScripts();
             }
 
             return JsValue.Undefined;
@@ -728,6 +759,18 @@ internal sealed partial class ScriptRuntime
         // After document.open() the text is collected until close(); otherwise, during a script, it adds to the body, which is the common intent.
         if (_openWrites.TryGetValue(document, out var written))
             written.Append(text);
+        else if (FrameRuntimeOf(document) is { } frame && _blankDocuments.Contains(document) is false)
+        {
+            // Written into a frame's document after it loaded (no document.open() before it): the standard opens the document, which empties it, and what is written replaces it.
+            foreach (var child in document.ChildNodes.ToArray())
+                document.RemoveChild(child);
+
+            var parsed = ParseFramePage(text);
+            foreach (var child in parsed.ChildNodes.ToArray())
+                document.AppendChild(document.AdoptNode(child));
+
+            frame.RunWrittenScripts();
+        }
         else if (document.Body is { } body)
             body.AppendChild(CreateFragment(document, text));
 

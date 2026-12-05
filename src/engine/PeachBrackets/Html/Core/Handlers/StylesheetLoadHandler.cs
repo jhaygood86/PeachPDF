@@ -64,7 +64,15 @@ namespace PeachBrackets.Html.Handlers
                     return (string.Empty, null);
                 }
 
+                // style-src (style-src-elem) decides which style sheets a document may fetch.
+                if (!htmlContainer.MayLoad("style-src-elem", uri))
+                    return (string.Empty, null);
+
                 var networkResponse = await AsyncGuard.Require(htmlContainer.RenderContext.GetResourceStream(uri), htmlContainer.SynchronousOnly, "load the stylesheet", uri.AbsoluteUri);
+
+                // A style sheet of another origin that opts out of being used here (Cross-Origin-Resource-Policy) is not applied.
+                if (!htmlContainer.ResourceAllowed(uri, networkResponse))
+                    return (string.Empty, uri);
 
                 Stream? stream = null;
 

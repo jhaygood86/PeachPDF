@@ -59,6 +59,7 @@ internal sealed class DemoSettings
     public bool ScriptingEnabled { get; set; }
 
     private PeachBrackets.Scripting.JintScriptHost? _scriptHost;
+    private PeachBrackets.ScriptHosting.IScriptNetwork? _scriptNetwork;
 
     // One host for as long as scripting stays on, so applying the settings again does not load the document again.
     private PeachBrackets.ScriptHosting.IScriptHost? ScriptHost => ScriptingEnabled
@@ -99,6 +100,8 @@ internal sealed class DemoSettings
         view.AllowNetworkAccess = AllowNetworkAccess;
         view.AnimationsEnabled = AnimationsEnabled;
         view.ScriptHost = ScriptHost;
+        // Scripts that talk to servers (ad frames, analytics) need a network that sends headers and cookies; the default one only does GET.
+        view.ScriptNetwork = ScriptingEnabled && AllowNetworkAccess ? _scriptNetwork ??= new HttpScriptNetwork() : null;
         view.RequestedTheme = Theme;
         view.Input = Input switch
         {

@@ -39,6 +39,53 @@ namespace PeachBrackets.Html.Updates
             return new DocumentInteraction(overInert, box.EffectiveTouchActions, !overInert && box.EffectiveUserSelect != UserSelect.None);
         }
 
+        /// <summary>The iframe whose box is topmost at a point of a page (points from the top-left of the sheet), or null.</summary>
+        public static CssBoxFrame? FrameAt(HtmlContainerInt container, FragmentainerFragment fragmentainer, double x, double y)
+        {
+            var frame = FrameOf(container, fragmentainer);
+            return Find(container, fragmentainer.Root, x, y, frame, out var box, out _) ? box as CssBoxFrame : null;
+        }
+
+        /// <summary>The page an iframe is on and where its content box is on it, in points from the top-left of the sheet; null when it was not laid out on a page.</summary>
+        public static (int Page, Rect Content)? ContentRectOf(HtmlContainerInt container, CssBoxFrame iframe)
+        {
+            var fragmentainers = container.FragmentTree?.Fragmentainers;
+            if (fragmentainers is null)
+                return null;
+
+            for (var page = 0; page < fragmentainers.Count; page++)
+            {
+                if (FindFragment(fragmentainers[page].Root, iframe) is not { } fragment)
+                    continue;
+
+                // The same box the painter draws the frame's page into: the phantom word's, less the border and padding above and below it.
+                if (!fragment.TryGetWordRect(iframe.ImageWord, out var r))
+                    r = fragment.PrimaryRect;
+
+                r.Height -= iframe.ActualBorderTopWidth + iframe.ActualBorderBottomWidth + iframe.ActualPaddingTop + iframe.ActualPaddingBottom;
+                r.Y += iframe.ActualBorderTopWidth + iframe.ActualPaddingTop;
+                r.X = Math.Floor(r.X);
+                r.Y = Math.Floor(r.Y);
+                return (page, ToPoints(r, FrameOf(container, fragmentainers[page])));
+            }
+
+            return null;
+        }
+
+        private static BoxFragment? FindFragment(BoxFragment fragment, CssBox box)
+        {
+            if (ReferenceEquals(fragment.Box, box))
+                return fragment;
+
+            foreach (var child in fragment.Children)
+            {
+                if (FindFragment(child, box) is { } found)
+                    return found;
+            }
+
+            return null;
+        }
+
         /// <summary>
         /// The areas of a page that ask for a pointer other than the default one, in paint order, in points from the top-left of the sheet. An
         /// element whose <c>cursor</c> is <c>auto</c> is listed only when it is a link; the text pointer over plain text is left to the host,

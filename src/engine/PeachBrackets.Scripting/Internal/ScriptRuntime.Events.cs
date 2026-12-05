@@ -236,7 +236,54 @@ internal sealed partial class ScriptRuntime
         return handled;
     }
 
-    public void FireEvent(TargetObject target, string type, bool bubbles, bool cancelable) => DispatchEvent(target, CreateEvent(type, bubbles, cancelable));
+    public void FireEvent(TargetObject target, string type, bool bubbles, bool cancelable)
+    {
+        // An event the runtime fires stands for the user agent (a load, a readystatechange): it is a trusted one.
+        var made = CreateEvent(type, bubbles, cancelable);
+        made.Trusted = true;
+        DispatchEvent(target, made);
+    }
+
+    // A PageTransitionEvent (pageshow, pagehide) for a document that is not kept in a back/forward cache: persisted is false.
+    private void FirePageTransition(string type)
+    {
+        var made = MakeEventObject(_eventPrototypes["PageTransitionEvent"], "PageTransitionEvent", type, new EventInit(), null);
+        made.FastSetProperty("persisted", new PropertyDescriptor(Js.Bool(false), PropertyFlag.ConfigurableEnumerableWritable));
+        made.Trusted = true;
+        DispatchEvent(Window, made);
+    }
+
+    private bool _unloaded;
+
+    /// <summary>Tells the page's frames, then its window, that the page is being left.</summary>
+    internal void UnloadPage(bool navigating = true)
+    {
+        foreach (var child in _frameRuntimes.ToList())
+            child.UnloadPage(navigating);
+
+        UnloadDocument(navigating);
+    }
+
+    /// <summary>Tells the window its document is being left for another: <c>pagehide</c>, then <c>unload</c>, and no more of its timers or messages are played.</summary>
+    internal void UnloadDocument(bool navigating = true)
+    {
+        // A handler that navigates must not make the document leave again: it is left once.
+        if (_unloaded)
+            return;
+
+        _unloaded = true;
+        if (navigating)
+        {
+            // A page may ask to be asked about leaving; there is nobody to ask here, so the event is delivered and its answer (returnValue, preventDefault) is not acted on.
+            var asking = MakeEventObject(_eventPrototypes["BeforeUnloadEvent"], "BeforeUnloadEvent", "beforeunload", new EventInit { Cancelable = true }, null);
+            asking.Trusted = true;
+            DispatchEvent(Window, asking);
+        }
+
+        FirePageTransition("pagehide");
+        FireEvent(Window, "unload", bubbles: false, cancelable: false);
+        RunMicrotasks();
+    }
 
     // The last events delivered, newest last, for the diagnostic a run ends with.
     private readonly Queue<string> _recentEvents = new();
@@ -273,11 +320,13 @@ internal sealed partial class ScriptRuntime
 
     private void Serve(DomDocument document)
     {
-        if (!_servedDocuments.Add(document))
+        // A document answers to the one runtime that claimed it first: a frame's runtime that wraps the page's iframe element must not take the page's events over.
+        if (!_servedDocuments.Add(document) || !ClaimDocument(document))
             return;
 
         document.EventHandlerResolver = (core, type) => HandlerListener(TargetOf(core), type);
         document.LinkActivated += ActivateLink;
+        document.FormSubmitted += SubmitForm;
     }
 
     /// <summary>The script object of a DOM event target, or null for one a script has not seen and cannot (a node of another document).</summary>

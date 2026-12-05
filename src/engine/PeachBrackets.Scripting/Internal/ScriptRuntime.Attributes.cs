@@ -374,6 +374,16 @@ internal sealed partial class ScriptRuntime
     }
 
     private readonly Dictionary<NodeObject, (ObjectInstance Window, DomDocument Document)> _frames = [];
+    private readonly Dictionary<DomNode, string> _frameNavigations = [];
+    private readonly Dictionary<DomNode, (byte[] Body, string ContentType)> _framePosts = [];
+    private readonly Dictionary<DomNode, PeachBrackets.Navigation.BrowsingContext> _frameContexts = [];
+    private readonly Dictionary<ObjectInstance, NodeObject> _frameElements = [];
+    private Action<DomNode, string>? _frameNavigator;
+
+    private void NavigateFrame(NodeObject element, string address) => _frameNavigator?.Invoke(element.Node, address);
+
+    // The element of the page around this runtime that holds its frame, so the frame's own location can send it elsewhere.
+    private DomNode? _frameElementNode;
 
     private Func<JsValue, (ObjectInstance Window, DomDocument Document)?>? _frameLoader;
 
@@ -384,6 +394,20 @@ internal sealed partial class ScriptRuntime
     {
         if (mutation.Kind != MutationKind.ChildList)
             return;
+
+        // An iframe taken out of the page says its document is gone (pagehide, unload) and its runtime stops.
+        foreach (var removed in mutation.RemovedNodes ?? [])
+        {
+            if (removed is not DomElement removedElement)
+                continue;
+
+            var gone = removedElement.QuerySelectorAll("iframe").ToList();
+            if (string.Equals(removedElement.LocalName, "iframe", StringComparison.OrdinalIgnoreCase))
+                gone.Insert(0, removedElement);
+
+            foreach (var frame in gone)
+                DiscardFrame(frame);
+        }
 
         foreach (var added in mutation.AddedNodes ?? [])
         {
@@ -409,6 +433,69 @@ internal sealed partial class ScriptRuntime
                 }), 0, [], repeat: false, frame: false);
             }
         }
+    }
+
+    private void DiscardFrame(DomNode frame)
+    {
+        var element = (NodeObject)Wrap(frame);
+        if (!_frames.Remove(element, out var old))
+            return;
+
+        if (FindFrameRuntimeIn(old.Document) is { } leaving)
+        {
+            leaving.UnloadPage(navigating: false);
+            _frameRuntimes.Remove(leaving);
+        }
+
+        _windows.Remove(old.Document);
+        _framesLoaded.Remove(frame);
+        _windowProxies.Remove(element);
+        _frameNavigations.Remove(frame);
+        _framePosts.Remove(frame);
+        if (_frameContexts.Remove(frame, out var context))
+            context.Detach();
+    }
+
+    // The frame's document is made again (after a navigation or a change of its src or srcdoc) and the iframe element gets a load event, as a browser queues one for each document it finishes loading.
+    private void ReloadFrame(NodeObject element)
+    {
+        if (_frames.Remove(element, out var old))
+        {
+            // The document being left says so (pagehide, unload) and is then dropped: its timers and messages are not played any more.
+            if (FindFrameRuntimeIn(old.Document) is { } leaving)
+            {
+                leaving.UnloadPage();
+                _frameRuntimes.Remove(leaving);
+            }
+
+            _windows.Remove(old.Document);
+        }
+
+        _frameLoader?.Invoke(element);
+        if (!_framesLoaded.Contains(element.Node))
+            return;
+
+        AddTimer(Js.Function(Engine, "frameNavigated", 0, (_, _) =>
+        {
+            if (element.Node.IsConnected)
+                FireEvent(element, "load", bubbles: false, cancelable: false);
+
+            return JsValue.Undefined;
+        }), 0, [], repeat: false, frame: false);
+    }
+
+    // A change of the src or srcdoc of an iframe whose document loaded navigates it to what the attributes now say.
+    private void HandleFrameAttributeMutation(MutationRecord mutation)
+    {
+        if (mutation.Kind != MutationKind.Attributes || mutation.Target is not DomElement { LocalName: "iframe" } iframe || !iframe.IsConnected
+            || mutation.AttributeName is not ("src" or "srcdoc") || !ReferenceEquals(DocumentOf(iframe), Document) || !_framesLoaded.Contains(iframe))
+        {
+            return;
+        }
+
+        _frameNavigations.Remove(iframe);
+        _framePosts.Remove(iframe);
+        ReloadFrame((NodeObject)Wrap(iframe));
     }
 
     // The frames a page starts with load before the window's load event, each with its own load event.
@@ -445,7 +532,7 @@ internal sealed partial class ScriptRuntime
     // parent and its frame element, and has the clock, the console and the other globals the page's own window has. A window that is not made of the page's own window is
     // as far from one as a document made by a script is from a page: it runs no scripts of its own.
     private const string FrameWindowScript = """
-        (function (frame, parent, element) {
+        (function (frame, parent, element, frameOrigin, parentOrigin) {
             var target = new EventTarget();
             ["addEventListener", "removeEventListener", "dispatchEvent"].forEach(function (name) {
                 Object.defineProperty(frame, name, { value: function () { return target[name].apply(target, arguments); }, writable: true, configurable: true, enumerable: true });
@@ -466,8 +553,19 @@ internal sealed partial class ScriptRuntime
              "TextEncoder", "TextDecoder", "XMLHttpRequest", "fetch", "AbortController", "Uint8Array", "ArrayBuffer", "DataView", "Intl", "Reflect", "Proxy"].forEach(function (name) {
                 if (!(name in frame) && name in parent) define(name, typeof parent[name] === "function" && !/^[A-Z]/.test(name) ? parent[name].bind(parent) : parent[name]);
             });
-            define("postMessage", function (data) {
-                parent.setTimeout(function () { target.dispatchEvent(new parent.MessageEvent("message", { data: data, origin: parent.location.origin, source: parent })); }, 0);
+            define("postMessage", function (data, targetOrigin) {
+                if (arguments.length > 1 && typeof targetOrigin === "object" && targetOrigin !== null) targetOrigin = targetOrigin.targetOrigin;
+                if (targetOrigin !== undefined && targetOrigin !== "*") {
+                    var wanted;
+                    if (targetOrigin === "/") wanted = parentOrigin;
+                    else {
+                        try { wanted = new URL(String(targetOrigin)).origin; }
+                        catch (e) { throw new DOMException("Invalid target origin '" + targetOrigin + "' in a call to 'postMessage'.", "SyntaxError"); }
+                    }
+                    // A message to an origin the frame does not have (and none can be named for an opaque one) is dropped, as the specification says.
+                    if (!frameOrigin || wanted !== frameOrigin) return;
+                }
+                parent.setTimeout(function () { target.dispatchEvent(new parent.MessageEvent("message", { data: data, origin: parentOrigin, source: parent })); }, 0);
             });
         })
         """;
@@ -487,18 +585,56 @@ internal sealed partial class ScriptRuntime
                 return made;
 
             DomDocument loaded;
-            var src = element.Node.GetAttribute("src");
+            // A frame a script navigated (by its window's location) shows that address, whatever its src or srcdoc say.
+            var navigatedTo = _frameNavigations.GetValueOrDefault(element.Node);
+            var src = navigatedTo ?? element.Node.GetAttribute("src");
+            var srcdoc = navigatedTo is not null ? null : element.Node.GetAttribute("srcdoc");
+            Uri? frameAddress = null;
             ScriptNetworkResponse? response = null;
-            if (!string.IsNullOrEmpty(src) && src != "about:blank" && Services.BaseUri is { } baseUri && Uri.TryCreate(baseUri, src, out var address))
+            var blocked = false;
+            if (srcdoc is null && !string.IsNullOrEmpty(src) && src != "about:blank" && Services.BaseUri is { } baseUri && Uri.TryCreate(baseUri, src, out var address)
+                // A javascript: or about: address makes a document of the embedder's origin that has no address of its own; it is not fetched.
+                && address.Scheme is not ("javascript" or "about"))
+            {
+                frameAddress = address;
+                // The embedding page's own policy (frame-src, child-src, default-src) says which addresses it may frame; one it does not allow is never requested.
+                if (!Services.MayFrame(address))
+                {
+                    frameAddress = null;
+                    blocked = true;
+                }
+            }
+
+            if (frameAddress is not null)
             {
                 try
                 {
-                    response = Services.SendAsync(new ScriptNetworkRequest("GET", address, [], null)).AsTask().GetAwaiter().GetResult();
+                    // The frame's request says where it comes from, as far as the referrer policy (the frame's own attribute, else the document's) lets it.
+                    List<KeyValuePair<string, string>> requestHeaders = [];
+                    if (Services.ReferrerFor(frameAddress, element.Node.GetAttribute("referrerpolicy")) is { } referrer)
+                        requestHeaders.Add(new("Referer", referrer.AbsoluteUri));
+
+                    byte[]? postBody = null;
+                    if (navigatedTo is not null && _framePosts.TryGetValue(element.Node, out var post))
+                    {
+                        requestHeaders.Add(new("Content-Type", post.ContentType));
+                        postBody = post.Body;
+                    }
+
+                    response = Services.SendAsync(new ScriptNetworkRequest(postBody is null ? "GET" : "POST", frameAddress, requestHeaders, postBody)).AsTask().GetAwaiter().GetResult();
                 }
                 catch (Exception error) when (error is not OutOfMemoryException)
                 {
                     response = null;
                 }
+            }
+
+            // A response that forbids being framed here is not shown: the frame is blank, as in a browser, and its load still fires.
+            if (response is { Status: >= 200 and < 300 } && frameAddress is not null && !Services.MayEmbed(frameAddress, response.Headers, FrameAncestorAddresses(), element.Node.HasAttribute("credentialless")))
+            {
+                response = null;
+                frameAddress = null;
+                blocked = true;
             }
 
             if (response is { Status: >= 200 and < 300 })
@@ -508,11 +644,61 @@ internal sealed partial class ScriptRuntime
                 var mime = type.Split(';')[0].Trim().ToLowerInvariant();
                 loaded = mime.EndsWith("xml", StringComparison.Ordinal) || mime.EndsWith("+xml", StringComparison.Ordinal)
                     ? ParseXml(text, mime)
-                    : ParseDocument(text);
+                    : ParseFramePage(text);
             }
             else
             {
-                loaded = ParseDocument(string.Empty);
+                loaded = ParseFramePage(srcdoc ?? string.Empty);
+                if (srcdoc is not null)
+                    frameAddress = null;
+
+                if (frameAddress is null && srcdoc is null)
+                    _blankDocuments.Add(loaded);
+            }
+
+            // A frame with no address of its own (blank, or made of srcdoc) has its embedder's origin; a sandbox without allow-same-origin makes it a new, opaque one.
+            // The sandbox is the iframe's attribute and the sandbox directive of the response's policy together.
+            var sandboxFlags = PeachBrackets.Security.Sandboxing.Parse(element.Node.GetAttribute("sandbox"))
+                | (response is null ? PeachBrackets.Security.SandboxingFlags.None : PeachBrackets.Security.ContentSecurityPolicyList.Parse(response.Headers.GroupBy(h => h.Key, StringComparer.OrdinalIgnoreCase).Select(g => new KeyValuePair<string, string[]>(g.Key, [.. g.Select(h => h.Value)]))).Sandbox ?? PeachBrackets.Security.SandboxingFlags.None);
+            var origin = blocked || !PeachBrackets.Security.Sandboxing.KeepsOrigin(sandboxFlags) ? ScriptOrigin.CreateOpaque() : frameAddress is null ? PageOrigin : ScriptOrigin.Of(frameAddress);
+            _frameOrigins[element.Node] = origin;
+            _documentOrigins[loaded] = origin;
+
+            // What the frame may use is what its embedder's policy, its allow attribute and its own header let through.
+            var embedderPolicy = PermissionsOf(DocumentOf(element.Node));
+            s_permissions.AddOrUpdate(loaded, embedderPolicy.ForFrame(frameAddress ?? Services.SelfAddress,
+                response?.Headers.FirstOrDefault(h => h.Key.Equals("Permissions-Policy", StringComparison.OrdinalIgnoreCase)).Value,
+                element.Node.GetAttribute("allow"), element.Node.HasAttribute("allowfullscreen"), frameAddress));
+
+            ServicesOf(loaded).DocumentAddress = frameAddress;
+
+            // The page lays out and paints this very document, so what the frame's scripts do to it shows.
+            Services.SetFrameDocument((DomElement)element.Node, loaded, frameAddress);
+            // The frame is a browsing context nested in the embedder's; it keeps the context across navigations (its own frames are made again).
+            if (!_frameContexts.TryGetValue(element.Node, out var context))
+            {
+                context = Services.BrowsingContext.CreateChild();
+                var frameNode = element.Node;
+                context.Navigator = target => _frameNavigator?.Invoke(frameNode, target.AbsoluteUri);
+                _frameContexts[element.Node] = context;
+            }
+
+            foreach (var nested in context.Children.ToList())
+                nested.Detach();
+
+            context.Name = element.Node.GetAttribute("name") ?? string.Empty;
+            context.Sandboxing = sandboxFlags;
+            context.Address = frameAddress;
+            ServicesOf(loaded).BrowsingContext = context;
+
+            ScheduleMetaRefresh(element.Node, loaded, frameAddress);
+            if (StartFrameRuntime(element.Node, loaded, frameAddress, origin, sandboxFlags) is { } child)
+            {
+                var bridged = (ObjectInstance)CrossConvert(child.Engine.Global, child, this);
+                _windows[loaded] = bridged;
+                _frameElements[bridged] = element;
+                _frameElements[child.Engine.Global] = element;
+                return _frames[element] = (bridged, loaded);
             }
 
             var window = new JsObject(Engine);
@@ -524,7 +710,8 @@ internal sealed partial class ScriptRuntime
             }
 
             Js.Value(window, "window", window);
-            Engine.Evaluate(FrameWindowScript).AsObject().Call(JsValue.Undefined, [window, Engine.Global, Wrap(element.Node)]);
+            Engine.Evaluate(FrameWindowScript).AsObject().Call(JsValue.Undefined,
+                [window, Engine.Global, Wrap(element.Node), origin.Opaque ? JsValue.Null : Js.Str(origin.Serialized), PageOrigin.Opaque ? JsValue.Null : Js.Str(PageOrigin.Serialized)]);
             Js.Method(Engine, window, "getComputedStyle", 1, (_, args) =>
             {
                 if (Js.Arg(args, 0) is not NodeObject { Node: DomElement targetElement })
@@ -535,20 +722,175 @@ internal sealed partial class ScriptRuntime
             _viewports[loaded] = FrameViewport(element.Node);
             var frameDocument = loaded;
             window.FastSetProperty("location", new GetSetPropertyDescriptor(
-                Js.Function(Engine, "get location", 0, (_, _) => Js.Str(ServicesOf(frameDocument).BaseUri?.AbsoluteUri ?? "about:blank")),
+                Js.Function(Engine, "get location", 0, (_, _) => LocationObject(_blankDocuments.Contains(frameDocument) ? "about:blank" : srcdoc is not null ? "about:srcdoc" : ServicesOf(frameDocument).BaseUri?.AbsoluteUri ?? "about:blank", address => NavigateFrame(element, address))),
                 Js.Function(Engine, "set location", 1, (_, args) =>
                 {
-                    // Navigating is not done; an address that is not a URL is refused as a browser refuses it.
-                    RequireValidUrl(Js.AsText(Js.Arg(args, 0)));
+                    NavigateFrame(element, Js.AsText(Js.Arg(args, 0)));
                     return JsValue.Undefined;
                 }), enumerable: true, configurable: true));
             _windows[loaded] = window;
+            _frameElements[window] = element;
             return _frames[element] = (window, loaded);
         }
 
         _frameLoader = element => Frame(element);
-        Js.Accessor(Engine, iframe, "contentDocument", self => Frame(self) is { } frame ? Wrap(frame.Document) : JsValue.Null);
-        Js.Accessor(Engine, iframe, "contentWindow", self => Frame(self) is { } frame ? frame.Window : JsValue.Null);
+        _frameNavigator = (node, address) =>
+        {
+            var element = (NodeObject)Wrap(node);
+            RequireValidUrl(address);
+            if (Services.BaseUri is not { } baseUri || !Uri.TryCreate(baseUri, address, out var target) || target.Scheme is "javascript")
+                return;
+
+            // The frame shows the new address: its document and window are made again from it, and the page lays out and paints that document.
+            _frameNavigations[node] = target.AbsoluteUri;
+            if (TopRuntime._pendingPost is { } post)
+                _framePosts[node] = post;
+            else
+                _framePosts.Remove(node);
+
+            ReloadFrame(element);
+        };
+        // Only a frame of the page's own origin gives a script its document and its whole window; any other gives a stand-in that has what every window has and refuses the rest.
+        bool Reachable(JsValue self) => _frameOrigins.TryGetValue(Node(self).Node, out var frameOrigin) && ScriptOrigin.Same(frameOrigin, PageOrigin);
+        Js.Accessor(Engine, iframe, "contentDocument", self => Frame(self) is { } frame && Reachable(self) ? Wrap(frame.Document) : JsValue.Null);
+        Js.Method(Engine, iframe, "getSVGDocument", 0, (self, _) => Frame(self) is { } svgFrame && Reachable(self) ? Wrap(svgFrame.Document) : JsValue.Null);
+        // The window a frame's element gives is one object for as long as the element lives (a WindowProxy): a navigation changes the window behind it, not the object a script holds.
+        Js.Accessor(Engine, iframe, "contentWindow", self => Frame(self) is null ? JsValue.Null : WindowProxyOf(Node(self)));
+        JsValue WindowProxyOf(NodeObject element)
+        {
+            if (_windowProxies.TryGetValue(element, out var existing))
+                return existing;
+
+            var current = Js.Function(Engine, "currentWindow", 0, (_, _) =>
+                element.Node.IsConnected && Frame(element) is { } now ? (Reachable(element) ? now.Window : CrossOriginWindow(now.Window)) : new JsObject(Engine));
+            return _windowProxies[element] = Engine.Evaluate("""
+                (function (current) {
+                    function w() { return current(); }
+                    return new Proxy({}, {
+                        get: function (t, k) { var o = w(); var v = Reflect.get(o, k, o); return typeof v === "function" && !/^[A-Z]/.test(String(k)) ? v.bind(o) : v; },
+                        set: function (t, k, v) { var o = w(); return Reflect.set(o, k, v, o); },
+                        has: function (t, k) { return Reflect.has(w(), k); },
+                        deleteProperty: function (t, k) { return Reflect.deleteProperty(w(), k); },
+                        ownKeys: function () { return Reflect.ownKeys(w()); },
+                        getOwnPropertyDescriptor: function (t, k) { var d = Reflect.getOwnPropertyDescriptor(w(), k); if (d) d.configurable = true; return d; },
+                        defineProperty: function (t, k, d) { return Reflect.defineProperty(w(), k, d); },
+                        getPrototypeOf: function () { return Reflect.getPrototypeOf(w()); }
+                    });
+                })
+                """).AsObject().Call(JsValue.Undefined, [current]);
+        }
+
+        // credentialless: the frame loads in an anonymous context, which is how it is embedded under a Cross-Origin-Embedder-Policy without opting in itself.
+        Js.Accessor(Engine, iframe, "credentialless", self => Js.Bool(Node(self).Node.HasAttribute("credentialless")), (self, value) =>
+        {
+            if (Jint.Runtime.TypeConverter.ToBoolean(value))
+                Node(self).Node.SetAttribute("credentialless", string.Empty);
+            else
+                Node(self).Node.RemoveAttribute("credentialless");
+        });
+
+        _frameWindowProxy = WindowProxyOf;
+    }
+
+    private Func<NodeObject, JsValue>? _frameWindowProxy;
+
+    private readonly Dictionary<NodeObject, JsValue> _windowProxies = [];
+
+    // The addresses of the documents a frame made by this runtime's page is inside, outermost first: the page itself and the frames around it (null for one with an opaque origin).
+    private List<Uri?> FrameAncestorAddresses()
+    {
+        var chain = new List<Uri?>();
+        for (var runtime = this; runtime is not null; runtime = runtime._framesParent)
+            chain.Insert(0, runtime.PageOrigin.Opaque ? null : runtime.Services.DocumentAddress ?? runtime.Services.BaseUri);
+
+        return chain;
+    }
+
+    // A Location a frame's script reads: its parts are those of the address (about: addresses have only an href), and it stringifies as the address.
+    private JsValue LocationObject(string address, Action<string>? navigate = null) =>
+        Engine.Evaluate("""
+            (function (address, navigate) {
+                var place = {};
+                Object.defineProperty(place, "href", { get: function () { return address; }, set: function (v) { if (navigate) navigate(String(v)); }, enumerable: true });
+                place.assign = function assign(v) { if (navigate) navigate(String(v)); };
+                place.replace = function replace(v) { if (navigate) navigate(String(v)); };
+                place.reload = function reload() { };
+                var u = null;
+                try { u = new URL(address); } catch (e) { }
+                if (u && u.protocol !== "about:") {
+                    ["origin", "protocol", "host", "hostname", "port", "pathname", "search", "hash"].forEach(function (k) { place[k] = u[k]; });
+                } else {
+                    place.origin = "null"; place.protocol = "about:"; place.host = ""; place.hostname = ""; place.port = ""; place.pathname = address.slice(6); place.search = ""; place.hash = "";
+                }
+                Object.defineProperty(place, "toString", { value: function () { return address; } });
+                return place;
+            })
+            """).AsObject().Call(JsValue.Undefined, [Js.Str(address), navigate is null ? JsValue.Undefined : Js.Function(Engine, "navigate", 1, (_, args) => { navigate(Js.AsText(Js.Arg(args, 0))); return JsValue.Undefined; })]);
+
+    // The origin of the page this runtime runs.
+    private ScriptOrigin? _pageOrigin;
+
+    private ScriptOrigin PageOrigin => _pageOrigin ??= Services.BaseUri is { } address ? ScriptOrigin.Of(address) : ScriptOrigin.Unaddressed();
+
+    private readonly Dictionary<DomNode, ScriptOrigin> _frameOrigins = [];
+
+    private readonly Dictionary<ObjectInstance, JsValue> _crossOriginWindows = [];
+
+    // The window of a frame of another origin: postMessage, the windows around it and a few read-only values answer, a location can be set, and the rest throws a SecurityError.
+    private JsValue CrossOriginWindow(ObjectInstance window)
+    {
+        if (_crossOriginWindows.TryGetValue(window, out var made))
+            return made;
+
+        var allowed = new HashSet<string>(StringComparer.Ordinal) { "postMessage", "parent", "top", "self", "window", "frames", "length", "closed", "opener", "close", "focus", "blur", "location" };
+        var denied = Js.Function(Engine, "denied", 1, (_, args) =>
+            throw DomError("SecurityError", $"Blocked a frame from accessing a cross-origin frame ('{Js.AsText(Js.Arg(args, 0))}')."));
+        var allow = Js.Function(Engine, "allowed", 1, (_, args) => Js.Bool(allowed.Contains(Js.AsText(Js.Arg(args, 0)))));
+        var setLocation = Js.Function(Engine, "setLocation", 1, (_, args) =>
+        {
+            // A page may send a frame of any origin to another address; it is not told whether the address loaded.
+            if (_frameElements.TryGetValue(window, out var holder))
+                NavigateFrame(holder, Js.AsText(Js.Arg(args, 0)));
+            else
+                RequireValidUrl(Js.AsText(Js.Arg(args, 0)));
+            return JsValue.Undefined;
+        });
+
+        var proxy = Engine.Evaluate("""
+            (function (window, allow, denied, setLocation) {
+                var handler = {
+                    get: function (t, key) {
+                        if (typeof key === "symbol") return undefined;
+                        if (!allow(key)) denied(key);
+                        if (key === "closed") return false;
+                        if (key === "length") return 0;
+                        if (key === "opener") return null;
+                        if (key === "location") {
+                            var place = {};
+                            Object.defineProperty(place, "href", { get: function () { denied("href"); }, set: function (v) { setLocation(String(v)); } });
+                            return place;
+                        }
+                        if (key === "self" || key === "window" || key === "frames") return proxy;
+                        return t[key];
+                    },
+                    set: function (t, key, value) {
+                        if (key !== "location") denied(key);
+                        setLocation(String(value));
+                        return true;
+                    },
+                    has: function (t, key) { return typeof key === "symbol" ? false : allow(key); },
+                    getOwnPropertyDescriptor: function (t, key) { denied(String(key)); },
+                    ownKeys: function () { denied("ownKeys"); },
+                    defineProperty: function (t, key) { denied(String(key)); },
+                    deleteProperty: function (t, key) { denied(String(key)); },
+                    getPrototypeOf: function () { return null; },
+                    setPrototypeOf: function () { denied("setPrototypeOf"); }
+                };
+                var proxy = new Proxy(window, handler);
+                return proxy;
+            })
+            """).AsObject().Call(JsValue.Undefined, [window, allow, denied, setLocation]);
+        return _crossOriginWindows[window] = proxy;
     }
 
     private static string? NullIfEmpty(JsValue value)

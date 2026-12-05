@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -137,6 +138,10 @@ internal static class Smoke
             report.AppendLine($"pages={document.Pages.Count} contentHeight={document.GetContentHeight(0):0}pt textRuns={document.TextRuns.Count}");
             report.AppendLine("text: " + string.Concat(document.TextRuns.Take(60).Select(r => r.Text + " ")).ReplaceLineEndings(" "));
 
+            // The page's iframes and what each shows (an ad slot that stays empty is a frame that loaded nothing, or one whose document has no text).
+            report.AppendLine($"frames={CountFrames(document.Frames)}");
+            DumpFrames(report, document.Frames, 1);
+
             var page = document.Pages[0];
             var height = Math.Min(document.GetContentHeight(0), 1100);
             using var composer = new PeachDrawing.Win2D.Win2dComposer(new PeachDrawing.Win2D.Win2dRenderContext(Microsoft.Graphics.Canvas.CanvasDevice.GetSharedDevice()), page.WidthPoints, height);
@@ -152,6 +157,18 @@ internal static class Smoke
         File.WriteAllText(resultPath, status + Environment.NewLine + report);
         app.Exit();
         Environment.Exit(status == "OK" ? 0 : 1);
+    }
+
+    private static int CountFrames(IReadOnlyList<PeachBrackets.DocumentFrame> frames) => frames.Sum(f => 1 + CountFrames(f.Children));
+
+    private static void DumpFrames(StringBuilder report, IReadOnlyList<PeachBrackets.DocumentFrame> frames, int depth)
+    {
+        foreach (var frame in frames)
+        {
+            var address = frame.Address is { Length: > 100 } long_ ? long_[..100] + "..." : frame.Address;
+            report.AppendLine($"{new string(' ', depth * 2)}frame {frame.Source} {frame.WidthPoints:0}x{frame.HeightPoints:0}pt loaded={frame.Loaded} textRuns={frame.TextRuns} {address}");
+            DumpFrames(report, frame.Children, depth + 1);
+        }
     }
 
     /// <summary>Loads every showcase of the demo in a view and reports the ones that fail, and checks the screen-only ones for what they exist to show.</summary>

@@ -308,6 +308,12 @@ public sealed class HtmlDocumentOptions
     public PeachBrackets.ScriptHosting.IScriptNetwork? ScriptNetwork { get; set; }
 
     /// <summary>
+    /// The cookies of the document, which its scripts read and write (<c>document.cookie</c>, <c>cookieStore</c>) and a host can use without a script: see <see cref="Cookies.CookieJar"/>.
+    /// Give several documents the same jar to share cookies between them; null gives the document a jar of its own, which its frames share.
+    /// </summary>
+    public PeachBrackets.Cookies.CookieJar? CookieJar { get; set; }
+
+    /// <summary>
     /// Global objects the host adds to the document's scripts (see <see cref="PeachBrackets.ScriptHosting.ScriptApi"/>), installed by the
     /// <see cref="ScriptHost"/>. Each object serves one document, so give each document its own. Only read when <see cref="ScriptHost"/> is set.
     /// </summary>
@@ -322,9 +328,72 @@ public sealed class HtmlDocumentOptions
     /// <summary>Whether images from another origin than the document's are left out (a picture of an element for a script).</summary>
     internal bool HideCrossOriginImages { get; set; }
 
+    /// <summary>The address the document is at when it is not the render context's (the page an iframe shows), or null; relative references resolve against it.</summary>
+    internal Uri? DocumentAddress { get; set; }
+
+    /// <summary>
+    /// The headers of the response the document was read from (names are matched without regard to case), or null when the host has none: the policies they carry
+    /// (<c>Content-Security-Policy</c>) govern what the document may frame. The page an iframe shows gets the headers of its own response.
+    /// </summary>
+    public IReadOnlyDictionary<string, string[]>? ResponseHeaders { get; set; }
+
+    /// <summary>How deeply the document is nested in iframes (0 for a top-level document).</summary>
+    internal int FrameDepth { get; set; }
+
+    /// <summary>The addresses of the documents this one is nested in, so an iframe that shows an ancestor is not loaded.</summary>
+    internal IReadOnlyList<string> FrameAncestors { get; set; } = [];
+
+    /// <summary>The options of the document an iframe shows: a screen document the size of the frame's content box, with no margins and no scripts of its own yet.</summary>
+    internal HtmlDocumentOptions CloneForFrame(double widthPoints, double heightPoints, Uri? address, IReadOnlyList<string> ancestors, PeachBrackets.Cookies.CookieJar? cookies = null, IReadOnlyDictionary<string, string[]>? responseHeaders = null)
+    {
+        var copy = (HtmlDocumentOptions)MemberwiseClone();
+        copy.BrowsingContext = null;
+        copy.InheritedHistory = null;
+        copy.MediaType = MediaType.Screen;
+        copy.PageWidthPoints = widthPoints;
+        copy.PageHeightPoints = heightPoints;
+        copy.ViewportHeightPoints = heightPoints;
+        copy.SetMargins(0);
+        copy.ScriptHost = ScriptHost is null ? null : PeachBrackets.ScriptHosting.IdleScriptHost.Instance;
+        copy.MeasuringCanvasFactory = null;
+        copy.ScriptApis = [];
+        copy.MediaProvider = null;
+        copy.StyleSheet = null;
+        copy.DocumentAddress = address;
+        copy.CookieJar = cookies ?? CookieJar;
+        copy.FrameDepth = FrameDepth + 1;
+        copy.FrameAncestors = ancestors;
+        copy.ResponseHeaders = responseHeaders;
+        return copy;
+    }
+
+    /// <summary>
+    /// The top-level browsing context the document is shown in, when the host made it (a window opened by a page: <see cref="PeachBrackets.Navigation.BrowsingContext.OpenAuxiliary"/>); null for a document that
+    /// has a context of its own. The context's <see cref="PeachBrackets.Navigation.BrowsingContext.Opener"/> is what the document's <c>window.opener</c> is.
+    /// </summary>
+    public PeachBrackets.Navigation.BrowsingContext? BrowsingContext { get; set; }
+
+    /// <summary>The session history a navigation carries to the page it loads, which the page's scripts see from the start; null for a page that starts its own.</summary>
+    internal PeachBrackets.Navigation.SessionHistory? InheritedHistory { get; set; }
+
+    /// <summary>The options of the document a top-level navigation loads: those of the page it leaves, at the address it reached and with the headers of its response.</summary>
+    internal HtmlDocumentOptions CloneForNavigation(Uri address, IReadOnlyDictionary<string, string[]>? responseHeaders, PeachBrackets.Navigation.SessionHistory history, PeachBrackets.Navigation.BrowsingContext context)
+    {
+        var copy = (HtmlDocumentOptions)MemberwiseClone();
+        copy.DocumentAddress = address;
+        copy.InheritedHistory = history;
+        copy.BrowsingContext = context;
+        copy.ResponseHeaders = responseHeaders;
+        copy.FrameDepth = 0;
+        copy.FrameAncestors = [];
+        return copy;
+    }
+
     internal HtmlDocumentOptions CloneWithoutScripts()
     {
         var copy = (HtmlDocumentOptions)MemberwiseClone();
+        copy.BrowsingContext = null;
+        copy.InheritedHistory = null;
         // Not null: a document parses differently with scripting on (<noscript> is text), and the probe's elements must be numbered as the scripted tree's are.
         copy.ScriptHost = PeachBrackets.ScriptHosting.IdleScriptHost.Instance;
         copy.MeasuringCanvasFactory = null;

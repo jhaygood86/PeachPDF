@@ -27,6 +27,8 @@ public sealed partial class HtmlDocument
     public FormControlState? GetFormState(DocumentElement element)
     {
         ArgumentNullException.ThrowIfNull(element);
+        if (ChildFor(element) is { } frameDocument)
+            return frameDocument.GetFormState(element);
         return ControlOf(element) is { } control ? StateOf(control) : null;
     }
 
@@ -43,6 +45,8 @@ public sealed partial class HtmlDocument
     public UpdateResult SetChecked(DocumentElement element, bool isChecked)
     {
         ArgumentNullException.ThrowIfNull(element);
+        if (ChildFor(element) is { } frameDocument)
+            return FromFrame(frameDocument, frameDocument.SetChecked(element, isChecked));
         _ = Pages;
         if (ControlOf(element) is not { } control)
             return UpdateResult.NotApplied("The element is not a form control.");
@@ -96,6 +100,8 @@ public sealed partial class HtmlDocument
     {
         ArgumentNullException.ThrowIfNull(element);
         ArgumentNullException.ThrowIfNull(value);
+        if (ChildFor(element) is { } frameDocument)
+            return FromFrame(frameDocument, frameDocument.SetValue(element, value));
         _ = Pages;
         if (ControlOf(element) is not { } control)
             return UpdateResult.NotApplied("The element is not a form control.");
@@ -276,6 +282,8 @@ public sealed partial class HtmlDocument
     public UpdateResult Activate(DocumentElement element)
     {
         ArgumentNullException.ThrowIfNull(element);
+        if (ChildFor(element) is { } frameDocument)
+            return FromFrame(frameDocument, frameDocument.Activate(element));
         _ = Pages;
         if (ControlOf(element) is not { } control)
             return UpdateResult.NotApplied("The element is not a form control.");
@@ -328,6 +336,8 @@ public sealed partial class HtmlDocument
     public DocumentElement? GetDetailsToggledBy(DocumentElement element)
     {
         ArgumentNullException.ThrowIfNull(element);
+        if (ChildFor(element) is { } frameDocument)
+            return frameDocument.GetDetailsToggledBy(element);
         for (var box = element.Box; box is not null; box = box.ParentBox)
         {
             if (box.HtmlTag is not { } tag)
@@ -360,6 +370,8 @@ public sealed partial class HtmlDocument
     {
         ArgumentNullException.ThrowIfNull(element);
         ArgumentNullException.ThrowIfNull(measuringCanvas);
+        if (ChildFor(element) is { } frameDocument)
+            return FromFrameAsync(frameDocument, frameDocument.ToggleDetailsAsync(element, measuringCanvas));
         if (GetDetailsToggledBy(element) is not { } details)
             return ValueTask.FromResult(UpdateResult.NotApplied("The element is not in a summary."));
 

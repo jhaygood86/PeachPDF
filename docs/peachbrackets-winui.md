@@ -19,7 +19,7 @@ components (over 100 MB of ONNX Runtime and DirectML). The application decides h
 
 > **Status: pre-1.0.** The public surface is `HtmlView`, `HtmlViewAutomationPeer` (the UI Automation peer), `HtmlViewFonts` (the shared font set),
 > `HtmlViewScrollMode` (`Auto`, `Disabled`) and the event argument types `HtmlLinkClickedEventArgs`, `HtmlLoadFailedEventArgs`,
-> `HtmlFormSubmittingEventArgs`, `HtmlFormInvalidEventArgs` and `HtmlAnimationEventsEventArgs`; `PublicApi.txt` beside the project is the
+> `HtmlFormSubmittingEventArgs`, `HtmlFormInvalidEventArgs`, `HtmlAnimationEventsEventArgs` and `HtmlWindowRequestedEventArgs`; `PublicApi.txt` beside the project is the
 > reviewed snapshot.
 
 ## Quick start
@@ -66,6 +66,7 @@ when the control is resized, so it reflows the way a web page does. It is laid o
 | `LinkClicked` | Raised before a link is followed; set `Cancel` to handle it yourself. |
 | `FormSubmitting`, `FormInvalid` | A form is about to be submitted (`Submission.Serialize()` makes the body; the view sends nothing itself), or failed its validation (`Problems`). See [Form controls](#form-controls). |
 | `AnimationEvents` | The animation and transition events of each frame; see [Animations](#animations). |
+| `WindowRequested` | The page opened a window (`window.open`, or a link with `target="_blank"`). `HtmlWindowRequestedEventArgs` carries the new `BrowsingContext`, its `Address`, `Name` and whether it has an opener: show a window with another `HtmlView` and load the address. With no handler the page's script gets a window of the engine's own that nothing shows. |
 
 ## Images, style sheets and fonts
 

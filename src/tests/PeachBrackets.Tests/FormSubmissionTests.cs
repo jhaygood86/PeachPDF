@@ -178,4 +178,34 @@ public class FormSubmissionTests
         Assert.EndsWith("?we%22ird=f.txt", document.CreateFormSubmission(document.GetElement("go")!)!.GetUri());
         Assert.Contains("name=\"q%22x\"", Encoding.Latin1.GetString(document.CreateFormSubmission(document.GetElement("send")!)!.Serialize().Body));
     }
+
+    [Theory]
+    [InlineData("form-action 'none'", false)]
+    [InlineData("form-action https://ok.test", true)]
+    [InlineData("form-action https://other.test", false)]
+    [InlineData("default-src 'none'", true)]
+    public async Task AFormIsSubmittedOnlyWhereFormActionAllows(string policy, bool submitted)
+    {
+        var headers = new Dictionary<string, string[]> { ["Content-Security-Policy"] = [policy] };
+        var (_, document) = await TestDocument.LoadAsync(
+            TestDocument.Wrap("<form action='https://ok.test/send'><input name=a value=1><input type=submit id=go></form>"),
+            new HtmlDocumentOptions { MediaType = MediaType.Screen, PaintFormControls = true, ResponseHeaders = headers });
+
+        Assert.Equal(submitted, document.CreateFormSubmission(document.GetElement("go")!) is not null);
+    }
+
+    [Theory]
+    [InlineData("base-uri 'none'", false)]
+    [InlineData("base-uri https://ok.test", true)]
+    [InlineData("default-src 'none'", true)]
+    public async Task ABaseElementAppliesOnlyWhereBaseUriAllows(string policy, bool applied)
+    {
+        var headers = new Dictionary<string, string[]> { ["Content-Security-Policy"] = [policy] };
+        var (_, document) = await TestDocument.LoadAsync(
+            TestDocument.Wrap("<form action='send'><input type=submit id=go></form>", "<base href='https://ok.test/dir/'>"),
+            new HtmlDocumentOptions { MediaType = MediaType.Screen, PaintFormControls = true, ResponseHeaders = headers });
+
+        var action = document.CreateFormSubmission(document.GetElement("go")!)!.Action;
+        Assert.Equal(applied, action == "https://ok.test/dir/send");
+    }
 }

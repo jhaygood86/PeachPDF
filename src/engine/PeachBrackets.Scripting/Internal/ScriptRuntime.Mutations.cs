@@ -35,7 +35,7 @@ internal sealed partial class ScriptRuntime
 
     private void WatchDocument(DomDocument document)
     {
-        if (!_watched.Add(document))
+        if (!_watched.Add(document) || !ClaimDocument(document))
             return;
 
         document.Mutated += OnMutated;
@@ -145,6 +145,7 @@ internal sealed partial class ScriptRuntime
 
         HandleImageMutation(mutation);
         HandleFrameMutation(mutation);
+        HandleFrameAttributeMutation(mutation);
     }
 
     private JsValue MakeRecord(MutationRecord record)

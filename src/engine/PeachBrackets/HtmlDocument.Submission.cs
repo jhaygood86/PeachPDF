@@ -120,7 +120,7 @@ public sealed partial class HtmlDocument
         return element.Box.HtmlTag?.Node is { } node ? BoxOfElement(node) : null;
     }
 
-    private FormSubmission BuildSubmission(CssBox form, CssBox? submitter, (int X, int Y) point)
+    private FormSubmission? BuildSubmission(CssBox form, CssBox? submitter, (int X, int Y) point)
     {
         var formTag = form.HtmlTag!;
         var entries = new List<FormEntry>();
@@ -134,7 +134,18 @@ public sealed partial class HtmlDocument
         var encType = Pick(button?.TryGetAttribute("formenctype"), formTag.TryGetAttribute("enctype"), "application/x-www-form-urlencoded").ToLowerInvariant();
         encType = encType is "multipart/form-data" or "text/plain" ? encType : "application/x-www-form-urlencoded";
         var action = Pick(button?.TryGetAttribute("formaction"), formTag.TryGetAttribute("action"), string.Empty);
-        return new FormSubmission(method, action.Length == 0 ? string.Empty : Html.Annotations.DocumentAnnotationCollector.ResolveHref(_container, action), encType, entries);
+        var target = action.Length == 0 ? string.Empty : Html.Annotations.DocumentAnnotationCollector.ResolveHref(_container, action);
+
+        // form-action: a form whose target the document's policy does not allow is not submitted (an empty action is the document itself).
+        if (_container.GetContentSecurityPolicy() is { IsEmpty: false } policy
+            && method != "dialog"
+            && !((target.Length == 0 ? _container.PolicySelf : Uri.TryCreate(_container.DocumentBaseUri ?? _container.PolicySelf, target, out var resolved) ? resolved : null) is { } destination
+                && policy.AllowsFormAction(destination, _container.PolicySelf)))
+        {
+            return null;
+        }
+
+        return new FormSubmission(method, target, encType, entries);
     }
 
     // The controls that belong to a form, in document order: the ones inside it and the ones elsewhere that name it with form="id".

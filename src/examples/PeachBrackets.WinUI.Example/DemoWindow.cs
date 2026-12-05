@@ -124,6 +124,13 @@ internal sealed class DemoWindow : Window
             ApplySettings();
         }
 
+        // `--scripting` runs the page's own scripts (the ScriptHost knob).
+        if (Array.IndexOf(args, "--scripting") >= 0)
+        {
+            _settings.ScriptingEnabled = true;
+            ApplySettings();
+        }
+
         var wanted = Array.IndexOf(args, "--showcase") is var at and >= 0 && at + 1 < args.Length ? _shown.FindIndex(s => s.Slug == args[at + 1]) : -1;
         // `--uri <address>` opens that web address (or file) first.
         if (Array.IndexOf(args, "--uri") is var uriAt and >= 0 && uriAt + 1 < args.Length)

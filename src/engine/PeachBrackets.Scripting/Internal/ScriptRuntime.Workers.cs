@@ -297,7 +297,9 @@ internal sealed partial class ScriptRuntime
     private async ValueTask StartWorkerAsync(WorkerHandle handle)
     {
         handle.Started = true;
-        var code = handle.Source ?? await Services.LoadTextAsync(handle.Url);
+        // The document's worker-src policy (child-src, script-src, default-src) says whether the script may be requested.
+        var workerAddress = handle.Source is null && Services.BaseUri is { } workerBase && Uri.TryCreate(workerBase, handle.Url, out var resolvedWorker) ? resolvedWorker : null;
+        var code = workerAddress is not null && !Services.MayLoad("worker-src", workerAddress) ? null : handle.Source ?? await Services.LoadTextAsync(handle.Url);
         if (code is null)
         {
             handle.Outbox.Add(("error", $"The worker script '{handle.Url}' could not be loaded.", handle.Url, 0, 0));

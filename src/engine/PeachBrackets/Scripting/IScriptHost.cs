@@ -65,6 +65,15 @@ public interface IScriptHost
     /// <returns>the text the function returned, or null when there is no function by that name</returns>
     string? EvaluateFunction(ScriptHostServices document, string name, IReadOnlyList<string> arguments) => null;
 
+    /// <summary>
+    /// Called when the page of a kept-alive document is about to be replaced by another one that was loaded (<see cref="HtmlDocument.NavigateAsync"/>, <see cref="HtmlDocument.GoAsync"/>,
+    /// <see cref="HtmlDocument.ReloadAsync()"/>): the host tells the document's scripts it is being left (<c>pagehide</c>, <c>unload</c>). The document is released afterwards, as always.
+    /// </summary>
+    /// <param name="document">the document being left</param>
+    void DocumentUnloading(ScriptHostServices document)
+    {
+    }
+
     /// <summary>Called when the document is released: when it is disposed if it was kept alive, or as soon as its scripts have run if not. The host releases whatever it held for it.</summary>
     /// <param name="document">the document</param>
     void DocumentClosed(ScriptHostServices document)

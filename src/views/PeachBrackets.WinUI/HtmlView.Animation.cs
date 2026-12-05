@@ -34,6 +34,28 @@ public sealed partial class HtmlView
     /// </summary>
     public event EventHandler<HtmlAnimationEventsEventArgs>? AnimationEvents;
 
+    /// <summary>
+    /// Raised when the page opens a window (<c>window.open</c>, or a link with <c>target="_blank"</c>). The application shows a window, puts another <see cref="HtmlView"/> in it and loads
+    /// <see cref="HtmlWindowRequestedEventArgs.Address"/>; with no handler the page's script gets a window of the engine's own instead, which nothing shows.
+    /// </summary>
+    public event EventHandler<HtmlWindowRequestedEventArgs>? WindowRequested;
+
+    private PeachBrackets.Navigation.BrowsingContext? _browsingContext;
+
+    private PeachBrackets.Navigation.BrowsingContext? BrowsingContextForWindows()
+    {
+        if (WindowRequested is null)
+            return null;
+
+        if (_browsingContext is null)
+        {
+            _browsingContext = new PeachBrackets.Navigation.BrowsingContext();
+            _browsingContext.AuxiliaryOpened += opened => WindowRequested?.Invoke(this, new HtmlWindowRequestedEventArgs(opened));
+        }
+
+        return _browsingContext;
+    }
+
     // Text is positioned to an eighth of a pixel (4 steps: half a step is at most an eighth) while the document plays.
     private const int AnimatingTextPositionSteps = 4;
 
@@ -244,4 +266,21 @@ public sealed class HtmlAnimationEventsEventArgs : EventArgs
 
     /// <summary>The events, in the order they happened.</summary>
     public IReadOnlyList<AnimationEventInfo> Events { get; }
+}
+/// <summary>A window the page asked for (<see cref="HtmlView.WindowRequested"/>).</summary>
+public sealed class HtmlWindowRequestedEventArgs : EventArgs
+{
+    internal HtmlWindowRequestedEventArgs(PeachBrackets.Navigation.BrowsingContext window) => Window = window;
+
+    /// <summary>The new browsing context: the application loads <see cref="Address"/> into a window of its own and closes it when <see cref="PeachBrackets.Navigation.BrowsingContext.Closing"/> is raised.</summary>
+    public PeachBrackets.Navigation.BrowsingContext Window { get; }
+
+    /// <summary>The address to load, or <see langword="null"/> for a blank window.</summary>
+    public Uri? Address => Window.Address;
+
+    /// <summary>The name of the window (what a later <c>target</c> can use), empty for none.</summary>
+    public string Name => Window.Name;
+
+    /// <summary>Whether the page that opened the window may reach it and be reached by it (<c>window.opener</c>); <see langword="false"/> for <c>noopener</c>.</summary>
+    public bool HasOpener => Window.Opener is not null;
 }

@@ -173,6 +173,12 @@ internal static class WorkerScripts
                     else if (kind === "messageerror") worker.dispatchEvent(new MessageEvent("messageerror", { data: null, origin: "", lastEventId: "", source: null, ports: [] }));
                     else worker.dispatchEvent(new ErrorEvent("error", { message: text, filename: a, lineno: b, colno: c, error: null, cancelable: true }));
                 },
+                // A message another window of the page posted to this one: the sender's origin and window are the ones the host names.
+                encode: function (message, transfer) { return encodeMessage(message, transfer); },
+                toFrameGlobal: function (text, origin, source) {
+                    var ports = [], data = decodeMessage(text, ports);
+                    global.dispatchEvent(new MessageEvent("message", { data: data, origin: origin, lastEventId: "", source: source, ports: Object.freeze(ports) }));
+                },
                 toWorkerGlobal: function (text) {
                     var ports = [], data = decodeMessage(text, ports);
                     global.dispatchEvent(new MessageEvent("message", { data: data, origin: "", lastEventId: "", source: null, ports: Object.freeze(ports) }));

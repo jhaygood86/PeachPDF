@@ -126,4 +126,24 @@ public class LongTailTests
 
         Assert.Equal(["windows-1252 windows-1252 windows-1252", "loaded UTF-8"], log);
     }
+
+    [Fact]
+    public async Task Navigator_ReportsTheHostsUserAgent_AndThatCookiesWork()
+    {
+        var log = await LogAsync("Log.info(navigator.userAgent === navigator.appVersion.replace(/^/, 'Mozilla/') && navigator.userAgent.includes('Chrome/')); Log.info(navigator.cookieEnabled);");
+
+        Assert.Equal(["true", "true"], log);
+    }
+
+    [Fact]
+    public async Task Navigator_ReportsTheMachineAndTheClientHints_AnAdStackSendsToItsServer()
+    {
+        var log = await LogAsync("""
+            Log.info(navigator.hardwareConcurrency >= 1 && navigator.deviceMemory === 8);
+            Log.info(navigator.userAgentData.brands[0].brand + ' ' + navigator.userAgentData.mobile + ' ' + typeof navigator.userAgentData.platform);
+            navigator.userAgentData.getHighEntropyValues(['platformVersion', 'architecture', 'nope']).then(function (v) { Log.info(Object.keys(v).sort().join()); });
+            """);
+
+        Assert.Equal(["true", "Chromium false string", "architecture,brands,mobile,platform,platformVersion"], log);
+    }
 }

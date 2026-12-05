@@ -27,6 +27,9 @@ public sealed class DocumentElement
     /// <summary>The box of the element in the document's tree now: the one the handle was made from, or, when the document was made again since (a restyle loads the source again), the one the same element has in the new tree.</summary>
     internal CssBox Box => _owner is not null && _node is not null && !ReferenceEquals(_owner.BoxTreeRoot, _root) && _owner.BoxOf(_node) is { } live ? live : _box;
 
+    /// <summary>The document the element is in: the page, or the page an iframe shows.</summary>
+    internal HtmlDocument? Owner => _owner;
+
     /// <summary>The element's tag name, lower case (<c>p</c>, <c>span</c>).</summary>
     public string TagName => Box.HtmlTag?.Name ?? string.Empty;
 

@@ -76,7 +76,16 @@ public partial class Element
         {
             OwnerDocument?.RaiseLinkActivated(this);
         }
+        else if (IsSubmitButton && !IsDisabledControl() && Form is { } form)
+        {
+            form.RequestSubmit(this);
+        }
     }
+
+    // A button that submits its form: a button element whose type is not button or reset, or an input of type submit or image.
+    private bool IsSubmitButton => IsHtmlElement && (LocalName == "button"
+        ? GetAttribute("type")?.Trim().ToLowerInvariant() is not ("button" or "reset")
+        : LocalName == "input" && InputType is "submit" or "image");
 }
 
 public sealed partial class Document
@@ -85,4 +94,12 @@ public sealed partial class Document
     public event Action<Element>? LinkActivated;
 
     internal void RaiseLinkActivated(Element link) => LinkActivated?.Invoke(link);
+
+    /// <summary>
+    /// Told when a form is submitted (a submit button was clicked and nothing canceled the click or the <c>submit</c> event, or <see cref="Element.Submit"/> was called): the form, and the button
+    /// that submitted it (null when none). What submitting means - which address, which frame - is the host's to decide; <see cref="Element.ConstructEntryList"/> gives it the data.
+    /// </summary>
+    public event Action<Element, Element?>? FormSubmitted;
+
+    internal void RaiseFormSubmitted(Element form, Element? submitter) => FormSubmitted?.Invoke(form, submitter);
 }

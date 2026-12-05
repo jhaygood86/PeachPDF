@@ -332,7 +332,24 @@ namespace PeachBrackets.Html.Handlers
                 return;
             }
 
+            // The document's policy (img-src) may refuse the address; a refused picture is a picture that did not load.
+            if (!_htmlContainer.MayLoad("img-src", source))
+            {
+                ImageLoadComplete();
+                return;
+            }
+
             var networkResponse = await AsyncGuard.Require(_htmlContainer.RenderContext.GetResourceStream(source), _htmlContainer.SynchronousOnly, "load the image", source.AbsoluteUri);
+
+            // A response of another origin that opts out of being used here (Cross-Origin-Resource-Policy), or does not opt in under the document's
+            // embedder policy, is not shown. (An image fetched with CORS is exempt in the standard; the handler does not tell the two apart.)
+            if (networkResponse?.ResourceStream is not null && _htmlContainer.DocumentBaseUri is { IsAbsoluteUri: true } requestor
+                && !PeachBrackets.Security.CrossOriginPolicy.ResourceAllows(requestor, networkResponse.FinalAddress ?? source, networkResponse.ResponseHeaders, PeachBrackets.Security.CrossOriginPolicy.EmbedderOf(_htmlContainer.ResponseHeaders)))
+            {
+                networkResponse.ResourceStream.Dispose();
+                ImageLoadComplete();
+                return;
+            }
 
             if (networkResponse?.ResourceStream is not null)
             {

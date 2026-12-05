@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using PeachBrackets.Scripting.Internal;
 using PeachBrackets.ScriptHosting;
 using System;
@@ -30,7 +31,17 @@ public sealed class JintScriptHost(JintScriptOptions? options = null) : IScriptH
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        var runtime = new ScriptRuntime(services, _options, cancellationToken);
+        ScriptRuntime runtime;
+        try
+        {
+            runtime = new ScriptRuntime(services, _options, cancellationToken);
+        }
+        catch (Exception error) when (error is TimeoutException or Jint.Runtime.MemoryLimitExceededException or Jint.Runtime.RecursionDepthOverflowException)
+        {
+            // The engine's own setup ran past a limit (a machine too busy for the script timeout): the page loads as it would without scripts, and the run goes on.
+            _options.Logger?.Log(LogLevel.Error, ScriptLogEvents.ScriptFailed, error, "The script engine could not be started: {Message}", error.Message);
+            return;
+        }
         services.HostState = runtime;
         await runtime.RunAsync();
 
@@ -56,6 +67,9 @@ public sealed class JintScriptHost(JintScriptOptions? options = null) : IScriptH
     /// <inheritdoc />
     public string? EvaluateFunction(ScriptHostServices document, string name, IReadOnlyList<string> arguments) =>
         (document.HostState as ScriptRuntime)?.CallScriptFunction(name, arguments);
+
+    /// <inheritdoc />
+    public void DocumentUnloading(ScriptHostServices document) => (document.HostState as ScriptRuntime)?.UnloadPage();
 
     /// <inheritdoc />
     public void DocumentClosed(ScriptHostServices document)

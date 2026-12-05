@@ -27,7 +27,35 @@ internal sealed class HttpScriptNetwork : IScriptNetwork
     })
     { Timeout = TimeSpan.FromSeconds(20) };
 
+    // PEACH_NET_LOG=<file> appends a line for every request the scripts make: when it started, how it ended and how long it took.
+    private static readonly string? LogPath = Environment.GetEnvironmentVariable("PEACH_NET_LOG");
+    private static readonly object LogLock = new();
+
+    private static void Log(string line)
+    {
+        if (LogPath is null)
+            return;
+
+        lock (LogLock)
+            File.AppendAllText(LogPath, DateTime.Now.ToString("HH:mm:ss.fff") + " " + line + Environment.NewLine);
+    }
+
     public async ValueTask<ScriptNetworkResponse?> SendAsync(ScriptNetworkRequest request, CancellationToken cancellationToken = default)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Log($"START {request.Method} {request.Url}");
+        var result = await SendCoreAsync(request, cancellationToken);
+        Log($"END   {request.Method} {(result is null ? "FAILED" : result.Status.ToString())} {watch.ElapsedMilliseconds} ms {(result?.Body.Length ?? 0)} bytes {request.Url}");
+        // PEACH_NET_LOG_BODY=<text> also logs the start of the body of a response from any address containing it.
+        if (result is not null && Environment.GetEnvironmentVariable("PEACH_NET_LOG_BODY") is { Length: > 0 } wanted && request.Url.AbsoluteUri.Contains(wanted, StringComparison.OrdinalIgnoreCase))
+        {
+            var text = System.Text.Encoding.UTF8.GetString(result.Body);
+            Log("BODY  " + request.Url.AbsoluteUri[..Math.Min(request.Url.AbsoluteUri.Length, 120)] + " => " + text[..Math.Min(text.Length, 6000)].ReplaceLineEndings(" "));
+        }
+        return result;
+    }
+
+    private static async ValueTask<ScriptNetworkResponse?> SendCoreAsync(ScriptNetworkRequest request, CancellationToken cancellationToken)
     {
         try
         {

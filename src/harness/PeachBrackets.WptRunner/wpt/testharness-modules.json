@@ -21,6 +21,7 @@
     { "id": "html-grouping", "dirs": ["html/semantics/grouping-content"] },
     { "id": "html-sections", "dirs": ["html/semantics/sections"] },
     { "id": "html-metadata", "dirs": ["html/semantics/document-metadata"] },
+    { "id": "html-iframe", "dirs": ["html/semantics/embedded-content/the-iframe-element"] },
     { "id": "html-semantics-other", "dirs": ["html/semantics/selectors", "html/semantics/disabled-elements", "html/semantics/edits", "html/semantics/links", "html/semantics/the-button-element", "html/semantics/popovers", "html/semantics/obsolete", "html/semantics/rellist-feature-detection.html", "html/semantics/interfaces.html"] },
     { "id": "webappapis", "dirs": ["html/webappapis"] },
     { "id": "html-infrastructure", "dirs": ["html/infrastructure"] },
@@ -28,6 +29,15 @@
     { "id": "encoding", "dirs": ["encoding/api-basics.any.js", "encoding/api-invalid-label.any.js", "encoding/api-replacement-encodings.any.js", "encoding/api-surrogates-utf8.any.js", "encoding/encodeInto.any.js", "encoding/encodeInto-tail-unmodified.any.js", "encoding/iso-2022-jp-decoder.any.js", "encoding/replacement-encodings.any.js", "encoding/single-byte-decoder.any.js", "encoding/streams", "encoding/textdecoder-arguments.any.js", "encoding/textdecoder-byte-order-marks.any.js", "encoding/textdecoder-copy.any.js", "encoding/textdecoder-eof.any.js", "encoding/textdecoder-fatal-single-byte.any.js", "encoding/textdecoder-fatal-streaming.any.js", "encoding/textdecoder-fatal.any.js", "encoding/textdecoder-ignorebom.any.js", "encoding/textdecoder-labels.any.js", "encoding/textdecoder-mistakes.any.js", "encoding/textdecoder-streaming.any.js", "encoding/textdecoder-utf16-surrogates.any.js", "encoding/textencoder-constructor-non-utf.any.js", "encoding/textencoder-utf16-surrogates.any.js", "encoding/unsupported-encodings.any.js", "encoding/unsupported-labels.window.js", "encoding/legacy-mb-schinese/gb18030", "encoding/legacy-mb-schinese/gbk"] },
     { "id": "shadow-dom", "dirs": ["shadow-dom"] },
     { "id": "mathml", "dirs": ["mathml/presentation-markup", "mathml/relations"] },
+    { "id": "html-browsers-sandboxing", "dirs": ["html/browsers/sandboxing"] },
+    { "id": "html-browsers-windows", "dirs": ["html/browsers/windows", "html/browsers/the-window-object", "html/browsers/the-windowproxy-exotic-object"] },
+    { "id": "html-browsers-history", "dirs": ["html/browsers/history", "html/browsers/browsing-the-web"] },
+    { "id": "html-browsers-origin", "dirs": ["html/browsers/origin"] },
+    { "id": "csp", "dirs": ["content-security-policy"] },
+    { "id": "x-frame-options", "dirs": ["x-frame-options"] },
+    { "id": "referrer-policy", "dirs": ["referrer-policy"] },
+    { "id": "permissions-policy", "dirs": ["permissions-policy"] },
+    { "id": "coop-coep-corp", "dirs": ["html/cross-origin-embedder-policy", "html/cross-origin-opener-policy", "html/cross-origin-resource-policy"] },
     { "id": "dom-other", "dirs": ["dom/abort", "dom/collections", "dom/lists", "dom/observable", "dom/attributes-are-nodes.html", "dom/eventPathRemoved.html", "dom/historical-mutation-events.html", "dom/historical.html", "dom/idlharness.any.js", "dom/idlharness.window.js", "dom/interface-objects.html", "dom/window-extends-event-target.html"] }
   ]
 }

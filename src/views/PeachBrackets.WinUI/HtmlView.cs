@@ -704,6 +704,7 @@ public sealed partial class HtmlView : UserControl
         ScriptNetwork = _scriptNetwork,
         MeasuringCanvasFactory = _scriptHost is null ? null : MakeMeasuringCanvas,
         CanvasSurfaces = _scriptHost is not null,
+        BrowsingContext = BrowsingContextForWindows(),
     };
 
     private static InputCapabilities DetectInput()

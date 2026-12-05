@@ -446,6 +446,67 @@ PeachBrackets.ContrastPreference : enum Int32
   Less = 2
   More = 1
   NoPreference = 0
+PeachBrackets.Cookies.CookieChangeEventArgs : sealed class
+  property IReadOnlyList<CookieListItem> Changed { get; }
+  property IReadOnlyList<CookieListItem> Deleted { get; }
+PeachBrackets.Cookies.CookieInit : sealed class
+  ctor()
+  property Boolean Partitioned { get; set; }
+  property CookieSameSite SameSite { get; set; }
+  property DateTimeOffset? Expires { get; set; }
+  property String Domain { get; set; }
+  property String Name { get; set; }
+  property String Path { get; set; }
+  property String Value { get; set; }
+PeachBrackets.Cookies.CookieJar : sealed class
+  ctor()
+  method CookieStore CreateStore(Uri url)
+  method IReadOnlyList<CookieListItem> GetAll()
+  method String GetCookieHeader(Uri url)
+  method String GetDocumentCookie(Uri url)
+  method Void Clear()
+  method Void SetDocumentCookie(Uri url, String cookie)
+  method Void StoreResponseCookies(Uri url, IEnumerable<String> setCookieHeaders)
+PeachBrackets.Cookies.CookieListItem : sealed class
+  ctor(String Name, String Value, String Domain, String Path, DateTimeOffset? Expires, Boolean Secure, CookieSameSite SameSite, Boolean Partitioned)
+  method CookieListItem <Clone>$()
+  method Void Deconstruct(out String Name, out String Value, out String Domain, out String Path, out DateTimeOffset? Expires, out Boolean Secure, out CookieSameSite SameSite, out Boolean Partitioned)
+  method virtual Boolean Equals(CookieListItem other)
+  method virtual Boolean Equals(Object obj)
+  method virtual Int32 GetHashCode()
+  method virtual String ToString()
+  property Boolean Partitioned { get; init; }
+  property Boolean Secure { get; init; }
+  property CookieSameSite SameSite { get; init; }
+  property DateTimeOffset? Expires { get; init; }
+  property String Domain { get; init; }
+  property String Name { get; init; }
+  property String Path { get; init; }
+  property String Value { get; init; }
+PeachBrackets.Cookies.CookieSameSite : enum Int32
+  Lax = 1
+  None = 2
+  Strict = 0
+PeachBrackets.Cookies.CookieStore : sealed class
+  method ValueTask DeleteAsync(CookieStoreDeleteOptions options)
+  method ValueTask DeleteAsync(String name)
+  method ValueTask SetAsync(CookieInit cookie)
+  method ValueTask SetAsync(String name, String value)
+  method ValueTask<CookieListItem> GetAsync(CookieStoreGetOptions options)
+  method ValueTask<CookieListItem> GetAsync(String name)
+  method ValueTask<IReadOnlyList<CookieListItem>> GetAllAsync(CookieStoreGetOptions options)
+  method ValueTask<IReadOnlyList<CookieListItem>> GetAllAsync(String name = null)
+  property Uri Url { get; }
+PeachBrackets.Cookies.CookieStoreDeleteOptions : sealed class
+  ctor()
+  property Boolean Partitioned { get; set; }
+  property String Domain { get; set; }
+  property String Name { get; set; }
+  property String Path { get; set; }
+PeachBrackets.Cookies.CookieStoreGetOptions : sealed class
+  ctor()
+  property String Name { get; set; }
+  property Uri Url { get; set; }
 PeachBrackets.DataUri : static class
   method static Boolean TryDecode(String uri, out String mimeType, out Byte[] bytes)
 PeachBrackets.DocumentCursor : sealed class
@@ -458,6 +519,21 @@ PeachBrackets.DocumentCursor : sealed class
   method virtual String ToString()
   property CursorShape Shape { get; init; }
   property IReadOnlyList<CursorImage> Images { get; init; }
+PeachBrackets.DocumentFrame : sealed class
+  ctor(String Source, String Address, Double WidthPoints, Double HeightPoints, Boolean Loaded, Int32 TextRuns, IReadOnlyList<DocumentFrame> Children)
+  method DocumentFrame <Clone>$()
+  method Void Deconstruct(out String Source, out String Address, out Double WidthPoints, out Double HeightPoints, out Boolean Loaded, out Int32 TextRuns, out IReadOnlyList<DocumentFrame> Children)
+  method virtual Boolean Equals(DocumentFrame other)
+  method virtual Boolean Equals(Object obj)
+  method virtual Int32 GetHashCode()
+  method virtual String ToString()
+  property Boolean Loaded { get; init; }
+  property Double HeightPoints { get; init; }
+  property Double WidthPoints { get; init; }
+  property IReadOnlyList<DocumentFrame> Children { get; init; }
+  property Int32 TextRuns { get; init; }
+  property String Address { get; init; }
+  property String Source { get; init; }
 PeachBrackets.DocumentInteraction : sealed class
   ctor(Boolean Inert, TouchActions TouchActions, Boolean CanSelectText)
   method DocumentInteraction <Clone>$()
@@ -1296,6 +1372,7 @@ PeachBrackets.Dom.DomException : sealed class
 PeachBrackets.Dom.DomParser : sealed class
   ctor()
   method Document ParseFromString(String markup, DomParserType type)
+  method Document ParseScriptedDocument(String markup)
   method static Boolean TryParseMediaType(String mediaType, out DomParserType type)
   method static Document ParseXml(String markup, String mediaType = application/xml)
   method static String MediaType(DomParserType type)
@@ -1344,6 +1421,7 @@ PeachBrackets.Dom.Element : class
   method IReadOnlyList<Element> GetElementsByTagNameNS(String namespaceUri, String localName)
   method IReadOnlyList<Element> QuerySelectorAll(String selectors)
   method IReadOnlyList<Element> RadioGroup()
+  method IReadOnlyList<KeyValuePair<String, String>> ConstructEntryList(Element submitter = null)
   method IReadOnlyList<Node> AssignedNodes(AssignedNodesOptions options = null)
   method IReadOnlyList<String> GetAttributeNames()
   method ShadowRoot AttachShadow(ShadowRootInit init)
@@ -1365,6 +1443,7 @@ PeachBrackets.Dom.Element : class
   method Void ReplaceChildren(Node[] nodes)
   method Void ReplaceWith(Node[] nodes)
   method Void RequestClose(String returnValue = null)
+  method Void RequestSubmit(Element submitter = null)
   method Void SelectText()
   method Void SetAttribute(String name, String value)
   method Void SetAttributeNS(String namespaceUri, String qualifiedName, String value)
@@ -1378,6 +1457,7 @@ PeachBrackets.Dom.Element : class
   method Void ShowPopover(Element source = null)
   method Void StepDown(Int32 count = 1)
   method Void StepUp(Int32 count = 1)
+  method Void Submit()
   property Boolean Checked { get; set; }
   property Boolean DefaultChecked { get; set; }
   property Boolean HasAttributes { get; }
@@ -1508,6 +1588,7 @@ PeachBrackets.Dom.IDocumentStyleHost : interface
 PeachBrackets.Dom.IScriptExecutor : interface
   method abstract ValueTask<String> LoadAsync(String address)
   method abstract Void Execute(Element script, String code, String source)
+  method virtual Boolean MayRun(Element script, String address, String code)
   method virtual Void LoadFailed(Element script, String address)
   property Boolean LoadsExternalScripts { get; }
   property Boolean RunsModules { get; }
@@ -1921,6 +2002,10 @@ PeachBrackets.HtmlDocument : sealed class
   method ValueTask PaintPageRegionAsync(Int32 pageIndex, Canvas canvas, Rect region, DocumentPaintLayer layer = All)
   method ValueTask<AnimationFrame> AdvanceAnimationsAsync(TimeSpan now, Canvas measuringCanvas)
   method ValueTask<FocusMoveResult> MoveFocusAsync(Boolean forward, Canvas measuringCanvas)
+  method ValueTask<HtmlDocument> GoAsync(Int32 delta)
+  method ValueTask<HtmlDocument> NavigateAsync(Uri address, Boolean replace = False)
+  method ValueTask<HtmlDocument> ReloadAsync()
+  method ValueTask<IReadOnlyList<DirtyRegion>> LoadDeferredFramesAsync(Canvas measuringCanvas)
   method ValueTask<IReadOnlyList<PageDisclosure>> GetDisclosuresAsync(Canvas measuringCanvas)
   method ValueTask<IReadOnlyList<PageDisclosure>> VisitDisclosuresAsync(Canvas measuringCanvas, Func<PageDisclosure, ValueTask> visit)
   method ValueTask<ScriptInputResult> DispatchScriptInputAsync(DocumentElement target, ScriptInput input, Canvas measuringCanvas)
@@ -1966,16 +2051,21 @@ PeachBrackets.HtmlDocument : sealed class
   property AccessibilityNode FocusedNode { get; }
   property Boolean AcceptsScriptInput { get; }
   property Boolean ContentVisibilityNeedsUpdate { get; }
+  property Boolean HasDeferredFrames { get; }
   property Boolean HasRunningAnimations { get; }
   property Boolean HasViewportBackgrounds { get; }
   property Boolean NeedsRestyle { get; }
   property Boolean ViewportLayersChanged { get; }
+  property BrowsingContext BrowsingContext { get; }
+  property ContentSecurityPolicyList ContentSecurityPolicy { get; }
+  property CookieJar CookieJar { get; }
   property DocumentAnnotations Annotations { get; }
   property DocumentMode DocumentMode { get; }
   property DocumentSelection Selection { get; }
   property DocumentSyntax Syntax { get; }
   property HtmlDocumentMetadata Metadata { get; }
   property IReadOnlyList<ClippedTextEntry> ClippedText { get; }
+  property IReadOnlyList<DocumentFrame> Frames { get; }
   property IReadOnlyList<DocumentPage> Pages { get; }
   property IReadOnlyList<ImageLoadFailure> ImageLoadFailures { get; }
   property IReadOnlyList<String> HighlightNames { get; }
@@ -1983,6 +2073,7 @@ PeachBrackets.HtmlDocument : sealed class
   property IReadOnlyList<TextRun> TextRuns { get; }
   property IStructureTagSink StructureTagSink { get; set; }
   property Rect Viewport { get; }
+  property SessionHistory History { get; }
   property Size ContentArea { get; }
   property Size ContentExtent { get; }
   property String Language { get; }
@@ -2018,7 +2109,9 @@ PeachBrackets.HtmlDocumentOptions : sealed class
   property Boolean SnapBorderWidthsToCssPixels { get; set; }
   property Boolean SnapBoxDecorationsToCssPixels { get; set; }
   property Boolean SynchronousOnly { get; set; }
+  property BrowsingContext BrowsingContext { get; set; }
   property ColorSchemePreference ColorScheme { get; set; }
+  property CookieJar CookieJar { get; set; }
   property DocumentMode? DocumentMode { get; set; }
   property DocumentSyntax Syntax { get; set; }
   property Double DevicePixelRatio { get; set; }
@@ -2035,6 +2128,7 @@ PeachBrackets.HtmlDocumentOptions : sealed class
   property Func<Canvas> MeasuringCanvasFactory { get; set; }
   property IList<ScriptApi> ScriptApis { get; }
   property IMediaProvider MediaProvider { get; set; }
+  property IReadOnlyDictionary<String, String[]> ResponseHeaders { get; set; }
   property IScriptHost ScriptHost { get; set; }
   property IScriptNetwork ScriptNetwork { get; set; }
   property ImageSelectionOptions ImageSelection { get; set; }
@@ -2173,6 +2267,77 @@ PeachBrackets.Media.MediaRequest : sealed class
 PeachBrackets.MediaType : enum Int32
   Print = 0
   Screen = 1
+PeachBrackets.Navigation.BrowsingContext : sealed class
+  ctor(String name = )
+  method Boolean Close()
+  method Boolean IsInside(BrowsingContext other)
+  method Boolean MayNavigate(BrowsingContext target, Boolean userActivated)
+  method Boolean SeverOpener()
+  method BrowsingContext ChooseNavigable(String target)
+  method BrowsingContext CreateChild(String name = , SandboxingFlags sandboxing = None)
+  method BrowsingContext OpenAuxiliary(String name = , Uri address = null, Boolean noOpener = False)
+  method NavigationOutcome Navigate(String target, Uri address, Boolean userActivated, Boolean replace = False)
+  method Void Detach()
+  property Action<Uri> Navigator { get; set; }
+  property Boolean HasAuxiliaryOpenedHandler { get; }
+  property Boolean IsAuxiliary { get; }
+  property Boolean IsClosed { get; }
+  property Boolean IsTop { get; }
+  property Boolean MayOpenAuxiliary { get; }
+  property Boolean OpenerSevered { get; }
+  property Boolean Replacing { get; }
+  property BrowsingContext Opener { get; }
+  property BrowsingContext Parent { get; }
+  property BrowsingContext Top { get; }
+  property IReadOnlyList<BrowsingContext> Auxiliaries { get; }
+  property IReadOnlyList<BrowsingContext> Children { get; }
+  property Object Owner { get; set; }
+  property SandboxingFlags Sandboxing { get; set; }
+  property String Name { get; set; }
+  property Uri Address { get; set; }
+PeachBrackets.Navigation.HistoryEntry : sealed class
+  property Int32 Key { get; }
+  property Object State { get; set; }
+  property Uri Address { get; }
+PeachBrackets.Navigation.HistoryTraversal : sealed class
+  ctor(HistoryEntry From, HistoryEntry To)
+  method HistoryTraversal <Clone>$()
+  method Void Deconstruct(out HistoryEntry From, out HistoryEntry To)
+  method virtual Boolean Equals(HistoryTraversal other)
+  method virtual Boolean Equals(Object obj)
+  method virtual Int32 GetHashCode()
+  method virtual String ToString()
+  property Boolean FragmentOnly { get; }
+  property HistoryEntry From { get; init; }
+  property HistoryEntry To { get; init; }
+PeachBrackets.Navigation.NavigationOutcome : enum Int32
+  Blocked = 2
+  Navigated = 0
+  NoContext = 1
+  NotNavigable = 3
+PeachBrackets.Navigation.NavigationRequest : sealed class
+  ctor(Uri Address, Boolean Replace)
+  method NavigationRequest <Clone>$()
+  method Void Deconstruct(out Uri Address, out Boolean Replace)
+  method virtual Boolean Equals(NavigationRequest other)
+  method virtual Boolean Equals(Object obj)
+  method virtual Int32 GetHashCode()
+  method virtual String ToString()
+  property Boolean Replace { get; init; }
+  property Uri Address { get; init; }
+PeachBrackets.Navigation.SessionHistory : sealed class
+  ctor(Uri address)
+  method HistoryEntry Back()
+  method HistoryEntry Forward()
+  method HistoryEntry Go(Int32 delta)
+  method HistoryEntry PushState(Uri address, Object state = null)
+  method HistoryEntry ReplaceState(Uri address, Object state = null)
+  property Boolean CanGoBack { get; }
+  property Boolean CanGoForward { get; }
+  property HistoryEntry Current { get; }
+  property IReadOnlyList<HistoryEntry> Entries { get; }
+  property Int32 Index { get; }
+  property Int32 Length { get; }
 PeachBrackets.PageDisclosure : sealed class
   ctor()
   property Boolean InitiallyOpen { get; init; }
@@ -2228,6 +2393,7 @@ PeachBrackets.ScriptHosting.IScriptHost : interface
   method virtual ValueTask<Boolean> DispatchInputAsync(ScriptHostServices document, Node target, ScriptInput input, CancellationToken cancellationToken = null)
   method virtual ValueTask<Boolean> LayoutCompletedAsync(ScriptHostServices document, ScriptLayout layout, CancellationToken cancellationToken = null)
   method virtual Void DocumentClosed(ScriptHostServices document)
+  method virtual Void DocumentUnloading(ScriptHostServices document)
 PeachBrackets.ScriptHosting.IScriptNetwork : interface
   method abstract ValueTask<ScriptNetworkResponse> SendAsync(ScriptNetworkRequest request, CancellationToken cancellationToken = null)
 PeachBrackets.ScriptHosting.ScriptApi : sealed class
@@ -2289,6 +2455,11 @@ PeachBrackets.ScriptHosting.ScriptHostServices : sealed class
   method Boolean IsFontSource(String source)
   method Boolean IsSvgImage(String address)
   method Boolean KnowsProperty(String property)
+  method Boolean MayConnect(Uri address)
+  method Boolean MayEmbed(Uri frameAddress, IEnumerable<KeyValuePair<String, String>> headers, IReadOnlyList<Uri> ancestors, Boolean credentialless = False)
+  method Boolean MayFrame(Uri frame)
+  method Boolean MayLoad(String directive, Uri address)
+  method Boolean MayRunScript(Element script, String address, String inlineText)
   method Boolean TryParseColor(String css, Element element, out PaintColor color)
   method Boolean TryParseColor(String css, Element element, out PaintColor color, out String serialized)
   method Boolean TryParseColor(String css, out PaintColor color)
@@ -2313,6 +2484,8 @@ PeachBrackets.ScriptHosting.ScriptHostServices : sealed class
   method String CanPlayMediaType(String mimeType)
   method String GetComputedValue(Element element, String property)
   method String GetMediaFinalAddress(IMediaSession session)
+  method String ResponseHeader(String name)
+  method Uri ReferrerFor(Uri target, String elementPolicy = null)
   method ValueTask LoadFontFacesAsync()
   method ValueTask<Boolean> LoadFontFaceAsync(String family, String source, Byte[] data, String weight, String style, String stretch, String unicodeRange)
   method ValueTask<IMediaSession> OpenMediaAsync(String address, MediaKind kind, String contentType, String crossOrigin, Boolean muted, Boolean loop, MediaPreload preload)
@@ -2325,6 +2498,7 @@ PeachBrackets.ScriptHosting.ScriptHostServices : sealed class
   method Void RequestNavigation(ScriptNavigation navigation)
   method Void RequestScroll(Double x, Double y)
   method Void SetCanvasPainting(Element canvas, ScriptCanvasPainting painting)
+  method Void SetFrameDocument(Element iframe, Document document, Uri address)
   method Void SetPlaceholderSize(Element canvas, Double width, Double height)
   method static Boolean TryParseNonNegativeInteger(String text, out UInt32 value)
   method static Boolean TryTransformMathAuto(String text, out String mapped)
@@ -2333,21 +2507,31 @@ PeachBrackets.ScriptHosting.ScriptHostServices : sealed class
   property Boolean FontFacesLoaded { get; }
   property Boolean HasMediaProvider { get; }
   property Boolean KeepAlive { get; set; }
+  property BrowsingContext BrowsingContext { get; set; }
+  property ContentSecurityPolicyList ContentSecurityPolicy { get; }
+  property CookieJar Cookies { get; }
   property Document Document { get; }
   property Element FocusedElement { get; set; }
+  property EmbedderPolicy EmbedderPolicy { get; }
   property Func<Element, TimeSpan?> LiveMediaPosition { get; set; }
+  property IReadOnlyDictionary<String, String[]> ResponseHeaders { get; set; }
   property IReadOnlyList<ScriptApi> Apis { get; }
   property Int32 ProbeBuilds { get; }
   property Int32 ProbeUpdates { get; }
   property Int32 Version { get; }
   property Int64 EngineWorkBytes { get; }
   property Object HostState { get; set; }
+  property OpenerPolicy OpenerPolicy { get; }
+  property ReferrerPolicy ReferrerPolicy { get; }
+  property SessionHistory History { get; }
   property String ContentType { get; }
   property String ProbeRefusals { get; }
   property TimeSpan ProbeTime { get; }
   property TimeSpan ProbeUpdateTime { get; }
   property Uri BaseAddress { get; }
   property Uri BaseUri { get; }
+  property Uri DocumentAddress { get; set; }
+  property Uri SelfAddress { get; }
   property ValueTuple<Double, Double> ViewportSize { get; }
   property Window Window { get; }
 PeachBrackets.ScriptHosting.ScriptImageInfo : sealed class
@@ -2518,6 +2702,99 @@ PeachBrackets.ScrollbarPart : enum Int32
   Thumb = 0
   TrackAfter = 2
   TrackBefore = 1
+PeachBrackets.Security.ContentSecurityPolicyList : sealed class
+  ctor()
+  method Boolean AllowsBaseUri(Uri baseUri, Uri self)
+  method Boolean AllowsEval()
+  method Boolean AllowsFormAction(Uri action, Uri self)
+  method Boolean AllowsFrameAncestors(Uri resource, IReadOnlyList<Uri> ancestors)
+  method Boolean AllowsFrameSource(Uri frame, Uri self)
+  method Boolean AllowsResource(String directive, Uri url, Uri self)
+  method Boolean AllowsScript(Uri address, Uri self, String nonce, String inlineText, Boolean parserInserted = True)
+  method static ContentSecurityPolicyList Parse(IEnumerable<KeyValuePair<String, String[]>> headers, IEnumerable<String> metaPolicies = null)
+  property Boolean HasFrameAncestors { get; }
+  property Boolean IsEmpty { get; }
+  property SandboxingFlags? Sandbox { get; }
+  property static ContentSecurityPolicyList Empty { get; }
+PeachBrackets.Security.ContentSecurityPolicyViolation : sealed class
+  ctor(String EffectiveDirective, String ViolatedDirective, String BlockedUri, String OriginalPolicy, Boolean ReportOnly)
+  method ContentSecurityPolicyViolation <Clone>$()
+  method Void Deconstruct(out String EffectiveDirective, out String ViolatedDirective, out String BlockedUri, out String OriginalPolicy, out Boolean ReportOnly)
+  method virtual Boolean Equals(ContentSecurityPolicyViolation other)
+  method virtual Boolean Equals(Object obj)
+  method virtual Int32 GetHashCode()
+  method virtual String ToString()
+  property Boolean ReportOnly { get; init; }
+  property String BlockedUri { get; init; }
+  property String EffectiveDirective { get; init; }
+  property String OriginalPolicy { get; init; }
+  property String ViolatedDirective { get; init; }
+PeachBrackets.Security.CrossOriginPolicy : static class
+  method static Boolean FrameAllowed(EmbedderPolicy embedder, Uri embedderAddress, Uri frame, IEnumerable<KeyValuePair<String, String[]>> frameHeaders, Boolean credentialless)
+  method static Boolean IsCrossOriginIsolated(IEnumerable<KeyValuePair<String, String[]>> headers)
+  method static Boolean KeepsOpener(OpenerPolicy opener, Uri openerAddress, OpenerPolicy opened, Uri openedAddress)
+  method static Boolean ResourceAllows(Uri requestor, Uri resource, IEnumerable<KeyValuePair<String, String[]>> responseHeaders, EmbedderPolicy embedder)
+  method static EmbedderPolicy EmbedderOf(IEnumerable<KeyValuePair<String, String[]>> headers)
+  method static OpenerPolicy OpenerOf(IEnumerable<KeyValuePair<String, String[]>> headers)
+PeachBrackets.Security.EmbedderPolicy : enum Int32
+  Credentialless = 2
+  RequireCorp = 1
+  UnsafeNone = 0
+PeachBrackets.Security.OpenerPolicy : enum Int32
+  NoopenerAllowPopups = 3
+  SameOrigin = 2
+  SameOriginAllowPopups = 1
+  UnsafeNone = 0
+PeachBrackets.Security.PermissionsPolicy : sealed class
+  method Boolean IsAllowed(String feature)
+  method Boolean IsAllowedFor(String feature, Uri origin)
+  method PermissionsPolicy ForFrame(Uri frameOrigin, String header, String allow, Boolean allowFullscreen, Uri frameSource)
+  method static PermissionsPolicy ForTopLevel(Uri origin, String header)
+  property IReadOnlyCollection<String> Features { get; }
+PeachBrackets.Security.PublicSuffix : static class
+  method static Boolean IsPublicSuffix(String host)
+  method static Boolean MayRelaxTo(String host, String domain)
+  method static String RegistrableDomain(String host)
+  method static Void Add(IEnumerable<String> rules)
+PeachBrackets.Security.ReferrerPolicy : enum Int32
+  Default = 0
+  NoReferrer = 1
+  NoReferrerWhenDowngrade = 2
+  Origin = 4
+  OriginWhenCrossOrigin = 6
+  SameOrigin = 3
+  StrictOrigin = 5
+  StrictOriginWhenCrossOrigin = 7
+  UnsafeUrl = 8
+PeachBrackets.Security.Referrers : static class
+  method static ReferrerPolicy? Parse(String value)
+  method static Uri ReferrerFor(ReferrerPolicy policy, Uri from, Uri to)
+PeachBrackets.Security.Sandboxing : static class
+  method static Boolean AllowsScripts(SandboxingFlags flags)
+  method static Boolean AllowsTopNavigation(SandboxingFlags flags, Boolean userActivated)
+  method static Boolean KeepsOrigin(SandboxingFlags flags)
+  method static IReadOnlyList<String> Names(SandboxingFlags flags)
+  method static SandboxingFlags Parse(String value)
+PeachBrackets.Security.SandboxingFlags : enum Int32
+  All = 131071
+  AutomaticFeatures = 1024
+  AuxiliaryNavigation = 2
+  DocumentDomain = 2048
+  Downloads = 32768
+  Forms = 128
+  Modals = 4096
+  Navigation = 1
+  None = 0
+  OrientationLock = 8192
+  Origin = 64
+  Plugins = 32
+  PointerLock = 256
+  PresentationController = 16384
+  PropagatesToAuxiliaryBrowsingContexts = 65536
+  Scripts = 512
+  TopLevelNavigation = 4
+  TopLevelNavigationToCustomProtocols = 16
+  TopLevelNavigationWithUserActivation = 8
 PeachBrackets.Selection.DocumentSelection : sealed class
   method Boolean ExtendTo(Int32 pageIndex, Double x, Double y)
   method Boolean Modify(Boolean extend, SelectionDirection direction, SelectionGranularity granularity)

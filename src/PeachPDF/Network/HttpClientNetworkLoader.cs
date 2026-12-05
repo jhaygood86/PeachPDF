@@ -33,6 +33,13 @@ namespace PeachPDF.Network
         /// <inheritdoc/>
         public override Uri? BaseUri => primaryContentsUri;
 
+        /// <summary>
+        /// The cookies the loader sends with each request and takes from each response, with no script involved. Give it the jar a document is loaded with
+        /// (<see cref="PeachBrackets.HtmlDocumentOptions.CookieJar"/>) to have the document's scripts and its resource requests share their cookies. Null (the default) leaves cookies
+        /// to the <see cref="HttpClient"/>'s own handler.
+        /// </summary>
+        public PeachBrackets.Cookies.CookieJar? CookieJar { get; set; }
+
         private volatile string? _primaryContentType;
 
         /// <summary>The <c>Content-Type</c> the primary document was served with, once <see cref="GetPrimaryContents"/> has fetched it.</summary>
@@ -66,7 +73,13 @@ namespace PeachPDF.Network
         /// <inheritdoc/>
         public override async Task<RNetworkResponse?> GetResourceStream(Uri uri)
         {
-            var response = await httpClient.GetAsync(uri);
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            if (CookieJar?.GetCookieHeader(uri) is { Length: > 0 } cookies)
+                request.Headers.TryAddWithoutValidation("Cookie", cookies);
+
+            var response = await httpClient.SendAsync(request);
+            if (CookieJar is { } jar && response.Headers.TryGetValues("Set-Cookie", out var setCookies))
+                jar.StoreResponseCookies(response.RequestMessage?.RequestUri ?? uri, setCookies);
 
             if (!response.IsSuccessStatusCode)
             {

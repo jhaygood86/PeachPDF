@@ -228,6 +228,9 @@ public static class HostResourceLoader
             // HttpClient follows redirects itself; where it ended up is the request message of the response it returns.
             var finalAddress = response.RequestMessage?.RequestUri is { } final && final != uri ? final : null;
             var headers = new Dictionary<string, string[]>();
+            // The response's own headers too (X-Frame-Options, Content-Security-Policy, Referrer-Policy...): a document's policy is in them.
+            foreach (var header in response.Headers)
+                headers[header.Key] = [.. header.Value];
             foreach (var header in response.Content.Headers)
                 headers[header.Key] = [.. header.Value];
 

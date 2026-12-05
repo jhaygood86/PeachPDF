@@ -63,8 +63,12 @@ The style of each element is made from the element itself: the style rules that 
 ## What is not here
 
 - Custom elements (`customElements`), and the `Observable` interface.
-- `<iframe>` content documents are not rendered; an `iframe` element is a box with the size its attributes and style give it.
+- An `<iframe>`'s content document is loaded, laid out and painted by `HtmlDocument` (see [PeachBrackets](peachbrackets.md)); the DOM package itself only models the element and its `contentDocument` when a script host supplies one.
 - The DOM has no network: `fetch`, `XMLHttpRequest`, workers and storage belong to the script host (`PeachBrackets.Scripting`), which asks its embedder for them.
 - Scripts need `PeachBrackets.Scripting`; with no script host, `<script>` elements are parsed and kept in the tree and never run.
 
 See [the scripting guide](peachbrackets-scripting.md) for the JavaScript host and for the web-platform-tests it runs.
+
+## Form submission
+
+`Element.RequestSubmit(submitter)` (a `form` element) validates the controls unless `novalidate`/`formnovalidate`, fires a cancelable `submit` event, and raises `Document.FormSubmitted(form, submitter)`; clicking a submit button does this, and `Element.Submit()` raises the event directly. `Element.ConstructEntryList(submitter)` is the name/value list a submission sends (disabled and nameless controls, unchecked boxes and file inputs left out). What the submission means is the host's to decide.

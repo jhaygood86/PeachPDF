@@ -6,6 +6,7 @@ PeachBrackets.Scripting.JintScriptHost : sealed class
   method virtual ValueTask<Boolean> DispatchInputAsync(ScriptHostServices document, Node target, ScriptInput input, CancellationToken cancellationToken = null)
   method virtual ValueTask<Boolean> LayoutCompletedAsync(ScriptHostServices document, ScriptLayout layout, CancellationToken cancellationToken = null)
   method virtual Void DocumentClosed(ScriptHostServices document)
+  method virtual Void DocumentUnloading(ScriptHostServices document)
   property JintScriptOptions Options { get; }
 PeachBrackets.Scripting.JintScriptOptions : sealed class
   ctor()
