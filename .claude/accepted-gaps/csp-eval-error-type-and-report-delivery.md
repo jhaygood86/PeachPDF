@@ -1,7 +1,7 @@
-# CSP: `eval` refusal is a TypeError, and `report-to` is not delivered
+# CSP: `eval` refusal is a TypeError
 
-**What:** with a policy that forbids `'unsafe-eval'`, `eval`/`new Function` throw `TypeError` (Jint's string-compilation switch), where the standard has them throw `EvalError`. A violation is posted to the addresses of `report-uri` (as an `application/csp-report` JSON body, by the script network), but `report-to` (the Reporting API) is parsed and not delivered; it reaches `securitypolicyviolation` listeners and `ContentSecurityPolicyList.Violated` as well.
+**What:** with a policy that forbids `'unsafe-eval'`, `eval`/`new Function` throw `TypeError` (Jint's string-compilation switch), where the standard has them throw `EvalError`. A violation is posted to the addresses of `report-uri` (an `application/csp-report` JSON body) and to the endpoint `report-to` names in `Reporting-Endpoints` or the older `Report-To` header (a Reporting API `csp-violation` report, `application/reports+json`), through the script network, and reaches `securitypolicyviolation` listeners and `ContentSecurityPolicyList.Violated` as well. Reports are sent at once, with no retry, batching or `age`.
 
-**Why left:** the engine's switch has no error-type hook, and `report-to` needs the Reporting API (endpoint groups, retry, batching), which is outside the engine. Tests that only check that eval is refused pass.
+**Why left:** the engine's switch has no error-type hook. Tests that only check that eval is refused pass.
 
-**Revisit when:** Jint exposes the error type, or a host needs `report-to` delivery (it can send from `Violated`).
+**Revisit when:** Jint exposes the error type.

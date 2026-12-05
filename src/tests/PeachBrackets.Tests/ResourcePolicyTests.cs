@@ -106,6 +106,32 @@ public class ResourcePolicyTests
     }
 
     [Theory]
+    [InlineData("", "", true)]
+    [InlineData("same-origin", "", false)]
+    [InlineData("same-site", "", false)]
+    [InlineData("cross-origin", "require-corp", true)]
+    [InlineData("", "require-corp", false)]
+    public async Task AStyleSheetOfAnotherOriginIsAppliedOnlyWhenItsResourcePolicyAndTheEmbedderPolicyAgree(string corp, string coep, bool applied)
+    {
+        RNetworkResponse? Serve(Uri uri)
+        {
+            if (uri.Host != "css.test")
+                return null;
+
+            Dictionary<string, string[]> responseHeaders = new() { ["Content-Type"] = ["text/css"] };
+            if (corp.Length > 0)
+                responseHeaders["Cross-Origin-Resource-Policy"] = [corp];
+
+            return new RNetworkResponse(new MemoryStream(System.Text.Encoding.UTF8.GetBytes("div { background: rgb(255, 0, 0); }")), responseHeaders);
+        }
+
+        Dictionary<string, string[]>? headers = coep.Length == 0 ? null : new() { ["Cross-Origin-Embedder-Policy"] = [coep] };
+        var (canvas, _) = await RenderAsync(string.Empty, "<link rel=stylesheet href='https://css.test/a.css'><div style='width:100px;height:100px'></div>", headers, Serve);
+        using (canvas)
+            Assert.Equal(applied ? (byte)0 : (byte)255, TestDocument.Pixel(canvas, 20, 20).G);
+    }
+
+    [Theory]
     [InlineData("img-src https://img.test", true)]
     [InlineData("img-src https://other.test", false)]
     [InlineData("img-src 'none'", false)]

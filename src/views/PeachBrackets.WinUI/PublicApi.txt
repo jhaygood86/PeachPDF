@@ -59,3 +59,8 @@ PeachBrackets.WinUI.HtmlViewFonts : static class
 PeachBrackets.WinUI.HtmlViewScrollMode : enum Int32
   Auto = 0
   Disabled = 1
+PeachBrackets.WinUI.HtmlWindowRequestedEventArgs : sealed class
+  property Boolean HasOpener { get; }
+  property BrowsingContext Window { get; }
+  property String Name { get; }
+  property Uri Address { get; }

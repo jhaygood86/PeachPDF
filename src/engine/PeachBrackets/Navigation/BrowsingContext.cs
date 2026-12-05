@@ -106,6 +106,28 @@ public sealed class BrowsingContext
         return opened;
     }
 
+    /// <summary>
+    /// Puts this auxiliary context in a browsing context group of its own, as a <c>Cross-Origin-Opener-Policy</c> mismatch does: it has no <see cref="Opener"/> any more, cannot be found by
+    /// name from the page that opened it, and has no name.
+    /// </summary>
+    /// <returns>true when it was cut off; false for a context that is not auxiliary or has no opener</returns>
+    public bool SeverOpener()
+    {
+        if (!IsAuxiliary || Opener is null)
+        {
+            return false;
+        }
+
+        Opener.Top._auxiliaries.Remove(this);
+        Opener = null;
+        Name = string.Empty;
+        OpenerSevered = true;
+        return true;
+    }
+
+    /// <summary>Whether <see cref="SeverOpener"/> cut this context off from the page that opened it (a window opened with <c>noopener</c> never had an opener, so it is not severed).</summary>
+    public bool OpenerSevered { get; private set; }
+
     /// <summary>Closes the context (<c>window.close()</c>): marks it closed, tells the host through <see cref="Closing"/> and takes an auxiliary context out of the names. Only an auxiliary context can be closed.</summary>
     /// <returns>true when it was closed</returns>
     public bool Close()

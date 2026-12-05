@@ -84,8 +84,15 @@ internal sealed partial class ScriptRuntime
     // The legacy report-uri: the violation is posted as a JSON "csp-report" (application/csp-report) to each address the policy names. A report that cannot be sent is lost, as in a browser.
     private void SendPolicyReports(PeachBrackets.Security.ContentSecurityPolicyViolation violation)
     {
+        if (Services.BaseUri is not { } baseUri)
+            return;
+
+        // A policy with report-to uses it and ignores report-uri.
+        if (SendReportToEndpoint(violation, baseUri))
+            return;
+
         var directive = violation.OriginalPolicy.Split(';').Select(part => part.Trim()).FirstOrDefault(part => part.StartsWith("report-uri", StringComparison.OrdinalIgnoreCase) && (part.Length == 10 || char.IsWhiteSpace(part[10])));
-        if (directive is null || Services.BaseUri is not { } baseUri)
+        if (directive is null)
             return;
 
         using var stream = new System.IO.MemoryStream();
@@ -118,6 +125,90 @@ internal sealed partial class ScriptRuntime
                 // A report that could not be delivered is not the page's concern.
             }
         }
+    }
+
+    // report-to: the group the policy names is looked up in the document's Reporting-Endpoints header (name="url") and, for the older form, its Report-To header (a JSON group with endpoints);
+    // the violation is posted there as a Reporting API "csp-violation" report. The legacy report-uri is used only when the policy has no report-to.
+    private bool SendReportToEndpoint(PeachBrackets.Security.ContentSecurityPolicyViolation violation, Uri baseUri)
+    {
+        var directive = violation.OriginalPolicy.Split(';').Select(part => part.Trim()).FirstOrDefault(part => part.StartsWith("report-to", StringComparison.OrdinalIgnoreCase) && part.Length > 9 && char.IsWhiteSpace(part[9]));
+        var group = directive?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Skip(1).FirstOrDefault();
+        if (group is null)
+            return false;
+
+        var targets = new List<Uri>();
+        if (Services.ResponseHeader("Reporting-Endpoints") is { } endpoints)
+        {
+            foreach (var entry in endpoints.Split(','))
+            {
+                var parts = entry.Split('=', 2);
+                if (parts.Length == 2 && parts[0].Trim() == group && Uri.TryCreate(baseUri, parts[1].Trim().Trim('"'), out var endpoint))
+                    targets.Add(endpoint);
+            }
+        }
+
+        if (targets.Count == 0 && Services.ResponseHeader("Report-To") is { } legacy)
+        {
+            try
+            {
+                using var json = System.Text.Json.JsonDocument.Parse("[" + legacy + "]");
+                foreach (var item in json.RootElement.EnumerateArray())
+                {
+                    if (item.ValueKind != System.Text.Json.JsonValueKind.Object || !item.TryGetProperty("group", out var name) || name.GetString() != group
+                        || !item.TryGetProperty("endpoints", out var list) || list.ValueKind != System.Text.Json.JsonValueKind.Array)
+                        continue;
+
+                    foreach (var endpoint in list.EnumerateArray())
+                    {
+                        if (endpoint.TryGetProperty("url", out var url) && url.GetString() is { } text && Uri.TryCreate(baseUri, text, out var made))
+                            targets.Add(made);
+                    }
+                }
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                // A header that is not JSON names no endpoint.
+            }
+        }
+
+        if (targets.Count == 0)
+            return true;
+
+        using var stream = new System.IO.MemoryStream();
+        using (var writer = new System.Text.Json.Utf8JsonWriter(stream))
+        {
+            writer.WriteStartArray();
+            writer.WriteStartObject();
+            writer.WriteString("type", "csp-violation");
+            writer.WriteNumber("age", 0);
+            writer.WriteString("url", baseUri.AbsoluteUri);
+            writer.WriteString("user_agent", "PeachBrackets");
+            writer.WriteStartObject("body");
+            writer.WriteString("documentURL", baseUri.AbsoluteUri);
+            writer.WriteString("blockedURL", violation.BlockedUri);
+            writer.WriteString("effectiveDirective", violation.EffectiveDirective);
+            writer.WriteString("originalPolicy", violation.OriginalPolicy);
+            writer.WriteString("disposition", violation.ReportOnly ? "report" : "enforce");
+            writer.WriteNumber("statusCode", 0);
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+            writer.WriteEndArray();
+        }
+
+        var body = stream.ToArray();
+        foreach (var target in targets.Where(t => t.Scheme is "http" or "https"))
+        {
+            try
+            {
+                Services.SendAsync(new ScriptNetworkRequest("POST", target, [new("Content-Type", "application/reports+json")], body)).AsTask().GetAwaiter().GetResult();
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                // A report that could not be delivered is not the page's concern.
+            }
+        }
+
+        return true;
     }
 
     public Engine Engine { get; }

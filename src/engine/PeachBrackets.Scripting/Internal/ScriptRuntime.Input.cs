@@ -152,16 +152,31 @@ internal sealed partial class ScriptRuntime
         var entries = form.ConstructEntryList(submitter);
         if (method == "post")
         {
-            // The body of a POST goes with the navigation of the frame that takes it (urlencoded and plain text; a multipart body is the host's).
+            // The body of a POST goes with the navigation of the frame that takes it: urlencoded, plain text or multipart/form-data.
             var enctype = Pick("enctype").ToLowerInvariant();
-            if (enctype == "multipart/form-data")
-                return;
-
             var plain = enctype == "text/plain";
-            var text = plain
-                ? string.Concat(entries.Select(entry => entry.Key + "=" + entry.Value + "\r\n"))
-                : string.Join('&', entries.Select(entry => FormEncode(entry.Key) + "=" + FormEncode(entry.Value)));
-            context.TopRuntime._pendingPost = (System.Text.Encoding.UTF8.GetBytes(text), plain ? "text/plain" : "application/x-www-form-urlencoded");
+            if (enctype == "multipart/form-data")
+            {
+                var boundary = "----PeachBoundary" + Guid.NewGuid().ToString("N");
+                var multipart = new System.Text.StringBuilder();
+                foreach (var entry in entries)
+                {
+                    multipart.Append("--").Append(boundary).Append("\r\nContent-Disposition: form-data; name=\"")
+                        .Append(entry.Key.Replace("\r\n", "%0D%0A", StringComparison.Ordinal).Replace("\"", "%22", StringComparison.Ordinal)).Append("\"\r\n\r\n")
+                        .Append(entry.Value.Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\n", "\r\n", StringComparison.Ordinal)).Append("\r\n");
+                }
+
+                multipart.Append("--").Append(boundary).Append("--\r\n");
+                context.TopRuntime._pendingPost = (System.Text.Encoding.UTF8.GetBytes(multipart.ToString()), "multipart/form-data; boundary=" + boundary);
+            }
+            else
+            {
+                var text = plain
+                    ? string.Concat(entries.Select(entry => entry.Key + "=" + entry.Value + "\r\n"))
+                    : string.Join('&', entries.Select(entry => FormEncode(entry.Key) + "=" + FormEncode(entry.Value)));
+                context.TopRuntime._pendingPost = (System.Text.Encoding.UTF8.GetBytes(text), plain ? "text/plain" : "application/x-www-form-urlencoded");
+            }
+
             try
             {
                 if (context.TryNavigateFrameTarget(target, destination.AbsoluteUri, form))

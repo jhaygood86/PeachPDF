@@ -45,8 +45,7 @@ internal sealed partial class ScriptRuntime
 
         var host = origin.Host;
         value = value.Trim().ToLowerInvariant();
-        if (host is null || System.Net.IPAddress.TryParse(host, out _) || value.Length == 0
-            || !(host == value || host.EndsWith("." + value, StringComparison.Ordinal)) || value.Split('.').Length < 2)
+        if (host is null || !PeachBrackets.Security.PublicSuffix.MayRelaxTo(host, value))
         {
             throw DomError("SecurityError", $"Failed to set the 'domain' property on 'Document': '{value}' is not a suffix of '{host}'.");
         }

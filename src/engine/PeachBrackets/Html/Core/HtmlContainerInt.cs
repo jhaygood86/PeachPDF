@@ -1490,6 +1490,22 @@ namespace PeachBrackets.Html
             return policy.AllowsResource(directive, address, PolicySelf);
         }
 
+        /// <summary>
+        /// Whether the response read for a no-CORS subresource (a stylesheet, a script, a picture, a media file) may be used by this document under the resource's
+        /// <c>Cross-Origin-Resource-Policy</c> and the document's embedder policy. A response that is not allowed is closed.
+        /// </summary>
+        internal bool ResourceAllowed(Uri requested, PeachDrawing.Core.RNetworkResponse? response)
+        {
+            if (response?.ResourceStream is null || DocumentBaseUri is not { IsAbsoluteUri: true } requestor
+                || PeachBrackets.Security.CrossOriginPolicy.ResourceAllows(requestor, response.FinalAddress ?? requested, response.ResponseHeaders, PeachBrackets.Security.CrossOriginPolicy.EmbedderOf(ResponseHeaders)))
+            {
+                return true;
+            }
+
+            response.ResourceStream.Dispose();
+            return false;
+        }
+
         /// <summary>What <c>'self'</c> means to the document's policies: its address; a document with none (loaded from text) has the address its base names, or nothing <c>'self'</c> can match.</summary>
         internal Uri PolicySelf => (DocumentAddress ?? RenderContext.BaseUri) is { IsAbsoluteUri: true } own ? own : DocumentBaseUri is { IsAbsoluteUri: true } @base ? @base : new Uri("about:blank");
 

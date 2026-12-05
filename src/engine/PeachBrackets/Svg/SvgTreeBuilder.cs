@@ -386,7 +386,7 @@ namespace PeachBrackets.Svg
             try
             {
                 var response = await AsyncGuard.Require(container.RenderContext.GetResourceStream(uri), container.SynchronousOnly, "load the SVG image", uri.AbsoluteUri);
-                if (response?.ResourceStream is not { } stream)
+                if (!container.ResourceAllowed(uri, response) || response?.ResourceStream is not { } stream)
                     return null;
 
                 if (response.FinalAddress is { } finalAddress && container.IsCrossOriginAddress(finalAddress))

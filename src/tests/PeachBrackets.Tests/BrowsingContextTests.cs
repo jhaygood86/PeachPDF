@@ -112,6 +112,24 @@ public class BrowsingContextTests
     }
 
     [Fact]
+    public void SeveringTheOpenerRemovesTheNameTheOpenerAndTheLookupButOnlyOnce()
+    {
+        var (top, a, _, _) = Tree();
+        var popup = a.OpenAuxiliary("pop", new Uri("https://x.test/p"))!;
+        var quiet = a.OpenAuxiliary("quiet", noOpener: true)!;
+
+        Assert.True(popup.SeverOpener());
+        Assert.Null(popup.Opener);
+        Assert.Equal(string.Empty, popup.Name);
+        Assert.True(popup.OpenerSevered);
+        Assert.Null(top.ChooseNavigable("pop"));
+        Assert.False(popup.SeverOpener());
+        Assert.False(quiet.SeverOpener());
+        Assert.False(quiet.OpenerSevered);
+        Assert.False(top.SeverOpener());
+    }
+
+    [Fact]
     public void ANoOpenerContextIsNotFoundByNameAndASandboxMayForbidOrPropagate()
     {
         var (top, a, _, _) = Tree();

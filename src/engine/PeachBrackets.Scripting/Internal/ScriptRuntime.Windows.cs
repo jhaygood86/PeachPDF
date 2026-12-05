@@ -45,21 +45,35 @@ internal sealed partial class ScriptRuntime
             }
 
             var name = target.StartsWith('_') ? string.Empty : target;
+            var noReferrer = features.Split([',', ' ', '\t', '\n', ';'], StringSplitOptions.RemoveEmptyEntries).Any(token => token.Split('=')[0].Trim().ToLowerInvariant() == "noreferrer");
             var opened = context.OpenAuxiliary(name, resolved, noOpener);
-            return opened is null ? JsValue.Null : WindowOf(opened);
+            if (opened is null)
+                return JsValue.Null;
+
+            // A host that shows the windows pages open loads and paints the popup itself; without one the popup is a document of the engine that the opener's script can use.
+            if (CanRunPopups && !context.HasAuxiliaryOpenedHandler && ShowInPopup(opened, resolved, noReferrer))
+                return noOpener ? JsValue.Null : PopupProxyOf(opened);
+
+            return WindowOf(opened);
         });
 
         InstallOriginProperties(global);
 
         Js.Method(Engine, global, "close", 0, (_, _) =>
         {
-            context.Close();
+            // A window the opener's engine drives says it is leaving and is not played any more.
+            if (context.Close() && _popupHost is { } host)
+            {
+                host._frameRuntimes.Remove(this);
+                UnloadPage(navigating: false);
+            }
+
             return JsValue.Undefined;
         });
         // Replaceable in effect: a page that declares its own variable called closed must keep it (the setter turns the property into the page's value).
         Js.Accessor(Engine, global, "closed", _ => Js.Bool(context.IsClosed), (_, value) => Js.Value(global, "closed", value));
 
-        if (context.IsAuxiliary && context.Name.Length > 0)
+        if (context.IsAuxiliary)
             Js.Value(global, "name", Js.Str(context.Name));
 
         // The page that opened this one, as far as its own window may be reached from here: a window of another origin is the walled stand-in.
@@ -74,9 +88,12 @@ internal sealed partial class ScriptRuntime
     }
 
     // The window of a context: a frame or window this runtime's engine can reach, or, for a window opened for the host to fill, a stand-in that knows its name, address and whether it was closed.
-    private JsValue WindowOf(BrowsingContext target)
+    private JsValue WindowOf(BrowsingContext target, bool standIn = false)
     {
-        if (target.Owner is ScriptRuntime runtime)
+        if (!standIn && target.IsAuxiliary && target.Owner is ScriptRuntime)
+            return PopupProxyOf(target);
+
+        if (!standIn && target.Owner is ScriptRuntime runtime)
         {
             var window = (ObjectInstance)CrossConvert(runtime.Engine.Global, runtime, this);
             return ScriptOrigin.Same(runtime.PageOrigin, PageOrigin) ? window : CrossOriginWindow(window);

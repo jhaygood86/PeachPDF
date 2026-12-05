@@ -2272,6 +2272,7 @@ PeachBrackets.Navigation.BrowsingContext : sealed class
   method Boolean Close()
   method Boolean IsInside(BrowsingContext other)
   method Boolean MayNavigate(BrowsingContext target, Boolean userActivated)
+  method Boolean SeverOpener()
   method BrowsingContext ChooseNavigable(String target)
   method BrowsingContext CreateChild(String name = , SandboxingFlags sandboxing = None)
   method BrowsingContext OpenAuxiliary(String name = , Uri address = null, Boolean noOpener = False)
@@ -2283,6 +2284,7 @@ PeachBrackets.Navigation.BrowsingContext : sealed class
   property Boolean IsClosed { get; }
   property Boolean IsTop { get; }
   property Boolean MayOpenAuxiliary { get; }
+  property Boolean OpenerSevered { get; }
   property Boolean Replacing { get; }
   property BrowsingContext Opener { get; }
   property BrowsingContext Parent { get; }
@@ -2512,6 +2514,7 @@ PeachBrackets.ScriptHosting.ScriptHostServices : sealed class
   property Element FocusedElement { get; set; }
   property EmbedderPolicy EmbedderPolicy { get; }
   property Func<Element, TimeSpan?> LiveMediaPosition { get; set; }
+  property IReadOnlyDictionary<String, String[]> ResponseHeaders { get; set; }
   property IReadOnlyList<ScriptApi> Apis { get; }
   property Int32 ProbeBuilds { get; }
   property Int32 ProbeUpdates { get; }
@@ -2748,6 +2751,11 @@ PeachBrackets.Security.PermissionsPolicy : sealed class
   method PermissionsPolicy ForFrame(Uri frameOrigin, String header, String allow, Boolean allowFullscreen, Uri frameSource)
   method static PermissionsPolicy ForTopLevel(Uri origin, String header)
   property IReadOnlyCollection<String> Features { get; }
+PeachBrackets.Security.PublicSuffix : static class
+  method static Boolean IsPublicSuffix(String host)
+  method static Boolean MayRelaxTo(String host, String domain)
+  method static String RegistrableDomain(String host)
+  method static Void Add(IEnumerable<String> rules)
 PeachBrackets.Security.ReferrerPolicy : enum Int32
   Default = 0
   NoReferrer = 1

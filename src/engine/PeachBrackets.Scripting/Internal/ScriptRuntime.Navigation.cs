@@ -19,7 +19,8 @@ internal sealed partial class ScriptRuntime
     {
         var history = Services.History;
         var bridge = Js.NewObject(Engine);
-        Js.Method(Engine, bridge, "current", 0, (_, _) => Js.Str(history.Current.Address.AbsoluteUri));
+        // A blank document (a popup nothing was loaded into) has no address of its own.
+        Js.Method(Engine, bridge, "current", 0, (_, _) => Js.Str(_blankDocuments.Contains(Document) ? "about:blank" : history.Current.Address.AbsoluteUri));
         Js.Method(Engine, bridge, "key", 0, (_, _) => Js.Num(history.Current.Key));
         // The state of an entry is kept on the entry as JSON text, so a page loaded again for that entry (a traversal across documents) reads it back.
         Js.Method(Engine, bridge, "setState", 1, (_, args) =>

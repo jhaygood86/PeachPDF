@@ -464,6 +464,47 @@ public class ContentSecurityPolicyTests
     }
 
     [Fact]
+    public async Task AMultipartFormInAFrameSendsAMultipartBody()
+    {
+        var (_, network) = await RunWithFrameAsync(
+            "<iframe srcdoc=\"&lt;form action='https://pub.test/save.html' method=post enctype='multipart/form-data'&gt;&lt;input name=q value='a b'&gt;&lt;input name=r value='x\\&quot;y'&gt;&lt;input id=go type=submit&gt;&lt;/form&gt;&lt;script&gt;document.getElementById('go').click()&lt;/script&gt;\"></iframe>", string.Empty);
+
+        var request = Assert.Single(network.Requests, r => r.Url.AbsolutePath == "/save.html");
+        var type = request.Headers.Single(h => h.Key == "Content-Type").Value;
+        Assert.StartsWith("multipart/form-data; boundary=", type);
+        var boundary = type["multipart/form-data; boundary=".Length..];
+        var body = System.Text.Encoding.UTF8.GetString(request.Body!);
+        Assert.Contains("--" + boundary + "\r\nContent-Disposition: form-data; name=\"q\"\r\n\r\na b\r\n", body);
+        Assert.Contains("name=\"r\"", body);
+        Assert.EndsWith("--" + boundary + "--\r\n", body);
+    }
+
+    [Fact]
+    public async Task AViolationIsPostedToTheReportToEndpointNamedInReportingEndpoints()
+    {
+        var (_, network) = await RunAsync("<script>fetch('https://other.test/data').catch(function () {});</script>", null,
+            new() { ["Content-Security-Policy"] = ["default-src 'unsafe-inline'; connect-src 'self'; report-to csp-group"], ["Reporting-Endpoints"] = ["csp-group=\"/reports\", other=\"/nope\""] });
+
+        var report = Assert.Single(network.Requests, r => r.Url.AbsolutePath == "/reports");
+        Assert.Equal("POST", report.Method);
+        Assert.Contains(report.Headers, h => h.Key == "Content-Type" && h.Value == "application/reports+json");
+        var text = System.Text.Encoding.UTF8.GetString(report.Body!);
+        Assert.Contains("\"type\":\"csp-violation\"", text);
+        Assert.Contains("\"effectiveDirective\":\"connect-src\"", text);
+        Assert.Contains("\"blockedURL\":\"https://other.test/data\"", text);
+        Assert.DoesNotContain(network.Requests, r => r.Url.AbsolutePath == "/nope");
+    }
+
+    [Fact]
+    public async Task AViolationIsPostedToAnEndpointOfTheLegacyReportToHeader()
+    {
+        var (_, network) = await RunAsync("<script>fetch('https://other.test/data').catch(function () {});</script>", null,
+            new() { ["Content-Security-Policy"] = ["default-src 'unsafe-inline'; connect-src 'self'; report-to old"], ["Report-To"] = ["{\"group\":\"old\",\"max_age\":10,\"endpoints\":[{\"url\":\"https://collector.test/r\"}]}"] });
+
+        Assert.Single(network.Requests, r => r.Url == new Uri("https://collector.test/r") && r.Method == "POST");
+    }
+
+    [Fact]
     public async Task ACanceledSubmitEventStopsTheSubmissionAndFormSubmitSkipsTheEvent()
     {
         var (_, network) = await RunWithFrameAsync(

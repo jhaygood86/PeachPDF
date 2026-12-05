@@ -70,6 +70,10 @@ namespace PeachBrackets.Html.Handlers
 
                 var networkResponse = await AsyncGuard.Require(htmlContainer.RenderContext.GetResourceStream(uri), htmlContainer.SynchronousOnly, "load the stylesheet", uri.AbsoluteUri);
 
+                // A style sheet of another origin that opts out of being used here (Cross-Origin-Resource-Policy) is not applied.
+                if (!htmlContainer.ResourceAllowed(uri, networkResponse))
+                    return (string.Empty, uri);
+
                 Stream? stream = null;
 
                 if (networkResponse?.ResponseHeaders?.TryGetValue("Content-Type", out var contentTypeValues) ?? false)

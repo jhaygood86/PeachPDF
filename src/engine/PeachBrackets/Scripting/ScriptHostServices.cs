@@ -47,6 +47,14 @@ public sealed class ScriptHostServices : IDocumentStyleHost
     /// <summary>The DOM the scripts change: the document as it is now.</summary>
     internal Document Dom { get; }
 
+    /// <summary>
+    /// The headers of the response this document was read from, when it is not the page's own (an iframe's or a popup's document: the services of the page's document read
+    /// <see cref="HtmlDocumentOptions.ResponseHeaders"/>). Header names are matched without regard to case.
+    /// </summary>
+    public IReadOnlyDictionary<string, string[]>? ResponseHeaders { get; set; }
+
+    private IReadOnlyDictionary<string, string[]>? Headers => ResponseHeaders ?? _container.ResponseHeaders;
+
     /// <summary>The document the scripts run in: the tree they change, which is what the page is styled, laid out and painted from when they are done.</summary>
     public Document Document => Dom;
 
@@ -89,7 +97,7 @@ public sealed class ScriptHostServices : IDocumentStyleHost
         var grouped = headers.GroupBy(h => h.Key, StringComparer.OrdinalIgnoreCase).Select(g => new KeyValuePair<string, string[]>(g.Key, [.. g.Select(h => h.Value)]));
         return PeachBrackets.Html.Frames.FrameEmbedding.Allows(frameAddress, grouped, [.. ancestors.Select(a => a is null ? null : PeachBrackets.Html.Frames.FrameEmbedding.OriginOf(a))])
             && (_container.DocumentBaseUri is not { IsAbsoluteUri: true } embedder
-                || PeachBrackets.Security.CrossOriginPolicy.FrameAllowed(PeachBrackets.Security.CrossOriginPolicy.EmbedderOf(_container.ResponseHeaders), embedder, frameAddress, grouped, credentialless));
+                || PeachBrackets.Security.CrossOriginPolicy.FrameAllowed(PeachBrackets.Security.CrossOriginPolicy.EmbedderOf(Headers), embedder, frameAddress, grouped, credentialless));
     }
 
     /// <summary>
@@ -153,15 +161,15 @@ public sealed class ScriptHostServices : IDocumentStyleHost
     public string? ResponseHeader(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        var values = _container.ResponseHeaders?.Where(h => h.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).SelectMany(h => h.Value).ToList();
+        var values = Headers?.Where(h => h.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).SelectMany(h => h.Value).ToList();
         return values is { Count: > 0 } ? string.Join(", ", values) : null;
     }
 
     /// <summary>The embedder policy of the document (its <c>Cross-Origin-Embedder-Policy</c> header).</summary>
-    public PeachBrackets.Security.EmbedderPolicy EmbedderPolicy => PeachBrackets.Security.CrossOriginPolicy.EmbedderOf(_container.ResponseHeaders);
+    public PeachBrackets.Security.EmbedderPolicy EmbedderPolicy => PeachBrackets.Security.CrossOriginPolicy.EmbedderOf(Headers);
 
     /// <summary>The opener policy of the document (its <c>Cross-Origin-Opener-Policy</c> header).</summary>
-    public PeachBrackets.Security.OpenerPolicy OpenerPolicy => PeachBrackets.Security.CrossOriginPolicy.OpenerOf(_container.ResponseHeaders);
+    public PeachBrackets.Security.OpenerPolicy OpenerPolicy => PeachBrackets.Security.CrossOriginPolicy.OpenerOf(Headers);
 
     /// <summary>The referrer policy of the document: its <c>Referrer-Policy</c> header, else its <c>&lt;meta name="referrer"&gt;</c>, else the default.</summary>
     public PeachBrackets.Security.ReferrerPolicy ReferrerPolicy
@@ -1482,7 +1490,7 @@ public sealed class ScriptHostServices : IDocumentStyleHost
                 return null;
 
             var response = await AsyncGuard.Require(_container.RenderContext.GetResourceStream(uri), _container.SynchronousOnly, "load the script", uri.AbsoluteUri);
-            if (response?.ResourceStream is not { } stream)
+            if (!_container.ResourceAllowed(uri, response) || response?.ResourceStream is not { } stream)
                 return null;
 
             using var reader = new StreamReader(stream);

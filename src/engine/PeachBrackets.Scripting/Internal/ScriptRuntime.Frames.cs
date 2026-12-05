@@ -180,6 +180,11 @@ internal sealed partial class ScriptRuntime
                 // The window of a frame of this page is the one object its element gives, whatever it has navigated to.
                 sourceWindow = proxyOf(holderElement);
             }
+            else if (source.Services.BrowsingContext is { IsAuxiliary: true } popupContext && ReferenceEquals(popupContext.Owner, source) && _popupProxies.TryGetValue(popupContext, out var popupWindow))
+            {
+                // The window of a popup this page opened is the one object window.open gave it.
+                sourceWindow = popupWindow;
+            }
             else
             {
                 sourceWindow = CrossConvert(source.Engine.Global, source, this);

@@ -150,12 +150,7 @@ public static class CrossOriginPolicy
     private static string SiteOf(Uri address)
     {
         var host = address.IdnHost.ToLowerInvariant();
-        if (System.Net.IPAddress.TryParse(host, out _) || !host.Contains('.'))
-            return host;
-
-        var labels = host.Split('.');
-        var keep = labels.Length >= 3 && labels[^1].Length == 2 && labels[^2].Length <= 3 ? 3 : 2;
-        return string.Join('.', labels.Skip(Math.Max(0, labels.Length - keep)));
+        return PublicSuffix.RegistrableDomain(host) ?? host;
     }
 
     // The first token of the named header (its value up to a ';' parameter), lowercased; null when it is not there.
