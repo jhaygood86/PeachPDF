@@ -98,7 +98,7 @@ namespace PeachBrackets.Html.Handlers
             // attachment: fixed` layer) - a small clipped element otherwise repeats its tile across the
             // entire page, emitting tens of thousands of invisible-but-present draw operators.
             var visibleRect = clipRect;
-            visibleRect.Intersect(g.GetClip());
+            visibleRect.Intersect(Paint.FragmentPainter.ClipForCulling(g));
 
             // clip to the painting area (background-clip, rounded if the box has border-radius)
             // intersected with the current graphics clip

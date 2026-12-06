@@ -183,6 +183,29 @@ public sealed partial class HtmlDocument
             WidthPoints = widthPoints,
             HeightPoints = heightPoints,
         };
+
+        ScrollFrameToFragment(_frames[frame], found.Address);
+    }
+
+    /// <summary>
+    /// A frame whose address names a fragment starts scrolled to that element (HTML, "scroll to the fragment"): the target is brought to the top of the frame's viewport,
+    /// as far as the page can scroll.
+    /// </summary>
+    private static void ScrollFrameToFragment(FrameContent content, Uri? address)
+    {
+        if (content.Document is not { } child || address is not { IsAbsoluteUri: true, Fragment.Length: > 1 })
+            return;
+
+        var id = Uri.UnescapeDataString(address.Fragment[1..]);
+        if (child.GetScrollOffset(id) is not { } offset)
+            return;
+
+        var target = Math.Clamp(offset, 0, Math.Max(0, child.GetContentHeight(0) - content.HeightPoints));
+        if (target <= 0)
+            return;
+
+        content.ScrollY = target;
+        child.SetViewport(new Rect(0, target, child.Viewport.Width, child.Viewport.Height));
     }
 
     // How far past the edge of the viewport a lazy frame is still loaded, in CSS pixels (a browser keeps a few screens' distance so the page is there when it is scrolled to).

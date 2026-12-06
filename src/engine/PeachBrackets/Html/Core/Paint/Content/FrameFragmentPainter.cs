@@ -35,6 +35,10 @@ namespace PeachBrackets.Html.Paint.Content
             }
 
             // The page is in the same layout units as this one (the same render context made both), so it only has to be moved to the content box, up by how far it is scrolled.
+            // The clip the canvas holds is in this page's space and what the frame's page paints is in its own, moved to the content box by the transform below, so the two cannot be
+            // compared: nothing the frame paints is culled against it (the clip pushed here is what cuts).
+            var previousCulling = FragmentPainter.UnboundedCulling.Value;
+            FragmentPainter.UnboundedCulling.Value = true;
             g.PushClip(rect);
             g.PushTransform(Matrix3x2.CreateTranslation((float)rect.X, (float)(rect.Y - (frame.HtmlContainer?.FrameScrollOf?.Invoke(frame) ?? 0))));
             try
@@ -49,6 +53,7 @@ namespace PeachBrackets.Html.Paint.Content
             {
                 g.PopTransform();
                 g.PopClip();
+                FragmentPainter.UnboundedCulling.Value = previousCulling;
             }
         }
     }

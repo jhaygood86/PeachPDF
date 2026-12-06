@@ -220,7 +220,13 @@ namespace PeachBrackets.Html.Pages
                 using var canvasArtifact = _container.StructureTagBuilder is { IsInMarkedContent: false } canvasTags
                     ? canvasTags.OpenArtifact(canvasGraphics)
                     : null;
-                FragmentPainter.PaintCanvasBackground(canvasGraphics, canvasBackgroundBox, canvasRect);
+                // A continuous page (a screen document, an iframe's page) is one surface the root element sits on, so the canvas background is placed against the
+                // root element's box, margins and all; a paged document places it against the sheet.
+                Rect? rootRect = _container.Continuous && _container.FragmentTree is { Fragmentainers.Count: 1 }
+                    && fragmentainer.Root.Children.FirstOrDefault(c => string.Equals(c.Box?.HtmlTag?.Name, "html", StringComparison.OrdinalIgnoreCase)) is { } rootFragment
+                    ? new Rect(rootFragment.Rect.X + ((mL + pL + bL) * _renderContext.LayoutUnitsPerPoint), rootFragment.Rect.Y + ((mT + pT + bT) * _renderContext.LayoutUnitsPerPoint), rootFragment.Rect.Width, rootFragment.Rect.Height)
+                    : null;
+                FragmentPainter.PaintCanvasBackground(canvasGraphics, canvasBackgroundBox, canvasRect, rootRect);
             }
 
             // css-page-3 §3.1's third paint layer: the page box's OWN border (issue #1147) - a

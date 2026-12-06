@@ -129,7 +129,14 @@ namespace PeachBrackets.Html.Handlers
 
             const double epsilon = 0.01;
             var isFullBox = Math.Abs(tileWidth - originRect.Width) < epsilon && Math.Abs(tileHeight - originRect.Height) < epsilon;
-            if (isFullBox)
+            // One tile as large as the positioning area is that area's one brush only while the painting area is inside it: where it reaches past (the canvas, past the
+            // root element's box) the image repeats into the rest, unless it does not repeat.
+            var paintsPastOrigin = clipRect.X < originRect.X - epsilon || clipRect.Y < originRect.Y - epsilon
+                || clipRect.Right > originRect.Right + epsilon || clipRect.Bottom > originRect.Bottom + epsilon;
+            if (isFullBox && paintsPastOrigin
+                && BackgroundLayerResolver.LayerAt(BackgroundLayerResolver.SplitLayers(repeatList), layerIndex) is Keywords.NoRepeat)
+                paintsPastOrigin = false;
+            if (isFullBox && !paintsPastOrigin)
             {
                 drawBrush(createBrush(g, originRect));
                 return;

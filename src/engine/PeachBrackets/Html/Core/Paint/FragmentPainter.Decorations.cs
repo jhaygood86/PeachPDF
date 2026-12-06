@@ -31,13 +31,16 @@ namespace PeachBrackets.Html.Paint
         /// A background propagated from <c>&lt;body&gt;</c> belongs to the canvas, which takes the root element's properties (CSS Backgrounds 3
         /// section 2.11.2), so a <c>currentcolor</c> in its gradient is the root element's <c>color</c>, not the body's.
         /// </remarks>
-        internal static void PaintCanvasBackground(Canvas g, CssBox box, Rect rect)
+        internal static void PaintCanvasBackground(Canvas g, CssBox box, Rect rect, Rect? positioningRect = null)
         {
             var root = box;
             while (root.ParentBox is { } parent && !string.Equals(root.HtmlTag?.Name, "html", StringComparison.OrdinalIgnoreCase))
                 root = parent;
 
-            PaintBackground(g, box, BoxDecorationGeometry.Unbroken(rect),
+            // With a positioning rectangle the image is placed against the root element's box and the canvas is only what it is painted over (CSS Backgrounds 3
+            // section 2.11.2); without one the canvas is both.
+            PaintBackground(g, box, BoxDecorationGeometry.Unbroken(positioningRect ?? rect),
+                paintingArea: positioningRect is null ? null : rect,
                 currentColor: ReferenceEquals(root, box) || root.HtmlTag is null ? null : root.ActualColor, isCanvas: true);
         }
 
