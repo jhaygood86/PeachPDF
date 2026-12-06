@@ -2755,8 +2755,12 @@ public sealed partial class HtmlDocument : IDisposable
     public double? GetScrollOffset(string elementId)
     {
         ArgumentNullException.ThrowIfNull(elementId);
-        if (_container.Root is not { } root || DomUtils.GetBoxById(root, elementId.ToLower()) is not { } box)
+        if (_container.Root is not { } root)
             return null;
+
+        // An element of a formula is not a box of the tree: it is where the formula that laid it out says, and has no scroll margin of its own.
+        if (DomUtils.GetBoxById(root, elementId.ToLower()) is not { } box)
+            return GetElementBounds(elementId) is { } formulaBounds ? Math.Max(0, formulaBounds.Y) : null;
 
         var bounds = GetElementBounds(elementId);
         if (bounds is null)
