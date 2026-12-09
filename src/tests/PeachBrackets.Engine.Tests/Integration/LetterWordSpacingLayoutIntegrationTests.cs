@@ -41,6 +41,32 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.Equal(plain + 4 * 2, spaced, 1);
         }
 
+        [Theory]
+        [InlineData("letter-spacing", "0.125em", "1.25pt")]
+        [InlineData("letter-spacing", "0.234em", "2.34pt")]
+        [InlineData("word-spacing", "0.125em", "1.25pt")]
+        public async Task EmSpacing_IsExactlyItsPointValue_NotRoundedToATenth(string property, string em, string pt)
+        {
+            // At 10pt, 0.125em computes to exactly 1.25pt. It was converted through a "0.0" format, so
+            // it came out as 1.3pt, and letter-spacing repeated that error on every character (issue #2569).
+            var fromEm = await LineWidthAsync($"<p id='p' style='font-size:10pt;{property}:{em}'>ABCDEFGHIJ KLM</p>");
+            var fromPt = await LineWidthAsync($"<p id='p' style='font-size:10pt;{property}:{pt}'>ABCDEFGHIJ KLM</p>");
+
+            Assert.Equal(fromPt, fromEm, 3);
+        }
+
+        [Fact]
+        public async Task EmTextIndent_IsExactlyItsPointValue()
+        {
+            var (fromEm, _) = await BuildAndLayout(Wrap("<p id='p' style='font-size:10pt;text-indent:0.125em'>X</p>"));
+            var (fromPt, _) = await BuildAndLayout(Wrap("<p id='p' style='font-size:10pt;text-indent:1.25pt'>X</p>"));
+
+            Assert.Equal(
+                FindById(fromPt, "p")!.LineBoxes[0].Words[0].Left,
+                FindById(fromEm, "p")!.LineBoxes[0].Words[0].Left,
+                3);
+        }
+
         [Fact]
         public async Task LetterSpacingNormal_LeavesWidthUnchanged()
         {
@@ -216,6 +242,13 @@ namespace PeachBrackets.Engine.Tests.Integration
             var (root, container) = await BuildAndLayout(Wrap(bodyHtml));
             var p = FindById(root, "p")!;
             return CssBox.FirstWordOccurence(p, p.LineBoxes[0])!.Width;
+        }
+
+        private static async Task<double> LineWidthAsync(string bodyHtml)
+        {
+            var (root, _) = await BuildAndLayout(Wrap(bodyHtml));
+            var words = FindById(root, "p")!.LineBoxes[0].Words;
+            return words.Max(w => w.Right) - words.Min(w => w.Left);
         }
 
         private static async Task<double> InterWordGapAsync(string bodyHtml)

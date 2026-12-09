@@ -477,10 +477,11 @@ namespace PeachBrackets.Html.Parse
         /// parsed <c>@page</c> rules (<c>Layout.IDocumentBuilder.Stylesheet</c>), for assignment to
         /// <see cref="HtmlContainerInt.PageRules"/>.
         /// <para>
-        /// Naively concatenating the two lists is wrong: <see cref="Dom.PageRuleResolver"/> keeps only the
-        /// LAST base-selector rule it sees for margin/size resolution, so if the stylesheet's own base rule
-        /// sorted after the declarative one, the header/footer's margin-box content would be silently
-        /// dropped entirely, not merged. This merges the two base rules into one instead (margin boxes
+        /// Naively concatenating the two lists is wrong: the stylesheet's base rule would then sort after
+        /// the declarative one and outrank it, so a margin box both declare would take the stylesheet's
+        /// content over the header/footer's, and the stylesheet's own margin/size would re-override the
+        /// declarative page's explicit geometry. The stylesheet's selector-less rules are first folded into
+        /// one (<see cref="MergeBasePageRules"/>), then that merges with the declarative base rule (margin boxes
         /// merged per name, declarative wins a name both declare; page-level properties copied from the
         /// stylesheet's base rule except whichever margin/size property the caller marks explicit, so
         /// <c>PdfGenerator.AddDeclarativePage</c>'s own Track A geometry resolution is never
@@ -502,7 +503,7 @@ namespace PeachBrackets.Html.Parse
                 return declarativeRules;
 
             var declarativeBase = declarativeRules.FirstOrDefault(r => r.Selector is null);
-            var stylesheetBase = stylesheetRules.LastOrDefault(r => r.Selector is null);
+            var stylesheetBase = MergeBasePageRules(stylesheetRules.Where(r => r.Selector is null).ToList());
 
             var result = new List<PageRule>();
 
@@ -557,6 +558,44 @@ namespace PeachBrackets.Html.Parse
 
             result.AddRange(stylesheetRules.Where(r => r.Selector is not null));
             return result;
+        }
+
+        /// <summary>
+        /// The stylesheet's selector-less <c>@page</c> rules folded into one, in document order: page
+        /// declarations and margin boxes cascade per declaration (css-page-3 §4.4), so a later rule
+        /// overrides only what it declares. Taking the last rule alone dropped every margin box an
+        /// earlier one declared (issue #2553). Null when there are none; the rule itself when there is one.
+        /// </summary>
+        private static PageRule? MergeBasePageRules(List<PageRule> baseRules)
+        {
+            if (baseRules.Count <= 1) return baseRules.FirstOrDefault();
+
+            var merged = new PageRule(baseRules[^1].Parser);
+            var marginsByName = new Dictionary<string, MarginStyleRule>(StringComparer.OrdinalIgnoreCase);
+            foreach (var rule in baseRules)
+            {
+                if (rule.Style is { } style)
+                    PageRuleResolver.MergeDeclarationsInto(merged.Style, style);
+
+                foreach (var margin in rule.Margins)
+                {
+                    var name = margin.Selector?.Text?.Trim().ToLowerInvariant();
+                    if (string.IsNullOrEmpty(name)) continue;
+
+                    if (!marginsByName.TryGetValue(name, out var mergedMargin))
+                    {
+                        mergedMargin = new MarginStyleRule(margin.Parser) { Selector = margin.Selector };
+                        marginsByName[name] = mergedMargin;
+                    }
+
+                    PageRuleResolver.MergeDeclarationsInto(mergedMargin.Style, margin.Style);
+                }
+            }
+
+            foreach (var margin in marginsByName.Values)
+                merged.AppendChild(margin);
+
+            return merged;
         }
 
         /// <summary>

@@ -157,8 +157,11 @@ namespace PeachBrackets.Html.Dom
             if (Unit != CssUnit.Ems)
                 throw new InvalidOperationException("Length is not in ems");
 
+            // Fixed-point at full double precision: "0.0" rounded 1.25pt to 1.3pt, an error letter-spacing
+            // then repeats on every character (issue #2569). Not "R", whose exponent form ("1E-05") the
+            // constructor's NumberStyles.Number parse and the CSS value parsers both reject.
             return new CssLength(
-                $"{Convert.ToSingle(Number * emSize).ToString("0.0", NumberFormatInfo.InvariantInfo)}pt");
+                $"{(Number * emSize).ToString("0.###############", NumberFormatInfo.InvariantInfo)}pt");
         }
 
 
@@ -212,7 +215,9 @@ namespace PeachBrackets.Html.Dom
                     throw new ArgumentOutOfRangeException();
             }
 
-            return string.Format(NumberFormatInfo.InvariantInfo, "{0}{1}", Number, u);
+            // Fixed-point, as in ConvertEmToPoints: the default form writes a tiny value as "1.2E-06", which
+            // this type and the CSS value parsers cannot read back.
+            return Number.ToString("0.###############", NumberFormatInfo.InvariantInfo) + u;
         }
 
         #endregion

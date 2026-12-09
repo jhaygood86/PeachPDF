@@ -50,6 +50,27 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.Equal("…", drawn[^1]);
         }
 
+        [Theory]
+        [InlineData("right")]
+        [InlineData("center")]
+        public async Task Horizontal_Ltr_Nowrap_Overflowing_EndOrCenterAligned_StillDrawsEllipsisAfterTheLineStart(string align)
+        {
+            // An overflowing line is start-aligned (css-text-3 §6.1), so its beginning is drawn and the
+            // ellipsis marks the end edge. Flushing it right left nothing past the end edge to cut, so no
+            // ellipsis was drawn and the line's beginning was clipped away instead (issue #2549).
+            var (root, container) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                $"<div id='d' style='width:50pt;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:{align};font-size:14pt'>{LongWord}</div>"));
+
+            var box = LayoutHarness.FindById(root, "d")!;
+            var recording = NewRecording();
+            FragmentPaintHarness.PaintBox(container, box, recording);
+
+            var drawn = recording.DrawnStrings.Select(d => d.Text).ToList();
+            Assert.True(drawn.Count >= 2);
+            Assert.Equal("…", drawn[^1]);
+            Assert.StartsWith("abc", drawn[0]);
+        }
+
         [Fact]
         public async Task Horizontal_Ltr_Nowrap_Fitting_DrawsNoEllipsis()
         {
