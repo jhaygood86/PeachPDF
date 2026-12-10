@@ -537,5 +537,7 @@
         public const string HighQuality = "high-quality";
         public const string CrispEdges = "crisp-edges";
         public const string Pixelated = "pixelated";
+        public const string OptimizeSpeed = "optimizeSpeed";
+        public const string OptimizeQuality = "optimizeQuality";
     }
 }

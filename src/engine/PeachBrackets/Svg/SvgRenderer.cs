@@ -447,7 +447,7 @@ namespace PeachBrackets.Svg
 
                 g.PushClip(viewportRect);
                 g.PushTransform(matrix);
-                g.DrawImage(raster, new Rect(0, 0, raster.Width, raster.Height));
+                g.DrawImage(raster, new Rect(0, 0, raster.Width, raster.Height), image.Sampling);
                 g.PopTransform();
                 g.PopClip();
             }
