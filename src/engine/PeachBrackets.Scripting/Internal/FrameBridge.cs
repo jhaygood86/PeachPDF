@@ -45,7 +45,14 @@ internal sealed class BridgeObject : ObjectInstance
         if (key == "postMessage" && ReferenceEquals(Target, Owner.Engine.Global))
             return Home.PostMessageTo(Owner);
 
-        return ScriptRuntime.CrossConvert(Owner.Read(Target, key), Owner, Home);
+        try
+        {
+            return ScriptRuntime.CrossConvert(Owner.Read(Target, key), Owner, Home);
+        }
+        catch (JavaScriptException error)
+        {
+            throw ScriptRuntime.CrossThrow(error, Owner, Home);
+        }
     }
 
     public override bool Set(JsValue property, JsValue value, JsValue receiver)
@@ -54,7 +61,14 @@ internal sealed class BridgeObject : ObjectInstance
         if (key is null)
             return false;
 
-        return Owner.Write(Target, key, ScriptRuntime.CrossConvert(value, Home, Owner));
+        try
+        {
+            return Owner.Write(Target, key, ScriptRuntime.CrossConvert(value, Home, Owner));
+        }
+        catch (JavaScriptException error)
+        {
+            throw ScriptRuntime.CrossThrow(error, Owner, Home);
+        }
     }
 
     public override bool HasProperty(JsValue property) => KeyOf(property) is { } key && Owner.Has(Target, key);
@@ -112,7 +126,7 @@ internal sealed partial class ScriptRuntime
                 }
                 catch (JavaScriptException error)
                 {
-                    throw new JavaScriptException(to.Engine.Intrinsics.Error, owner.MessageOf(error));
+                    throw CrossThrow(error, owner, to);
                 }
             });
         }
@@ -124,7 +138,11 @@ internal sealed partial class ScriptRuntime
         return to._bridges[source] = made;
     }
 
-    private string MessageOf(JavaScriptException error) => error.Error is ObjectInstance { } thrown && thrown.Get("message") is { } message && !message.IsUndefined() ? message.ToString() : error.Message;
+    /// <summary>
+    /// What one runtime threw, as another sees it: the same value, bridged like any other, so its <c>name</c> is kept and its constructor is the one the other
+    /// reads from the thrower's window (a frame's <c>DOMException</c> is not the page's).
+    /// </summary>
+    internal static JavaScriptException CrossThrow(JavaScriptException error, ScriptRuntime from, ScriptRuntime to) => new(CrossConvert(error.Error, from, to));
 
     internal JsValue Read(ObjectInstance target, string key) => target.Get(key);
 

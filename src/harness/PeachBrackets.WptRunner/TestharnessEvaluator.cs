@@ -226,22 +226,6 @@ internal sealed partial class TestharnessEvaluator(string wptRoot) : IWptEvaluat
         if (FindUnported(directory, page) is { } unported)
             return unported;
 
-        // A helper script the page loads names the handlers too (the-iframe-element's tests reach stash.py through a .js file). Its names resolve against the
-        // page, as a script's requests do; the harness itself (resources/testharness*.js) is not a helper.
-        foreach (Match match in ScriptReference().Matches(page))
-        {
-            var script = ReftestParser.Resolve(directory, match.Value);
-            if (script.StartsWith("resources/testharness", StringComparison.Ordinal) || !File.Exists(Full(script)))
-                continue;
-
-            var info = new FileInfo(Full(script));
-            if (info.Length > 256 * 1024)
-                continue;
-
-            if (FindUnported(directory, File.ReadAllText(info.FullName)) is { } fromScript)
-                return fromScript;
-        }
-
         return null;
     }
 
