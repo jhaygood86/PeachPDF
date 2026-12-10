@@ -182,7 +182,8 @@ namespace PeachBrackets.Svg
             SvgPaint ContextFill,
             SvgPaint ContextStroke,
             bool Visible,
-            PeachBrackets.Css.ShapeRenderingMode ShapeRendering)
+            PeachBrackets.Css.ShapeRenderingMode ShapeRendering,
+            ImageRenderingMode ImageRendering = ImageRenderingMode.Auto)
         {
             public static readonly InheritedPaint Initial = new(
                 Fill: SvgPaint.Solid(PaintColor.Black),
@@ -555,7 +556,7 @@ namespace PeachBrackets.Svg
             _lengthBasis = _rootBasis;
             _contextOnly = true;
             var rootElement = new SvgGroupElement();
-            var rootPaint = _rootPaint = ApplyCommon(rootElement, root, _seed);
+            var rootPaint = _rootPaint = ApplyCommon(rootElement, root, _seed with { ImageRendering = root.InheritedImageRendering ?? _seed.ImageRendering });
             _contextOnly = false;
             _lengthBasis = null;
 
@@ -1286,7 +1287,7 @@ namespace PeachBrackets.Svg
                 Height = SvgValueParsers.ParseLength(ResolveStyledAttr(node, "height"), _viewportHeight, _lengthBasis) ?? 0,
                 PreserveAspectRatio = SvgValueParsers.ParsePreserveAspectRatio(node.GetAttribute("preserveAspectRatio")),
             };
-            ApplyCommon(image, node, inherited);
+            image.Sampling = ImageRenderingResolver.Resolve(ApplyCommon(image, node, inherited).ImageRendering);
 
             ResolveImageHref(image, node.GetAttribute("href") ?? node.GetAttribute("xlink:href"));
             return image;
@@ -1584,6 +1585,14 @@ namespace PeachBrackets.Svg
                 ? declaredShapeRendering
                 : inherited.ShapeRendering;
 
+            // image-rendering inherits (CSS Images 3 5.3); only an <image> uses it, through the InheritedPaint this returns. It has no SVG registry
+            // entry, so initial is mapped here rather than by DeclaredOrInitial; inherit, unset and an invalid value keep the inherited one.
+            var imageRenderingAttr = ResolveStyledAttr(node, "image-rendering")?.Trim();
+            var imageRendering = imageRenderingAttr is null ? inherited.ImageRendering
+                : imageRenderingAttr.Equals("initial", StringComparison.OrdinalIgnoreCase) ? ImageRenderingMode.Auto
+                : Map.ImageRenderingModes.TryGetValue(imageRenderingAttr, out var declaredImageRendering) ? declaredImageRendering
+                : inherited.ImageRendering;
+
             // vector-effect does not inherit; only non-scaling-stroke changes how a shape is drawn (the other keywords are accepted and ignored).
             element.NonScalingStroke = DeclaredOrInitial(node, "vector-effect")?.Trim().Equals("non-scaling-stroke", StringComparison.OrdinalIgnoreCase) == true;
 
@@ -1715,7 +1724,8 @@ namespace PeachBrackets.Svg
                 inherited.ContextFill,
                 inherited.ContextStroke,
                 element.Visible,
-                element.ShapeRendering);
+                element.ShapeRendering,
+                imageRendering);
         }
 
         /// <summary>
