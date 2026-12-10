@@ -260,7 +260,8 @@ namespace PeachBrackets.Svg
             double LineHeightNumber = double.NaN,
             double LineHeightLength = double.NaN,
             string? TextIndent = null,
-            string? TextAlign = null)
+            string? TextAlign = null,
+            string TextAnchor = "start")
         {
             public static readonly FontContext Default = new(
                 Html.Utils.DefaultFontResolver.DefaultFont, Html.Utils.DefaultFontResolver.FontSize, false, false,
@@ -2394,6 +2395,7 @@ namespace PeachBrackets.Svg
 
             var textAlignAttr = ResolveStyledAttr(node, "text-align")?.Trim().ToLowerInvariant();
             var textAlign = textAlignAttr is "start" or "end" or "left" or "right" or "center" or "justify" or "match-parent" ? textAlignAttr : inherited.TextAlign;
+            var textAnchor = ResolveTextAnchor(node, inherited.TextAnchor);
 
             return new FontContext(family, size, bold, italic, stretch, letterSpacing, wordSpacing, textTransform,
                 ligatures, capsRequested, numeric, eastAsian, featureSettings, kerning, language,
@@ -2401,8 +2403,23 @@ namespace PeachBrackets.Svg
                 fontPalette, alternates, emoji, variationSettings, opticalNone, weight, obliqueSkew,
                 underlineOffset, underlinePosition, skipInk, textShadow, paintOrder, preservedTabSpaces, tabSize, dominantBaseline, baselineShift,
                 sizeAdjust, noSyntheticBold, noSyntheticItalic, textStrokeWidth, textStrokeColor, optimizeSpeed, kerningAuto, languageSystemTag, ligaturesNormal,
-                whiteSpace, hyphens, lineHeightNumber, lineHeightLength, textIndent, textAlign);
+                whiteSpace, hyphens, lineHeightNumber, lineHeightLength, textIndent, textAlign, textAnchor);
         }
+
+        /// <summary>
+        /// The <c>text-anchor</c> keyword of <paramref name="node"/>: its own value, else the one it inherits (SVG 2 §11.10.1 - the
+        /// property is inherited, so a <c>&lt;tspan&gt;</c> aligns by its <c>&lt;text&gt;</c>'s anchor and a <c>&lt;text&gt;</c> by an
+        /// ancestor's). <c>initial</c> is <c>start</c>; <c>inherit</c>, <c>unset</c> and an invalid value keep the inherited anchor.
+        /// </summary>
+        private static string ResolveTextAnchor(ISvgSourceNode node, string inheritedAnchor) =>
+            ResolveStyledAttr(node, "text-anchor")?.Trim().ToLowerInvariant() switch
+            {
+                "start" => "start",
+                "middle" => "middle",
+                "end" => "end",
+                "initial" => "start",
+                _ => inheritedAnchor,
+            };
 
         /// <summary>
         /// The CSS Fonts numeric weight (1-1000) a <c>font-weight</c> value resolves to: a number, or a keyword
@@ -2822,7 +2839,7 @@ namespace PeachBrackets.Svg
 
             var resolved = ApplyCommon(run, node, inherited);
 
-            run.TextAnchor = ResolveStyledAttr(node, "text-anchor")?.Trim().ToLowerInvariant() switch
+            run.TextAnchor = ResolveTextAnchor(node, fontContext.TextAnchor) switch
             {
                 "middle" => SvgTextAnchor.Middle,
                 "end" => SvgTextAnchor.End,
