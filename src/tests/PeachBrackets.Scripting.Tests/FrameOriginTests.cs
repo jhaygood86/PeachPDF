@@ -45,6 +45,16 @@ public class FrameOriginTests
     }
 
     [Fact]
+    public async Task WhatAFrameThrows_IsOfTheFramesOwnRealm_WhetherWrittenOrCalled()
+    {
+        var log = await LogAsync("", @"
+            var w = document.body.appendChild(document.createElement('iframe')).contentWindow;
+            function thrown(f) { try { f(); return 'none'; } catch (e) { return [e.name, e.constructor === w.DOMException, e.constructor === DOMException].join(); } }
+            Log.info(thrown(function () { w.location = 'http://['; }) + '|' + thrown(function () { w.location.assign('http://['); }));");
+        Assert.Equal(["SyntaxError,true,false|SyntaxError,true,false"], log);
+    }
+
+    [Fact]
     public async Task AllowSameOrigin_KeepsAFrameReachable()
     {
         var log = await LogAsync("<iframe id=f sandbox='allow-same-origin' srcdoc='<p id=x>hi</p>'></iframe>", Helpers + @"

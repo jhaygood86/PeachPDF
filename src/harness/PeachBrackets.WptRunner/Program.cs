@@ -184,7 +184,11 @@ namespace PeachBrackets.WptRunner
                 var clock = Stopwatch.StartNew();
                 await Parallel.ForEachAsync(selected, new ParallelOptions { MaxDegreeOfParallelism = parallel }, async (path, _) =>
                 {
+                    var one = Stopwatch.StartNew();
                     results[path] = await EvaluateWithTimeoutAsync(evaluator, path, timeout);
+                    // Named as it finishes, so a run that outlives its job limit still says which tests held it.
+                    if (one.Elapsed.TotalSeconds >= 30)
+                        Console.WriteLine($"  slow: {path} ({one.Elapsed.TotalSeconds:0}s)");
                 });
 
                 var result = ModuleResult.From(commit, module.Id, discovered.Count, stride, results);
