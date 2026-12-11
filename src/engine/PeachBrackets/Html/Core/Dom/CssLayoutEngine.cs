@@ -7803,8 +7803,17 @@ namespace PeachBrackets.Html.Dom
                 // conclude the float has already been passed, dropping the space the next sibling should
                 // reserve for it (CSS 2.1 §9.5.1 rule 6).
                 var excludedFromLineSpacing = b.Position.Value is PositionMode.Absolute or PositionMode.Fixed || b.IsFloated;
-                var leftSpacing = excludedFromLineSpacing ? 0 : b.ActualMarginLeft + b.ActualBorderLeftWidth + b.ActualPaddingLeft;
-                var rightSpacing = excludedFromLineSpacing ? 0 : b.ActualMarginRight + b.ActualBorderRightWidth + b.ActualPaddingRight;
+
+                // Nor is the flow root's own spacing, when the root holds its words itself (the
+                // self-iteration above with box == blockBox: a display:block <math>, say). CreateLineBoxes
+                // starts its lines at the root's content edge, already inside its margin, border and
+                // padding, so adding them again put the root's one word a padding past its content edge.
+                // Centering an overflowing line happened to take that back; once such a line was
+                // start-aligned (CSS Text 3 §6.1), the formula of a padded block <math> sat one padding
+                // off (WPT mathml/relations/css-styling/display-with-overflow.html).
+                var spacingIsOutsideTheLine = excludedFromLineSpacing || ReferenceEquals(b, blockBox);
+                var leftSpacing = spacingIsOutsideTheLine ? 0 : b.ActualMarginLeft + b.ActualBorderLeftWidth + b.ActualPaddingLeft;
+                var rightSpacing = spacingIsOutsideTheLine ? 0 : b.ActualMarginRight + b.ActualBorderRightWidth + b.ActualPaddingRight;
 
                 // Room for the border and padding a `box-decoration-break: clone` ancestor re-inserts at each
                 // line break (css-break-3 §6.2), which the wrap decision has to leave for the fragment it
@@ -12372,8 +12381,11 @@ namespace PeachBrackets.Html.Dom
 
             if (line.Words.Count > 0)
             {
+                // The inline box closing after the word ends past it by its border and padding; the line's own
+                // box does not (a block holding its words itself), since the line already ends at its content edge.
                 var lastWord = line.Words[^1];
-                end = lastWord.Right - lastWord.HungEndWidth + lastWord.OwnerBox.ActualBorderRightWidth + lastWord.OwnerBox.ActualPaddingRight;
+                var closing = ReferenceEquals(lastWord.OwnerBox, line.OwnerBox) ? 0 : lastWord.OwnerBox.ActualBorderRightWidth + lastWord.OwnerBox.ActualPaddingRight;
+                end = lastWord.Right - lastWord.HungEndWidth + closing;
             }
 
             foreach (var box in line.Rectangles.Keys)
