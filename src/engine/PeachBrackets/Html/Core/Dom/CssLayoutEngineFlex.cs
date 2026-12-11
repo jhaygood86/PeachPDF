@@ -3179,13 +3179,27 @@ namespace PeachBrackets.Html.Dom
             var width = 0d;
             var pending = 0d;
             var trailingSpacing = 0d;
+            CssRect? previous = null;
             foreach (var word in line.Words)
             {
                 // Held back rather than dropped: a space only hangs when nothing follows it on the
                 // line, and spaces BETWEEN words are part of the content.
-                if (word.IsSpaces && !word.IsLineBreak) { pending += word.FullWidth; continue; }
+                if (word.IsSpaces && !word.IsLineBreak) { pending += word.FullWidth; previous = word; continue; }
+
+                // A space no word's FullWidth holds: a white-space-only inline box between two others
+                // (`</span> <span>`), or a child's leading space (`<b> bold`, `</b> words`). The flow
+                // advances the cursor for it by the separator box's word spacing and marks the next word
+                // PrecededByWordSeparator; left out here, the item measured one space short per such gap
+                // and its last word wrapped (issue #2557). Not when the previous word's own trailing
+                // space (in its FullWidth) is that separator, nor after a preserved-space word, which is
+                // the gap itself.
+                if (previous is { IsSpaces: false, HasSpaceAfter: false }
+                    && word is { PrecededByWordSeparator: true, WordSeparatorStyle: { } separator })
+                    pending += separator.ActualWordSpacing;
+
                 width += pending + word.FullWidth;
                 pending = 0;
+                previous = word;
                 // CssRect.FullWidth folds in the word's own trailing space, which on the last word
                 // of the line is one nothing follows (css-text-3 §4.1.2) - zero when the line's last
                 // word had no source space after it, in which case this subtracts nothing.

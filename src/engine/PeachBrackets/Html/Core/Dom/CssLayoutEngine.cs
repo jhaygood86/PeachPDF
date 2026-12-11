@@ -5522,8 +5522,10 @@ namespace PeachBrackets.Html.Dom
             var leadingSpacing = box.ActualBorderLeftWidth + box.ActualPaddingLeft;
             var trailingSpacing = box.ActualBorderRightWidth + box.ActualPaddingRight;
 
-            coordinates.Line.AtomicInlineRight = Math.Max(coordinates.Line.AtomicInlineRight,
-                startX + Math.Max(usedContentWidth, contentWidth) + trailingSpacing + box.ActualMarginRight);
+            var marginRight = startX + Math.Max(usedContentWidth, contentWidth) + trailingSpacing + box.ActualMarginRight;
+            coordinates.Line.AtomicInlineRight = Math.Max(coordinates.Line.AtomicInlineRight, marginRight);
+            if (!ReferenceEquals(box, coordinates.Line.OwnerBox))
+                coordinates.Line.FlowedInlineBlockRight = Math.Max(coordinates.Line.FlowedInlineBlockRight, marginRight);
 
             if (coordinates.WordOrdinal != startOrdinal) return;
 
@@ -7801,8 +7803,17 @@ namespace PeachBrackets.Html.Dom
                 // conclude the float has already been passed, dropping the space the next sibling should
                 // reserve for it (CSS 2.1 §9.5.1 rule 6).
                 var excludedFromLineSpacing = b.Position.Value is PositionMode.Absolute or PositionMode.Fixed || b.IsFloated;
-                var leftSpacing = excludedFromLineSpacing ? 0 : b.ActualMarginLeft + b.ActualBorderLeftWidth + b.ActualPaddingLeft;
-                var rightSpacing = excludedFromLineSpacing ? 0 : b.ActualMarginRight + b.ActualBorderRightWidth + b.ActualPaddingRight;
+
+                // Nor is the flow root's own spacing, when the root holds its words itself (the
+                // self-iteration above with box == blockBox: a display:block <math>, say). CreateLineBoxes
+                // starts its lines at the root's content edge, already inside its margin, border and
+                // padding, so adding them again put the root's one word a padding past its content edge.
+                // Centering an overflowing line happened to take that back; once such a line was
+                // start-aligned (CSS Text 3 §6.1), the formula of a padded block <math> sat one padding
+                // off (WPT mathml/relations/css-styling/display-with-overflow.html).
+                var spacingIsOutsideTheLine = excludedFromLineSpacing || ReferenceEquals(b, blockBox);
+                var leftSpacing = spacingIsOutsideTheLine ? 0 : b.ActualMarginLeft + b.ActualBorderLeftWidth + b.ActualPaddingLeft;
+                var rightSpacing = spacingIsOutsideTheLine ? 0 : b.ActualMarginRight + b.ActualBorderRightWidth + b.ActualPaddingRight;
 
                 // Room for the border and padding a `box-decoration-break: clone` ancestor re-inserts at each
                 // line break (css-break-3 §6.2), which the wrap decision has to leave for the fragment it
@@ -10334,6 +10345,11 @@ namespace PeachBrackets.Html.Dom
                 case HorizontalAlignment.Center:
                     ApplyCenterAlignment(lineBox);
                     break;
+                case HorizontalAlignment.Left when isRtl:
+                    // The flow leaves a right-to-left line flush left. If it is wider than its box, CSS Text 3 §6.1
+                    // start-aligns it all the same: flush right, spilling past the left (end) edge (issue #2549).
+                    ApplyRightAlignment(lineBox, onlyWhenOverflowing: true);
+                    break;
                 case HorizontalAlignment.Justify:
                     ApplyJustifyAlignment(lineBox, opportunities);
                     break;
@@ -12365,8 +12381,11 @@ namespace PeachBrackets.Html.Dom
 
             if (line.Words.Count > 0)
             {
+                // The inline box closing after the word ends past it by its border and padding; the line's own
+                // box does not (a block holding its words itself), since the line already ends at its content edge.
                 var lastWord = line.Words[^1];
-                end = lastWord.Right - lastWord.HungEndWidth + lastWord.OwnerBox.ActualBorderRightWidth + lastWord.OwnerBox.ActualPaddingRight;
+                var closing = ReferenceEquals(lastWord.OwnerBox, line.OwnerBox) ? 0 : lastWord.OwnerBox.ActualBorderRightWidth + lastWord.OwnerBox.ActualPaddingRight;
+                end = lastWord.Right - lastWord.HungEndWidth + closing;
             }
 
             foreach (var box in line.Rectangles.Keys)
@@ -12375,8 +12394,26 @@ namespace PeachBrackets.Html.Dom
                     end = Math.Max(end, box.ActualRight + box.ActualMarginRight);
             }
 
+            // An inline-block flowed into this line rather than laid out as a unit (an empty one, or one
+            // whose inline content joined the line) is still an atomic inline at its margin-box width.
+            // Leaving it out aligned the line as if it were not there: right-aligned, a trailing empty
+            // box was pushed past the container's right edge (issue #2565).
+            if (HasFlowedInlineBlock(line))
+                end = Math.Max(end, line.FlowedInlineBlockRight);
+
             return end;
         }
+
+        /// <summary>Whether an inline-block was flowed into <paramref name="line"/>: <see cref="CssLineBox.FlowedInlineBlockRight"/> holds its right margin edge.</summary>
+        private static bool HasFlowedInlineBlock(CssLineBox line) => !double.IsNegativeInfinity(line.FlowedInlineBlockRight);
+
+        /// <summary>
+        /// Whether <paramref name="line"/> holds anything text-align can move: a word, an atomic unit, or an
+        /// inline-block flowed into it. A line holding only an empty inline-block has none of the first
+        /// two, and was left at the start edge whatever text-align said (issue #2565).
+        /// </summary>
+        private static bool HasAlignableContent(CssLineBox line) =>
+            line.Words.Count > 0 || HasAtomicLineUnit(line) || HasFlowedInlineBlock(line);
 
         private static bool IsWithinAny(CssBox? box, List<CssBox> units)
         {
@@ -12408,6 +12445,9 @@ namespace PeachBrackets.Html.Dom
                 word.Left += diff;
             }
 
+            // Kept with the line, so a second alignment pass over it measures where the box now is.
+            if (HasFlowedInlineBlock(line)) line.FlowedInlineBlockRight += diff;
+
             if (line.Rectangles.Count <= 0) return;
 
             foreach (var b in line.Rectangles.Keys.ToList())
@@ -12429,7 +12469,7 @@ namespace PeachBrackets.Html.Dom
         /// <param name="line"></param>
         private static void ApplyCenterAlignment(CssLineBox line)
         {
-            if (line.Words.Count == 0 && !HasAtomicLineUnit(line))
+            if (!HasAlignableContent(line))
                 return;
 
             // text-indent's line-start side is physical-left under LTR, where the flow-time CurrentX
@@ -12450,29 +12490,30 @@ namespace PeachBrackets.Html.Dom
             var right = line.AlignmentRight - (isRtl ? indent : 0);
             var diff = (right - LineContentEnd(line)) / 2;
 
-            // right - lastWord.Right is, by construction, exactly the shift needed to center the line
-            // around its target - there is no direction in which a nonzero diff should be discarded. The
-            // previous positive-only guard assumed natural (pre-alignment, left-to-right-flowing) placement
-            // is never further right than the target, which holds whenever the line's content fits; an
-            // overflowing line (an unbreakable nowrap run wider than the box) needs the same negative-diff
-            // shift to center around the overflow, spilling symmetrically past both edges instead of being
-            // left un-shifted at its natural position. Mirrors ApplyRightAlignment's identical fix (issue
-            // #797/#840) - a uniform shift like this one can never overlap words (every word moves by the
-            // same amount, so their relative order and spacing are preserved), unlike
-            // ApplyJustifyAlignment's own per-word spacing, which needed a different fix for the same
-            // underlying issue.
-            if (!(Math.Abs(diff) > 0)) return;
+            // A negative diff is a line wider than its box. CSS Text 3 §6.1 start-aligns it rather than
+            // centering it, so it spills past the end edge only, not past both (issue #2549): under LTR
+            // the flow already put it at the start edge, and under RTL the start edge is the physical
+            // right one, a shift of the full leftover rather than half of it, as in ApplyRightAlignment.
+            if (diff < 0)
+            {
+                if (isRtl) ShiftLineContentLeft(line, 2 * diff);
+                return;
+            }
+
+            if (!(diff > 0)) return;
 
             ShiftLineContentLeft(line, diff);
         }
 
         /// <summary>
-        /// Applies right alignment to the text on the line-box
+        /// Flushes the line's content to its right edge. With <paramref name="onlyWhenOverflowing"/>, a line that fits is left where
+        /// it is: that is how a right-to-left line under <c>text-align: left</c> is start-aligned when it is wider than its box.
         /// </summary>
-        /// <param name="line"></param>
-        private static void ApplyRightAlignment(CssLineBox line)
+        /// <param name="line">The line to align.</param>
+        /// <param name="onlyWhenOverflowing">Move the line only when its content is wider than the room it has.</param>
+        private static void ApplyRightAlignment(CssLineBox line, bool onlyWhenOverflowing = false)
         {
-            if (line.Words.Count == 0 && !HasAtomicLineUnit(line))
+            if (!HasAlignableContent(line))
                 return;
 
             // ApplyRightAlignment runs for every plain RTL paragraph (RTL's default `text-align: start`
@@ -12495,15 +12536,15 @@ namespace PeachBrackets.Html.Dom
             var right = line.AlignmentRight - (isRtl ? indent : 0);
             var diff = right - LineContentEnd(line);
 
-            // right - lastWord.Right is, by construction, exactly the shift needed to flush the line to
-            // its target right edge - there is no direction in which a nonzero diff should be discarded.
-            // The previous positive-only guard assumed natural (pre-alignment, always left-to-right-flowing)
-            // placement is never further right than the target, which holds whenever the line's content
-            // fits; a line wider than its container (an overflowing nowrap line, or one unbreakable word
-            // wider than the box) needs the same negative-diff shift to stay flush-right and spill past the
-            // *left* edge instead of being left un-shifted at its natural position, spilling past the right
-            // edge like left-aligned content would. Mirrors ApplyVerticalFlushAlignment's identical fix
-            // (issue #797) for the horizontal axis - see that method's own remarks for the full reasoning.
+            // A negative diff is a line wider than its box (an overflowing nowrap line, or one unbreakable
+            // word wider than the box). CSS Text 3 §6.1 start-aligns such a line, so it spills past the
+            // end edge only. Under RTL the start edge is the physical right one, so the line is flushed
+            // right and spills left. Under LTR the start edge is the left one, where the
+            // flow already put the line, so nothing moves: flushing it right pushed its beginning past
+            // the start edge, where overflow: hidden cut it off and text-overflow: ellipsis, which marks
+            // only the end edge, never showed (issue #2549).
+            if (diff < 0 && !isRtl) return;
+            if (onlyWhenOverflowing && diff >= 0) return;
             if (!(Math.Abs(diff) > 0)) return;
 
             ShiftLineContentLeft(line, diff);
