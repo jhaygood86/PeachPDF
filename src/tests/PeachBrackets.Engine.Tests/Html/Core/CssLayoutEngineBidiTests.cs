@@ -1,3 +1,4 @@
+using System;
 using PeachBrackets.Html.Utils;
 using PeachBrackets.Html.Dom;
 using PeachPDF.Tests.TestSupport;
@@ -296,6 +297,48 @@ namespace PeachBrackets.Engine.Tests.Html.Core
             Assert.DoesNotContain(words, w => w.Text == "321");
         }
 
+        [Fact]
+        public async Task SpaceBetweenRtlWordAndFollowingNumber_StaysBetweenThemAfterReordering()
+        {
+            // "abc שלום עולם 2024": the number resolves to level 2 and the space before it to level 1
+            // (UAX#9 N1 - a neutral between R and a number takes R), so the visual order is
+            // abc, 2024, עולם, שלום with the space between 2024 and עולם. A Gotenberg invoice line
+            // ("مرحبا بالعالم 2024") showed the number glued to the word, its space pushed to the line end.
+            var html = LayoutHarness.Wrap("""<p id="p" style="width:400pt">abc שלום עולם 2024</p>""");
+
+            var (root, _) = await LayoutHarness.LayoutAsync(html);
+            var words = WordsOf(LayoutHarness.FindById(root, "p")!);
+            var abc = Assert.Single(words, w => w.Text == "abc");
+            var digits = Assert.Single(words, w => w.Text == "2024");
+            var olam = Assert.Single(words, w => w.Text == "םלוע");
+            var shalom = Assert.Single(words, w => w.Text == "םולש");
+
+            Assert.True(abc.Left < digits.Left && digits.Left < olam.Left && olam.Left < shalom.Left,
+                $"expected abc, 2024, עולם, שלום from left to right; abc={abc.Left}, 2024={digits.Left}, עולם={olam.Left}, שלום={shalom.Left}");
+
+            var spaceBeforeOlam = olam.Left - (digits.Left + digits.Width);
+            var spaceBeforeShalom = shalom.Left - (olam.Left + olam.Width);
+            Assert.True(spaceBeforeOlam > 0.5 && Math.Abs(spaceBeforeOlam - spaceBeforeShalom) < 0.01,
+                $"expected the same word space between 2024 and עולם as between עולם and שלום; got {spaceBeforeOlam} and {spaceBeforeShalom}");
+        }
+        [Fact]
+        public async Task SpaceBetweenLatinPhraseAndRtlWord_InRtlParagraph_StaysBetweenThem()
+        {
+            // dir="rtl" "שלום abc def": the Latin phrase is one level-2 run, so the visual order is
+            // "abc def" then שלום, with the word space between def and שלום, not after def's run.
+            var html = LayoutHarness.Wrap("""<p id="p" dir="rtl" style="width:400pt">שלום abc def</p>""");
+
+            var (root, _) = await LayoutHarness.LayoutAsync(html);
+            var words = WordsOf(LayoutHarness.FindById(root, "p")!);
+            var abc = Assert.Single(words, w => w.Text == "abc");
+            var def = Assert.Single(words, w => w.Text == "def");
+            var shalom = Assert.Single(words, w => w.Text == "םולש");
+
+            var spaceInsidePhrase = def.Left - (abc.Left + abc.Width);
+            var spaceBeforeShalom = shalom.Left - (def.Left + def.Width);
+            Assert.True(spaceInsidePhrase > 0.5 && Math.Abs(spaceBeforeShalom - spaceInsidePhrase) < 0.01,
+                $"expected the same word space between def and שלום as between abc and def; got {spaceBeforeShalom} and {spaceInsidePhrase}");
+        }
         private static List<CssRectWord> WordsOf(CssBox box) =>
             [.. LayoutHarness.Descendants(box)
                 .SelectMany(b => b.Words.OfType<CssRectWord>())

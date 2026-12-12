@@ -10600,6 +10600,10 @@ namespace PeachBrackets.Html.Dom
                     var visualFirst = runs[v].IsRtl ? last : runs[v].Start;
                     if (w == v - 1 && visualFirst == last && nextRunVisualLast == last + 1)
                         target = w;
+                    // A deeper run after a right-to-left word ("שלום abc def" in an RTL paragraph) is reversed as one block beside it: UAX #9
+                    // N1/N2 give the space the right-to-left run's level, so it sits between that block and the word, not at the line's end.
+                    else if (runs[v].IsRtl && v > 0 && runs[w].Level > runs[v].Level)
+                        target = v - 1;
                 }
 
                 gaps[target] += gap;
