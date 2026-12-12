@@ -395,20 +395,14 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
                 fontData.AddTable(fpgm);
             fontData.AddTable(glyfNew);
             fontData.AddTable(head);
-            fontData.AddTable(hhea);
-            RawFontTable? hmtxInstance = null;
-            if (variation is null)
-            {
-                fontData.AddTable(hmtx);
-            }
-            else
-            {
-                hmtxInstance = new RawFontTable(TableTagNames.HMtx);
-                fontData.AddTable(hmtxInstance);
-            }
+            // hhea, hmtx and maxp are written afresh: see TrimMetrics.
+            var hheaNew = new RawFontTable(TableTagNames.HHea);
+            var hmtxNew = new RawFontTable(TableTagNames.HMtx);
+            var maxpNew = new RawFontTable(TableTagNames.MaxP);
+            fontData.AddTable(hheaNew);
+            fontData.AddTable(hmtxNew);
             fontData.AddTable(locaNew);
-            if (maxp != null)
-                fontData.AddTable(maxp);
+            fontData.AddTable(maxpNew);
             //fontData.AddTable(name);
             if (prep != null && variation is null)
                 fontData.AddTable(prep);
@@ -464,8 +458,11 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
             }
             glyfNew.DirectoryEntry.Length = size;
 
+            // A CID-keyed subset is drawn by glyph index alone (CIDToGIDMap /Identity), so it can end at the highest glyph it
+            // draws. One that keeps its character map cannot: the map names glyphs by their index in this font.
+            int numGlyphs = cidFont && glyphCount > 0 ? Math.Min(maxp.numGlyphs, glyphArray[glyphCount - 1] + 1) : maxp.numGlyphs;
+
             // Create new loca table
-            int numGlyphs = maxp.numGlyphs;
             locaNew.LocaTable = new int[numGlyphs + 1];
 
             // Create new glyf table
@@ -498,8 +495,8 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
             }
             locaNew.LocaTable[numGlyphs] = glyphOffset;
 
-            if (hmtxInstance is not null)
-                hmtxInstance.Data = BuildInstanceMetrics(instanceGlyphs!, variation!);
+            byte[] metrics = variation is null ? CopyTable(TableTagNames.HMtx) : BuildInstanceMetrics(instanceGlyphs!, variation);
+            TrimMetrics(metrics, glyphs, numGlyphs, hheaNew, hmtxNew, maxpNew);
 
             // Compile font tables into byte array
             fontData.Compile();
@@ -513,9 +510,7 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
         /// </summary>
         private byte[] BuildInstanceMetrics(Dictionary<int, (byte[] Data, int XMin)> written, Variations.VariationCoordinates variation)
         {
-            var entry = TableDictionary[TableTagNames.HMtx];
-            var bytes = new byte[entry.Length];
-            Buffer.BlockCopy(FontSource.Bytes, entry.Offset, bytes, 0, entry.Length);
+            var bytes = CopyTable(TableTagNames.HMtx);
 
             int metricCount = hhea.numberOfHMetrics;
             foreach (var (glyph, (data, xMin)) in written)
@@ -545,6 +540,72 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
             }
 
             return bytes;
+        }
+
+        /// <summary>A copy of the bytes of one of this font's tables.</summary>
+        private byte[] CopyTable(string tag)
+        {
+            var entry = TableDictionary[tag];
+            var bytes = new byte[entry.Length];
+            Buffer.BlockCopy(FontSource.Bytes, entry.Offset, bytes, 0, entry.Length);
+            return bytes;
+        }
+
+        /// <summary>
+        /// Writes the subset's <c>hhea</c>, <c>hmtx</c> and <c>maxp</c> for <paramref name="numGlyphs"/> glyphs. A PDF takes every
+        /// advance from the font's /W array, never from <c>hmtx</c>, so only the glyphs the subset draws (and .notdef) keep their
+        /// advance and left side bearing; every other entry is zero, which compresses to almost nothing, as in a Chrome or HarfBuzz
+        /// subset. Copying the source's whole <c>hmtx</c> cost about 4.5 KB compressed per embedded font with 2,600 glyphs, and over
+        /// 80 KB for a CJK one, however few glyphs were drawn. Every kept glyph gets a full metric (numberOfHMetrics equals the glyph
+        /// count), so zeroing a glyph can never change the advance that a later one repeats.
+        /// </summary>
+        /// <param name="sourceMetrics">The source's <c>hmtx</c>, or an instance's, laid out by the source's <c>hhea</c> and <c>maxp</c>.</param>
+        /// <param name="kept">The glyphs the subset draws, composite components included.</param>
+        /// <param name="numGlyphs">The glyph count of the subset: the source's, or fewer when the subset ends at its highest glyph.</param>
+        /// <param name="hheaNew">The subset's <c>hhea</c>: the source's with numberOfHMetrics set to <paramref name="numGlyphs"/>.</param>
+        /// <param name="hmtxNew">The subset's <c>hmtx</c>.</param>
+        /// <param name="maxpNew">The subset's <c>maxp</c>: the source's with numGlyphs set to <paramref name="numGlyphs"/>.</param>
+        private void TrimMetrics(byte[] sourceMetrics, Dictionary<int, object> kept, int numGlyphs, RawFontTable hheaNew, RawFontTable hmtxNew, RawFontTable maxpNew)
+        {
+            int sourceFullMetrics = hhea.numberOfHMetrics;
+            var metrics = new byte[4 * numGlyphs];
+
+            void Keep(int glyph)
+            {
+                if (glyph < 0 || glyph >= numGlyphs || sourceFullMetrics == 0)
+                    return;
+
+                // Past numberOfHMetrics a glyph repeats the last advance and has only its side bearing.
+                int advanceAt = 4 * Math.Min(glyph, sourceFullMetrics - 1);
+                int lsbAt = glyph < sourceFullMetrics ? 4 * glyph + 2 : 4 * sourceFullMetrics + 2 * (glyph - sourceFullMetrics);
+                if (advanceAt + 1 < sourceMetrics.Length)
+                {
+                    metrics[4 * glyph] = sourceMetrics[advanceAt];
+                    metrics[4 * glyph + 1] = sourceMetrics[advanceAt + 1];
+                }
+
+                if (lsbAt + 1 < sourceMetrics.Length)
+                {
+                    metrics[4 * glyph + 2] = sourceMetrics[lsbAt];
+                    metrics[4 * glyph + 3] = sourceMetrics[lsbAt + 1];
+                }
+            }
+
+            Keep(0);
+            foreach (int glyph in kept.Keys)
+                Keep(glyph);
+            hmtxNew.Data = metrics;
+
+            // numberOfHMetrics is the uint16 at offset 34 of hhea; numGlyphs the uint16 at offset 4 of maxp.
+            byte[] horizontalHeader = CopyTable(TableTagNames.HHea);
+            horizontalHeader[34] = (byte)(numGlyphs >> 8);
+            horizontalHeader[35] = (byte)numGlyphs;
+            hheaNew.Data = horizontalHeader;
+
+            byte[] profile = CopyTable(TableTagNames.MaxP);
+            profile[4] = (byte)(numGlyphs >> 8);
+            profile[5] = (byte)numGlyphs;
+            maxpNew.Data = profile;
         }
 
         private const int InvisibleSelectionGlyphSize = 34;
