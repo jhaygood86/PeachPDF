@@ -1,0 +1,12 @@
+NotoSerifTibetanSubset.ttf is a subset (the consonants KA/GA/DA/BA/RA/SA, the subjoined KA/GA, the
+vowel signs I/U/E/O, TSHEG, digits, space, and the basic Latin alphabet) of the "Noto Serif Tibetan"
+font, Copyright 2018 Google LLC (https://github.com/notofonts/tibetan), licensed under the SIL Open
+Font License, Version 1.1 (OFL-1.1).
+
+The font is bundled solely as a test asset so Tibetan's abvs/blws stacking (a subjoined consonant
+ligating with the letter above it) can be verified against real Tibetan glyphs, rather than only
+synthetic byte-blob GSUB tables. Only the glyphs the tests use are retained, with every GSUB/GPOS
+layout feature kept intact; the glyph outlines themselves are unmodified.
+
+Full license text: https://openfontlicense.org/open-font-license-official-text/
+Source: https://fonts.google.com/noto/specimen/Noto+Serif+Tibetan

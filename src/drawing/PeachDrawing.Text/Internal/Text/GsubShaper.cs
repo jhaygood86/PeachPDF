@@ -543,6 +543,15 @@ namespace PeachDrawing.Text.Internal.Text
                     defaultTags.Add("pres"); defaultTags.Add("psts");
                 }
 
+                // Tibetan has no reordering stage here, but its fonts keep subjoined-consonant stacking
+                // in abvs/blws (and HarfBuzz shapes it through the Universal Shaping Engine, which applies
+                // this group to every Tibetan run) - without them སྐ is a base plus a floating mark.
+                if (key.ScriptTag == "tibt")
+                {
+                    defaultTags.Add("abvs"); defaultTags.Add("blws");
+                    defaultTags.Add("pres"); defaultTags.Add("psts");
+                }
+
                 // Khmer's own "other features" group (khmer_features' _KHMER_PRES.._KHMER_PSTS run,
                 // HarfBuzz's own collect_features_khmer) - applied globally after clearing per-syllable
                 // state entirely, exactly like the Universal Shaping Engine's own equivalent group above

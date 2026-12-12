@@ -66,8 +66,9 @@ per-word treatment HTML text gets).
   from the table simply falls back to the script's `DefaultLangSys`, same as before this existed.
 - **The Universal Shaping Engine here covers only what Devanagari, Bengali, Gujarati, Tamil and Sinhala need.** It
   shapes Sinhala, and the other Indic scripts only in a font with a version 3 script tag (`dev3`). A version 3 font of
-  Gurmukhi, Kannada, Malayalam, Oriya or Telugu gets plain categories only. Other USE scripts (Javanese, Tibetan and the
-  rest) are not shaped. `pref` and the topographical features are not applied.
+  Gurmukhi, Kannada, Malayalam, Oriya or Telugu gets plain categories only. Other USE scripts (Javanese and the rest) are
+  not shaped. A Tibetan run gets the font's own `abvs`/`blws`/`pres`/`psts` features, which is where Tibetan fonts stack
+  subjoined consonants, but no syllable reordering. `pref` and the topographical features are not applied.
 - **A few malformed Sinhala sequences differ from HarfBuzz** (under 0.2% of random strings): text that starts with a
   joiner followed by al-lakuna, and the offset of a repaya that ends up on a dotted circle. Tracked as [issue #2608](https://github.com/jhaygood86/PeachPDF/issues/2608).
 - **Khmer's own coeng/subjoined-consonant shaping is a separate model from the Universal Shaping
