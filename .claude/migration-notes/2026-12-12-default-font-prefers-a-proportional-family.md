@@ -1,0 +1,5 @@
+# The default and fallback fonts prefer a proportional family
+
+Before: on Linux (and Android) with none of the usual Arial substitutes installed, the default font was whichever installed family a dictionary happened to list first, and it could change when another font was installed. With the Noto CJK collections installed beside `fonts-noto-core` it came out as "Noto Sans Mono CJK HK", so `Arial`, `Helvetica`, `sans-serif` without fontconfig, and any unknown family drew in a monospaced CJK face. The last-resort face for an unknown family and the per-character fallback on a tie made the same kind of arbitrary pick.
+
+Now the installed families are ordered proportional first, then by font file path, then by face index within a collection. The default font is the first of them, the last resort is the face of that family nearest the requested weight and style, and a fallback tie goes to a proportional family before a monospaced one. Documents that name an installed family, or that run where a usual Arial substitute is installed, are unchanged.

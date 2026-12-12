@@ -217,13 +217,15 @@ namespace PeachBrackets.Html.Utils
         /// <summary>
         /// Shared picking logic for <see cref="PickLinuxDefaultFont"/> and
         /// <see cref="PickAndroidDefaultFont"/>: prefer the first candidate (in preference
-        /// order) that's actually installed, otherwise fall back to whatever font was found,
+        /// order) that's actually installed, otherwise fall back to the first installed name
+        /// (the font set lists them proportional families first, by file and face index),
         /// otherwise fall back to <paramref name="preferenceOrder"/>'s first (and most
         /// likely to be present) entry so this never returns an empty string.
         /// </summary>
         private static string PickBestAvailableFont(IEnumerable<string> installedFontFamilyNames, string[] preferenceOrder)
         {
-            var installed = new HashSet<string>(installedFontFamilyNames, StringComparer.OrdinalIgnoreCase);
+            List<string> names = [.. installedFontFamilyNames];
+            var installed = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
 
             foreach (var candidate in preferenceOrder)
             {
@@ -231,7 +233,8 @@ namespace PeachBrackets.Html.Utils
                     return candidate;
             }
 
-            return installed.FirstOrDefault() ?? preferenceOrder[0];
+            // The list, not the set: a set's enumeration order is not part of its contract.
+            return names.FirstOrDefault() ?? preferenceOrder[0];
         }
     }
 }

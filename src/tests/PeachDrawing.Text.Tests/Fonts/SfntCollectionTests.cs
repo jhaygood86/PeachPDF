@@ -302,6 +302,43 @@ namespace PeachDrawing.Text.Tests.Fonts
         }
 
         [Fact]
+        public void LoadDescription_ReadsWhetherAFaceIsFixedPitch()
+        {
+            // Source Code Pro is a monospaced face; Source Sans 3 is proportional. Read from the post table, so a face of a
+            // collection answers for itself.
+            using var stream = new MemoryStream(Collection());
+
+            Assert.False(TtfFontDescription.LoadDescription(stream, 0).IsFixedPitch);
+            Assert.True(TtfFontDescription.LoadDescription(stream, 1).IsFixedPitch);
+        }
+
+        [Fact]
+        public void PreferredFamilyOrder_PutsProportionalFamiliesFirst_ThenOrdersByFileAndFaceIndex()
+        {
+            var collection = Write("z-pair.ttc", SyntheticFontCollection.Build(_code, _sans));
+            var plain = Write("a-plain.otf", _code);
+
+            var faces = new[] { plain, collection }
+                .SelectMany(path => TtfFontDescription.LoadDescriptions(path).Select(f => (path, f.FaceIndex, f.Description)))
+                .ToList();
+
+            var sansFamily = TtfFontDescription.LoadDescription(new MemoryStream(_sans)).FontFamilyInvariantCulture;
+            var codeFamily = TtfFontDescription.LoadDescription(new MemoryStream(_code)).FontFamilyInvariantCulture;
+
+            // The monospaced family comes first by file and by face index, and still goes last.
+            Assert.Equal([sansFamily, codeFamily], FontResolver.PreferredFamilyOrder(faces));
+            // Discovery order does not matter: the same faces handed over the other way round give the same answer.
+            Assert.Equal([sansFamily, codeFamily], FontResolver.PreferredFamilyOrder(Enumerable.Reverse(faces)));
+
+            // Among proportional families: the file that sorts first by path, then the lower face index.
+            var sans = TtfFontDescription.LoadDescription(new MemoryStream(_sans));
+            (string, int, TtfFontDescription) Face(string path, int index, string family) => (path, index, sans with { FontFamilyInvariantCulture = family });
+            Assert.Equal(
+                ["C", "A", "B"],
+                FontResolver.PreferredFamilyOrder([Face("/fonts/z.ttf", 0, "B"), Face("/fonts/a.ttc", 1, "A"), Face("/fonts/a.ttc", 0, "C")]));
+        }
+
+        [Fact]
         public void ParseSystemFonts_FindsEveryFaceOfACollection_AndRemembersWhichFaceIsWhich()
         {
             var collection = Write("system.ttc", Collection());

@@ -207,5 +207,29 @@ namespace PeachDrawing.Text.Tests.Fonts
 
             Assert.Equal("!aaafirst", resolver.FindFamilyCoveringCodepoint(codepoint));
         }
+
+        [Fact]
+        public void FindFamilyCoveringCodepoint_PrefersAProportionalFamily_OverAMonospacedOneThatTies()
+        {
+            // The monospaced family sorts first, and both cover the character equally: a monospaced face is the wrong
+            // stand-in for text nobody asked to be monospaced (the Noto CJK collection's "Mono" faces, for one).
+            var resolver = new FontResolver { NullIfFontNotFound = true };
+            var codepoint = new Rune('0');
+            resolver.AddFont(File.OpenRead(BundledFonts.Otf), "!AAAMono", null, null, null, R('0', '0'));
+            resolver.AddFont(File.OpenRead(BundledFonts.Ttf), "!ZZZProportional", null, null, null, R('0', '0'));
+
+            Assert.Equal("!zzzproportional", resolver.FindFamilyCoveringCodepoint(codepoint));
+        }
+
+        [Fact]
+        public void FindFamilyCoveringCodepoint_PrefersAProportionalFamily_WhenScriptScoresTie()
+        {
+            var resolver = new FontResolver { NullIfFontNotFound = true };
+            var codepoint = new Rune(CuneiformCodepoint);
+            resolver.AddFont(File.OpenRead(BundledFonts.Otf), "!AAAMono", null, null, null, FullCuneiformRanges());
+            resolver.AddFont(File.OpenRead(BundledFonts.Ttf), "!ABProportional", null, null, null, FullCuneiformRanges());
+
+            Assert.Equal("!abproportional", resolver.FindFamilyCoveringCodepoint(codepoint));
+        }
     }
 }

@@ -29,6 +29,9 @@ namespace PeachDrawing.Text.Internal.Fonts
         private static readonly FrozenDictionary<string, (string Path, int FaceIndex)> _systemFontPaths;
         private static readonly FrozenDictionary<string, FontFamilyModel> _systemFamilies;
 
+        /// <summary>The display names of <see cref="_systemFamilies"/> in <see cref="PreferredFamilyOrder"/>.</summary>
+        private static readonly IReadOnlyList<string> _systemFamilyOrder;
+
         // A system font file never changes during the process's lifetime (same rationale as
         // _systemFontPaths/_systemFamilies above), so caching its bytes by path here - once, process-wide -
         // means every FontResolver instance after the first to need a given face (e.g. a per-codepoint
@@ -115,8 +118,10 @@ namespace PeachDrawing.Text.Internal.Fonts
         /// that only needs the family names (e.g. <c>PdfRenderContext</c>
         /// registering them with <c>RAdapter.AddFontFamily</c>) avoid re-opening and re-parsing every
         /// font file on disk purely to recompute a name this static constructor already produced.
+        /// In <see cref="PreferredFamilyOrder"/>, so a caller that takes the first name as a stand-in (the engine's default font
+        /// when no Arial substitute is installed) gets the same, proportional family on every run.
         /// </summary>
-        internal static IEnumerable<string> SystemFamilyDisplayNames => _systemFamilies.Values.Select(f => f.Name);
+        internal static IEnumerable<string> SystemFamilyDisplayNames => _systemFamilyOrder;
 
         // Collections (.ttc/.otc) come last so a machine's first discovered font is still an ordinary one. A
         // collection is where a platform ships some of its own fonts - Windows' Cambria Math and MS Gothic,
@@ -154,7 +159,7 @@ namespace PeachDrawing.Text.Internal.Fonts
 
             SupportedFonts = DiscoverSupportedFonts(isOSX, isLinux, isWindows, isAndroid, isIOS, isMacCatalyst, isTvOS);
 
-            (_systemFontPaths, _systemFamilies) = ParseSystemFonts(SupportedFonts);
+            (_systemFontPaths, _systemFamilies) = ParseSystemFonts(SupportedFonts, out _systemFamilyOrder);
         }
 
         /// <summary>
@@ -476,10 +481,17 @@ namespace PeachDrawing.Text.Internal.Fonts
             return true;
         }
 
-        internal static (FrozenDictionary<string, (string Path, int FaceIndex)> Paths, FrozenDictionary<string, FontFamilyModel> Families) ParseSystemFonts(string[] sSupportedFonts)
+        internal static (FrozenDictionary<string, (string Path, int FaceIndex)> Paths, FrozenDictionary<string, FontFamilyModel> Families) ParseSystemFonts(string[] sSupportedFonts) =>
+            ParseSystemFonts(sSupportedFonts, out _);
+
+        /// <inheritdoc cref="ParseSystemFonts(string[])"/>
+        /// <param name="sSupportedFonts">the font files</param>
+        /// <param name="familyOrder">the families found, in <see cref="PreferredFamilyOrder"/></param>
+        internal static (FrozenDictionary<string, (string Path, int FaceIndex)> Paths, FrozenDictionary<string, FontFamilyModel> Families) ParseSystemFonts(string[] sSupportedFonts, out IReadOnlyList<string> familyOrder)
         {
             var fontPaths = new Dictionary<string, (string Path, int FaceIndex)>();
             var tempFontInfoList = new List<FontFileInfo>();
+            var faces = new List<(string Path, int FaceIndex, TtfFontDescription Description)>();
 
             foreach (var fontPathFile in sSupportedFonts)
             {
@@ -493,6 +505,7 @@ namespace PeachDrawing.Text.Internal.Fonts
                     {
                         var fontInfo = FontFileInfo.From(description);
                         tempFontInfoList.Add(fontInfo);
+                        faces.Add((fontPathFile, faceIndex, description));
 
                         if (!fontPaths.ContainsKey(description.FontNameInvariantCulture))
                         {
@@ -521,9 +534,33 @@ namespace PeachDrawing.Text.Internal.Fonts
                     Debug.WriteLine(e);
                 }
 
+            familyOrder = [.. PreferredFamilyOrder(faces).Where(families.ContainsKey).Select(name => families[name].Name)];
             return (fontPaths.ToFrozenDictionary(), families.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase));
         }
 
+
+        /// <summary>
+        /// The installed families in the order a stand-in is taken from when nothing names one (the default font when no Arial
+        /// substitute is installed, the last resort for a family nobody has): families with a proportional face before
+        /// monospaced-only ones, then by the first face's file path (ordinal) and face index. Discovery order (fontconfig's list,
+        /// a directory walk) and hash order are not stable, and taking the first of them put a monospaced face such as
+        /// "Noto Sans Mono CJK HK" - the last face of the Noto CJK collection - behind every unnamed family.
+        /// </summary>
+        internal static IReadOnlyList<string> PreferredFamilyOrder(IEnumerable<(string Path, int FaceIndex, TtfFontDescription Description)> faces)
+        {
+            return [.. faces
+                .Where(face => !string.IsNullOrEmpty(face.Description.FontFamilyInvariantCulture))
+                .GroupBy(face => face.Description.FontFamilyInvariantCulture, StringComparer.OrdinalIgnoreCase)
+                .Select(family =>
+                {
+                    var first = family.OrderBy(face => face.Path, StringComparer.Ordinal).ThenBy(face => face.FaceIndex).First();
+                    return (first.Description.FontFamilyInvariantCulture, first.Path, first.FaceIndex, Proportional: family.Any(face => !face.Description.IsFixedPitch));
+                })
+                .OrderBy(family => family.Proportional ? 0 : 1)
+                .ThenBy(family => family.Path, StringComparer.Ordinal)
+                .ThenBy(family => family.FaceIndex)
+                .Select(family => family.FontFamilyInvariantCulture)];
+        }
 
         private static FontFamilyModel DeserializeFontFamily(string fontFamilyName, IEnumerable<FontFileInfo> fontList)
         {
@@ -695,6 +732,14 @@ namespace PeachDrawing.Text.Internal.Fonts
 
             if (NullIfFontNotFound)
                 return null;
+
+            // The stand-in is the first installed family in the preferred order (proportional, then by file and face index), at the
+            // face nearest the request; dictionary order would make it whatever family happened to hash first.
+            foreach (var name in _systemFamilyOrder)
+            {
+                if (InstalledFonts.TryGetValue(name, out var standIn) && TryFindNearestFace(standIn, request, out var standInFace))
+                    return new FontResolverInfo(standInFace.Description.FontNameInvariantCulture);
+            }
 
             var description = InstalledFonts.First().Value.Faces[0].Description;
             return new FontResolverInfo(description.FontNameInvariantCulture);
@@ -1035,6 +1080,11 @@ namespace PeachDrawing.Text.Internal.Fonts
                 PreferPublicFamilies(candidates);
 
                 candidates.Sort(StringComparer.Ordinal);
+
+                // A proportional family goes ahead of a monospaced one that covers the character as well, so a tie (a Common
+                // codepoint, or equal script coverage) is not settled for "Noto Sans Mono CJK HK" just because its name sorts
+                // first. OrderBy is stable, so the ordinal order stands within each group.
+                candidates = [.. candidates.OrderBy(key => InstalledFonts[key].Faces.First(Usable).Description.IsFixedPitch ? 1 : 0)];
                 winner = candidates.Count == 1 ? candidates[0] : PickScriptAwareWinner(candidates, codepoint, Usable);
             }
 
@@ -1057,7 +1107,7 @@ namespace PeachDrawing.Text.Internal.Fonts
         /// coverage most overlaps the codepoint's Unicode <c>Script</c> property (UAX #24) - a font whose
         /// coverage is mostly "the Arabic block" is a better fallback for an Arabic character than one
         /// that merely happens to include a single incidental glyph inside it. <paramref name="candidates"/>
-        /// must already be sorted (ordinally) - that order is both the tie-break and the result for a
+        /// must already be sorted (proportional families first, then ordinally) - that order is both the tie-break and the result for a
         /// codepoint with no real script of its own (punctuation, digits, unassigned codepoints), since
         /// there is nothing meaningful to score against.
         /// </summary>
