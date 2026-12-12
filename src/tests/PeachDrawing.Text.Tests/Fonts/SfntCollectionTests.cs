@@ -208,6 +208,30 @@ namespace PeachDrawing.Text.Tests.Fonts
         }
 
         [Fact]
+        public void AddFont_WithACollection_AndTheFamilyNameOfALaterFace_RegistersThatFace()
+        {
+            // A CSS family naming one face of a collection (an @font-face whose src is a .ttc, say) is drawn in that
+            // face, not in whichever face happens to come first in the file.
+            var codeFamily = TtfFontDescription.LoadDescription(new MemoryStream(_code)).FontFamilyInvariantCulture;
+            var resolver = new FontResolver { NullIfFontNotFound = true };
+            resolver.AddFont(new MemoryStream(Collection()), codeFamily.ToUpperInvariant());
+
+            var face = resolver.ResolveTypeface(codeFamily, 400, false);
+
+            Assert.Equal(FaceName(_code), face.FaceName);
+            Assert.Equal(FaceName(_code), FaceName(resolver.GetFont(face.FaceName)));
+        }
+
+        [Fact]
+        public void AddFont_WithACollection_AndTheFullNameOfALaterFace_RegistersThatFace()
+        {
+            var resolver = new FontResolver { NullIfFontNotFound = true };
+            resolver.AddFont(new MemoryStream(Collection()), FaceName(_code));
+
+            Assert.Equal(FaceName(_code), resolver.ResolveTypeface(FaceName(_code), 400, false).FaceName);
+        }
+
+        [Fact]
         public void ParseSystemFonts_FindsEveryFaceOfACollection_AndRemembersWhichFaceIsWhich()
         {
             var collection = Write("system.ttc", Collection());
