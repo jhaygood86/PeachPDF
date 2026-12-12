@@ -48,6 +48,26 @@ namespace PeachDrawing.Text.Tests.Text.Shaping.Use
         }
 
         [Fact]
+        public void RaPhala_UnderTheOldStyleTag_UsesTheFontsNewStyleScriptAndFormsTheLigature()
+        {
+            // TA + VIRAMA + RA (त्र). PeachBrackets passes the old-style "deva" tag, but this font's
+            // "deva" script has no rkrf, so the half form wins and the ra-phala never forms. HarfBuzz
+            // picks the font's "dev2" script first - real HarfBuzz output: [glyph 33, the त्र ligature].
+            var glyphs = ShapeGlyphIds(Descriptor(), Ta, Virama, Ra);
+
+            Assert.Equal([33], glyphs);
+        }
+
+        [Fact]
+        public void KaRaPhala_UnderTheOldStyleTag_FormsTheRkrfLigature()
+        {
+            // KA + VIRAMA + RA (क्र) - real HarfBuzz output: [glyph 31].
+            var glyphs = ShapeGlyphIds(Descriptor(), Ka, Virama, Ra);
+
+            Assert.Equal([31], glyphs);
+        }
+
+        [Fact]
         public void SimplePreBaseMatra_MovesBeforeTheBase()
         {
             // KA + VOWEL SIGN I - real HarfBuzz output for this exact font: [uni093F.04 (glyph 63),

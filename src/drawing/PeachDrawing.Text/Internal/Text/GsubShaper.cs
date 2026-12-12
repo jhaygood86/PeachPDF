@@ -56,7 +56,9 @@ namespace PeachDrawing.Text.Internal.Text
         /// order and falls through).
         /// </summary>
         private static IReadOnlyList<string> ResolveScriptPreference(string? scriptTag) =>
-            scriptTag is null ? ScriptPreference : [scriptTag, .. ScriptPreference];
+            scriptTag is null ? ScriptPreference
+            : OpenTypeScriptTags.NewStyleIndicTag(scriptTag) is { } newStyle ? [newStyle, scriptTag, .. ScriptPreference]
+            : [scriptTag, .. ScriptPreference];
 
         // GsubTable instances are cached and shared process-wide (owned by the cached
         // OpenTypeFontface), so the lookup-index sets computed from them are cached the same way -

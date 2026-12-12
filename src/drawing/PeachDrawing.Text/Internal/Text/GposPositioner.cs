@@ -39,7 +39,9 @@ namespace PeachDrawing.Text.Internal.Text
         private static readonly IReadOnlyList<string> ScriptPreference = GsubShaper.ScriptPreference;
 
         private static IReadOnlyList<string> ResolveScriptPreference(string? scriptTag) =>
-            scriptTag is null ? ScriptPreference : [scriptTag, .. ScriptPreference];
+            scriptTag is null ? ScriptPreference
+            : OpenTypeScriptTags.NewStyleIndicTag(scriptTag) is { } newStyle ? [newStyle, scriptTag, .. ScriptPreference]
+            : [scriptTag, .. ScriptPreference];
 
         // GposTable instances are cached and shared process-wide, same rationale as GsubShaper's own
         // LookupIndexCache.

@@ -30,6 +30,28 @@ namespace PeachDrawing.Text.Internal.Text
     /// </remarks>
     internal static class OpenTypeScriptTags
     {
+        private static readonly IReadOnlyDictionary<string, string> NewStyleIndicTags = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["deva"] = "dev2",
+            ["beng"] = "bng2",
+            ["gujr"] = "gjr2",
+            ["guru"] = "gur2",
+            ["knda"] = "knd2",
+            ["mlym"] = "mlm2",
+            ["orya"] = "ory2",
+            ["taml"] = "tml2",
+            ["telu"] = "tel2",
+        };
+
+        /// <summary>
+        /// The OpenType *new-style* tag for an old-style Indic script tag (<c>"deva"</c> → <c>"dev2"</c>),
+        /// or <c>null</c>. Shaping tries it before the old-style tag, as HarfBuzz does: a font such as
+        /// Noto Sans Devanagari keeps <c>rkrf</c> only under <c>dev2</c>, so selecting <c>deva</c> loses the
+        /// ra-phala (त्र, क्र, प्र). A font with only the old-style script falls through to it unchanged.
+        /// </summary>
+        internal static string? NewStyleIndicTag(string oldStyleTag) =>
+            NewStyleIndicTags.TryGetValue(oldStyleTag, out var tag) ? tag : null;
+
         private static readonly IReadOnlyDictionary<string, string> Tags = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             // The 13 scripts ArabicShaping.txt/DerivedJoiningType.txt cover (Phase 3's direct
