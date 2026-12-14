@@ -3,6 +3,7 @@ using PeachDrawing.Text.Internal.Fonts.OpenType;
 using PeachPDF.Tests.TestSupport;
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -312,6 +313,24 @@ namespace PeachDrawing.Text.Tests.Fonts
             Assert.True(TtfFontDescription.LoadDescription(stream, 1).IsFixedPitch);
         }
 
+        [Theory]
+        [InlineData(16, false, true)]
+        [InlineData(15, false, false)]
+        [InlineData(16, true, false)]
+        public void LoadDescription_ReadsIsFixedPitch_OnlyFromAPostTableThatHoldsIt(int length, bool atEndOfFile, bool expected)
+        {
+            // Source Code Pro is monospaced. Its post table entry is cut to `length` bytes, or moved so it runs past the end of the
+            // file; a table too short to hold isFixedPitch reads as proportional rather than throwing.
+            var bytes = (byte[])_code.Clone();
+            var numTables = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(4));
+            var entry = Enumerable.Range(0, numTables).Select(i => 12 + (16 * i)).Single(e => Encoding.ASCII.GetString(bytes, e, 4) == "post");
+            if (atEndOfFile)
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(entry + 8), (uint)(bytes.Length - 15));
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(entry + 12), (uint)length);
+
+            Assert.Equal(expected, TtfFontDescription.LoadDescription(new MemoryStream(bytes)).IsFixedPitch);
+        }
+
         [Fact]
         public void PreferredFamilyOrder_PutsProportionalFamiliesFirst_ThenOrdersByFileAndFaceIndex()
         {
@@ -332,10 +351,89 @@ namespace PeachDrawing.Text.Tests.Fonts
 
             // Among proportional families: the file that sorts first by path, then the lower face index.
             var sans = TtfFontDescription.LoadDescription(new MemoryStream(_sans));
-            (string, int, TtfFontDescription) Face(string path, int index, string family) => (path, index, sans with { FontFamilyInvariantCulture = family });
+            (string, int, TtfFontDescription) Face(string path, int index, string family, bool fixedPitch = false) =>
+                (path, index, sans with { FontFamilyInvariantCulture = family, IsFixedPitch = fixedPitch });
             Assert.Equal(
                 ["C", "A", "B"],
                 FontResolver.PreferredFamilyOrder([Face("/fonts/z.ttf", 0, "B"), Face("/fonts/a.ttc", 1, "A"), Face("/fonts/a.ttc", 0, "C")]));
+
+            // A family with any proportional face is proportional, wherever its monospaced faces sort.
+            Assert.Equal(
+                ["M", "P"],
+                FontResolver.PreferredFamilyOrder([Face("/fonts/a.ttf", 0, "M", fixedPitch: true), Face("/fonts/b.ttf", 0, "M"), Face("/fonts/c.ttf", 0, "P")]));
+
+            // A family sorts by its first face by file and face index, not by the face it was found with first.
+            Assert.Equal(
+                ["D", "E"],
+                FontResolver.PreferredFamilyOrder([Face("/fonts/z.ttf", 0, "D"), Face("/fonts/m.ttf", 0, "E"), Face("/fonts/a.ttf", 0, "D")]));
+            Assert.Equal(
+                ["F", "G"],
+                FontResolver.PreferredFamilyOrder([Face("/fonts/m.ttc", 3, "F"), Face("/fonts/m.ttc", 1, "G"), Face("/fonts/m.ttc", 0, "F")]));
+        }
+
+        [Fact]
+        public void LatinStandInFirst_MovesTheFirstFamilyThatCoversLatin_ToTheFront()
+        {
+            // A stand-in for text nobody gave a font draws Latin above all: Noto Sans Arabic sorting first must not make it the default.
+            string[] order = ["Noto Sans Arabic", "Noto Sans Hebrew", "Noto Sans", "Noto Serif"];
+            var asked = new List<string>();
+            bool CoversLatin(string family) { asked.Add(family); return family is "Noto Sans" or "Noto Serif"; }
+
+            Assert.Equal(["Noto Sans", "Noto Sans Arabic", "Noto Sans Hebrew", "Noto Serif"], FontResolver.LatinStandInFirst(order, CoversLatin));
+            // Only the families up to the first that covers Latin are read.
+            Assert.Equal(["Noto Sans Arabic", "Noto Sans Hebrew", "Noto Sans"], asked);
+        }
+
+        [Fact]
+        public void LatinStandInFirst_KeepsTheOrder_WhenTheFirstFamilyCoversLatin_OrNoneDoes()
+        {
+            string[] order = ["A", "B", "C"];
+
+            Assert.Equal(order, FontResolver.LatinStandInFirst(order, _ => true));
+            Assert.Equal(order, FontResolver.LatinStandInFirst(order, _ => false));
+            Assert.Empty(FontResolver.LatinStandInFirst([], _ => true));
+        }
+
+        [Theory]
+        [InlineData(0x41, 0x5A, 0x61, 0x7A, true)]
+        [InlineData(0x20, 0x7E, 0, 0, true)]
+        [InlineData(0x41, 0x5A, 0, 0, false)]
+        [InlineData(0x600, 0x6FF, 0, 0, false)]
+        [InlineData(0x42, 0x7A, 0, 0, false)]
+        [InlineData(0x41, 0x59, 0x61, 0x7A, false)]
+        [InlineData(0x41, 0x5A, 0x62, 0x7A, false)]
+        [InlineData(0x41, 0x5A, 0x61, 0x79, false)]
+        public void CoversBasicLatinLetters_NeedsEveryAsciiLetter(int start1, int end1, int start2, int end2, bool expected)
+        {
+            List<RuneInterval> coverage = [new(new Rune(start1), new Rune(end1))];
+            if (end2 > 0)
+                coverage.Add(new(new Rune(start2), new Rune(end2)));
+
+            Assert.Equal(expected, FontResolver.CoversBasicLatinLetters(coverage));
+        }
+
+        [Fact]
+        public void ResolveFace_ForAnUnknownFamily_TakesTheFirstSystemFamilyInTheStandInOrder()
+        {
+            // Machine-independent: whatever fonts are installed, the stand-in is the front of the same order the default font is
+            // taken from, not whichever family a dictionary lists first.
+            var first = FontResolver.SystemFamilyDisplayNames.FirstOrDefault();
+            if (first is null)
+                return;
+
+            var resolver = new FontResolver();
+            var request = new FaceRequest(400, false, 100);
+
+            Assert.Equal(resolver.ResolveFace(first, request).FaceName, resolver.ResolveFace("No Such Family 7f3e", request).FaceName);
+        }
+
+        [Fact]
+        public void CoverageCoversLatin_IsFalse_WhenReadingTheCoverageThrows()
+        {
+            // The order is built once and kept, so one installed font whose cmap cannot be parsed must not fail every
+            // later request for it.
+            Assert.False(FontResolver.CoverageCoversLatin(() => throw new IndexOutOfRangeException()));
+            Assert.True(FontResolver.CoverageCoversLatin(() => [new RuneInterval(new Rune('A'), new Rune('z'))]));
         }
 
         [Fact]

@@ -230,7 +230,7 @@ namespace PeachDrawing.Text.Internal.Fonts
         /// </summary>
         private static bool ReadIsFixedPitch(Stream stream, long postTableOffset, long postTableLength)
         {
-            if (postTableOffset < 0 || postTableLength < 16 || postTableOffset + 16 > stream.Length)
+            if (postTableLength < 16 || postTableOffset + 16 > stream.Length)
                 return false;
 
             Span<byte> field = stackalloc byte[4];

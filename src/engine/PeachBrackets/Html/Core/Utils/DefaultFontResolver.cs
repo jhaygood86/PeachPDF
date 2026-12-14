@@ -218,7 +218,8 @@ namespace PeachBrackets.Html.Utils
         /// Shared picking logic for <see cref="PickLinuxDefaultFont"/> and
         /// <see cref="PickAndroidDefaultFont"/>: prefer the first candidate (in preference
         /// order) that's actually installed, otherwise fall back to the first installed name
-        /// (the font set lists them proportional families first, by file and face index),
+        /// (the font set lists proportional families first, by file and face index, with the first
+        /// family that has the basic Latin letters moved to the front),
         /// otherwise fall back to <paramref name="preferenceOrder"/>'s first (and most
         /// likely to be present) entry so this never returns an empty string.
         /// </summary>
