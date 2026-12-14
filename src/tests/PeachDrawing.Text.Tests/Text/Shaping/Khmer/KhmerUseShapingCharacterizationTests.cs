@@ -67,6 +67,9 @@ namespace PeachDrawing.Text.Tests.Text.Shaping.Khmer
         [InlineData(new[] { Zwnj, VowelSignEPre }, new[] { 41 })]
         [InlineData(new[] { Ka, VowelSignAaPost, Zwnj }, new[] { 73 })]
         [InlineData(new[] { Ka, Coeng, Zwnj }, new[] { 22, 52 })]
+        [InlineData(new[] { Ka, Coeng, Ro, Zwj }, new[] { 67, 22 })]
+        [InlineData(new[] { Ka, VowelSignEPre, Zwj }, new[] { 41, 22 })]
+        [InlineData(new[] { Zwj, Ka, VowelSignEPre }, new[] { 41, 22 })]
         public async Task JoinerWithNothingToAttachTo_ShapesAsHarfBuzzDoes(int[] codepoints, int[] expected)
         {
             var glyphs = await Task.Run(() => ShapeGlyphIds(Descriptor(), codepoints), TestContext.Current.CancellationToken);

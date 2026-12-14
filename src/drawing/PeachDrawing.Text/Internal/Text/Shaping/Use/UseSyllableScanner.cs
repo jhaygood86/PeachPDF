@@ -83,17 +83,10 @@ namespace PeachDrawing.Text.Internal.Text.Shaping.Use
     /// own first token for Devanagari, so a single deterministic dispatch on the current category is
     /// sufficient - no backtracking or lookahead needed.
     ///
-    /// <see cref="UseCategory.CGJ"/> is filtered out of the grammar entirely (mirroring HarfBuzz's own
-    /// <c>find_syllables_use</c> pre-filter): a CGJ glyph is absorbed into the immediately preceding
-    /// syllable when one directly precedes it (extending that syllable's own span by one, without
-    /// re-entering its grammar), or becomes its own trivial <see cref="UseSyllableType.NonCluster"/>
-    /// otherwise. A CGJ glyph appearing in the *middle* of what would otherwise be one syllable's tail
-    /// (e.g. a ZWJ between a base and its nukta) ends that syllable early rather than being skipped
-    /// transparently and resuming the interrupted grammar - a documented, narrow simplification (see
-    /// <c>.claude/accepted-gaps/no-text-shaping.md</c>) accepted because embedded, non-initial ZWJ is
-    /// rare in real Devanagari text; it degrades to two adjacent syllables instead of one; and a
-    /// pre-base vowel from the wrong sub-syllable never becomes visible, since <see cref="UseReorderer"/>
-    /// stays entirely inside each syllable's own bounds.
+    /// <see cref="UseCategory.CGJ"/> (which is what ZWJ classifies as) is invisible to the grammar, mirroring HarfBuzz's own
+    /// <c>find_syllables_use</c> pre-filter: the grammar runs over the other categories only, and a CGJ belongs to the syllable
+    /// of whatever precedes it, so one in the middle of a conjunct (virama, ZWJ, consonant) does not split it. A CGJ with
+    /// nothing before it is its own <see cref="UseSyllableType.NonCluster"/>.
     ///
     /// Unlike HarfBuzz's own scanner, this one does not special-case <see cref="UseCategory.ZWNJ"/>'s
     /// visibility based on what follows it (HarfBuzz keeps a ZWNJ visible to the grammar only when a
@@ -106,63 +99,60 @@ namespace PeachDrawing.Text.Internal.Text.Shaping.Use
     {
         public static List<UseSyllable> Scan(IReadOnlyList<UseCategory> categories)
         {
-            var syllables = new List<UseSyllable>();
             int n = categories.Count;
-            int i = 0;
-
-            while (i < n)
+            var visible = new List<UseCategory>(n);
+            var positions = new List<int>(n);
+            for (int k = 0; k < n; k++)
             {
-                int start = i;
-                UseCategory cat = categories[i];
-
-                if (cat == UseCategory.CGJ)
+                if (categories[k] != UseCategory.CGJ)
                 {
-                    if (syllables.Count > 0 && syllables[^1].Start + syllables[^1].Length == i)
-                    {
-                        UseSyllable last = syllables[^1];
-                        syllables[^1] = last with { Length = last.Length + 1 };
-                    }
-                    else
-                    {
-                        syllables.Add(new UseSyllable(i, 1, UseSyllableType.NonCluster));
-                    }
-                    i++;
-                    continue;
+                    visible.Add(categories[k]);
+                    positions.Add(k);
                 }
+            }
 
-                if (cat == UseCategory.B || cat == UseCategory.GB)
-                {
-                    i = ConsumeTail(categories, i + 1);
-                    i = ConsumeTrailingZwnj(categories, i);
-                    syllables.Add(new UseSyllable(start, i - start, UseSyllableType.StandardCluster));
-                    continue;
-                }
+            var syllables = new List<UseSyllable>();
 
-                if (cat == UseCategory.O)
-                {
-                    i = ConsumeTail(categories, i + 1);
-                    i = ConsumeTrailingZwnj(categories, i);
-                    syllables.Add(new UseSyllable(start, i - start, UseSyllableType.SymbolCluster));
-                    continue;
-                }
+            // Leading CGJs precede every syllable the grammar can find.
+            int leading = positions.Count > 0 ? positions[0] : n;
+            for (int k = 0; k < leading; k++)
+                syllables.Add(new UseSyllable(k, 1, UseSyllableType.NonCluster));
 
-                if (IsTailStart(cat))
-                {
-                    i = ConsumeTail(categories, i);
-                    i = ConsumeTrailingZwnj(categories, i);
-                    syllables.Add(new UseSyllable(start, i - start, UseSyllableType.BrokenCluster));
-                    continue;
-                }
+            int i = 0;
+            while (i < visible.Count)
+            {
+                (int end, UseSyllableType type) = ConsumeSyllable(visible, i);
 
-                // R (only reachable if something upstream pre-tagged it, which never happens before
-                // this scan runs - see UseCategory.R's own remarks) and anything else (a lone ZWNJ,
-                // or a category this classifier never assigns) - a single-glyph fallback, matching
-                // the grammar's own catch-all `other => use_non_cluster` rule.
-                i++;
-                syllables.Add(new UseSyllable(start, i - start, UseSyllableType.NonCluster));
+                // The syllable runs to wherever the next one starts, taking the CGJs in between with it.
+                int start = positions[i];
+                int next = end < positions.Count ? positions[end] : n;
+                syllables.Add(new UseSyllable(start, next - start, type));
+                i = end;
             }
 
             return syllables;
+        }
+
+        /// <summary>The end (exclusive, always past <paramref name="i"/>) and type of the syllable starting at
+        /// <paramref name="i"/> of a sequence holding no <see cref="UseCategory.CGJ"/>.</summary>
+        private static (int End, UseSyllableType Type) ConsumeSyllable(List<UseCategory> categories, int i)
+        {
+            UseCategory cat = categories[i];
+
+            if (cat is UseCategory.B or UseCategory.GB)
+                return (ConsumeTrailingZwnj(categories, ConsumeTail(categories, i + 1)), UseSyllableType.StandardCluster);
+
+            if (cat == UseCategory.O)
+                return (ConsumeTrailingZwnj(categories, ConsumeTail(categories, i + 1)), UseSyllableType.SymbolCluster);
+
+            // Every tail-starting category is consumed by ConsumeTail, so this advances.
+            if (IsTailStart(cat))
+                return (ConsumeTrailingZwnj(categories, ConsumeTail(categories, i)), UseSyllableType.BrokenCluster);
+
+            // R (only reachable if something upstream pre-tagged it, which never happens before this scan runs - see
+            // UseCategory.R's own remarks) and anything else (a lone ZWNJ, or a category this classifier never assigns) -
+            // a single-glyph fallback, matching the grammar's own catch-all `other => use_non_cluster` rule.
+            return (i + 1, UseSyllableType.NonCluster);
         }
 
         private static bool IsTailStart(UseCategory cat) => cat is

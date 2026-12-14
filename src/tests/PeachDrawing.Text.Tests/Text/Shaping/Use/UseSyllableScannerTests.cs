@@ -112,6 +112,38 @@ namespace PeachDrawing.Text.Tests.Text.Shaping.Use
         }
 
         [Fact]
+        public void CombiningGraphemeJoinerInsideAConjunct_DoesNotSplitTheSyllable()
+        {
+            // KA + VIRAMA + ZWJ + SSA + VOWEL SIGN I - HarfBuzz's grammar never sees the joiner.
+            var syllables = Scan(UseCategory.B, UseCategory.H, UseCategory.CGJ, UseCategory.B, UseCategory.VPre);
+
+            Assert.Equal([new UseSyllable(0, 5, UseSyllableType.StandardCluster)], syllables);
+        }
+
+        [Fact]
+        public void EveryShortSequence_HasNonEmptySyllablesCoveringTheInputOnce()
+        {
+            var values = System.Enum.GetValues<UseCategory>();
+            UseCategory[][] previous = [[]];
+            for (var length = 1; length <= 4; length++)
+            {
+                previous = [.. System.Linq.Enumerable.SelectMany(previous, _ => values, (head, value) => (UseCategory[])[.. head, value])];
+                foreach (var sequence in previous)
+                {
+                    var next = 0;
+                    foreach (var syllable in UseSyllableScanner.Scan(sequence))
+                    {
+                        if (syllable.Start != next || syllable.Length < 1)
+                            Assert.Fail($"[{string.Join(' ', sequence)}]: syllable at {syllable.Start} of length {syllable.Length}");
+                        next += syllable.Length;
+                    }
+
+                    Assert.Equal(length, next);
+                }
+            }
+        }
+
+        [Fact]
         public void LeadingCombiningGraphemeJoiner_IsItsOwnNonCluster()
         {
             var syllables = Scan(UseCategory.CGJ, UseCategory.B);

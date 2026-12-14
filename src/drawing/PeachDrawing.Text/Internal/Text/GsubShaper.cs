@@ -129,7 +129,9 @@ namespace PeachDrawing.Text.Internal.Text
         /// as <c>IReadOnlyList&lt;PlacedGlyph&gt;</c>).</summary>
         public static List<PlacedGlyph> Shape(OpenTypeDescriptor descriptor, string text, ShapeSettings features)
         {
-            List<PlacedGlyph> glyphs = MapToGlyphs(descriptor, text, features.EmojiMode);
+            // HarfBuzz's Universal, Indic and Khmer shapers do not let their substitutions skip a joiner.
+            bool joinersBlock = features.UseCategories is { Count: > 0 } || features.KhmerCategories is { Count: > 0 };
+            List<PlacedGlyph> glyphs = MapToGlyphs(descriptor, text, features.EmojiMode, joinersBlock);
             if (glyphs.Count == 0 || IsEmpty(features))
                 return glyphs;
 
@@ -300,7 +302,7 @@ namespace PeachDrawing.Text.Internal.Text
             && (features.UseCategories is null || features.UseCategories.Count == 0)
             && (features.KhmerCategories is null || features.KhmerCategories.Count == 0);
 
-        private static List<PlacedGlyph> MapToGlyphs(OpenTypeDescriptor descriptor, string text, EmojiMode emojiMode)
+        private static List<PlacedGlyph> MapToGlyphs(OpenTypeDescriptor descriptor, string text, EmojiMode emojiMode, bool joinersBlock)
         {
             var result = new List<PlacedGlyph>(text.Length);
             bool symbol = descriptor.FontFace.cmap.symbol;
@@ -353,7 +355,11 @@ namespace PeachDrawing.Text.Internal.Text
                     result[^1] = result[^1] with { GlyphIndex = sequenceGlyph };
                 }
 
-                result.Add(new PlacedGlyph(glyphIndex, clusterStart, utf16Length, IsHiddenIgnorable: hiddenIgnorable));
+                result.Add(new PlacedGlyph(glyphIndex, clusterStart, utf16Length, IsHiddenIgnorable: hiddenIgnorable)
+                {
+                    IsScriptJoiner = joinersBlock && rune.Value is 0x200C or 0x200D,
+                    IsContextTransparent = joinersBlock && rune.Value == 0x200D,
+                });
                 previousCodepoint = rune.Value;
                 clusterStart += utf16Length;
             }
@@ -953,7 +959,7 @@ namespace PeachDrawing.Text.Internal.Text
                         // omits it. A mapped variation selector may instead be an explicit component in
                         // the font's rule; give that exact match priority, while still honoring GDEF
                         // filtering. A residual selector that no rule consumed is removed after shaping.
-                        if (!participates || candidate.IsHiddenIgnorable
+                        if (!participates || candidate is { IsHiddenIgnorable: true, IsScriptJoiner: false }
                             && candidate.GlyphIndex != ligature.ComponentGlyphIds[compIdx])
                         {
                             skipped.Add(pos - index);
@@ -1021,7 +1027,7 @@ namespace PeachDrawing.Text.Internal.Text
                     if (coverageIndex < 0 || coverageIndex >= subtable.SubstituteGlyphIds.Length)
                         continue;
 
-                    if (FindParticipatingIndices(glyphs, i - 1, -1, subtable.BacktrackCoverages.Length, lookup.LookupFlag, gdef, markFilteringSet) is not { } backtrackIndices)
+                    if (FindParticipatingIndices(glyphs, i - 1, -1, subtable.BacktrackCoverages.Length, lookup.LookupFlag, gdef, markFilteringSet, isContext: true) is not { } backtrackIndices)
                         continue;
                     bool backtrackMatches = true;
                     for (int k = 0; k < subtable.BacktrackCoverages.Length && backtrackMatches; k++)
@@ -1029,7 +1035,7 @@ namespace PeachDrawing.Text.Internal.Text
                     if (!backtrackMatches)
                         continue;
 
-                    if (FindParticipatingIndices(glyphs, i + 1, +1, subtable.LookaheadCoverages.Length, lookup.LookupFlag, gdef, markFilteringSet) is not { } lookaheadIndices)
+                    if (FindParticipatingIndices(glyphs, i + 1, +1, subtable.LookaheadCoverages.Length, lookup.LookupFlag, gdef, markFilteringSet, isContext: true) is not { } lookaheadIndices)
                         continue;
                     bool lookaheadMatches = true;
                     for (int k = 0; k < subtable.LookaheadCoverages.Length && lookaheadMatches; k++)
@@ -1290,7 +1296,7 @@ namespace PeachDrawing.Text.Internal.Text
         {
             // Backtrack is stored in reverse logical order: rule.Backtrack[0] is the participating
             // glyph immediately before `pos`, [1] is the one before that, and so on.
-            if (FindParticipatingIndices(glyphs, pos - 1, -1, rule.Backtrack.Length, lookupFlag, gdef, markFilteringSet) is not { } backtrackIndices)
+            if (FindParticipatingIndices(glyphs, pos - 1, -1, rule.Backtrack.Length, lookupFlag, gdef, markFilteringSet, isContext: true) is not { } backtrackIndices)
                 return null;
             for (int k = 0; k < rule.Backtrack.Length; k++)
             {
@@ -1312,7 +1318,7 @@ namespace PeachDrawing.Text.Internal.Text
 
             // Lookahead begins immediately after the last matched input position, in forward logical order.
             int lookaheadStart = inputIndices[^1] + 1;
-            if (FindParticipatingIndices(glyphs, lookaheadStart, +1, rule.Lookahead.Length, lookupFlag, gdef, markFilteringSet) is not { } lookaheadIndices)
+            if (FindParticipatingIndices(glyphs, lookaheadStart, +1, rule.Lookahead.Length, lookupFlag, gdef, markFilteringSet, isContext: true) is not { } lookaheadIndices)
                 return null;
             for (int k = 0; k < rule.Lookahead.Length; k++)
             {
@@ -1337,7 +1343,7 @@ namespace PeachDrawing.Text.Internal.Text
         /// same skip-aware walk - it operates purely on <see cref="PlacedGlyph"/>/`lookupFlag`/GDEF,
         /// with nothing GSUB-specific about it.</summary>
         internal static int[]? FindParticipatingIndices(List<PlacedGlyph> glyphs, int start, int direction, int count,
-            ushort lookupFlag, GdefTable? gdef, CoverageTable? markFilteringSet)
+            ushort lookupFlag, GdefTable? gdef, CoverageTable? markFilteringSet, bool isContext = false)
         {
             if (count == 0)
                 return [];
@@ -1350,7 +1356,8 @@ namespace PeachDrawing.Text.Internal.Text
                 if (pos < 0 || pos >= glyphs.Count)
                     return null;
 
-                if (GlyphSequenceFilter.Participates((ushort)glyphs[pos].GlyphIndex, lookupFlag, gdef, markFilteringSet))
+                if (!(isContext && glyphs[pos].IsContextTransparent)
+                    && GlyphSequenceFilter.Participates((ushort)glyphs[pos].GlyphIndex, lookupFlag, gdef, markFilteringSet))
                 {
                     result[found] = pos;
                     found++;
@@ -1373,7 +1380,7 @@ namespace PeachDrawing.Text.Internal.Text
             backtrack ??= [];
             lookahead ??= [];
 
-            if (FindParticipatingIndices(glyphs, pos - 1, -1, backtrack.Length, lookupFlag, gdef, markFilteringSet) is not { } backtrackIndices)
+            if (FindParticipatingIndices(glyphs, pos - 1, -1, backtrack.Length, lookupFlag, gdef, markFilteringSet, isContext: true) is not { } backtrackIndices)
                 return null;
             for (int k = 0; k < backtrack.Length; k++)
             {
@@ -1399,7 +1406,7 @@ namespace PeachDrawing.Text.Internal.Text
             }
 
             int lookaheadStart = inputIndices[^1] + 1;
-            if (FindParticipatingIndices(glyphs, lookaheadStart, +1, lookahead.Length, lookupFlag, gdef, markFilteringSet) is not { } lookaheadIndices)
+            if (FindParticipatingIndices(glyphs, lookaheadStart, +1, lookahead.Length, lookupFlag, gdef, markFilteringSet, isContext: true) is not { } lookaheadIndices)
                 return null;
             for (int k = 0; k < lookahead.Length; k++)
             {

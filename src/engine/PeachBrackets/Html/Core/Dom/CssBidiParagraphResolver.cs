@@ -306,12 +306,20 @@ namespace PeachBrackets.Html.Dom
             KhmerCategory[]? khmerCategories = null;
             for (var c = 0; c < resolvedScripts.Count; c++)
             {
-                if (UseShapedScripts.Contains(resolvedScripts[c]))
+                bool use = UseShapedScripts.Contains(resolvedScripts[c]);
+                bool khmer = !use && KhmerShapedScripts.Contains(resolvedScripts[c]);
+
+                // A ZWJ has an Arabic joining form wherever it is, and a word with any joining form is not given these scripts'
+                // categories: their own shaper is what reads the joiner there, as HarfBuzz's choice of shaper by script does.
+                if (use || khmer)
+                    joiningForms[c] = ArabicJoiningForm.None;
+
+                if (use)
                 {
                     useCategories ??= new UseCategory[codepoints.Count];
                     useCategories[c] = UniversalShaping.Classify(codepoints[c]);
                 }
-                else if (KhmerShapedScripts.Contains(resolvedScripts[c]))
+                else if (khmer)
                 {
                     khmerCategories ??= new KhmerCategory[codepoints.Count];
                     khmerCategories[c] = KhmerShaping.Classify(codepoints[c]);

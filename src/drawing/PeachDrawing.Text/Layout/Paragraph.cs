@@ -333,6 +333,13 @@ namespace PeachDrawing.Text.Layout
                     lastKhmer = !lastUse && KhmerShapedScripts.Contains(script);
                 }
 
+                // A ZWJ has an Arabic joining form wherever it is, and a piece with any joining form is not given these
+                // scripts' categories: their own shaper is what reads the joiner there, as HarfBuzz's choice of shaper by script does.
+                if (lastUse || lastKhmer)
+                {
+                    forms[c] = ArabicJoiningForm.None;
+                }
+
                 if (lastUse)
                 {
                     categories ??= new UseCategory[codepoints.Count];
