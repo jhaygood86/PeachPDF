@@ -10568,9 +10568,10 @@ namespace PeachBrackets.Html.Dom
 
         /// <summary>
         /// The gap to leave after each run of a reordered line (indexed like <paramref name="runs"/>, in visual order). A gap is the space the flow
-        /// reserved between two words that are neighbours in reading order but in different runs. It stays between those two words when reordering
-        /// leaves them side by side - the space between a right-to-left word and the number after it, which UAX #9 N1 gives the level of the words
-        /// around it - and otherwise goes after the run of the word before it, as it always has.
+        /// reserved between two words that are neighbours in reading order but in different runs. UAX #9 N1/N2 give it the lower of the two runs'
+        /// levels, so it stays beside the run at that level, on the side the deeper run is: the space between a right-to-left word and the number
+        /// after it stays between them, and the space before a nested left-to-right phrase in a right-to-left line stays between the phrase and
+        /// the word before it. A line's last run keeps no gap after it.
         /// </summary>
         private static double[] PlaceGapsBetweenRuns(CssLineBox lineBox, IReadOnlyList<BidiRun> runs, double[] slots, double[] lead, double[] trail)
         {
@@ -10591,21 +10592,13 @@ namespace PeachBrackets.Html.Dom
                 var gap = Math.Max(0, boundaryAfterRun - runContentEnd);
                 if (gap == 0) continue;
 
-                var target = v;
-                if (last + 1 < lineBox.Words.Count)
-                {
-                    var w = runOfWord[last + 1];
-                    // Visually before: this run's last word (the reading-order end) is its left end, and the next word is the right end of the run before it.
-                    var nextRunVisualLast = runs[w].IsRtl ? runs[w].Start : runs[w].Start + runs[w].Length - 1;
-                    var visualFirst = runs[v].IsRtl ? last : runs[v].Start;
-                    if (w == v - 1 && visualFirst == last && nextRunVisualLast == last + 1)
-                        target = w;
-                    // A deeper run after a right-to-left word ("שלום abc def" in an RTL paragraph) is reversed as one block beside it: UAX #9
-                    // N1/N2 give the space the right-to-left run's level, so it sits between that block and the word, not at the line's end.
-                    else if (runs[v].IsRtl && v > 0 && runs[w].Level > runs[v].Level)
-                        target = v - 1;
-                }
-
+                // UAX #9 N1/N2 give the space the lower of the levels on its two sides, so it stays beside the run at that level: after it when
+                // that run comes later visually, before it (after the run visually before it) when the deeper run comes later.
+                if (last + 1 >= lineBox.Words.Count) continue;
+                var w = runOfWord[last + 1];
+                var low = runs[v].Level <= runs[w].Level ? v : w;
+                var high = low == v ? w : v;
+                var target = high < low ? low - 1 : low;
                 gaps[target] += gap;
             }
 
