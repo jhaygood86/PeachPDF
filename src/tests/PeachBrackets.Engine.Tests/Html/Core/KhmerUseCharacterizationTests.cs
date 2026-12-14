@@ -108,7 +108,7 @@ p {{ width: 400px; }}
         {
             // Layout used to add empty syllables until memory ran out. No font-family: the default fonts hung too.
             var words = await LayoutAllWords($@"<!DOCTYPE html>
-<html><head><meta charset=""utf-8""></head><body><p>{Ka}{joiners}</p></body></html>");
+<html><head><meta charset=""utf-8""></head><body><p>{Ka}{joiners}</p></body></html>").WaitAsync(TestContext.Current.CancellationToken);
 
             Assert.NotEmpty(words);
         }
