@@ -322,6 +322,35 @@ namespace PeachDrawing.Text.Internal.Fonts
         /// <param name="Oblique">The oblique angles the face covers, in degrees leaning to the right.</param>
         internal readonly record struct DeclaredFace(AxisRange? Weight, bool? IsItalic, AxisRange? Width, AxisRange? Oblique);
 
+        /// <summary>
+        /// The index of the face in the collection <paramref name="collectionBytes"/> whose family name (name ID 1) or full name
+        /// (name ID 4) is <paramref name="name"/>, ignoring case; 0 when no face has that name. A face that cannot be read is
+        /// skipped, as <see cref="TtfFontDescription.LoadDescriptions"/> skips it.
+        /// </summary>
+        internal static int CollectionFaceNamed(byte[] collectionBytes, string name)
+        {
+            using var stream = new MemoryStream(collectionBytes, writable: false);
+            var count = SfntCollection.FaceCount(stream);
+            for (var faceIndex = 0; faceIndex < count; faceIndex++)
+            {
+                TtfFontDescription description;
+                try
+                {
+                    description = TtfFontDescription.LoadDescription(stream, faceIndex);
+                }
+                catch (Exception e) when (TtfFontDescription.IsUnreadableFace(e))
+                {
+                    continue;
+                }
+
+                if (string.Equals(description.FontFamilyInvariantCulture, name, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(description.FontNameInvariantCulture, name, StringComparison.OrdinalIgnoreCase))
+                    return faceIndex;
+            }
+
+            return 0;
+        }
+
         internal void AddFont(Stream stream, string fontFamilyName, DeclaredFace declared, IReadOnlyList<RuneInterval>? unicodeRanges)
         {
             var memoryStream = new MemoryStream();
@@ -329,10 +358,11 @@ namespace PeachDrawing.Text.Internal.Fonts
 
             var fontBytes = memoryStream.ToArray();
 
-            // A .ttc/.otc collection registers its first face: the rest of the pipeline reads one standalone
-            // font per registration, so the face is rebuilt as one.
+            // A .ttc/.otc collection registers one face, rebuilt as a standalone font because the rest of the pipeline reads one
+            // font per registration: the face whose family or full name is the name it is registered under ("Noto Sans CJK KR"
+            // from NotoSansCJK-Regular.ttc), or the first face when none is.
             if (SfntCollection.IsCollection(fontBytes))
-                fontBytes = SfntCollection.ExtractFace(fontBytes, 0);
+                fontBytes = SfntCollection.ExtractFace(fontBytes, CollectionFaceNamed(fontBytes, fontFamilyName));
 
             memoryStream = new MemoryStream(fontBytes);
 

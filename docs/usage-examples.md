@@ -505,7 +505,7 @@ The recommended way to install custom fonts is to install them into your operati
 - **Linux**: primarily the system's own `fontconfig` (`libfontconfig.so.1`) — the same mechanism the generic-family table above uses — which knows about every font directory that distro's `fonts.conf` configures, however unusual. If `libfontconfig.so.1` isn't available at all, PeachPDF falls back to scanning `/usr/share/fonts`, `/usr/local/share/fonts`, and `$HOME/.fonts` directly (parsing `/etc/fonts/fonts.conf` for any additional configured directories first)
 - **Android**: `/system/fonts`, `/product/fonts`, and `/data/fonts`
 
-You can also add a font at runtime by loading the font into a Stream, and then using the AddFontFromStream API. A `.ttc`/`.otc` collection passed this way registers only its first face:
+You can also add a font at runtime by loading the font into a Stream, and then using the AddFontFromStream API. A `.ttc`/`.otc` collection passed this way registers only its first face. An `@font-face` rule whose `src` is a collection registers the face whose family or full name is the rule's `font-family` (for example `font-family: "Noto Sans CJK KR"` with `src: url(NotoSansCJK-Regular.ttc)`), and the first face when none is:
 
 ```csharp
 PdfGenerator generator = new();

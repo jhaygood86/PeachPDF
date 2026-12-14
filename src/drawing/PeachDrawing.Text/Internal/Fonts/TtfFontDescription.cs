@@ -77,7 +77,7 @@ namespace PeachDrawing.Text.Internal.Fonts
                 {
                     faces.Add((i, LoadDescription(stream, i)));
                 }
-                catch (Exception e) when (e is InvalidOperationException or InvalidDataException or EndOfStreamException or ArgumentOutOfRangeException)
+                catch (Exception e) when (IsUnreadableFace(e))
                 {
                     Debug.WriteLine($"{path} face {i}: {e.Message}");
                 }
@@ -85,6 +85,14 @@ namespace PeachDrawing.Text.Internal.Fonts
 
             return faces;
         }
+
+        /// <summary>
+        /// Whether <paramref name="e"/>, thrown while describing one face of a collection, means only that face cannot be
+        /// read (it is bitmap-only, lacks a name table, or a table runs past the end of the file), so the rest of the
+        /// collection is still usable.
+        /// </summary>
+        internal static bool IsUnreadableFace(Exception e) =>
+            e is InvalidOperationException or InvalidDataException or EndOfStreamException or ArgumentOutOfRangeException;
 
         /// <summary>
         /// The description of face 0 - the only face of an ordinary font, and the first face of a collection.

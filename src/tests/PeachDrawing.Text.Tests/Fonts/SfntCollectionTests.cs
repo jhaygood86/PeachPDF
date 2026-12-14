@@ -2,6 +2,7 @@ using PeachDrawing.Text.Internal.Fonts;
 using PeachDrawing.Text.Internal.Fonts.OpenType;
 using PeachPDF.Tests.TestSupport;
 using System;
+using System.Buffers.Binary;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -205,6 +206,99 @@ namespace PeachDrawing.Text.Tests.Fonts
             var stored = resolver.GetFont(face.FaceName);
             Assert.False(SfntCollection.IsCollection(stored));
             Assert.Equal(FaceName(_sans), FaceName(stored));
+        }
+
+        [Fact]
+        public void AddFont_WithACollection_AndTheFamilyNameOfALaterFace_RegistersThatFace()
+        {
+            // A CSS family naming one face of a collection (an @font-face whose src is a .ttc, say) is drawn in that
+            // face, not in whichever face happens to come first in the file.
+            var codeFamily = TtfFontDescription.LoadDescription(new MemoryStream(_code)).FontFamilyInvariantCulture;
+            var resolver = new FontResolver { NullIfFontNotFound = true };
+            resolver.AddFont(new MemoryStream(Collection()), codeFamily.ToUpperInvariant());
+
+            var face = resolver.ResolveTypeface(codeFamily, 400, false);
+
+            Assert.Equal(FaceName(_code), face.FaceName);
+            Assert.Equal(FaceName(_code), FaceName(resolver.GetFont(face.FaceName)));
+        }
+
+        [Fact]
+        public void AddFont_WithACollection_AndTheFullNameOfALaterFace_RegistersThatFace()
+        {
+            // Noto Sans Hebrew's full name is "Noto Sans Hebrew Regular", not its family name.
+            var hebrew = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "NotoSansHebrewSubset.ttf"));
+            var resolver = new FontResolver { NullIfFontNotFound = true };
+            resolver.AddFont(new MemoryStream(SyntheticFontCollection.Build(_sans, hebrew)), FaceName(hebrew));
+
+            Assert.Equal(FaceName(hebrew), resolver.ResolveTypeface(FaceName(hebrew), 400, false).FaceName);
+        }
+
+        [Fact]
+        public void CollectionFaceNamed_MatchesFamilyOrFullName_IgnoringCase_AndPrefersTheEarliestFace()
+        {
+            // Noto Sans Hebrew's full name ("... Regular") differs from its family name, so each is matched on its own.
+            var hebrewBytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "NotoSansHebrewSubset.ttf"));
+            var hebrew = TtfFontDescription.LoadDescription(new MemoryStream(hebrewBytes));
+            Assert.NotEqual(hebrew.FontFamilyInvariantCulture, hebrew.FontNameInvariantCulture, StringComparer.OrdinalIgnoreCase);
+            var collection = SyntheticFontCollection.Build(_code, hebrewBytes);
+
+            Assert.Equal(1, FontResolver.CollectionFaceNamed(collection, hebrew.FontFamilyInvariantCulture.ToUpperInvariant()));
+            Assert.Equal(1, FontResolver.CollectionFaceNamed(collection, hebrew.FontNameInvariantCulture.ToLowerInvariant()));
+
+            // Two faces with the same name: the first one, which is also what an unmatched name gets.
+            Assert.Equal(1, FontResolver.CollectionFaceNamed(SyntheticFontCollection.Build(_code, _sans, _sans), FaceName(_sans)));
+            Assert.Equal(0, FontResolver.CollectionFaceNamed(SyntheticFontCollection.Build(_sans, _code, _sans), FaceName(_sans)));
+            Assert.Equal(0, FontResolver.CollectionFaceNamed(Collection(), "No Such Family"));
+        }
+
+        [Theory]
+        [InlineData("MyFont", "bitmap")]
+        [InlineData("Source Sans 3", "bitmap")]
+        [InlineData("MyFont", "no name table")]
+        [InlineData("Source Sans 3", "no name table")]
+        [InlineData("MyFont", "name table past the end")]
+        [InlineData("Source Sans 3", "name table past the end")]
+        [InlineData("MyFont", "name table offset out of range")]
+        [InlineData("Source Sans 3", "name table offset out of range")]
+        public void AddFont_WithACollection_WhoseSecondFaceCannotBeRead_RegistersTheFirstFace(string family, string damage)
+        {
+            // Looking for the face named by the family reads every face's names; one face that cannot be read (a bitmap-only
+            // face, one with no name table, or one whose name table starts out of range or runs past the end of the file) is
+            // skipped, as ParseSystemFonts skips it, rather than failing the whole collection.
+            var collection = SyntheticFontCollection.Build(_code, _sans);
+            var entry = TableEntry(collection, faceIndex: 1, damage == "bitmap" ? "head" : "name");
+            if (damage == "bitmap")
+                Encoding.ASCII.GetBytes("bhed").CopyTo(collection, entry);
+            else if (damage == "no name table")
+                Encoding.ASCII.GetBytes("namx").CopyTo(collection, entry);
+            else if (damage == "name table offset out of range")
+                BinaryPrimitives.WriteUInt32BigEndian(collection.AsSpan(entry + 8), 0xFFFFFFF0u);
+            else
+                BinaryPrimitives.WriteUInt32BigEndian(collection.AsSpan(entry + 8), (uint)collection.Length - 4);
+            Assert.ThrowsAny<Exception>(() => TtfFontDescription.LoadDescription(new MemoryStream(collection), 1));
+            var resolver = new FontResolver { NullIfFontNotFound = true };
+            resolver.AddFont(new MemoryStream(collection), family);
+
+            var face = resolver.ResolveTypeface(family, 400, false);
+
+            Assert.Equal(FaceName(_code), face.FaceName);
+            Assert.Equal(FaceName(_code), FaceName(resolver.GetFont(face.FaceName)));
+        }
+
+        // The offset of table <paramref name="tag"/>'s entry in the table directory of one face of a collection.
+        private static int TableEntry(byte[] collection, int faceIndex, string tag)
+        {
+            var directory = (int)BinaryPrimitives.ReadUInt32BigEndian(collection.AsSpan(12 + 4 * faceIndex));
+            var tableCount = BinaryPrimitives.ReadUInt16BigEndian(collection.AsSpan(directory + 4));
+            for (var i = 0; i < tableCount; i++)
+            {
+                var entry = directory + 12 + 16 * i;
+                if (Encoding.ASCII.GetString(collection, entry, 4) == tag)
+                    return entry;
+            }
+
+            throw new InvalidOperationException($"Face {faceIndex} has no '{tag}' table.");
         }
 
         [Fact]
