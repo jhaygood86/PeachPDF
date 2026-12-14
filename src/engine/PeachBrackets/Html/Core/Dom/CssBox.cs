@@ -4167,6 +4167,8 @@ namespace PeachBrackets.Html.Dom
                     }
                 }
                 else if (framePlacesChild && !child.IsOutOfFlow && child.HtmlContainer is { CurrentFragmentainer: { IsFragmenting: true } } cappedContainer
+                    // Asked first: predicting the top looks for the child among its siblings, which a table of tens of thousands of rows would pay for every row.
+                    && Fragmentation.CappedScrollContainer.IsInside(this)
                     && Fragmentation.CappedScrollContainer.IsPastCap(this, PredictedTopOf(child)))
                 {
                     // Past a capped scroll container's cap: clipped away or overflowing, so laid out as one

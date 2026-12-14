@@ -22,6 +22,28 @@ public class FrameOriginTests
     private const string Helpers = "function name(f) { try { return String(f()); } catch (e) { return e.name; } }";
 
     [Fact]
+    public async Task OpeningAFramesDocument_ErasesItsHandlers_SoClosingItDoesNotRunItsOnloadAgain()
+    {
+        var log = await LogAsync("<iframe id=f></iframe>", @"
+            var w = document.getElementById('f').contentWindow, runs = 0;
+            w.onload = function () { runs++; w.document.open(); w.document.close(); };
+            w.document.open(); w.document.close();
+            w.onload = function () { runs++; w.document.open(); w.document.close(); };
+            w.document.open(); w.document.close();
+            setTimeout(function () { Log.info(String(runs)); }, 10);");
+        Assert.Equal(["0"], log);
+    }
+
+    [Fact]
+    public async Task AScriptThatWaitsOnPerformanceNow_Ends()
+    {
+        var log = await LogAsync(string.Empty, @"
+            var start = performance.now(); while (performance.now() - start < 200) { }
+            Log.info(String(performance.now() - start >= 200));");
+        Assert.Equal(["true"], log);
+    }
+
+    [Fact]
     public async Task ASrcdocFrame_HasTheEmbeddersOriginAndItsOwnDocument()
     {
         var log = await LogAsync("<iframe id=f srcdoc='<p id=x>hi</p>'></iframe>", Helpers + @"

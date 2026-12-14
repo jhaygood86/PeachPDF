@@ -731,6 +731,14 @@ internal sealed partial class ScriptRuntime
             foreach (var child in document.ChildNodes.ToArray())
                 document.RemoveChild(child);
 
+            // The standard erases the event handlers of the document and its window too; without that a frame whose onload opens and closes its own document runs
+            // that handler again when close() loads it, for ever.
+            if (FrameRuntimeOf(document) is { } opened)
+            {
+                (opened.Window as TargetObject)?.Handlers.Clear();
+                (opened.DocumentObject as TargetObject)?.Handlers.Clear();
+            }
+
             _openWrites[document] = new System.Text.StringBuilder();
             return self;
         });

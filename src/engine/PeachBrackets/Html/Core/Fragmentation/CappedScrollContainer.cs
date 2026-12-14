@@ -74,6 +74,8 @@ namespace PeachBrackets.Html.Fragmentation
         /// Whether a flow placed at <paramref name="y"/> inside <paramref name="box"/> (or one of its
         /// descendants) lies past the cap, and so must not take a break.
         /// </summary>
+        internal static bool IsInside(CssBox box) => ContainerOf(box) is not null;
+
         internal static bool IsPastCap(CssBox box, double y)
         {
             if (ContainerOf(box) is not { } container) return false;
