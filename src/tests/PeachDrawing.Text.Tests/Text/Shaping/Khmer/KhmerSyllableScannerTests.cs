@@ -1,5 +1,10 @@
 using PeachDrawing.Text.Unicode;
+using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
 using PeachDrawing.Text.Internal.Text.Shaping.Khmer;
 using Xunit;
 
@@ -194,5 +199,192 @@ namespace PeachDrawing.Text.Tests.Text.Shaping.Khmer
 
             Assert.Equal([new KhmerSyllable(0, 4, KhmerSyllableType.ConsonantSyllable)], syllables);
         }
+
+        public static TheoryData<KhmerCategory> Joiners => [KhmerCategory.ZWJ, KhmerCategory.ZWNJ];
+
+        [Theory(Timeout = 30_000)]
+        [MemberData(nameof(Joiners))]
+        public async Task LoneJoiner_IsItsOwnNonKhmerCluster(KhmerCategory joiner)
+        {
+            var syllables = await ScanInBackground(TestContext.Current.CancellationToken, joiner);
+
+            Assert.Equal([new KhmerSyllable(0, 1, KhmerSyllableType.NonKhmerCluster)], syllables);
+        }
+
+        [Theory(Timeout = 30_000)]
+        [MemberData(nameof(Joiners))]
+        public async Task TrailingJoinerAfterAConsonant_IsItsOwnNonKhmerCluster(KhmerCategory joiner)
+        {
+            var syllables = await ScanInBackground(TestContext.Current.CancellationToken, KhmerCategory.C, joiner);
+
+            Assert.Equal(
+            [
+                new KhmerSyllable(0, 1, KhmerSyllableType.ConsonantSyllable),
+                new KhmerSyllable(1, 1, KhmerSyllableType.NonKhmerCluster),
+            ], syllables);
+        }
+
+        [Theory(Timeout = 60_000)]
+        [MemberData(nameof(Joiners))]
+        public async Task JoinerInEveryPositionAroundEveryCategory_CoversTheInputOnce(KhmerCategory joiner)
+        {
+            await Task.Run(() =>
+            {
+                foreach (var category in Enum.GetValues<KhmerCategory>())
+                {
+                    KhmerCategory[][] sequences =
+                    [
+                        [joiner, category],
+                        [category, joiner],
+                        [joiner, joiner, category],
+                        [category, joiner, joiner],
+                        [joiner, category, joiner],
+                        [category, joiner, category],
+                        [category, joiner, joiner, category],
+                    ];
+
+                    foreach (var sequence in sequences)
+                        AssertCoversInputOnce(sequence, KhmerSyllableScanner.Scan(sequence));
+                }
+            }, TestContext.Current.CancellationToken);
+        }
+
+        [Theory(Timeout = 30_000)]
+        [MemberData(nameof(Joiners))]
+        public async Task VeryLongJoinerRun_IsScannedInLinearTime(KhmerCategory joiner)
+        {
+            // A scan that restarted from every joiner would take hours on this, not milliseconds.
+            var run = Enumerable.Repeat(joiner, 500_000).ToArray();
+
+            var syllables = await ScanInBackground(TestContext.Current.CancellationToken, run);
+
+            Assert.Equal(run.Length, syllables.Count);
+            AssertCoversInputOnce(run, syllables);
+        }
+
+        [Theory]
+        [InlineData(KhmerCategory.Xgroup)]
+        [InlineData(KhmerCategory.VAbv)]
+        public void JoinerRunBeforeASign_AttachesWhatTheGrammarAllows(KhmerCategory sign)
+        {
+            // xgroup takes any number of joiners before an Xgroup sign; matra_group takes only one before an above-base vowel.
+            var syllables = Scan(KhmerCategory.ZWJ, KhmerCategory.ZWNJ, KhmerCategory.ZWJ, sign);
+
+            Assert.Equal(
+                sign == KhmerCategory.Xgroup
+                    ? [new KhmerSyllable(0, 4, KhmerSyllableType.BrokenCluster)]
+                    :
+                    [
+                        new KhmerSyllable(0, 1, KhmerSyllableType.NonKhmerCluster),
+                        new KhmerSyllable(1, 1, KhmerSyllableType.NonKhmerCluster),
+                        new KhmerSyllable(2, 2, KhmerSyllableType.BrokenCluster),
+                    ],
+                syllables);
+        }
+
+        [Fact(Timeout = 120_000)]
+        public async Task EveryShortSequence_HasNonEmptySyllablesCoveringTheInputOnce()
+        {
+            await Task.Run(() =>
+            {
+                foreach (var sequence in Sequences(maxLength: 5))
+                    AssertCoversInputOnce(sequence, KhmerSyllableScanner.Scan(sequence));
+            }, TestContext.Current.CancellationToken);
+        }
+
+        [Fact(Timeout = 120_000)]
+        public async Task EveryShortSequence_MatchesTheGrammarsLongestMatch()
+        {
+            await Task.Run(() =>
+            {
+                foreach (var sequence in Sequences(maxLength: 4))
+                    Assert.Equal(LongestMatch(sequence), KhmerSyllableScanner.Scan(sequence));
+            }, TestContext.Current.CancellationToken);
+        }
+
+        private static Task<List<KhmerSyllable>> ScanInBackground(CancellationToken cancellationToken, params KhmerCategory[] categories) =>
+            Task.Run(() => KhmerSyllableScanner.Scan(categories), cancellationToken);
+
+        private static IEnumerable<KhmerCategory[]> Sequences(int maxLength)
+        {
+            var values = Enum.GetValues<KhmerCategory>();
+            IEnumerable<KhmerCategory[]> previous = [[]];
+            for (var length = 1; length <= maxLength; length++)
+            {
+                var next = previous.SelectMany(head => values, (head, value) => (KhmerCategory[])[.. head, value]).ToArray();
+                foreach (var sequence in next)
+                    yield return sequence;
+                previous = next;
+            }
+        }
+
+        private static void AssertCoversInputOnce(KhmerCategory[] input, List<KhmerSyllable> syllables)
+        {
+            var next = 0;
+            foreach (var syllable in syllables)
+            {
+                if (syllable.Start != next || syllable.Length < 1)
+                    Assert.Fail($"[{string.Join(' ', input.Take(20))}]: syllable at {syllable.Start} of length {syllable.Length}, expected start {next}");
+                next += syllable.Length;
+            }
+
+            Assert.Equal(input.Length, next);
+        }
+
+        /// <summary>HarfBuzz's grammar as regular expressions over one letter per category, matched the way its scanner matches it:
+        /// the longest rule wins, the earlier rule on a tie, and any single symbol when no rule matches.</summary>
+        private static List<KhmerSyllable> LongestMatch(KhmerCategory[] categories)
+        {
+            var text = string.Concat(categories.Select(Letter));
+            var syllables = new List<KhmerSyllable>();
+            for (var start = 0; start < text.Length;)
+            {
+                var (length, type) = (1, KhmerSyllableType.NonKhmerCluster);
+                for (var end = text.Length; end > start; end--)
+                {
+                    var candidate = text[start..end];
+                    if (ConsonantSyllableRule.IsMatch(candidate))
+                        (length, type) = (end - start, KhmerSyllableType.ConsonantSyllable);
+                    else if (BrokenClusterRule.IsMatch(candidate))
+                        (length, type) = (end - start, KhmerSyllableType.BrokenCluster);
+                    else
+                        continue;
+                    break;
+                }
+
+                syllables.Add(new KhmerSyllable(start, length, type));
+                start += length;
+            }
+
+            return syllables;
+        }
+
+        private static char Letter(KhmerCategory category) => category switch
+        {
+            KhmerCategory.C => 'C',
+            KhmerCategory.Ra => 'R',
+            KhmerCategory.V => 'V',
+            KhmerCategory.H => 'H',
+            KhmerCategory.ZWJ => 'J',
+            KhmerCategory.ZWNJ => 'N',
+            KhmerCategory.Robatic => 'B',
+            KhmerCategory.Xgroup => 'X',
+            KhmerCategory.Ygroup => 'Y',
+            KhmerCategory.VPre => 'p',
+            KhmerCategory.VAbv => 'a',
+            KhmerCategory.VBlw => 'b',
+            KhmerCategory.VPst => 's',
+            KhmerCategory.Placeholder => 'P',
+            KhmerCategory.DottedCircle => 'D',
+            _ => 'O',
+        };
+
+        private const string Cn = "(?:[CRV](?:[JN]?B)?)";
+        private const string Xg = "(?:[JN]*X)*";
+        private const string SyllableTail = $"{Xg}p?{Xg}b?{Xg}(?:[JN]?a)?{Xg}s?{Xg}(?:H[CRV])?Y*";
+        private const string BrokenClusterPattern = $"B?(?:H{Cn})*(?:H|{SyllableTail})";
+
+        private static readonly Regex ConsonantSyllableRule = new($@"\A(?:{Cn}|[PD]){BrokenClusterPattern}\z");
+        private static readonly Regex BrokenClusterRule = new($@"\A{BrokenClusterPattern}\z");
     }
 }
