@@ -12398,7 +12398,7 @@ namespace PeachBrackets.Html.Dom
             // whose inline content joined the line) is still an atomic inline at its margin-box width.
             // Leaving it out aligned the line as if it were not there: right-aligned, a trailing empty
             // box was pushed past the container's right edge (issue #2565).
-            if (HasFlowedInlineBlock(line))
+            if (AlignsFlowedInlineBlock(line))
                 end = Math.Max(end, line.FlowedInlineBlockRight);
 
             return end;
@@ -12408,12 +12408,21 @@ namespace PeachBrackets.Html.Dom
         private static bool HasFlowedInlineBlock(CssLineBox line) => !double.IsNegativeInfinity(line.FlowedInlineBlockRight);
 
         /// <summary>
+        /// Whether alignment counts the inline-blocks flowed into <paramref name="line"/>: only on a left-to-right line. Bidi reordering
+        /// moves words but not an inline-block flowed into the line, so on a right-to-left line a trailing one stays at the right end,
+        /// where a browser draws it at the left end of the text. Counting it there pushed the text away from the right edge by the box
+        /// and the space before it, so such a line is aligned by its text alone, as it was before issue #2565.
+        /// </summary>
+        private static bool AlignsFlowedInlineBlock(CssLineBox line) =>
+            HasFlowedInlineBlock(line) && line.OwnerBox.Direction.Value != DirectionMode.Rtl;
+
+        /// <summary>
         /// Whether <paramref name="line"/> holds anything text-align can move: a word, an atomic unit, or an
         /// inline-block flowed into it. A line holding only an empty inline-block has none of the first
         /// two, and was left at the start edge whatever text-align said (issue #2565).
         /// </summary>
         private static bool HasAlignableContent(CssLineBox line) =>
-            line.Words.Count > 0 || HasAtomicLineUnit(line) || HasFlowedInlineBlock(line);
+            line.Words.Count > 0 || HasAtomicLineUnit(line) || AlignsFlowedInlineBlock(line);
 
         private static bool IsWithinAny(CssBox? box, List<CssBox> units)
         {

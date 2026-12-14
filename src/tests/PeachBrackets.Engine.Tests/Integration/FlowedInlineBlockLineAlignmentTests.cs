@@ -28,6 +28,22 @@ namespace PeachBrackets.Engine.Tests.Integration
 
         private static CssRect Word(CssLineBox line, string text) => line.Words.Single(w => w.Text == text);
 
+        [Theory]
+        [InlineData("")]
+        [InlineData("width:40pt;height:10pt")]
+        public async Task Rtl_TrailingInlineBlock_LeavesTheTextAtTheRightEdge(string boxStyle)
+        {
+            // Bidi reordering does not move an inline-block flowed into the line, so counting it on a right-to-left
+            // line pushed the text left by the box and the space before it; browsers keep the text at the right edge.
+            var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                "<div id='d' dir='rtl' style='width:300pt;font-size:12pt'>אבג דהו " +
+                $"<span style='display:inline-block;{boxStyle}'></span></div>"));
+
+            var d = LayoutHarness.FindById(root, "d")!;
+            var line = Assert.Single(d.LineBoxes);
+            Assert.Equal(d.ClientRight, line.Words.Where(w => !w.IsSpaces).Max(w => w.Right), 1);
+        }
+
         [Fact]
         public async Task RightAligned_TrailingEmptyInlineBlock_EndsAtTheContentEdge()
         {
