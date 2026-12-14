@@ -40,6 +40,8 @@ namespace PeachDrawing.Text.Tests.Text.Shaping.Khmer
         private const int VowelSignUBelow = 0x17BB;
         private const int VowelSignAaPost = 0x17B6;
         private const int Robat = 0x17CC;
+        private const int Zwnj = 0x200C;
+        private const int Zwj = 0x200D;
 
         private static OpenTypeDescriptor Descriptor()
         {
@@ -52,6 +54,24 @@ namespace PeachDrawing.Text.Tests.Text.Shaping.Khmer
             var text = string.Concat(codepoints.Select(cp => new System.Text.Rune(cp).ToString()));
             var categories = codepoints.Select(cp => KhmerCategoryClassifier.Classify(cp)).ToList();
             return [.. descriptor.Shape(text, new ShapeSettings(ScriptTag: "khmr", KhmerCategories: categories)).Select(g => g.GlyphIndex)];
+        }
+
+        // Every joiner here hung the syllable scanner. Real HarfBuzz gives the joiner its own cluster and draws it as a
+        // zero-advance glyph, which this port leaves out; the other glyph ids and their order are HarfBuzz's.
+        [Theory(Timeout = 30_000)]
+        [InlineData(new[] { Ka, Zwnj }, new[] { 22 })]
+        [InlineData(new[] { Ka, Zwj }, new[] { 22 })]
+        [InlineData(new[] { Ka, Zwnj, Zwnj }, new[] { 22 })]
+        [InlineData(new[] { Zwnj, Ka }, new[] { 22 })]
+        [InlineData(new[] { Ka, Zwnj, Ka }, new[] { 22, 22 })]
+        [InlineData(new[] { Zwnj, VowelSignEPre }, new[] { 41 })]
+        [InlineData(new[] { Ka, VowelSignAaPost, Zwnj }, new[] { 73 })]
+        [InlineData(new[] { Ka, Coeng, Zwnj }, new[] { 22, 52 })]
+        public async Task JoinerWithNothingToAttachTo_ShapesAsHarfBuzzDoes(int[] codepoints, int[] expected)
+        {
+            var glyphs = await Task.Run(() => ShapeGlyphIds(Descriptor(), codepoints), TestContext.Current.CancellationToken);
+
+            Assert.Equal(expected, glyphs);
         }
 
         [Fact]

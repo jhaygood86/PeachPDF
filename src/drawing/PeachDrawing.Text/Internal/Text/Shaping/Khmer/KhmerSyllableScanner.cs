@@ -61,10 +61,10 @@ namespace PeachDrawing.Text.Internal.Text.Shaping.Khmer
     /// <c>other</c>). <c>consonant_syllable</c>'s own grammar is <c>(cn|Placeholder|DottedCircle)</c>
     /// followed by the *same* <c>broken_cluster</c> production, so whenever that leading token matches,
     /// <c>consonant_syllable</c> is always at least as long as <c>broken_cluster</c> alone would be
-    /// starting there - a single deterministic dispatch on the current category (this scanner's own
-    /// <see cref="IsConsonantSyllableStart"/>/<see cref="IsBrokenClusterStart"/>) is therefore sufficient
-    /// with no backtracking, the same reasoning <see cref="Use.UseSyllableScanner"/>'s own remarks give
-    /// for its reduced grammar. Byte-for-byte verified against real HarfBuzz's own output (via
+    /// starting there - <see cref="IsConsonantSyllableStart"/> decides with no backtracking. Otherwise
+    /// <c>broken_cluster</c> is tried, and <c>other</c> takes one category when it matched nothing (it can
+    /// match the empty string, for example at a joiner with nothing to attach to), so every step advances.
+    /// Byte-for-byte verified against real HarfBuzz's own output (via
     /// <c>uharfbuzz</c>) for a real Khmer font - see <c>KhmerUseShapingCharacterizationTests</c>.
     /// </summary>
     internal static class KhmerSyllableScanner
@@ -88,10 +88,28 @@ namespace PeachDrawing.Text.Internal.Text.Shaping.Khmer
                     continue;
                 }
 
-                if (IsBrokenClusterStart(cat))
+                // broken_cluster can match nothing at all, which HarfBuzz's scanner never picks over "other": only take it
+                // when it consumed something, or the scan would not advance.
+                int end = ConsumeBrokenCluster(categories, i);
+                if (end > i)
                 {
-                    i = ConsumeBrokenCluster(categories, i);
+                    i = end;
                     syllables.Add(new KhmerSyllable(start, i - start, KhmerSyllableType.BrokenCluster));
+                    continue;
+                }
+
+                // HarfBuzz's joiner_run: nothing can attach to any joiner of this run except possibly its last, so emit the
+                // others here and rescan from that one. Restarting the look-ahead from each of them would take time
+                // quadratic in the run's length.
+                if (IsJoiner(cat) && i + 1 < n && IsJoiner(categories[i + 1]))
+                {
+                    do
+                    {
+                        syllables.Add(new KhmerSyllable(i, 1, KhmerSyllableType.NonKhmerCluster));
+                        i++;
+                    }
+                    while (i + 1 < n && IsJoiner(categories[i + 1]));
+
                     continue;
                 }
 
@@ -109,18 +127,6 @@ namespace PeachDrawing.Text.Internal.Text.Shaping.Khmer
 
         private static bool IsConsonantSyllableStart(KhmerCategory cat) =>
             IsC(cat) || cat is KhmerCategory.Placeholder or KhmerCategory.DottedCircle;
-
-        /// <summary>Whether <see cref="ConsumeBrokenCluster"/> starting at a category of exactly
-        /// <paramref name="cat"/> is guaranteed to consume at least one token - every first token
-        /// <c>broken_cluster</c>'s own grammar can start on (<c>Robatic</c>; <c>H</c>, via either the
-        /// <c>(H.cn)*</c> loop or the bare <c>H</c> alternative; or anything <c>syllable_tail</c> itself
-        /// can open on - <c>Xgroup</c>/<c>Ygroup</c>/the vowel-sign categories, or a joiner leading into
-        /// <c>xgroup</c>'s/<c>matra_group</c>'s own optional leading joiner).</summary>
-        private static bool IsBrokenClusterStart(KhmerCategory cat) => cat is
-            KhmerCategory.Robatic or KhmerCategory.H or
-            KhmerCategory.Xgroup or KhmerCategory.Ygroup or
-            KhmerCategory.VPre or KhmerCategory.VAbv or KhmerCategory.VBlw or KhmerCategory.VPst or
-            KhmerCategory.ZWJ or KhmerCategory.ZWNJ;
 
         /// <summary><c>(cn | Placeholder | DottedCircle)</c> - the caller has already verified
         /// <see cref="IsConsonantSyllableStart"/>, so exactly one of the three ever applies.</summary>
