@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using PeachDrawing.Text.Internal.Text.Shaping.Khmer;
 using Xunit;
@@ -205,7 +206,7 @@ namespace PeachDrawing.Text.Tests.Text.Shaping.Khmer
         [MemberData(nameof(Joiners))]
         public async Task LoneJoiner_IsItsOwnNonKhmerCluster(KhmerCategory joiner)
         {
-            var syllables = await ScanInBackground(joiner);
+            var syllables = await ScanInBackground(TestContext.Current.CancellationToken, joiner);
 
             Assert.Equal([new KhmerSyllable(0, 1, KhmerSyllableType.NonKhmerCluster)], syllables);
         }
@@ -214,7 +215,7 @@ namespace PeachDrawing.Text.Tests.Text.Shaping.Khmer
         [MemberData(nameof(Joiners))]
         public async Task TrailingJoinerAfterAConsonant_IsItsOwnNonKhmerCluster(KhmerCategory joiner)
         {
-            var syllables = await ScanInBackground(KhmerCategory.C, joiner);
+            var syllables = await ScanInBackground(TestContext.Current.CancellationToken, KhmerCategory.C, joiner);
 
             Assert.Equal(
             [
@@ -255,7 +256,7 @@ namespace PeachDrawing.Text.Tests.Text.Shaping.Khmer
             // A scan that restarted from every joiner would take hours on this, not milliseconds.
             var run = Enumerable.Repeat(joiner, 500_000).ToArray();
 
-            var syllables = await ScanInBackground(run);
+            var syllables = await ScanInBackground(TestContext.Current.CancellationToken, run);
 
             Assert.Equal(run.Length, syllables.Count);
             AssertCoversInputOnce(run, syllables);
@@ -301,8 +302,8 @@ namespace PeachDrawing.Text.Tests.Text.Shaping.Khmer
             }, TestContext.Current.CancellationToken);
         }
 
-        private static Task<List<KhmerSyllable>> ScanInBackground(params KhmerCategory[] categories) =>
-            Task.Run(() => KhmerSyllableScanner.Scan(categories), TestContext.Current.CancellationToken);
+        private static Task<List<KhmerSyllable>> ScanInBackground(CancellationToken cancellationToken, params KhmerCategory[] categories) =>
+            Task.Run(() => KhmerSyllableScanner.Scan(categories), cancellationToken);
 
         private static IEnumerable<KhmerCategory[]> Sequences(int maxLength)
         {
