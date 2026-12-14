@@ -87,7 +87,9 @@ namespace PeachDrawing.Text
         /// </summary>
         /// <remarks>
         /// TrueType, OpenType (<c>glyf</c> and CFF), WOFF and WOFF2 data are recognised by their content, whatever
-        /// the caller believes the format is. Of a TrueType or OpenType collection only the first face is added.
+        /// the caller believes the format is. Of a TrueType or OpenType collection one face is added: the face whose family
+        /// or full name is the family named in <paramref name="options"/>, ignoring case, or the first face when no face has
+        /// that name or no family is named.
         /// </remarks>
         /// <param name="data">The bytes of the font file.</param>
         /// <param name="options">What to say about the font in place of what it says about itself, or <see langword="null"/> for nothing.</param>

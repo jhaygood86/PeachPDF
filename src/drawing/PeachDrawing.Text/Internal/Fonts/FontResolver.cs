@@ -324,7 +324,8 @@ namespace PeachDrawing.Text.Internal.Fonts
 
         /// <summary>
         /// The index of the face in the collection <paramref name="collectionBytes"/> whose family name (name ID 1) or full name
-        /// (name ID 4) is <paramref name="name"/>, ignoring case; 0 when no face has that name.
+        /// (name ID 4) is <paramref name="name"/>, ignoring case; 0 when no face has that name. A face that cannot be read is
+        /// skipped, as <see cref="TtfFontDescription.LoadDescriptions"/> skips it.
         /// </summary>
         internal static int CollectionFaceNamed(byte[] collectionBytes, string name)
         {
@@ -332,7 +333,16 @@ namespace PeachDrawing.Text.Internal.Fonts
             var count = SfntCollection.FaceCount(stream);
             for (var faceIndex = 0; faceIndex < count; faceIndex++)
             {
-                var description = TtfFontDescription.LoadDescription(stream, faceIndex);
+                TtfFontDescription description;
+                try
+                {
+                    description = TtfFontDescription.LoadDescription(stream, faceIndex);
+                }
+                catch (Exception e) when (TtfFontDescription.IsUnreadableFace(e))
+                {
+                    continue;
+                }
+
                 if (string.Equals(description.FontFamilyInvariantCulture, name, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(description.FontNameInvariantCulture, name, StringComparison.OrdinalIgnoreCase))
                     return faceIndex;
