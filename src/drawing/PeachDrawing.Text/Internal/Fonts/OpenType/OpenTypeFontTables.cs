@@ -700,31 +700,14 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
         }
     }
 
-    internal class HorizontalMetrics : OpenTypeFontTable
+    /// <summary>
+    /// One glyph's horizontal metric record. A value in an array rather than a table object: a CJK face has 65,535 of them,
+    /// and as objects (each with its own directory entry) they cost more memory than the font file itself.
+    /// </summary>
+    internal readonly struct HorizontalMetrics(ushort advanceWidth, short lsb)
     {
-        public const string Tag = "----";
-
-        public ushort advanceWidth;
-        public short lsb;
-
-        public HorizontalMetrics(OpenTypeFontface fontData)
-            : base(fontData, Tag)
-        {
-            Read();
-        }
-
-        public void Read()
-        {
-            try
-            {
-                advanceWidth = _fontData.ReadUFWord();
-                lsb = _fontData.ReadFWord();
-            }
-            catch (Exception ex)
-            {
-                throw new InvalidOperationException(FontMessages.ErrorReadingFontData, ex);
-            }
-        }
+        public readonly ushort advanceWidth = advanceWidth;
+        public readonly short lsb = lsb;
     }
 
     /// <summary>
@@ -761,7 +744,7 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
 
                     Metrics = new HorizontalMetrics[numMetrics];
                     for (int idx = 0; idx < numMetrics; idx++)
-                        Metrics[idx] = new HorizontalMetrics(_fontData);
+                        Metrics[idx] = new HorizontalMetrics(_fontData.ReadUFWord(), _fontData.ReadFWord());
 
                     if (numLsbs > 0)
                     {
@@ -841,31 +824,10 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
     }
 
     /// <summary>One glyph's vertical metric record: advance height plus top side bearing.</summary>
-    internal class VerticalMetrics : OpenTypeFontTable
+    internal readonly struct VerticalMetrics(ushort advanceHeight, short topSideBearing)
     {
-        public const string Tag = "----";
-
-        public ushort advanceHeight;
-        public short topSideBearing;
-
-        public VerticalMetrics(OpenTypeFontface fontData)
-            : base(fontData, Tag)
-        {
-            Read();
-        }
-
-        public void Read()
-        {
-            try
-            {
-                advanceHeight = _fontData.ReadUFWord();
-                topSideBearing = _fontData.ReadFWord();
-            }
-            catch (Exception ex)
-            {
-                throw new InvalidOperationException(FontMessages.ErrorReadingFontData, ex);
-            }
-        }
+        public readonly ushort advanceHeight = advanceHeight;
+        public readonly short topSideBearing = topSideBearing;
     }
 
     /// <summary>
@@ -903,7 +865,7 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
 
                     Metrics = new VerticalMetrics[numMetrics];
                     for (int idx = 0; idx < numMetrics; idx++)
-                        Metrics[idx] = new VerticalMetrics(_fontData);
+                        Metrics[idx] = new VerticalMetrics(_fontData.ReadUFWord(), _fontData.ReadFWord());
 
                     if (numTsbs > 0)
                     {
