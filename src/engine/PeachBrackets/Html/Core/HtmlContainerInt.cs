@@ -1304,14 +1304,16 @@ namespace PeachBrackets.Html
                     var href = tree is CssBox box ? FirstBaseHref(box) : FirstBaseHref((PeachBrackets.Dom.Node)tree);
                     _documentBase = href is not null && Uri.TryCreate(DocumentAddress ?? RenderContext.BaseUri, href, out var resolved) && resolved.IsAbsoluteUri ? resolved : null;
 
+                    // Recorded before the policy is asked: a violation it reports reaches the script host, which reads the base address again, and without the memo that read
+                    // asked the policy again, reported again, and ran the stack out (a page whose base-uri forbids its own <base>).
+                    _documentBaseRoot = tree;
+
                     // base-uri: a <base> the policy does not allow is ignored, as the standard has the element not apply.
                     if (_documentBase is not null && GetContentSecurityPolicy() is { IsEmpty: false } policy
                         && !policy.AllowsBaseUri(_documentBase, (DocumentAddress ?? RenderContext.BaseUri) is { IsAbsoluteUri: true } self ? self : new Uri("about:blank")))
                     {
                         _documentBase = null;
                     }
-
-                    _documentBaseRoot = tree;
                 }
 
                 return _documentBase ?? DocumentAddress ?? RenderContext.BaseUri;

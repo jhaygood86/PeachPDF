@@ -109,8 +109,11 @@ internal sealed partial class TestharnessEvaluator(string wptRoot) : IWptEvaluat
             Syntax = WptRenderer.IsXmlDocument(wptPath) ? DocumentSyntax.Xml : DocumentSyntax.Html,
             ScriptHost = new JintScriptHost(new JintScriptOptions
             {
-                // Wall-clock, with every test running at once on a loaded machine; a script's own layout reads each load the page again.
-                ScriptTimeout = TimeSpan.FromSeconds(isLong ? 540 : 90),
+                // Wall-clock, with several tests running at once on a loaded machine; a script's own layout reads each load the page again. Alone, the slowest test that
+                // passes takes about 10 s, so a script still going at 30 s is looping (a page that pings a window that never answers as it should), and every second it
+                // is let run is a second of a worker the other tests wait for.
+                ScriptTimeout = TimeSpan.FromSeconds(isLong ? 180 : 30),
+                MaxWallTime = TimeSpan.FromSeconds(isLong ? 180 : 25),
                 MemoryLimitBytes = 4L << 30,
                 MaxVirtualTime = TimeSpan.FromSeconds(isLong ? 360 : 60),
                 MaxCallbacks = 100_000,

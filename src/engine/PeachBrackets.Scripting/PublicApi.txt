@@ -21,6 +21,7 @@ PeachBrackets.Scripting.JintScriptOptions : sealed class
   property Int32 MaxRecursionDepth { get; set; }
   property Int64 MemoryLimitBytes { get; set; }
   property TimeSpan MaxVirtualTime { get; set; }
+  property TimeSpan MaxWallTime { get; set; }
   property TimeSpan ScriptTimeout { get; set; }
 PeachBrackets.Scripting.ScriptDataEntry : sealed class
   ctor(String Name, String Value)

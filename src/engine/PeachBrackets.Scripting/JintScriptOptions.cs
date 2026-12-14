@@ -29,6 +29,13 @@ public sealed class JintScriptOptions
     /// <summary>The most timer and animation-frame callbacks one document runs while it settles, so a timer that sets itself again does not keep it from finishing. The default is 10,000.</summary>
     public int MaxCallbacks { get; set; } = 10_000;
 
+    /// <summary>
+    /// The longest, on the real clock, the document's timers and messages are played for while it settles; once it has passed they stop, as at
+    /// <see cref="MaxVirtualTime"/>. It ends two windows that answer each other's messages for ever, which neither the virtual clock (messages take no
+    /// time on it) nor <see cref="MaxCallbacks"/> (they are not timers) would. <see cref="TimeSpan.Zero"/>, the default, means no limit.
+    /// </summary>
+    public TimeSpan MaxWallTime { get; set; }
+
     /// <summary>Keeps the document's scripts live after they have run, so a screen can deliver clicks and keys to them (<c>HtmlDocument.DispatchScriptInputAsync</c>). Off for a page that is only printed.</summary>
     public bool KeepAliveForInput { get; set; }
 

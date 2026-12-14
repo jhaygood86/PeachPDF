@@ -47,12 +47,18 @@ internal sealed partial class ScriptRuntime
             _timers.RemoveAll(t => t.Id == (int)id.AsNumber());
     }
 
+    private System.Diagnostics.Stopwatch? _wallClock;
+
     /// <summary>Plays the timers and animation frames in order of their time, until none is left or a limit is reached.</summary>
     private async ValueTask PlayTimersAsync()
     {
         var limit = _options.MaxVirtualTime.TotalMilliseconds;
+        _wallClock ??= System.Diagnostics.Stopwatch.StartNew();
         while (true)
         {
+            if (_options.MaxWallTime > TimeSpan.Zero && _wallClock.Elapsed > _options.MaxWallTime)
+                break;
+
             // Requests the scripts have sent are answered before the clock moves on: they take no virtual time, and are delivered as a zero-delay timer.
             await DeliverRequestsAsync();
             var workersMoved = DeliverPortMessages() | DeliverFrameMessages() | await PumpWorkersAsync(NowMs) | await PumpFramesAsync(NowMs);

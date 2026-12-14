@@ -172,30 +172,47 @@ namespace PeachBrackets.WptRunner
             var regressions = 0;
             var total = Stopwatch.StartNew();
 
-            foreach (var module in modules)
+            // One pool serves every module: with a pool per module, a module's last few slow tests held the whole run while the other workers sat idle. The modules are
+            // still reported in order, each as soon as its last test is in.
+            var plans = modules.Select(module =>
             {
                 var discovered = single is null ? (testharness ? Modules.DiscoverTestharness(wpt, module) : Modules.Discover(wpt, module)) : [single];
                 var selected = discovered
                     .Where(p => filter is null || p.Contains(filter, StringComparison.Ordinal))
                     .Where((_, i) => i % stride == 0)
                     .ToList();
+                return new ModuleRun(module, discovered, selected);
+            }).ToList();
 
-                var results = new ConcurrentDictionary<string, TestResult>();
-                var clock = Stopwatch.StartNew();
-                await Parallel.ForEachAsync(selected, new ParallelOptions { MaxDegreeOfParallelism = parallel }, async (path, _) =>
-                {
-                    var one = Stopwatch.StartNew();
-                    results[path] = await EvaluateWithTimeoutAsync(evaluator, path, timeout);
-                    // Named as it finishes, so a run that outlives its job limit still says which tests held it.
-                    if (one.Elapsed.TotalSeconds >= 30)
-                        Console.WriteLine($"  slow: {path} ({one.Elapsed.TotalSeconds:0}s)");
-                });
+            foreach (var plan in plans.Where(p => p.Selected.Count == 0))
+                plan.Done.TrySetResult();
+
+            var work = plans.SelectMany(plan => plan.Selected.Select(path => (Plan: plan, Path: path))).ToList();
+            var pool = Parallel.ForEachAsync(work, new ParallelOptions { MaxDegreeOfParallelism = parallel }, async (item, _) =>
+            {
+                var one = Stopwatch.StartNew();
+                item.Plan.Results[item.Path] = await EvaluateWithTimeoutAsync(evaluator, item.Path, timeout);
+                // Named as it finishes, so a run that outlives its job limit still says which tests held it.
+                if (one.Elapsed.TotalSeconds >= 30)
+                    Console.WriteLine($"  slow: {item.Path} ({one.Elapsed.TotalSeconds:0}s)");
+
+                if (Interlocked.Decrement(ref item.Plan.Remaining) == 0)
+                    item.Plan.Done.TrySetResult();
+            });
+
+            var lastReport = TimeSpan.Zero;
+            foreach (var plan in plans)
+            {
+                await plan.Done.Task;
+                var (module, discovered, results) = (plan.Module, plan.Discovered, plan.Results);
+                var sinceReport = total.Elapsed - lastReport;
+                lastReport = total.Elapsed;
 
                 var result = ModuleResult.From(commit, module.Id, discovered.Count, stride, results);
                 if (testharness)
-                    Console.WriteLine($"{module.Id,-18} files {result.Counts.Total,5}  pass {result.Counts.Pass,5}  fail {result.Counts.Fail,5}  skipped {result.Counts.Skipped,4}  subtests {result.Counts.SubtestPass}/{result.Counts.SubtestTotal}  ({clock.Elapsed.TotalSeconds:0.0}s)");
+                    Console.WriteLine($"{module.Id,-18} files {result.Counts.Total,5}  pass {result.Counts.Pass,5}  fail {result.Counts.Fail,5}  skipped {result.Counts.Skipped,4}  subtests {result.Counts.SubtestPass}/{result.Counts.SubtestTotal}  ({sinceReport.TotalSeconds:0.0}s)");
                 else
-                Console.WriteLine($"{module.Id,-18} total {result.Counts.Total,5}  pass {result.Counts.Pass,5}  fail {result.Counts.Fail,5}  blank {result.Counts.Blank,4}  skipped {result.Counts.Skipped,5}  rate {result.Rate}  ({clock.Elapsed.TotalSeconds:0.0}s)");
+                Console.WriteLine($"{module.Id,-18} total {result.Counts.Total,5}  pass {result.Counts.Pass,5}  fail {result.Counts.Fail,5}  blank {result.Counts.Blank,4}  skipped {result.Counts.Skipped,5}  rate {result.Rate}  ({sinceReport.TotalSeconds:0.0}s)");
                 if (single is not null)
                 {
                     foreach (var (p, r) in results)
@@ -240,6 +257,8 @@ namespace PeachBrackets.WptRunner
                 }
             }
 
+            await pool;
+
             if (gateable && o.GetValueOrDefault("module") is null)
             {
                 foreach (var path in expected.Tests.Keys.Where(p => !seenExpected.Contains(p)))
@@ -261,6 +280,17 @@ namespace PeachBrackets.WptRunner
 
             Console.WriteLine($"done in {total.Elapsed.TotalSeconds:0.0}s");
             return regressions == 0 ? 0 : 1;
+        }
+
+        /// <summary>One module's share of a run: what it holds, the tests selected, their results so far and a signal for the last one.</summary>
+        private sealed class ModuleRun(WptModule module, List<string> discovered, List<string> selected)
+        {
+            public WptModule Module { get; } = module;
+            public List<string> Discovered { get; } = discovered;
+            public List<string> Selected { get; } = selected;
+            public ConcurrentDictionary<string, TestResult> Results { get; } = new();
+            public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            public int Remaining = selected.Count;
         }
 
         private static async Task<TestResult> EvaluateWithTimeoutAsync(IWptEvaluator evaluator, string path, TimeSpan timeout)

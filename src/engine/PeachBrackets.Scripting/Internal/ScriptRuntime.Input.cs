@@ -62,12 +62,33 @@ internal sealed partial class ScriptRuntime
         return allowed;
     }
 
+    // The page's own document, or the document a frame of the page shows now.
+    private bool IsActiveDocument(DomDocument document)
+    {
+        if (!ReferenceEquals(document, Document))
+            return ReferenceEquals(document, TopRuntime.Document) || _windows.ContainsKey(document) || FrameRuntimeOf(document) is not null;
+
+        // This runtime's own document is the one its frame shows only while every frame around it still holds the runtime (a frame that went elsewhere dropped it).
+        for (var runtime = this; runtime._framesParent is { } parent; runtime = parent)
+        {
+            if (!parent._frameRuntimes.Contains(runtime))
+                return false;
+        }
+
+        return true;
+    }
+
     private static bool IsLink(DomNode node) =>
         node is DomElement && node.LocalName?.ToLowerInvariant() is "a" or "area" && node.HasAttribute("href");
 
     // The activation behavior of a link a click was not cancelled on: a script address runs; any other is a navigation the host decides about.
     private void ActivateLink(DomNode link)
     {
+        // A link of a document that is not fully active (a frame's earlier document, once the frame has gone elsewhere) follows nothing; without this a load handler that clicks
+        // such a link sent the frame away again on every load, for ever.
+        if (!IsActiveDocument(DocumentOf(link)))
+            return;
+
         var href = link.GetAttribute("href")?.Trim() ?? string.Empty;
         if (href.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase))
         {
