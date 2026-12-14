@@ -355,7 +355,11 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
         {
             List<PlacedGlyph> glyphs = GsubShaper.Shape(this, text, features);
             GposPositioner.Apply(this, glyphs, features);
-            ZeroMarkAdvances(glyphs, text);
+            // HarfBuzz's Indic and Khmer shapers zero no mark's advance: a visarga keeps the advance its
+            // font gives it, or that positioning adds (Nirmala UI's has none of its own and takes it all
+            // from `dist`), rather than being drawn over its consonant.
+            if (features.UseCategories is not { Count: > 0 } && features.KhmerCategories is not { Count: > 0 })
+                ZeroMarkAdvances(glyphs, text);
             DropHiddenIgnorables(glyphs);
 
             if (features.ReverseForDisplay)

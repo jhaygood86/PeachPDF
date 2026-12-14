@@ -188,6 +188,14 @@ namespace PeachPDF.Tests.TestSupport
         internal static string CcmpLigature => Path.Combine(AppContext.BaseDirectory, "CcmpLigatureTest.ttf");
 
         /// <summary>
+        /// A hand-authored fixture (see IndicMaskedFeaturesTest.LICENSE.txt) shaped like Nirmala UI: its
+        /// only script is the new-style <c>dev2</c>, its <c>half</c>, <c>pstf</c> and <c>rphf</c> lookups
+        /// have no context of their own, it maps neither ZWJ nor ZWNJ, and its visarga is a GDEF mark with
+        /// an advance of its own. Regenerate with <c>assets/fonts/generate_indic_masked_features_font.py</c>.
+        /// </summary>
+        internal static string IndicMaskedFeatures => Path.Combine(AppContext.BaseDirectory, "IndicMaskedFeaturesTest.ttf");
+
+        /// <summary>
         /// A subset of the real COLR <b>version 1</b> build of Noto Color Emoji (see
         /// NotoColorEmojiSequences-Subset.LICENSE.txt) that keeps the font's <c>ccmp</c> feature and the
         /// glyphs multi-codepoint emoji <i>sequences</i> need — ZWJ sequences, regional-indicator pairs,

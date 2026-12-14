@@ -583,6 +583,110 @@ namespace PeachDrawing.Text.Internal.Text
             "rkrf", "abvf", "blwf", "half", "pstf", "vatu", "cjct",
         };
 
+        // The lookups that belong to `half`, or to `pstf`, and to none of the other basic features:
+        // only those can be confined to part of a syllable, as HarfBuzz applies a lookup wherever any
+        // of its features' masks is set. Cached per GSUB table, script and language, as LookupIndexCache is.
+        private static readonly ConditionalWeakTable<GsubTable, ConcurrentDictionary<(string Script, string? Language), (HashSet<int> HalfOnly, HashSet<int> PstfOnly)>> MaskedLookupCache = [];
+
+        private static (HashSet<int> HalfOnly, HashSet<int> PstfOnly) MaskedLookups(GsubTable gsub, IReadOnlyList<string> scriptPreference, string? languageTag) =>
+            MaskedLookupCache.GetOrCreateValue(gsub).GetOrAdd((scriptPreference.Count > 0 ? scriptPreference[0] : "", languageTag),
+                static (_, state) => (LookupsOnlyFor(state.gsub, "half", state.scriptPreference, state.languageTag),
+                    LookupsOnlyFor(state.gsub, "pstf", state.scriptPreference, state.languageTag)),
+                (gsub, scriptPreference, languageTag));
+
+        private static HashSet<int> LookupsOnlyFor(GsubTable gsub, string tag, IReadOnlyList<string> scriptPreference, string? languageTag)
+        {
+            var lookups = new HashSet<int>(gsub.GetActiveLookupIndices(scriptPreference, languageTag, new HashSet<string> { tag }));
+            var others = new HashSet<string>(UseBasicFeatureTags);
+            others.Remove(tag);
+            lookups.ExceptWith(gsub.GetActiveLookupIndices(scriptPreference, languageTag, others));
+            return lookups;
+        }
+
+        /// <summary>
+        /// Applies one lookup only where HarfBuzz's Indic shaper would let its feature apply: with
+        /// <paramref name="preBase"/>, at the consonants before a syllable's base (`half`); without it,
+        /// anywhere but before the base (`pstf`). Lookup types 1, 4, 5 and 6 are tried; a half or
+        /// post-base form is one of those in every font this has met.
+        /// </summary>
+        private static void ApplyLookupWhere(GsubTable gsub, int lookupIndex, List<PlacedGlyph> glyphs, GdefTable? gdef,
+            Dictionary<int, UseCategory> categoryByClusterStart, bool preBase)
+        {
+            var ligatureScratch = new LigatureMatchScratch();
+            var i = 0;
+            while (i < glyphs.Count)
+            {
+                var consumed = 0;
+                if (preBase ? IsPreBaseConsonant(glyphs, i, categoryByClusterStart) : !IsBeforeBase(glyphs, i, categoryByClusterStart))
+                {
+                    switch (gsub.GetResolvedLookupType(lookupIndex))
+                    {
+                        case 1:
+                            if (gsub.GetSingleSubstitutionLookup(lookupIndex) is { } single)
+                                ApplySingleSubstitutionAt(single, glyphs, i);
+                            break;
+                        case 4:
+                            if (gsub.GetLigatureLookup(lookupIndex) is { } ligature)
+                                consumed = ApplyLigatureAt(ligature, glyphs, i, gdef, ref ligatureScratch);
+                            break;
+                        case 5:
+                            if (gsub.GetContextualLookup(lookupIndex) is { } contextual)
+                                consumed = TryApplySequenceContextAt(gsub, contextual.Subtables, glyphs, i, gdef, contextual.LookupFlag,
+                                    contextual.MarkFilteringSetIndex is { } cMfs ? gdef?.GetMarkGlyphSet(cMfs) : null, depth: 0);
+                            break;
+                        case 6:
+                            if (gsub.GetChainingContextLookup(lookupIndex) is { } chaining)
+                                consumed = TryApplySequenceContextAt(gsub, chaining.Subtables, glyphs, i, gdef, chaining.LookupFlag,
+                                    chaining.MarkFilteringSetIndex is { } chMfs ? gdef?.GetMarkGlyphSet(chMfs) : null, depth: 0);
+                            break;
+                    }
+                }
+                i += consumed > 0 ? consumed : 1;
+            }
+        }
+
+        /// <summary>
+        /// Whether the glyph at <paramref name="i"/> is a consonant (<see cref="UseCategory.B"/>) that
+        /// comes before its syllable's base: it is followed (past any nukta) by a halant and then by
+        /// another consonant, or by a ZWJ asking for the half form. A halant at the end of the word, or
+        /// one followed by a ZWNJ, leaves the consonant as the base of its own syllable.
+        /// </summary>
+        private static bool IsPreBaseConsonant(List<PlacedGlyph> glyphs, int i, Dictionary<int, UseCategory> categoryByClusterStart)
+        {
+            if (CategoryAt(glyphs, i, categoryByClusterStart) != UseCategory.B)
+                return false;
+            var next = i + 1;
+            while (CategoryAt(glyphs, next, categoryByClusterStart) is UseCategory.CMBlw or UseCategory.CMAbv)
+                next++;
+            if (CategoryAt(glyphs, next, categoryByClusterStart) != UseCategory.H)
+                return false;
+            return CategoryAt(glyphs, next + 1, categoryByClusterStart) is UseCategory.B or UseCategory.CGJ;
+        }
+
+        /// <summary>
+        /// Whether the glyph at <paramref name="i"/> is a pre-base consonant, or the halant in front of
+        /// one: in খ্য্ল the ya is followed by another consonant, so its halant + ya is not ya-phala.
+        /// </summary>
+        private static bool IsBeforeBase(List<PlacedGlyph> glyphs, int i, Dictionary<int, UseCategory> categoryByClusterStart) =>
+            IsPreBaseConsonant(glyphs, i, categoryByClusterStart)
+            || (CategoryAt(glyphs, i, categoryByClusterStart) == UseCategory.H && IsPreBaseConsonant(glyphs, i + 1, categoryByClusterStart));
+
+        /// <summary>
+        /// Whether the consonant at <paramref name="i"/> is followed by a halant and then directly by
+        /// another consonant: the shape a reph needs, since a syllable's leading ra + halant becomes a
+        /// reph only over a base after it (HarfBuzz's Indic shaper). A word-final र् stays a ra with a
+        /// visible halant, and र्‍ (ra, halant, ZWJ) is the eyelash ra rather than a reph.
+        /// </summary>
+        private static bool IsFollowedByAnotherConsonant(List<PlacedGlyph> glyphs, int i, Dictionary<int, UseCategory> categoryByClusterStart) =>
+            CategoryAt(glyphs, i, categoryByClusterStart) == UseCategory.B
+            && CategoryAt(glyphs, i + 1, categoryByClusterStart) == UseCategory.H
+            && CategoryAt(glyphs, i + 2, categoryByClusterStart) == UseCategory.B;
+
+        private static UseCategory CategoryAt(List<PlacedGlyph> glyphs, int i, Dictionary<int, UseCategory> categoryByClusterStart) =>
+            i < glyphs.Count && glyphs[i].ClusterLength > 0 && categoryByClusterStart.TryGetValue(glyphs[i].ClusterStart, out var category)
+                ? category
+                : UseCategory.O;
+
         /// <summary>
         /// Applies the Universal Shaping Engine's own pre-reorder GSUB stages, then reorders the
         /// resulting glyphs - Devanagari/Bengali/Gujarati/Tamil's own use of HarfBuzz's
@@ -649,22 +753,58 @@ namespace PeachDrawing.Text.Internal.Text
             foreach (int lookupIndex in gsub.GetActiveLookupIndices(scriptPreference, languageTag, UseNuktaCcmpLoclAkhnTags))
                 ApplyLookup(gsub, lookupIndex, alternateIndex: 0, glyphs, gdef);
 
+            // A joiner (ZWJ, ZWNJ, CGJ) blocks the rphf and basic features rather than being stepped
+            // over, as HarfBuzz's Indic shaper applies these with manual joiners: क्‌र and क्‍र must not
+            // form the ra-phala across it. A font that maps the joiner already blocks there, since its
+            // glyph matches no component; one that does not would otherwise step over it as a hidden
+            // ignorable, so it is unhidden for these stages and hidden again after them.
+            HashSet<int>? hiddenJoiners = null;
+            for (var i = 0; i < glyphs.Count; i++)
+            {
+                if (glyphs[i].IsHiddenIgnorable && CategoryAt(glyphs, i, categoryByClusterStart) is UseCategory.CGJ or UseCategory.ZWNJ)
+                {
+                    (hiddenJoiners ??= []).Add(glyphs[i].ClusterStart);
+                    glyphs[i] = glyphs[i] with { IsHiddenIgnorable = false };
+                }
+            }
+
             // Stage: rphf, tried once at each syllable's own current start position - retagging that
             // position's category to R on success, mirroring record_rphf_use exactly (the first
             // masked glyph the GSUB engine actually substituted becomes the reph).
             foreach ((int clusterStart, _, _) in syllableRanges)
             {
                 int startIndex = FindGlyphIndexByClusterStart(glyphs, clusterStart);
-                if (startIndex < 0)
+                if (startIndex < 0 || !IsFollowedByAnotherConsonant(glyphs, startIndex, categoryByClusterStart))
                     continue;
                 if (TryApplyRphf(gsub, glyphs, startIndex, gdef, languageTag, scriptPreference))
                     categoryByClusterStart[glyphs[startIndex].ClusterStart] = UseCategory.R;
             }
 
             // Stage: the 7 "orthographic unit shaping" features - global, same rationale as the
-            // pre-processing stage above.
+            // pre-processing stage above, except `half` and `pstf`. A font that ligates every consonant +
+            // halant into its half form, or every halant + ya into ya-phala (Nirmala UI does both), relies
+            // on the shaper to offer `half` only to the consonants before the base and `pstf` only after
+            // it, so a lookup that belongs to one of those alone is tried only there (see
+            // IsPreBaseConsonant). The lookups still run in the font's own order.
+            var (halfOnlyLookups, pstfOnlyLookups) = MaskedLookups(gsub, scriptPreference, languageTag);
             foreach (int lookupIndex in gsub.GetActiveLookupIndices(scriptPreference, languageTag, UseBasicFeatureTags))
-                ApplyLookup(gsub, lookupIndex, alternateIndex: 0, glyphs, gdef);
+            {
+                if (halfOnlyLookups.Contains(lookupIndex))
+                    ApplyLookupWhere(gsub, lookupIndex, glyphs, gdef, categoryByClusterStart, preBase: true);
+                else if (pstfOnlyLookups.Contains(lookupIndex))
+                    ApplyLookupWhere(gsub, lookupIndex, glyphs, gdef, categoryByClusterStart, preBase: false);
+                else
+                    ApplyLookup(gsub, lookupIndex, alternateIndex: 0, glyphs, gdef);
+            }
+
+            if (hiddenJoiners is not null)
+            {
+                for (var i = 0; i < glyphs.Count; i++)
+                {
+                    if (glyphs[i].ClusterLength > 0 && hiddenJoiners.Contains(glyphs[i].ClusterStart))
+                        glyphs[i] = glyphs[i] with { IsHiddenIgnorable = true };
+                }
+            }
 
             // Stage: reorder. Re-derive each CURRENT glyph's category from its own ClusterStart (never
             // stale positional data - see this method's own remarks), and each syllable's CURRENT

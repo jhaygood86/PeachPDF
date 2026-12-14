@@ -54,6 +54,9 @@
     <None Include="..\..\..\assets\fonts\CcmpLigatureTest.ttf" Link="CcmpLigatureTest.ttf">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <None Include="..\..\..\assets\fonts\IndicMaskedFeaturesTest.ttf" Link="IndicMaskedFeaturesTest.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Include="..\..\..\assets\fonts\NablaSubset.ttf" Link="NablaSubset.ttf">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
