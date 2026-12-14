@@ -1,3 +1,5 @@
+using PeachDrawing.Text.Internal.Text.Shaping;
+
 namespace PeachDrawing.Text.Shaping
 {
     /// <summary>
@@ -39,5 +41,20 @@ namespace PeachDrawing.Text.Shaping
         double YOffset = 0,
         int[]? LigatureComponentClusterStarts = null,
         int? AttachedToIndex = null,
-        bool IsHiddenIgnorable = false);
+        bool IsHiddenIgnorable = false)
+    {
+        /// <summary>Whether this is a ZWJ or ZWNJ in text of a script with its own shaper, where the joiner is what asks for a
+        /// conjunct or reph not to form: a ligature may not step over it.</summary>
+        internal bool IsScriptJoiner { get; init; }
+
+        /// <summary>Whether this is such a ZWJ, which the context around a substitution is matched past.</summary>
+        internal bool IsContextTransparent { get; init; }
+
+        /// <summary>Set on the glyphs of the Indic shaper, whose marks keep the advance the font gives them.</summary>
+        internal bool KeepsMarkAdvance { get; init; }
+
+        /// <summary>What a shaper that applies features to chosen glyphs knows about this one; null outside such a shaper, and on
+        /// every glyph it returns.</summary>
+        internal ShapingGlyphState? State { get; init; }
+    }
 }

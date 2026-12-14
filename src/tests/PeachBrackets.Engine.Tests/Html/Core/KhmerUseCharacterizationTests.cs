@@ -100,6 +100,19 @@ p {{ width: 400px; }}
             Assert.True(word.Width < 15, $"width={word.Width}pt is too wide for reordered/ligated Khmer - GSUB pref/reorder may not have run");
         }
 
+        [Theory(Timeout = 30_000)]
+        [InlineData("&zwnj;")]
+        [InlineData("&zwj;")]
+        [InlineData("&zwnj;&zwnj;")]
+        public async Task EndToEndLayout_KhmerLetterThenJoiner_LaysOut(string joiners)
+        {
+            // Layout used to add empty syllables until memory ran out. No font-family: the default fonts hung too.
+            var words = await LayoutAllWords($@"<!DOCTYPE html>
+<html><head><meta charset=""utf-8""></head><body><p>{Ka}{joiners}</p></body></html>").WaitAsync(TestContext.Current.CancellationToken);
+
+            Assert.NotEmpty(words);
+        }
+
         [Fact]
         public async Task EndToEndLayout_LatinWord_NoScriptTagOrKhmerCategories()
         {

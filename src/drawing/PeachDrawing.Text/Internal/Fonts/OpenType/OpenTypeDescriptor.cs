@@ -375,7 +375,7 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
             for (var i = 0; i < glyphs.Count; i++)
             {
                 var glyph = glyphs[i];
-                if (glyph.AttachedToIndex is not null || glyph.ClusterLength <= 0 || glyph.IsHiddenIgnorable || glyph.ClusterStart >= text.Length)
+                if (glyph.AttachedToIndex is not null || glyph.ClusterLength <= 0 || glyph.IsHiddenIgnorable || glyph.KeepsMarkAdvance || glyph.ClusterStart >= text.Length)
                     continue;
 
                 var glyphClass = gdef?.GetGlyphClass((ushort)glyph.GlyphIndex) ?? 0;

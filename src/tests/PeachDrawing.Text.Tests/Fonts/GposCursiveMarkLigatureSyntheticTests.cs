@@ -416,8 +416,7 @@ namespace PeachDrawing.Text.Tests.Fonts
 
             int lookup0Start = b.Position;
             b.PatchU16(lookup0At, lookup0Start - lookupListStart);
-            const ushort ignoreMarks = 0x0008;
-            b.U16(5); b.U16(ignoreMarks); b.U16(1); // lookupType=5, IGNORE_MARKS, subtableCount=1
+            b.U16(5); b.U16(0); b.U16(1); // lookupType=5, no flags (a lookup that ignored marks would pass its own marks by)
             int subOffsetAt = b.PlaceholderU16();
             int subStart = b.Position;
             b.PatchU16(subOffsetAt, subStart - lookup0Start);

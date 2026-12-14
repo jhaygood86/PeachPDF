@@ -32,15 +32,6 @@ namespace PeachDrawing.Text.Internal.Text
         // lookup type (Cursive Attachment) that reads it.
         private const ushort RightToLeftLookupFlag = 0x0001;
 
-        // Same script preference GsubShaper uses - GPOS's own ScriptList is a separate table from
-        // GSUB's, but the "which script this document's glyphs belong to" question is the same one, so
-        // the resolved-tag-first-then-fallback logic is identical too (see GsubShaper.ResolveScriptPreference,
-        // duplicated here per this codebase's own GSUB/GPOS convention rather than shared cross-class).
-        private static readonly IReadOnlyList<string> ScriptPreference = GsubShaper.ScriptPreference;
-
-        private static IReadOnlyList<string> ResolveScriptPreference(string? scriptTag) =>
-            scriptTag is null ? ScriptPreference : [scriptTag, .. ScriptPreference];
-
         // GposTable instances are cached and shared process-wide, same rationale as GsubShaper's own
         // LookupIndexCache.
         private static readonly ConditionalWeakTable<GposTable, ConcurrentDictionary<ShapeSettings, int[]>> LookupIndexCache = [];
@@ -77,7 +68,7 @@ namespace PeachDrawing.Text.Internal.Text
                         break;
                     case 2:
                         if (gpos.GetPairAdjustmentLookup(lookupIndex) is { } pair)
-                            ApplyPairAdjustment(pair, glyphs, descriptor);
+                            ApplyPairAdjustment(pair, glyphs, descriptor, gdef);
                         break;
                     case 3:
                         if (gpos.GetCursiveAttachmentLookup(lookupIndex) is { } cursive)
@@ -93,7 +84,7 @@ namespace PeachDrawing.Text.Internal.Text
                         break;
                     case 6:
                         if (gpos.GetMarkToMarkLookup(lookupIndex) is { } markToMark)
-                            ApplyMarkToMark(descriptor, markToMark, glyphs);
+                            ApplyMarkToMark(descriptor, markToMark, glyphs, gdef);
                         break;
                     case 7:
                         if (gpos.GetContextualLookup(lookupIndex) is { } contextual)
@@ -124,7 +115,7 @@ namespace PeachDrawing.Text.Internal.Text
         private static int[] GetActiveLookupIndices(GposTable gpos, ShapeSettings features)
         {
             var perTableCache = LookupIndexCache.GetOrCreateValue(gpos);
-            return perTableCache.GetOrAdd(features, static (key, gpos) =>
+            return perTableCache.GetOrAdd(GsubShaper.CacheKey(features), static (key, gpos) =>
             {
                 // `font-kerning: none` gates `kern` off entirely; mark-positioning tags are requested
                 // unconditionally - combining-mark attachment isn't a stylistic opt-out the way
@@ -139,7 +130,15 @@ namespace PeachDrawing.Text.Internal.Text
                 if (key.JoiningForms is { Count: > 0 })
                     tags.Add("curs");
 
-                var active = gpos.GetActiveLookupIndices(ResolveScriptPreference(key.ScriptTag), tags);
+                // The features HarfBuzz positions Indic text with: above- and below-base marks, and the distances between forms.
+                if (GsubShaper.IsIndic(key.ScriptTag))
+                {
+                    tags.Add("abvm");
+                    tags.Add("blwm");
+                    tags.Add("dist");
+                }
+
+                var active = gpos.GetActiveLookupIndices(GsubShaper.ResolveScriptPreference(key.ScriptTag), tags);
                 var ordered = new int[active.Count];
                 active.CopyTo(ordered);
                 return ordered;
@@ -175,19 +174,34 @@ namespace PeachDrawing.Text.Internal.Text
         /// correctly - matching how real kerning application works.
         /// </summary>
         // internal rather than private - see ApplySingleAdjustment's identical rationale.
-        internal static void ApplyPairAdjustment(GposPairAdjustmentLookup lookup, List<PlacedGlyph> glyphs, OpenTypeDescriptor? descriptor = null)
+        internal static void ApplyPairAdjustment(GposPairAdjustmentLookup lookup, List<PlacedGlyph> glyphs, OpenTypeDescriptor? descriptor = null,
+            GdefTable? gdef = null)
         {
             for (int i = 0; i < glyphs.Count - 1; i++)
-                ApplyPairAdjustmentAt(lookup, glyphs, i, descriptor);
+                ApplyPairAdjustmentAt(lookup, glyphs, i, descriptor, gdef);
         }
 
-        private static void ApplyPairAdjustmentAt(GposPairAdjustmentLookup lookup, List<PlacedGlyph> glyphs, int i, OpenTypeDescriptor? descriptor = null)
+        private static void ApplyPairAdjustmentAt(GposPairAdjustmentLookup lookup, List<PlacedGlyph> glyphs, int i, OpenTypeDescriptor? descriptor = null,
+            GdefTable? gdef = null)
         {
-            if (i + 1 >= glyphs.Count)
+            ushort first = (ushort)glyphs[i].GlyphIndex;
+            // A mark filtering set of a pair lookup is not read, so its flag is left out rather than filtering everything.
+            const ushort useMarkFilteringSet = 0x0010;
+            var lookupFlag = (ushort)(lookup.LookupFlag & ~useMarkFilteringSet);
+            if (glyphs[i].IsScriptJoiner || !GlyphSequenceFilter.Participates(first, lookupFlag, gdef, null))
                 return;
 
-            ushort first = (ushort)glyphs[i].GlyphIndex;
-            ushort second = (ushort)glyphs[i + 1].GlyphIndex;
+            // The second glyph of the pair is the next one the lookup sees: not one its flags filter out, nor a joiner.
+            int next = i + 1;
+            while (next < glyphs.Count && (glyphs[next].IsScriptJoiner
+                || !GlyphSequenceFilter.Participates((ushort)glyphs[next].GlyphIndex, lookupFlag, gdef, null)))
+            {
+                next++;
+            }
+            if (next >= glyphs.Count)
+                return;
+
+            ushort second = (ushort)glyphs[next].GlyphIndex;
 
             for (int subtableIndex = 0; subtableIndex < lookup.Subtables.Count; subtableIndex++)
             {
@@ -195,7 +209,7 @@ namespace PeachDrawing.Text.Internal.Text
                 if (subtable.TryGetValues(first, second, out GposValueRecord value1, out GposValueRecord value2))
                 {
                     glyphs[i] = AddValue(glyphs[i], descriptor?.Vary(value1) ?? value1);
-                    glyphs[i + 1] = AddValue(glyphs[i + 1], descriptor?.Vary(value2) ?? value2);
+                    glyphs[next] = AddValue(glyphs[next], descriptor?.Vary(value2) ?? value2);
                     break;
                 }
             }
@@ -219,14 +233,18 @@ namespace PeachDrawing.Text.Internal.Text
         // internal rather than private - see ApplySingleAdjustment's identical rationale.
         internal static void ApplyMarkToBase(OpenTypeDescriptor descriptor, GposMarkToBaseLookup lookup, List<PlacedGlyph> glyphs, GdefTable? gdef)
         {
+            var search = new BaseSearch();
             for (int i = 0; i < glyphs.Count; i++)
-                ApplyMarkToBaseAt(descriptor, lookup, glyphs, i, gdef);
+                ApplyMarkToBaseAt(descriptor, lookup, glyphs, i, gdef, search);
         }
 
-        private static void ApplyMarkToBaseAt(OpenTypeDescriptor descriptor, GposMarkToBaseLookup lookup, List<PlacedGlyph> glyphs, int i, GdefTable? gdef)
+        private static void ApplyMarkToBaseAt(OpenTypeDescriptor descriptor, GposMarkToBaseLookup lookup, List<PlacedGlyph> glyphs, int i, GdefTable? gdef, BaseSearch? search = null)
         {
             ushort markGlyph = (ushort)glyphs[i].GlyphIndex;
             CoverageTable? markFilteringSet = lookup.MarkFilteringSetIndex is { } mfsIndex ? gdef?.GetMarkGlyphSet(mfsIndex) : null;
+
+            if (!GlyphSequenceFilter.Participates(markGlyph, lookup.LookupFlag, gdef, markFilteringSet))
+                return;
 
             for (int subtableIndex = 0; subtableIndex < lookup.Subtables.Count; subtableIndex++)
             {
@@ -235,7 +253,7 @@ namespace PeachDrawing.Text.Internal.Text
                 if (markIndex < 0 || markIndex >= subtable.Marks.Length)
                     continue;
 
-                int baseIndex = FindParticipatingPredecessor(glyphs, i, lookup.LookupFlag, gdef, markFilteringSet);
+                int baseIndex = FindAttachmentBase(glyphs, i, gdef, search);
                 if (baseIndex < 0)
                     continue;
 
@@ -258,14 +276,18 @@ namespace PeachDrawing.Text.Internal.Text
         // internal rather than private - see ApplySingleAdjustment's identical rationale.
         internal static void ApplyMarkToLigature(OpenTypeDescriptor descriptor, GposMarkToLigatureLookup lookup, List<PlacedGlyph> glyphs, GdefTable? gdef)
         {
+            var search = new BaseSearch();
             for (int i = 0; i < glyphs.Count; i++)
-                ApplyMarkToLigatureAt(descriptor, lookup, glyphs, i, gdef);
+                ApplyMarkToLigatureAt(descriptor, lookup, glyphs, i, gdef, search);
         }
 
-        private static void ApplyMarkToLigatureAt(OpenTypeDescriptor descriptor, GposMarkToLigatureLookup lookup, List<PlacedGlyph> glyphs, int i, GdefTable? gdef)
+        private static void ApplyMarkToLigatureAt(OpenTypeDescriptor descriptor, GposMarkToLigatureLookup lookup, List<PlacedGlyph> glyphs, int i, GdefTable? gdef, BaseSearch? search = null)
         {
             ushort markGlyph = (ushort)glyphs[i].GlyphIndex;
             CoverageTable? markFilteringSet = lookup.MarkFilteringSetIndex is { } mfsIndex ? gdef?.GetMarkGlyphSet(mfsIndex) : null;
+
+            if (!GlyphSequenceFilter.Participates(markGlyph, lookup.LookupFlag, gdef, markFilteringSet))
+                return;
 
             for (int subtableIndex = 0; subtableIndex < lookup.Subtables.Count; subtableIndex++)
             {
@@ -274,7 +296,7 @@ namespace PeachDrawing.Text.Internal.Text
                 if (markIndex < 0 || markIndex >= subtable.Marks.Length)
                     continue;
 
-                int ligIndex = FindParticipatingPredecessor(glyphs, i, lookup.LookupFlag, gdef, markFilteringSet);
+                int ligIndex = FindAttachmentBase(glyphs, i, gdef, search);
                 if (ligIndex < 0)
                     continue;
 
@@ -332,19 +354,35 @@ namespace PeachDrawing.Text.Internal.Text
         /// by construction, contiguous runs of marks) - no backward-skip search is needed.
         /// </summary>
         // internal rather than private - see ApplySingleAdjustment's identical rationale.
-        internal static void ApplyMarkToMark(OpenTypeDescriptor descriptor, GposMarkToMarkLookup lookup, List<PlacedGlyph> glyphs)
+        internal static void ApplyMarkToMark(OpenTypeDescriptor descriptor, GposMarkToMarkLookup lookup, List<PlacedGlyph> glyphs, GdefTable? gdef = null)
         {
             for (int i = 1; i < glyphs.Count; i++)
-                ApplyMarkToMarkAt(descriptor, lookup, glyphs, i);
+                ApplyMarkToMarkAt(descriptor, lookup, glyphs, i, gdef);
         }
 
-        private static void ApplyMarkToMarkAt(OpenTypeDescriptor descriptor, GposMarkToMarkLookup lookup, List<PlacedGlyph> glyphs, int i)
+        private static void ApplyMarkToMarkAt(OpenTypeDescriptor descriptor, GposMarkToMarkLookup lookup, List<PlacedGlyph> glyphs, int i, GdefTable? gdef)
         {
             if (i < 1)
                 return;
 
             ushort markGlyph = (ushort)glyphs[i].GlyphIndex;
+            // A mark filtering set of a mark-to-mark lookup is not read, so its flag is left out rather than filtering everything.
+            const ushort useMarkFilteringSet = 0x0010;
+            var lookupFlag = (ushort)(lookup.LookupFlag & ~useMarkFilteringSet);
+            if (glyphs[i].IsScriptJoiner || !GlyphSequenceFilter.Participates(markGlyph, lookupFlag, gdef, null))
+                return;
+
+            // The mark before, past joiners and past marks the lookup filters out.
+            const ushort ignoreFlags = 0x000E;
+            var flags = (ushort)(lookupFlag & ~ignoreFlags);
             int mark2Index = i - 1;
+            while (mark2Index >= 0 && (glyphs[mark2Index].IsScriptJoiner
+                || !GlyphSequenceFilter.Participates((ushort)glyphs[mark2Index].GlyphIndex, flags, gdef, null)))
+            {
+                mark2Index--;
+            }
+            if (mark2Index < 0)
+                return;
             ushort mark2Glyph = (ushort)glyphs[mark2Index].GlyphIndex;
 
             for (int subtableIndex = 0; subtableIndex < lookup.Subtables.Count; subtableIndex++)
@@ -524,10 +562,32 @@ namespace PeachDrawing.Text.Internal.Text
             return true;
         }
 
-        /// <summary>The nearest participating glyph before <paramref name="fromIndex"/>, mirroring
-        /// <see cref="FindParticipatingSuccessor"/>.</summary>
-        private static int FindParticipatingPredecessor(List<PlacedGlyph> glyphs, int fromIndex, ushort lookupFlag, GdefTable? gdef, CoverageTable? markFilteringSet = null) =>
-            GsubShaper.FindParticipatingIndices(glyphs, fromIndex - 1, -1, 1, lookupFlag, gdef, markFilteringSet) is { } indices ? indices[0] : -1;
+        /// <summary>How far one lookup's pass over the glyphs has looked for a base, and what it found.</summary>
+        private sealed class BaseSearch
+        {
+            public int Until;
+            public int Base = -1;
+        }
+
+        /// <summary>The glyph a mark is attached to: the nearest before it that is neither a mark nor a joiner, as HarfBuzz
+        /// searches for it whatever the lookup's own flags say.</summary>
+        private static int FindAttachmentBase(List<PlacedGlyph> glyphs, int markIndex, GdefTable? gdef, BaseSearch? search)
+        {
+            const int markClass = 3;
+            if (search is null || search.Until > markIndex)
+                search = new BaseSearch();
+
+            for (int i = markIndex - 1; i >= search.Until; i--)
+            {
+                if (!glyphs[i].IsScriptJoiner && gdef?.GetGlyphClass((ushort)glyphs[i].GlyphIndex) != markClass)
+                {
+                    search.Base = i;
+                    break;
+                }
+            }
+            search.Until = markIndex;
+            return search.Base;
+        }
 
         /// <summary>
         /// Positions the glyph at <paramref name="markIndex"/> so its own <paramref name="markAnchor"/>
@@ -797,7 +857,7 @@ namespace PeachDrawing.Text.Internal.Text
                     break;
                 case 2:
                     if (gpos.GetPairAdjustmentLookup(lookupListIndex) is { } pair)
-                        ApplyPairAdjustmentAt(pair, glyphs, position, descriptor);
+                        ApplyPairAdjustmentAt(pair, glyphs, position, descriptor, gdef);
                     break;
                 case 3:
                     if (gpos.GetCursiveAttachmentLookup(lookupListIndex) is { } cursive)
@@ -813,7 +873,7 @@ namespace PeachDrawing.Text.Internal.Text
                     break;
                 case 6:
                     if (gpos.GetMarkToMarkLookup(lookupListIndex) is { } markToMark)
-                        ApplyMarkToMarkAt(descriptor, markToMark, glyphs, position);
+                        ApplyMarkToMarkAt(descriptor, markToMark, glyphs, position, gdef);
                     break;
                 // 7, 8, unresolved: a nested contextual/chaining lookup is not supported (see
                 // ApplyMatchedLookups' own doc comment) - left unmodified.

@@ -78,10 +78,11 @@ namespace PeachBrackets.Engine.Tests.Svg
             var shaped = descriptor.ShapeGlyphs(draw.Text, draw.Features!.Value);
             var logicalOrderOnly = descriptor.ShapeGlyphs(draw.Text, draw.Features.Value with
             {
+                ScriptTag = null,
                 UseCategories = null,
             });
 
-            // Without USE reordering, KA (cluster 0) then VOWEL_SIGN_I (cluster 2) shape in that same
+            // Without the script tag and categories SVG computes there is no Indic shaping: KA (cluster 0) then VOWEL_SIGN_I (cluster 2) shape in that same
             // source order. With it, the pre-base matra moves before the consonant it belongs to - a
             // different glyph-index sequence than the logical-order/no-reorder shape, proving
             // UseReorderer actually ran via exactly the values SVG computed.
