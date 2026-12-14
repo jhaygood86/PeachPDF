@@ -219,19 +219,18 @@ internal sealed partial class PdfGraphicsRenderer
 
             // A glyph with no cluster of its own (an Arabic letter's dots) means the run's letters do not map one
             // to one onto glyphs, and the body glyph can be shared by sibling letters that differ only in those
-            // dots: one ToUnicode destination per glyph cannot be right for all of them. The run's exact text
+            // dots: one ToUnicode destination per glyph cannot be right for all of them. Indic and Khmer words are
+            // drawn in another order than they are written (a pre-base vowel sign, a reph), with marks placed back
+            // over earlier letters, so a reader cannot rebuild them from the glyphs either. The run's exact text
             // goes in per-occurrence /ActualText instead.
             string? actualText = null;
             if (!shownAtPen)
             {
-                for (var i = 0; i < shapedGlyphs!.Count; i++)
-                {
-                    if (shapedGlyphs![i].ClusterLength <= 0)
-                    {
-                        actualText = logicalText is not null && logicalText.Length == s.Length ? logicalText : s;
-                        break;
-                    }
-                }
+                bool needsActualText = s.AsSpan().ContainsAnyInRange('\u0900', '\u0DFF') || s.AsSpan().ContainsAnyInRange('\u1780', '\u17FF');
+                for (var i = 0; !needsActualText && i < shapedGlyphs!.Count; i++)
+                    needsActualText = shapedGlyphs[i].ClusterLength <= 0;
+                if (needsActualText)
+                    actualText = logicalText is not null && logicalText.Length == s.Length ? logicalText : s;
             }
             if (actualText is not null)
                 BeginActualText(actualText);

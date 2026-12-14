@@ -23,6 +23,9 @@ namespace PeachDrawing.Text.Layout
         // Scripts the Universal Shaping Engine classification covers; other text never gets categories.
         private static readonly HashSet<string> UseShapedScripts = ["Devanagari", "Bengali", "Gujarati", "Tamil"];
 
+        // The other Indic scripts, which the engine shapes from their script tag alone and need only to be kept out of joining.
+        private static readonly HashSet<string> OtherIndicScripts = ["Gurmukhi", "Kannada", "Malayalam", "Oriya", "Telugu"];
+
         // The script HarfBuzz's own (pre-Universal-Shaping-Engine) Khmer shaper covers - kept separate
         // from UseShapedScripts since Khmer is a genuinely different shaping model, not a fifth
         // Universal-Shaping-Engine script (see KhmerCategory's own remarks).
@@ -335,7 +338,7 @@ namespace PeachDrawing.Text.Layout
 
                 // A ZWJ has an Arabic joining form wherever it is, and a piece with any joining form is not given these
                 // scripts' categories: their own shaper is what reads the joiner there, as HarfBuzz's choice of shaper by script does.
-                if (lastUse || lastKhmer)
+                if (lastUse || lastKhmer || OtherIndicScripts.Contains(script))
                 {
                     forms[c] = ArabicJoiningForm.None;
                 }

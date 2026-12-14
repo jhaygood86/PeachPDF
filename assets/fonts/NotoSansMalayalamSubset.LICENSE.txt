@@ -1,0 +1,9 @@
+NotoSansMalayalamSubset.ttf is a subset (selected letters, vowel signs and signs of the Malayalam block, the joiners,
+the dotted circle and the space, with every GSUB/GPOS feature kept) of the "Noto Sans Malayalam" font.
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/malayalam)
+Licensed under the SIL Open Font License, Version 1.1 (OFL-1.1). The glyph outlines are unmodified.
+
+The font is bundled only as a test asset, for the Indic shaper.
+
+Full license text: https://openfontlicense.org/open-font-license-official-text/
+Source: https://fonts.google.com/noto/specimen/Noto+Sans+Malayalam

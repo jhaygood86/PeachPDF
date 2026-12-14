@@ -597,6 +597,37 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
             return records;
         }
 
+        /// <summary>The first of <paramref name="scriptTagPreference"/> the font defines a script record for, or null when it
+        /// defines none of them.</summary>
+        public string? FindScriptTag(IReadOnlyList<string> scriptTagPreference)
+        {
+            lock (_face.SyncRoot)
+            {
+                try
+                {
+                    _face.Position = _scriptListOffset;
+                    int scriptCount = _face.ReadUShort();
+                    var tags = new HashSet<string>();
+                    for (int i = 0; i < scriptCount; i++)
+                    {
+                        tags.Add(_face.ReadTag());
+                        _face.ReadUShort();
+                    }
+
+                    foreach (string preferred in scriptTagPreference)
+                    {
+                        if (tags.Contains(preferred))
+                            return preferred;
+                    }
+                    return null;
+                }
+                catch (Exception ex) when (ex is IndexOutOfRangeException or ArgumentOutOfRangeException or OverflowException)
+                {
+                    return null;
+                }
+            }
+        }
+
         /// <summary>
         /// Resolves the <c>ScriptList</c> record to use, trying <paramref name="scriptTagPreference"/>
         /// in order first. If none of those tags are present, falls back to the font's own explicit

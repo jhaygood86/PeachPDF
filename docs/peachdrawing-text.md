@@ -21,7 +21,7 @@ dotnet add package PeachDrawing.Text
   discovery on Windows, macOS, iOS (through CoreText, including Apple's hierarchical variable fonts), Linux (through fontconfig) and Android; CSS Fonts 4 face matching by weight, width and
   style; `unicode-range` and glyph-coverage fallback.
 - **Shaping:** GSUB and GPOS (ligatures, kerning, mark attachment, contextual lookups), Arabic and Syriac joining, the
-  Universal Shaping Engine for Devanagari, Bengali, Gujarati and Tamil, Khmer's own separate coeng/subjoined-consonant
+  nine Indic scripts (with the shaper HarfBuzz would pick for the font), Khmer's own separate coeng/subjoined-consonant
   shaping, default-ignorable handling, and `cmap` format 14 variation sequences.
 - **Outlines and color:** glyph outlines for `glyf`, CFF and CFF2, COLR v0 and v1 with CPAL, CBDT/CBLC and sbix bitmaps, and the SVG documents of the `SVG ` table.
 - **Variable fonts:** the axes of a font and reading it at a location (`Typeface.WithAxes`): TrueType and CFF2 outlines, advance widths and font-wide metrics follow the axes.
@@ -151,9 +151,10 @@ foreach (PlacedGlyph glyph in run.Glyphs)
   matches on it still sees it, and is removed from the result at the end; a font that does map such a character keeps its glyph.
 - Explicit features (`FeatureSetting`) are substitution features asked for by tag. Kerning is its own setting, and a value of 0
   leaves a feature unrequested; it cannot switch off one that shaping applies on its own, such as `ccmp` and `locl`.
-- For a run of a joining script, `ArabicJoining.Resolve` gives the positional form of every character, and for an Indic
-  script `UniversalShaping.Classify` gives its Universal Shaping Engine category; both go into `ShapeSettings` (`JoiningForms`
-  and `UseCategories`). `ReverseForDisplay` asks for the glyphs in visual order for a right-to-left run.
+- For a run of a joining script, `ArabicJoining.Resolve` gives the positional form of every character. An Indic script
+  needs only its OpenType tag in `ShapeSettings.ScriptTag` (`"deva"`, `"knda"`, ...): the font decides the shaper. For a font
+  whose script tag ends in 3 (and for other Universal Shaping Engine text), `UniversalShaping.Classify` gives each character's
+  category for `UseCategories`. These go into `ShapeSettings` (`JoiningForms` and `UseCategories`). `ReverseForDisplay` asks for the glyphs in visual order for a right-to-left run.
 - `GlyphRun.Advance` is the distance the pen travels along the run, in design units and without rounding.
 - `Shaper.GetFeatureTags` names the `GSUB` tags behind a caps or position mode. With `Typeface.SupportsFeatures` it says whether a
   face has a feature for real, or a caller has to fall back to something synthesized.

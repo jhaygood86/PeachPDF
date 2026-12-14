@@ -205,5 +205,8 @@ namespace PeachDrawing.Text.Shaping
 
         /// <summary>The default settings, which is what <c>new ShapeSettings()</c> gives.</summary>
         public static readonly ShapeSettings Default = new();
+
+        /// <summary>Set for the last stage of the Indic shaper, which has applied some features already and turns others off.</summary>
+        internal bool IsIndicShaped { get; init; }
     }
 }

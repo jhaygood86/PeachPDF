@@ -8,7 +8,9 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Text;
 using PeachDrawing.Text.Internal.Fonts.OpenType;
+using PeachDrawing.Text.Internal.Text.Shaping;
 using PeachDrawing.Text.Internal.Text.Shaping.Arabic;
+using PeachDrawing.Text.Internal.Text.Shaping.Indic;
 using PeachDrawing.Text.Internal.Text.Shaping.Khmer;
 using PeachDrawing.Text.Internal.Text.Shaping.Use;
 
@@ -55,8 +57,25 @@ namespace PeachDrawing.Text.Internal.Text
         /// font's own <c>ScriptList</c> (<c>GetActiveLookupIndices</c> already tries each preference in
         /// order and falls through).
         /// </summary>
-        private static IReadOnlyList<string> ResolveScriptPreference(string? scriptTag) =>
-            scriptTag is null ? ScriptPreference : [scriptTag, .. ScriptPreference];
+        internal static IReadOnlyList<string> ResolveScriptPreference(string? scriptTag) => scriptTag switch
+        {
+            null => ScriptPreference,
+            // An Indic script has newer tags that a font can carry beside the old one; the newest it has is the one used.
+            "deva" => ["dev3", "dev2", "deva", "DFLT", "dflt", "latn"],
+            "beng" => ["bng3", "bng2", "beng", "DFLT", "dflt", "latn"],
+            "guru" => ["gur3", "gur2", "guru", "DFLT", "dflt", "latn"],
+            "gujr" => ["gjr3", "gjr2", "gujr", "DFLT", "dflt", "latn"],
+            "orya" => ["ory3", "ory2", "orya", "DFLT", "dflt", "latn"],
+            "taml" => ["tml3", "tml2", "taml", "DFLT", "dflt", "latn"],
+            "telu" => ["tel3", "tel2", "telu", "DFLT", "dflt", "latn"],
+            "knda" => ["knd3", "knd2", "knda", "DFLT", "dflt", "latn"],
+            "mlym" => ["mlm3", "mlm2", "mlym", "DFLT", "dflt", "latn"],
+            _ => [scriptTag, .. ScriptPreference],
+        };
+
+        /// <summary>Whether text with this script tag is Indic, so that the font decides which shaper it gets.</summary>
+        internal static bool IsIndic(string? scriptTag) =>
+            scriptTag is "deva" or "beng" or "guru" or "gujr" or "orya" or "taml" or "telu" or "knda" or "mlym";
 
         // GsubTable instances are cached and shared process-wide (owned by the cached
         // OpenTypeFontface), so the lookup-index sets computed from them are cached the same way -
@@ -132,7 +151,8 @@ namespace PeachDrawing.Text.Internal.Text
             // HarfBuzz's Universal, Indic and Khmer shapers do not let their substitutions skip a joiner.
             bool joinersBlock = features.UseCategories is { Count: > 0 } || features.KhmerCategories is { Count: > 0 };
             List<PlacedGlyph> glyphs = MapToGlyphs(descriptor, text, features.EmojiMode, joinersBlock);
-            if (glyphs.Count == 0 || IsEmpty(features))
+            bool indic = IsIndic(features.ScriptTag);
+            if (glyphs.Count == 0 || IsEmpty(features) && !indic)
                 return glyphs;
 
             // GSUB substitution isn't a realistic case for symbol-encoded fonts (Wingdings et al.),
@@ -146,6 +166,44 @@ namespace PeachDrawing.Text.Internal.Text
                 return glyphs;
 
             GdefTable? gdef = descriptor.FontFace.gdef?.Table;
+
+            // Which shaper an Indic script gets depends on the script tag the font was made for, as it does in HarfBuzz: a font
+            // made for no script in particular gets none, a version 3 tag the Universal Shaping Engine, anything else the Indic one.
+            if (indic)
+            {
+                var preference = ResolveScriptPreference(features.ScriptTag);
+                string? chosen = gsub.FindScriptTag(preference);
+                if (chosen is "DFLT" or "dflt" or "latn")
+                {
+                    features = features with { UseCategories = null };
+                }
+                else if (chosen?.EndsWith('3') == true)
+                {
+                    features = features with { UseCategories = features.UseCategories ?? ClassifyForUse(text) };
+                    if (!joinersBlock)
+                        glyphs = MapToGlyphs(descriptor, text, features.EmojiMode, joinersBlock: true);
+                }
+                else
+                {
+                    var languageTag = features.LanguageSystemTag ?? OpenTypeLanguageTags.ResolveSystemTag(features.Language);
+                    KeyValuePair<int, int>[] userLookups = GetActiveLookupIndices(gsub, features with { UseCategories = null, IsIndicShaped = true });
+                    IndicShaper.Shape(descriptor, gsub, gdef, text, glyphs, features.ScriptTag!, chosen, preference, languageTag, userLookups);
+                    for (var i = 0; i < glyphs.Count; i++)
+                    {
+                        ShapingGlyphState state = glyphs[i].State!;
+                        bool joiner = (state.IsZwj || state.IsZwnj) && !state.Substituted;
+                        glyphs[i] = glyphs[i] with
+                        {
+                            State = null,
+                            KeepsMarkAdvance = true,
+                            // Positioning looks past a joiner, and it takes no room, as HarfBuzz hides it.
+                            IsScriptJoiner = joiner,
+                            XAdvanceDelta = joiner ? -descriptor.GlyphIndexToWidth(glyphs[i].GlyphIndex) : glyphs[i].XAdvanceDelta,
+                        };
+                    }
+                    return glyphs;
+                }
+            }
 
             if (features.JoiningForms is { Count: > 0 } joiningForms)
             {
@@ -232,9 +290,31 @@ namespace PeachDrawing.Text.Internal.Text
             return glyphs;
         }
 
+        private static UseCategory[] ClassifyForUse(string text)
+        {
+            var categories = new List<UseCategory>(text.Length);
+            foreach (Rune rune in text.EnumerateRunes())
+                categories.Add(UseCategoryClassifier.Classify(rune.Value));
+            return [.. categories];
+        }
+
         /// <summary>The <c>ccmp</c>/<c>locl</c> feature tags - see <see cref="Shape"/>'s own remarks on
         /// why these need their own pre-stage ahead of positional joining-form substitution.</summary>
         private static readonly IReadOnlySet<string> CcmpLoclTags = new HashSet<string> { "ccmp", "locl" };
+
+        /// <summary>Applies one lookup under a shaper's restrictions on which glyphs it may act on and match across.</summary>
+        internal static void ApplyScopedLookup(GsubTable gsub, int lookupIndex, int alternateIndex, List<PlacedGlyph> glyphs, GdefTable? gdef,
+            LookupScope scope)
+        {
+            try
+            {
+                ApplyLookup(gsub, lookupIndex, alternateIndex, glyphs, gdef, scope);
+            }
+            catch (Exception ex) when (ex is IndexOutOfRangeException or ArgumentOutOfRangeException or OverflowException or InvalidOperationException)
+            {
+                // A lookup the font's own data cannot be read for (a damaged table) is skipped, not fatal to the text.
+            }
+        }
 
         /// <summary>
         /// Dispatches one lookup by its real (post-Extension-unwrapping) type - the single switch every
@@ -242,45 +322,46 @@ namespace PeachDrawing.Text.Internal.Text
         /// pre-stage <see cref="ShapeSettings.JoiningForms"/> needs), so a lookup type gains
         /// support in exactly one place regardless of which stage ends up needing it.
         /// </summary>
-        private static void ApplyLookup(GsubTable gsub, int lookupIndex, int alternateIndex, List<PlacedGlyph> glyphs, GdefTable? gdef)
+        private static void ApplyLookup(GsubTable gsub, int lookupIndex, int alternateIndex, List<PlacedGlyph> glyphs, GdefTable? gdef,
+            LookupScope scope = default)
         {
             switch (gsub.GetResolvedLookupType(lookupIndex))
             {
                 case 1:
                     if (gsub.GetSingleSubstitutionLookup(lookupIndex) is { } singleSub)
-                        ApplySingleSubstitutionLookup(singleSub, glyphs);
+                        ApplySingleSubstitutionLookup(singleSub, glyphs, scope);
                     break;
                 case 2:
                     if (gsub.GetMultipleSubstitutionLookup(lookupIndex) is { } multiSub)
-                        ApplyMultipleSubstitutionLookup(multiSub, glyphs);
+                        ApplyMultipleSubstitutionLookup(multiSub, glyphs, scope);
                     break;
                 case 3:
                     if (gsub.GetAlternateSubstitutionLookup(lookupIndex) is { } altSub)
-                        ApplyAlternateSubstitutionLookup(altSub, glyphs, alternateIndex);
+                        ApplyAlternateSubstitutionLookup(altSub, glyphs, alternateIndex, scope);
                     break;
                 case 4:
                     if (gsub.GetLigatureLookup(lookupIndex) is { } lig)
-                        ApplyLigatureLookup(lig, glyphs, gdef);
+                        ApplyLigatureLookup(lig, glyphs, gdef, scope);
                     break;
                 case 5:
                     if (gsub.GetContextualLookup(lookupIndex) is { } contextual)
                     {
                         CoverageTable? contextualMfs = contextual.MarkFilteringSetIndex is { } cMfs ? gdef?.GetMarkGlyphSet(cMfs) : null;
-                        ApplySequenceContextLookup(gsub, contextual.Subtables, glyphs, gdef, contextual.LookupFlag, contextualMfs);
+                        ApplySequenceContextLookup(gsub, contextual.Subtables, glyphs, gdef, contextual.LookupFlag, contextualMfs, scope);
                     }
                     break;
                 case 6:
                     if (gsub.GetChainingContextLookup(lookupIndex) is { } chaining)
                     {
                         CoverageTable? chainingMfs = chaining.MarkFilteringSetIndex is { } chMfs ? gdef?.GetMarkGlyphSet(chMfs) : null;
-                        ApplySequenceContextLookup(gsub, chaining.Subtables, glyphs, gdef, chaining.LookupFlag, chainingMfs);
+                        ApplySequenceContextLookup(gsub, chaining.Subtables, glyphs, gdef, chaining.LookupFlag, chainingMfs, scope);
                     }
                     break;
                 case 8:
                     if (gsub.GetReverseChainSingleSubstLookup(lookupIndex) is { } reverseChain)
                     {
                         CoverageTable? reverseChainMfs = reverseChain.MarkFilteringSetIndex is { } rcMfs ? gdef?.GetMarkGlyphSet(rcMfs) : null;
-                        ApplyReverseChainSingleSubstitutionLookup(reverseChain, glyphs, gdef, reverseChainMfs);
+                        ApplyReverseChainSingleSubstitutionLookup(reverseChain, glyphs, gdef, reverseChainMfs, scope);
                     }
                     break;
                 // Any other/unresolved type: silently skipped, matching the pre-existing behavior for
@@ -367,13 +448,30 @@ namespace PeachDrawing.Text.Internal.Text
             return result;
         }
 
+        private static readonly ArabicJoiningForm[] SomeJoiningForms = [ArabicJoiningForm.None];
+        private static readonly UseCategory[] SomeUseCategories = [default];
+        private static readonly KhmerCategory[] SomeKhmerCategories = [default];
+
+        /// <summary>
+        /// The settings as a key of the lookup caches. Which lookups apply depends only on whether there are per-character
+        /// categories, not on what they are, and the lists compare by reference: kept as they are they would add an entry that is
+        /// never dropped for every word shaped.
+        /// </summary>
+        internal static ShapeSettings CacheKey(ShapeSettings features) =>
+            features.JoiningForms is null && features.UseCategories is null && features.KhmerCategories is null ? features : features with
+            {
+                JoiningForms = features.JoiningForms is { Count: > 0 } ? SomeJoiningForms : null,
+                UseCategories = features.UseCategories is { Count: > 0 } ? SomeUseCategories : null,
+                KhmerCategories = features.KhmerCategories is { Count: > 0 } ? SomeKhmerCategories : null,
+            };
+
         // An array, not the sorted collection it is built in: this is enumerated once per shaped word, and enumerating a
         // SortedDictionary allocates its enumerator and the stack behind it every time. The factory is static for the same
         // reason - a lambda capturing the table is a closure and a delegate per call, hit or miss.
         private static KeyValuePair<int, int>[] GetActiveLookupIndices(GsubTable gsub, ShapeSettings features)
         {
             var perTableCache = LookupIndexCache.GetOrCreateValue(gsub);
-            return perTableCache.GetOrAdd(features, static (key, gsub) =>
+            return perTableCache.GetOrAdd(CacheKey(features), static (key, gsub) =>
             {
                 // Every tag here wants the default (first) glyph alternate if its lookup turns out to
                 // be Type 3 - only an explicit font-feature-settings value greater than 1 asks for a
@@ -384,6 +482,8 @@ namespace PeachDrawing.Text.Internal.Text
                     // its design space; it is on for every script and always applied first. A font that is not variable has no such feature.
                     "rvrn"
                 };
+                if (key.IsIndicShaped)
+                    defaultTags.Clear();
 
                 // ccmp (Glyph Composition/Decomposition) and locl (Localized Forms) are default-on for
                 // every script in the OpenType spec's own feature registry - not opt-in the way liga/dlig
@@ -400,7 +500,7 @@ namespace PeachDrawing.Text.Internal.Text
                 // Gated on those two pre-stages NOT having run, because they already applied ccmp/locl for
                 // this same glyph list and a second application is not idempotent in general - a Type 2
                 // (Multiple Substitution) decomposition would happily decompose its own output again.
-                if (key.JoiningForms is not { Count: > 0 } && key.UseCategories is not { Count: > 0 } && key.KhmerCategories is not { Count: > 0 })
+                if (!key.IsIndicShaped && key.JoiningForms is not { Count: > 0 } && key.UseCategories is not { Count: > 0 } && key.KhmerCategories is not { Count: > 0 })
                 {
                     defaultTags.Add("ccmp");
                     defaultTags.Add("locl");
@@ -426,7 +526,12 @@ namespace PeachDrawing.Text.Internal.Text
                     defaultTags.Add("blws"); defaultTags.Add("psts");
                 }
 
-                if ((key.Ligatures & LigatureSet.Common) != 0) { defaultTags.Add("liga"); defaultTags.Add("clig"); }
+                if ((key.Ligatures & LigatureSet.Common) != 0)
+                {
+                    defaultTags.Add("clig");
+                    if (!key.IsIndicShaped)
+                        defaultTags.Add("liga");
+                }
                 if ((key.Ligatures & LigatureSet.Required) != 0) defaultTags.Add("rlig");
                 if ((key.Ligatures & LigatureSet.Discretionary) != 0) defaultTags.Add("dlig");
                 if ((key.Ligatures & LigatureSet.Historical) != 0) defaultTags.Add("hlig");
@@ -854,7 +959,7 @@ namespace PeachDrawing.Text.Internal.Text
         /// </summary>
         // internal rather than private - see ApplyMultipleSubstitutionLookup's identical rationale
         // (here, testing the lookupFlag/GDEF mark-skip retrofit directly).
-        internal static void ApplyLigatureLookup(GsubLigatureLookup lookup, List<PlacedGlyph> glyphs, GdefTable? gdef)
+        internal static void ApplyLigatureLookup(GsubLigatureLookup lookup, List<PlacedGlyph> glyphs, GdefTable? gdef, LookupScope scope = default)
         {
             // One pair of scratch lists for the whole lookup, not a fresh pair per candidate ligature
             // per glyph position. The match walk below runs once for every position and on all but a
@@ -868,7 +973,7 @@ namespace PeachDrawing.Text.Internal.Text
             int i = 0;
             while (i < glyphs.Count)
             {
-                int consumed = ApplyLigatureAt(lookup, glyphs, i, gdef, ref scratch);
+                int consumed = ApplyLigatureAt(lookup, glyphs, i, gdef, ref scratch, scope);
                 i += consumed > 0 ? consumed : 1;
             }
         }
@@ -894,9 +999,9 @@ namespace PeachDrawing.Text.Internal.Text
         /// being consumed by the ligature, moved to immediately after it - or 0 if nothing matched.
         /// </summary>
         private static int ApplyLigatureAt(GsubLigatureLookup lookup, List<PlacedGlyph> glyphs, int index, GdefTable? gdef,
-            ref LigatureMatchScratch scratch)
+            ref LigatureMatchScratch scratch, LookupScope scope = default)
         {
-            if (!TryMatchLigature(lookup, glyphs, index, gdef, ref scratch, out PlacedGlyph merged, out int spanLength, out var skippedOffsets))
+            if (!TryMatchLigature(lookup, glyphs, index, gdef, ref scratch, scope, out PlacedGlyph merged, out int spanLength, out var skippedOffsets))
                 return 0;
 
             if (skippedOffsets.Count == 0)
@@ -918,7 +1023,7 @@ namespace PeachDrawing.Text.Internal.Text
         }
 
         private static bool TryMatchLigature(GsubLigatureLookup lookup, List<PlacedGlyph> glyphs, int index, GdefTable? gdef,
-            ref LigatureMatchScratch scratch,
+            ref LigatureMatchScratch scratch, LookupScope scope,
             out PlacedGlyph merged, out int spanLength, [NotNullWhen(true)] out List<int>? skippedOffsets)
         {
             merged = default;
@@ -929,6 +1034,8 @@ namespace PeachDrawing.Text.Internal.Text
             skippedOffsets = null;
             var firstGlyph = (ushort)glyphs[index].GlyphIndex;
             CoverageTable? markFilteringSet = lookup.MarkFilteringSetIndex is { } mfsIndex ? gdef?.GetMarkGlyphSet(mfsIndex) : null;
+            if (scope.IsScoped && !CanStartAt(glyphs[index], scope, lookup.LookupFlag, gdef, markFilteringSet))
+                return false;
 
             // Indexed rather than foreach: Subtables is typed IReadOnlyList<T>, so a foreach over it
             // boxes List<T>'s struct enumerator on the heap. That is once per glyph position per
@@ -949,17 +1056,31 @@ namespace PeachDrawing.Text.Internal.Text
                     skipped.Clear();
                     int pos = index + 1;
                     int compIdx = 0;
+                    int syllable = scope.PerSyllable ? glyphs[index].State!.Syllable : 0;
 
                     while (compIdx < ligature.ComponentGlyphIds.Length && pos < glyphs.Count)
                     {
                         var candidate = glyphs[pos];
                         var participates = GlyphSequenceFilter.Participates(
                             (ushort)candidate.GlyphIndex, lookup.LookupFlag, gdef, markFilteringSet);
+                        if (scope.IsScoped)
+                        {
+                            bool wanted = candidate.GlyphIndex == ligature.ComponentGlyphIds[compIdx];
+                            MatchStep step = Step(candidate, participates, wanted, isContext: false, scope, syllable);
+                            if (step == MatchStep.Fail)
+                                break;
+                            if (step == MatchStep.Skip)
+                            {
+                                skipped.Add(pos - index);
+                                pos++;
+                                continue;
+                            }
+                        }
                         // An unmapped hidden ignorable is stepped over so it cannot block a ligature that
                         // omits it. A mapped variation selector may instead be an explicit component in
                         // the font's rule; give that exact match priority, while still honoring GDEF
                         // filtering. A residual selector that no rule consumed is removed after shaping.
-                        if (!participates || candidate is { IsHiddenIgnorable: true, IsScriptJoiner: false }
+                        else if (!participates || candidate is { IsHiddenIgnorable: true, IsScriptJoiner: false }
                             && candidate.GlyphIndex != ligature.ComponentGlyphIds[compIdx])
                         {
                             skipped.Add(pos - index);
@@ -990,8 +1111,24 @@ namespace PeachDrawing.Text.Internal.Text
                     for (int c = 0; c < matched.Count; c++)
                         componentClusterStarts[c + 1] = glyphs[matched[c]].ClusterStart;
 
-                    merged = new PlacedGlyph(ligature.LigatureGlyph, first.ClusterStart, last.ClusterStart + last.ClusterLength - first.ClusterStart,
-                        LigatureComponentClusterStarts: componentClusterStarts);
+                    // Glyphs a shaper reordered are not in text order, so the cluster spans the earliest to the latest of them.
+                    int textStart = first.ClusterStart, textEnd = first.ClusterStart + first.ClusterLength;
+                    foreach (int position in matched)
+                    {
+                        textStart = Math.Min(textStart, glyphs[position].ClusterStart);
+                        textEnd = Math.Max(textEnd, glyphs[position].ClusterStart + glyphs[position].ClusterLength);
+                    }
+                    textEnd = Math.Max(textEnd, last.ClusterStart + last.ClusterLength);
+
+                    ShapingGlyphState? state = first.State;
+                    if (state is not null)
+                    {
+                        state.Substituted = state.Ligated = true;
+                        state.Multiplied = false;
+                    }
+
+                    merged = new PlacedGlyph(ligature.LigatureGlyph, textStart, textEnd - textStart,
+                        LigatureComponentClusterStarts: componentClusterStarts) { State = state };
                     skippedOffsets = skipped;
                     return true;
                 }
@@ -1014,10 +1151,13 @@ namespace PeachDrawing.Text.Internal.Text
         /// <paramref name="glyphs"/>'s count, so the end-to-start walk needs no index reconciliation
         /// as earlier (higher-index) positions are substituted.
         /// </summary>
-        internal static void ApplyReverseChainSingleSubstitutionLookup(GsubReverseChainSingleSubstLookup lookup, List<PlacedGlyph> glyphs, GdefTable? gdef, CoverageTable? markFilteringSet)
+        internal static void ApplyReverseChainSingleSubstitutionLookup(GsubReverseChainSingleSubstLookup lookup, List<PlacedGlyph> glyphs, GdefTable? gdef, CoverageTable? markFilteringSet, LookupScope scope = default)
         {
             for (int i = glyphs.Count - 1; i >= 0; i--)
             {
+                if (scope.IsScoped && !CanStartAt(glyphs[i], scope, lookup.LookupFlag, gdef, markFilteringSet))
+                    continue;
+
                 ushort glyphId = (ushort)glyphs[i].GlyphIndex;
 
                 for (var s = 0; s < lookup.Subtables.Count; s++)
@@ -1027,25 +1167,18 @@ namespace PeachDrawing.Text.Internal.Text
                     if (coverageIndex < 0 || coverageIndex >= subtable.SubstituteGlyphIds.Length)
                         continue;
 
-                    if (FindParticipatingIndices(glyphs, i - 1, -1, subtable.BacktrackCoverages.Length, lookup.LookupFlag, gdef, markFilteringSet, isContext: true) is not { } backtrackIndices)
-                        continue;
-                    bool backtrackMatches = true;
-                    for (int k = 0; k < subtable.BacktrackCoverages.Length && backtrackMatches; k++)
-                        backtrackMatches = subtable.BacktrackCoverages[k].IndexOfGlyph((ushort)glyphs[backtrackIndices[k]].GlyphIndex) >= 0;
-                    if (!backtrackMatches)
+                    var backtrack = new CoverageTest(subtable.BacktrackCoverages);
+                    if (FindMatches(glyphs, i - 1, -1, subtable.BacktrackCoverages.Length, lookup.LookupFlag, gdef, markFilteringSet, isContext: true, scope, i, backtrack) is null)
                         continue;
 
-                    if (FindParticipatingIndices(glyphs, i + 1, +1, subtable.LookaheadCoverages.Length, lookup.LookupFlag, gdef, markFilteringSet, isContext: true) is not { } lookaheadIndices)
-                        continue;
-                    bool lookaheadMatches = true;
-                    for (int k = 0; k < subtable.LookaheadCoverages.Length && lookaheadMatches; k++)
-                        lookaheadMatches = subtable.LookaheadCoverages[k].IndexOfGlyph((ushort)glyphs[lookaheadIndices[k]].GlyphIndex) >= 0;
-                    if (!lookaheadMatches)
+                    var lookahead = new CoverageTest(subtable.LookaheadCoverages);
+                    if (FindMatches(glyphs, i + 1, +1, subtable.LookaheadCoverages.Length, lookup.LookupFlag, gdef, markFilteringSet, isContext: true, scope, i, lookahead) is null)
                         continue;
 
                     // GlyphIndex=null clears any stale LigatureComponentClusterStarts a `with` would
                     // otherwise carry forward from whatever this position held before - the substitute
                     // glyph is no longer the ligature merge (if any) that bookkeeping described.
+                    MarkSubstituted(glyphs[i]);
                     glyphs[i] = glyphs[i] with { GlyphIndex = subtable.SubstituteGlyphIds[coverageIndex], LigatureComponentClusterStarts = null };
                     break;
                 }
@@ -1057,10 +1190,13 @@ namespace PeachDrawing.Text.Internal.Text
         /// or split, so unlike ligature substitution this never changes <paramref name="glyphs"/>'s
         /// count (and so never affects a shaped-glyph count taken before vs. after, e.g. letter-spacing).
         /// </summary>
-        private static void ApplySingleSubstitutionLookup(GsubSingleSubstitutionLookup lookup, List<PlacedGlyph> glyphs)
+        private static void ApplySingleSubstitutionLookup(GsubSingleSubstitutionLookup lookup, List<PlacedGlyph> glyphs, LookupScope scope)
         {
             for (int i = 0; i < glyphs.Count; i++)
-                ApplySingleSubstitutionAt(lookup, glyphs, i);
+            {
+                if (!scope.IsScoped || (glyphs[i].State!.Mask & scope.Mask) != 0)
+                    ApplySingleSubstitutionAt(lookup, glyphs, i);
+            }
         }
 
         private static void ApplySingleSubstitutionAt(GsubSingleSubstitutionLookup lookup, List<PlacedGlyph> glyphs, int i)
@@ -1073,6 +1209,7 @@ namespace PeachDrawing.Text.Internal.Text
                 {
                     // See ApplyReverseChainSingleSubstitutionLookup's identical comment on why
                     // LigatureComponentClusterStarts must be cleared, not merely left as-is, by `with`.
+                    MarkSubstituted(glyphs[i]);
                     glyphs[i] = glyphs[i] with { GlyphIndex = substitute, LigatureComponentClusterStarts = null };
                     break;
                 }
@@ -1085,10 +1222,14 @@ namespace PeachDrawing.Text.Internal.Text
         /// glyph's alternate set - like single substitution, this never changes <paramref name="glyphs"/>'s
         /// count.
         /// </summary>
-        private static void ApplyAlternateSubstitutionLookup(GsubAlternateSubstitutionLookup lookup, List<PlacedGlyph> glyphs, int alternateIndex)
+        private static void ApplyAlternateSubstitutionLookup(GsubAlternateSubstitutionLookup lookup, List<PlacedGlyph> glyphs, int alternateIndex,
+            LookupScope scope)
         {
             for (int i = 0; i < glyphs.Count; i++)
-                ApplyAlternateSubstitutionAt(lookup, glyphs, i, alternateIndex);
+            {
+                if (!scope.IsScoped || (glyphs[i].State!.Mask & scope.Mask) != 0)
+                    ApplyAlternateSubstitutionAt(lookup, glyphs, i, alternateIndex);
+            }
         }
 
         private static void ApplyAlternateSubstitutionAt(GsubAlternateSubstitutionLookup lookup, List<PlacedGlyph> glyphs, int i, int alternateIndex)
@@ -1101,6 +1242,7 @@ namespace PeachDrawing.Text.Internal.Text
                 {
                     // See ApplyReverseChainSingleSubstitutionLookup's identical comment on why
                     // LigatureComponentClusterStarts must be cleared, not merely left as-is, by `with`.
+                    MarkSubstituted(glyphs[i]);
                     glyphs[i] = glyphs[i] with { GlyphIndex = substitute, LigatureComponentClusterStarts = null };
                     break;
                 }
@@ -1115,11 +1257,17 @@ namespace PeachDrawing.Text.Internal.Text
         // internal rather than private: lets tests exercise the matching/application algorithm
         // directly against a synthetic GsubTable + hand-built glyph list, without also needing to
         // control a real font's cmap (see GsubMultipleAndContextualSyntheticTests).
-        internal static void ApplyMultipleSubstitutionLookup(GsubMultipleSubstitutionLookup lookup, List<PlacedGlyph> glyphs)
+        internal static void ApplyMultipleSubstitutionLookup(GsubMultipleSubstitutionLookup lookup, List<PlacedGlyph> glyphs, LookupScope scope = default)
         {
             int i = 0;
             while (i < glyphs.Count)
             {
+                if (scope.IsScoped && (glyphs[i].State!.Mask & scope.Mask) == 0)
+                {
+                    i++;
+                    continue;
+                }
+
                 int inserted = ApplyMultipleSubstitutionAt(lookup, glyphs, i);
                 i += inserted > 0 ? inserted : 1;
             }
@@ -1150,9 +1298,16 @@ namespace PeachDrawing.Text.Internal.Text
                 // independently claim the whole original span (which would make PDF text extraction
                 // over-copy the source character N times). Substring(x, 0) already resolves such a
                 // span to "" with no special-casing needed downstream.
-                expanded[0] = new PlacedGlyph(sequence[0], original.ClusterStart, original.ClusterLength);
+                ShapingGlyphState? state = original.State;
+                if (state is not null)
+                {
+                    state.Substituted = true;
+                    state.Multiplied |= sequence.Length > 1;
+                }
+
+                expanded[0] = new PlacedGlyph(sequence[0], original.ClusterStart, original.ClusterLength) { State = state };
                 for (int k = 1; k < sequence.Length; k++)
-                    expanded[k] = new PlacedGlyph(sequence[k], original.ClusterStart + original.ClusterLength, 0);
+                    expanded[k] = new PlacedGlyph(sequence[k], original.ClusterStart + original.ClusterLength, 0) { State = state?.Clone() };
 
                 glyphs.RemoveAt(i);
                 glyphs.InsertRange(i, expanded);
@@ -1178,12 +1333,18 @@ namespace PeachDrawing.Text.Internal.Text
         /// </summary>
         // internal rather than private - see ApplyMultipleSubstitutionLookup's identical rationale.
         internal static void ApplySequenceContextLookup(GsubTable gsub, IReadOnlyList<GsubSequenceContextSubtable> subtables,
-            List<PlacedGlyph> glyphs, GdefTable? gdef, ushort lookupFlag, CoverageTable? markFilteringSet)
+            List<PlacedGlyph> glyphs, GdefTable? gdef, ushort lookupFlag, CoverageTable? markFilteringSet, LookupScope scope = default)
         {
             int i = 0;
             while (i < glyphs.Count)
             {
-                int consumed = TryApplySequenceContextAt(gsub, subtables, glyphs, i, gdef, lookupFlag, markFilteringSet, depth: 0);
+                if (scope.IsScoped && !CanStartAt(glyphs[i], scope, lookupFlag, gdef, markFilteringSet))
+                {
+                    i++;
+                    continue;
+                }
+
+                int consumed = TryApplySequenceContextAt(gsub, subtables, glyphs, i, gdef, lookupFlag, markFilteringSet, depth: 0, scope);
                 i += consumed > 0 ? consumed : 1;
             }
         }
@@ -1203,18 +1364,22 @@ namespace PeachDrawing.Text.Internal.Text
         /// <paramref name="depth"/> guard against runaway recursion already accounts for.
         /// </summary>
         private static int TryApplySequenceContextAt(GsubTable gsub, IReadOnlyList<GsubSequenceContextSubtable> subtables,
-            List<PlacedGlyph> glyphs, int pos, GdefTable? gdef, ushort lookupFlag, CoverageTable? markFilteringSet, int depth)
+            List<PlacedGlyph> glyphs, int pos, GdefTable? gdef, ushort lookupFlag, CoverageTable? markFilteringSet, int depth,
+            LookupScope scope = default)
         {
             for (var s = 0; s < subtables.Count; s++)
             {
                 GsubSequenceContextSubtable subtable = subtables[s];
-                if (TryMatchSequenceContext(subtable, glyphs, pos, lookupFlag, gdef, markFilteringSet) is not
+                if (TryMatchSequenceContext(subtable, glyphs, pos, lookupFlag, gdef, markFilteringSet, scope) is not
                     (int[] inputIndices, GsubSequenceLookupRecord[] records))
                     continue;
 
-                int[] finalIndices = ApplyMatchedLookups(gsub, glyphs, inputIndices, records, depth, gdef);
-                int lastIndex = finalIndices.Length > 0 ? finalIndices[^1] : pos;
-                return Math.Max(1, lastIndex - pos + 1);
+                // What the rule consumed ends where its last input glyph did, moved by however many glyphs its lookups added
+                // or removed. Glyphs a multiple substitution added are part of it: matching them again would grow without end.
+                int lastIndex = inputIndices.Length > 0 ? inputIndices[^1] : pos;
+                int countBefore = glyphs.Count;
+                ApplyMatchedLookups(gsub, glyphs, inputIndices, records, depth, gdef, scope);
+                return Math.Max(1, lastIndex + (glyphs.Count - countBefore) - pos + 1);
             }
 
             return 0;
@@ -1224,7 +1389,8 @@ namespace PeachDrawing.Text.Internal.Text
         /// <c>pos</c> itself - the outer walk's own anchor is never skip-adjusted), or null if no
         /// rule in <paramref name="subtable"/> matches at <paramref name="pos"/>.</summary>
         private static (int[] InputIndices, GsubSequenceLookupRecord[] Records)? TryMatchSequenceContext(
-            GsubSequenceContextSubtable subtable, List<PlacedGlyph> glyphs, int pos, ushort lookupFlag, GdefTable? gdef, CoverageTable? markFilteringSet)
+            GsubSequenceContextSubtable subtable, List<PlacedGlyph> glyphs, int pos, ushort lookupFlag, GdefTable? gdef, CoverageTable? markFilteringSet,
+            LookupScope scope)
         {
             switch (subtable.Format)
             {
@@ -1237,7 +1403,7 @@ namespace PeachDrawing.Text.Internal.Text
                         return null;
                     foreach (GsubSequenceRule rule in ruleSets[coverageIndex])
                     {
-                        if (TryMatchRule(rule, glyphs, pos, matchGlyph: true, null, null, null, lookupFlag, gdef, markFilteringSet) is { } indices)
+                        if (TryMatchRule(rule, glyphs, pos, matchGlyph: true, null, null, null, lookupFlag, gdef, markFilteringSet, scope) is { } indices)
                             return (indices, rule.SeqLookupRecords);
                     }
                     return null;
@@ -1259,7 +1425,7 @@ namespace PeachDrawing.Text.Internal.Text
                     foreach (GsubSequenceRule rule in classRuleSets[classValue])
                     {
                         if (TryMatchRule(rule, glyphs, pos, matchGlyph: false, inputClassDef, subtable.BacktrackClassDef, subtable.LookaheadClassDef,
-                                lookupFlag, gdef, markFilteringSet) is { } indices)
+                                lookupFlag, gdef, markFilteringSet, scope) is { } indices)
                             return (indices, rule.SeqLookupRecords);
                     }
                     return null;
@@ -1270,7 +1436,7 @@ namespace PeachDrawing.Text.Internal.Text
                     if (subtable.InputCoverages is not { } inputCoverages || subtable.SeqLookupRecords is not { } records)
                         return null;
                     if (TryMatchCoverageSequence(subtable.BacktrackCoverages, inputCoverages, subtable.LookaheadCoverages, glyphs, pos,
-                            lookupFlag, gdef, markFilteringSet) is not { } coverageIndices)
+                            lookupFlag, gdef, markFilteringSet, scope) is not { } coverageIndices)
                         return null;
                     return (coverageIndices, records);
                 }
@@ -1292,39 +1458,26 @@ namespace PeachDrawing.Text.Internal.Text
         /// </summary>
         private static int[]? TryMatchRule(GsubSequenceRule rule, List<PlacedGlyph> glyphs, int pos, bool matchGlyph,
             ClassDefTable? inputClassDef, ClassDefTable? backtrackClassDef, ClassDefTable? lookaheadClassDef,
-            ushort lookupFlag, GdefTable? gdef, CoverageTable? markFilteringSet)
+            ushort lookupFlag, GdefTable? gdef, CoverageTable? markFilteringSet, LookupScope scope)
         {
             // Backtrack is stored in reverse logical order: rule.Backtrack[0] is the participating
             // glyph immediately before `pos`, [1] is the one before that, and so on.
-            if (FindParticipatingIndices(glyphs, pos - 1, -1, rule.Backtrack.Length, lookupFlag, gdef, markFilteringSet, isContext: true) is not { } backtrackIndices)
+            var backtrack = new RuleTest(rule.Backtrack, matchGlyph, backtrackClassDef);
+            if (FindMatches(glyphs, pos - 1, -1, rule.Backtrack.Length, lookupFlag, gdef, markFilteringSet, isContext: true, scope, pos, backtrack) is null)
                 return null;
-            for (int k = 0; k < rule.Backtrack.Length; k++)
-            {
-                if (!MatchesRulePosition(glyphs[backtrackIndices[k]].GlyphIndex, rule.Backtrack[k], matchGlyph, backtrackClassDef))
-                    return null;
-            }
 
             // Input positions after the first (which the caller already matched via Coverage/ClassDef).
+            var input = new RuleTest(rule.Input, matchGlyph, inputClassDef);
+            if (FindMatches(glyphs, pos + 1, +1, rule.Input.Length, lookupFlag, gdef, markFilteringSet, isContext: false, scope, pos, input) is not { } restInput)
+                return null;
             var inputIndices = new int[rule.Input.Length + 1];
             inputIndices[0] = pos;
-            if (FindParticipatingIndices(glyphs, pos + 1, +1, rule.Input.Length, lookupFlag, gdef, markFilteringSet) is not { } restInput)
-                return null;
-            for (int k = 0; k < rule.Input.Length; k++)
-            {
-                if (!MatchesRulePosition(glyphs[restInput[k]].GlyphIndex, rule.Input[k], matchGlyph, inputClassDef))
-                    return null;
-                inputIndices[k + 1] = restInput[k];
-            }
+            restInput.CopyTo(inputIndices, 1);
 
             // Lookahead begins immediately after the last matched input position, in forward logical order.
-            int lookaheadStart = inputIndices[^1] + 1;
-            if (FindParticipatingIndices(glyphs, lookaheadStart, +1, rule.Lookahead.Length, lookupFlag, gdef, markFilteringSet, isContext: true) is not { } lookaheadIndices)
+            var lookahead = new RuleTest(rule.Lookahead, matchGlyph, lookaheadClassDef);
+            if (FindMatches(glyphs, inputIndices[^1] + 1, +1, rule.Lookahead.Length, lookupFlag, gdef, markFilteringSet, isContext: true, scope, pos, lookahead) is null)
                 return null;
-            for (int k = 0; k < rule.Lookahead.Length; k++)
-            {
-                if (!MatchesRulePosition(glyphs[lookaheadIndices[k]].GlyphIndex, rule.Lookahead[k], matchGlyph, lookaheadClassDef))
-                    return null;
-            }
 
             return inputIndices;
         }
@@ -1343,7 +1496,7 @@ namespace PeachDrawing.Text.Internal.Text
         /// same skip-aware walk - it operates purely on <see cref="PlacedGlyph"/>/`lookupFlag`/GDEF,
         /// with nothing GSUB-specific about it.</summary>
         internal static int[]? FindParticipatingIndices(List<PlacedGlyph> glyphs, int start, int direction, int count,
-            ushort lookupFlag, GdefTable? gdef, CoverageTable? markFilteringSet, bool isContext = false)
+            ushort lookupFlag, GdefTable? gdef, CoverageTable? markFilteringSet)
         {
             if (count == 0)
                 return [];
@@ -1356,8 +1509,8 @@ namespace PeachDrawing.Text.Internal.Text
                 if (pos < 0 || pos >= glyphs.Count)
                     return null;
 
-                if (!(isContext && glyphs[pos].IsContextTransparent)
-                    && GlyphSequenceFilter.Participates((ushort)glyphs[pos].GlyphIndex, lookupFlag, gdef, markFilteringSet))
+                // Positioning, which is what walks this way, looks past a joiner.
+                if (!glyphs[pos].IsScriptJoiner && GlyphSequenceFilter.Participates((ushort)glyphs[pos].GlyphIndex, lookupFlag, gdef, markFilteringSet))
                 {
                     result[found] = pos;
                     found++;
@@ -1375,46 +1528,243 @@ namespace PeachDrawing.Text.Internal.Text
         /// index of every input position, or null if the sequence doesn't match.</summary>
         private static int[]? TryMatchCoverageSequence(
             CoverageTable[]? backtrack, CoverageTable[] input, CoverageTable[]? lookahead, List<PlacedGlyph> glyphs, int pos,
-            ushort lookupFlag, GdefTable? gdef, CoverageTable? markFilteringSet)
+            ushort lookupFlag, GdefTable? gdef, CoverageTable? markFilteringSet, LookupScope scope)
         {
             backtrack ??= [];
             lookahead ??= [];
 
-            if (FindParticipatingIndices(glyphs, pos - 1, -1, backtrack.Length, lookupFlag, gdef, markFilteringSet, isContext: true) is not { } backtrackIndices)
+            if (FindMatches(glyphs, pos - 1, -1, backtrack.Length, lookupFlag, gdef, markFilteringSet, isContext: true, scope, pos, new CoverageTest(backtrack)) is null)
                 return null;
-            for (int k = 0; k < backtrack.Length; k++)
-            {
-                if (backtrack[k].IndexOfGlyph((ushort)glyphs[backtrackIndices[k]].GlyphIndex) < 0)
-                    return null;
-            }
 
             if (input.Length == 0 || pos >= glyphs.Count || input[0].IndexOfGlyph((ushort)glyphs[pos].GlyphIndex) < 0)
                 return null;
 
+            if (FindMatches(glyphs, pos + 1, +1, input.Length - 1, lookupFlag, gdef, markFilteringSet, isContext: false, scope, pos, new CoverageTest(input, 1)) is not { } restInput)
+                return null;
             var inputIndices = new int[input.Length];
             inputIndices[0] = pos;
-            if (input.Length > 1)
-            {
-                if (FindParticipatingIndices(glyphs, pos + 1, +1, input.Length - 1, lookupFlag, gdef, markFilteringSet) is not { } restInput)
-                    return null;
-                for (int k = 1; k < input.Length; k++)
-                {
-                    if (input[k].IndexOfGlyph((ushort)glyphs[restInput[k - 1]].GlyphIndex) < 0)
-                        return null;
-                    inputIndices[k] = restInput[k - 1];
-                }
-            }
+            restInput.CopyTo(inputIndices, 1);
 
-            int lookaheadStart = inputIndices[^1] + 1;
-            if (FindParticipatingIndices(glyphs, lookaheadStart, +1, lookahead.Length, lookupFlag, gdef, markFilteringSet, isContext: true) is not { } lookaheadIndices)
+            if (FindMatches(glyphs, inputIndices[^1] + 1, +1, lookahead.Length, lookupFlag, gdef, markFilteringSet, isContext: true, scope, pos, new CoverageTest(lookahead)) is null)
                 return null;
-            for (int k = 0; k < lookahead.Length; k++)
-            {
-                if (lookahead[k].IndexOfGlyph((ushort)glyphs[lookaheadIndices[k]].GlyphIndex) < 0)
-                    return null;
-            }
 
             return inputIndices;
+        }
+
+        /// <summary>What the glyph matched at one position of a rule has to be.</summary>
+        private interface IGlyphTest
+        {
+            bool Matches(int position, ushort glyph);
+        }
+
+        private readonly struct RuleTest(ushort[] expected, bool matchGlyph, ClassDefTable? classDef) : IGlyphTest
+        {
+            public bool Matches(int position, ushort glyph) => MatchesRulePosition(glyph, expected[position], matchGlyph, classDef);
+        }
+
+        private readonly struct CoverageTest(CoverageTable[] coverages, int first = 0) : IGlyphTest
+        {
+            public bool Matches(int position, ushort glyph) => coverages[first + position].IndexOfGlyph(glyph) >= 0;
+        }
+
+        private enum MatchStep { Take, Skip, Fail }
+
+        /// <summary>
+        /// HarfBuzz's <c>skipping_iterator_t::match</c> for a masked lookup: whether the glyph is this position of the rule, is
+        /// stepped over, or ends the match. An invisible character is stepped over unless the rule names it; a ZWNJ is never
+        /// stepped over while matching input, and a ZWJ only if the feature allows.
+        /// </summary>
+        private static MatchStep Step(in PlacedGlyph glyph, bool participates, bool wanted, bool isContext, LookupScope scope, int syllable)
+        {
+            ShapingGlyphState state = glyph.State!;
+            if (scope.PerSyllable && state.Syllable != syllable)
+                return MatchStep.Fail;
+            if (!participates)
+                return MatchStep.Skip;
+
+            bool skippable = state is { IsDefaultIgnorable: true, Substituted: false }
+                && (!state.IsZwnj || isContext && scope.AutoZwnj)
+                && (!state.IsZwj || isContext || scope.AutoZwj);
+
+            if (wanted && (isContext || (state.Mask & scope.Mask) != 0))
+                return MatchStep.Take;
+            return skippable ? MatchStep.Skip : MatchStep.Fail;
+        }
+
+        /// <summary>Whether a masked lookup may be tried with this glyph as its first.</summary>
+        private static bool CanStartAt(in PlacedGlyph glyph, LookupScope scope, ushort lookupFlag, GdefTable? gdef, CoverageTable? markFilteringSet) =>
+            (glyph.State!.Mask & scope.Mask) != 0
+            && GlyphSequenceFilter.Participates((ushort)glyph.GlyphIndex, lookupFlag, gdef, markFilteringSet);
+
+        private static void MarkSubstituted(in PlacedGlyph glyph)
+        {
+            if (glyph.State is { } state)
+                state.Substituted = true;
+        }
+
+        /// <summary>Walks from <paramref name="start"/> in <paramref name="direction"/> over the glyphs a rule's next
+        /// <paramref name="count"/> positions match, or returns null if they do not all match. <paramref name="anchor"/> is the
+        /// position the rule was tried at, whose syllable a per-syllable match stays in.</summary>
+        private static int[]? FindMatches<TTest>(List<PlacedGlyph> glyphs, int start, int direction, int count, ushort lookupFlag,
+            GdefTable? gdef, CoverageTable? markFilteringSet, bool isContext, LookupScope scope, int anchor, TTest test)
+            where TTest : struct, IGlyphTest
+        {
+            if (count == 0)
+                return [];
+
+            int syllable = scope.PerSyllable ? glyphs[anchor].State!.Syllable : 0;
+            var result = new int[count];
+            int found = 0;
+            for (int pos = start; found < count; pos += direction)
+            {
+                if (pos < 0 || pos >= glyphs.Count)
+                    return null;
+
+                PlacedGlyph glyph = glyphs[pos];
+                if (!scope.IsScoped && isContext && glyph.IsContextTransparent)
+                    continue;
+
+                bool participates = GlyphSequenceFilter.Participates((ushort)glyph.GlyphIndex, lookupFlag, gdef, markFilteringSet);
+                if (!scope.IsScoped)
+                {
+                    if (!participates)
+                        continue;
+                    if (!test.Matches(found, (ushort)glyph.GlyphIndex))
+                        return null;
+                }
+                else
+                {
+                    MatchStep step = Step(glyph, participates, test.Matches(found, (ushort)glyph.GlyphIndex), isContext, scope, syllable);
+                    if (step == MatchStep.Fail)
+                        return null;
+                    if (step == MatchStep.Skip)
+                        continue;
+                }
+
+                result[found++] = pos;
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Whether a lookup would substitute exactly <paramref name="glyphs"/>, with no other glyphs around them when
+        /// <paramref name="zeroContext"/> - HarfBuzz's <c>would_apply</c>, which the Indic shaper asks which forms a font has.
+        /// </summary>
+        internal static bool WouldSubstitute(GsubTable gsub, int lookupIndex, ReadOnlySpan<int> glyphs, bool zeroContext)
+        {
+            var first = (ushort)glyphs[0];
+            switch (gsub.GetResolvedLookupType(lookupIndex))
+            {
+                case 1:
+                    if (glyphs.Length == 1 && gsub.GetSingleSubstitutionLookup(lookupIndex) is { } single)
+                    {
+                        foreach (GsubSingleSubstitutionSubtable subtable in single.Subtables)
+                        {
+                            if (subtable.TryGetSubstitute(first, out _))
+                                return true;
+                        }
+                    }
+                    return false;
+                case 2:
+                    if (glyphs.Length == 1 && gsub.GetMultipleSubstitutionLookup(lookupIndex) is { } multiple)
+                    {
+                        foreach (GsubMultipleSubstitutionSubtable subtable in multiple.Subtables)
+                        {
+                            if (subtable.Coverage.IndexOfGlyph(first) >= 0)
+                                return true;
+                        }
+                    }
+                    return false;
+                case 3:
+                    if (glyphs.Length == 1 && gsub.GetAlternateSubstitutionLookup(lookupIndex) is { } alternate)
+                    {
+                        foreach (GsubAlternateSubstitutionSubtable subtable in alternate.Subtables)
+                        {
+                            if (subtable.TryGetAlternate(first, 0, out _))
+                                return true;
+                        }
+                    }
+                    return false;
+                case 4:
+                    if (gsub.GetLigatureLookup(lookupIndex) is { } ligatures)
+                    {
+                        foreach (GsubLigatureSubtable subtable in ligatures.Subtables)
+                        {
+                            int index = subtable.Coverage.IndexOfGlyph(first);
+                            if (index < 0 || index >= subtable.LigatureSets.Length)
+                                continue;
+                            foreach (GsubLigature ligature in subtable.LigatureSets[index])
+                            {
+                                if (SequenceEquals(ligature.ComponentGlyphIds, glyphs[1..]))
+                                    return true;
+                            }
+                        }
+                    }
+                    return false;
+                case 5:
+                    return gsub.GetContextualLookup(lookupIndex) is { } contextual && WouldMatch(contextual.Subtables, glyphs, zeroContext);
+                case 6:
+                    return gsub.GetChainingContextLookup(lookupIndex) is { } chaining && WouldMatch(chaining.Subtables, glyphs, zeroContext);
+                default:
+                    return false;
+            }
+        }
+
+        private static bool SequenceEquals(ushort[] expected, ReadOnlySpan<int> glyphs)
+        {
+            if (expected.Length != glyphs.Length)
+                return false;
+            for (var i = 0; i < expected.Length; i++)
+            {
+                if (expected[i] != glyphs[i])
+                    return false;
+            }
+            return true;
+        }
+
+        private static bool WouldMatch(IReadOnlyList<GsubSequenceContextSubtable> subtables, ReadOnlySpan<int> glyphs, bool zeroContext)
+        {
+            var first = (ushort)glyphs[0];
+            foreach (GsubSequenceContextSubtable subtable in subtables)
+            {
+                if (subtable.Format == GsubSequenceContextFormat.Coverage)
+                {
+                    if (subtable.InputCoverages is not { } input || input.Length != glyphs.Length
+                        || zeroContext && (subtable.BacktrackCoverages is { Length: > 0 } || subtable.LookaheadCoverages is { Length: > 0 }))
+                    {
+                        continue;
+                    }
+
+                    bool all = true;
+                    for (var i = 0; i < input.Length && all; i++)
+                        all = input[i].IndexOfGlyph((ushort)glyphs[i]) >= 0;
+                    if (all)
+                        return true;
+                    continue;
+                }
+
+                if (subtable.Coverage is not { } coverage || subtable.RuleSets is not { } ruleSets || coverage.IndexOfGlyph(first) < 0)
+                    continue;
+
+                bool byGlyph = subtable.Format == GsubSequenceContextFormat.Glyph;
+                int set = byGlyph ? coverage.IndexOfGlyph(first) : subtable.InputClassDef?.GetClass(first) ?? -1;
+                if (set < 0 || set >= ruleSets.Length)
+                    continue;
+
+                foreach (GsubSequenceRule rule in ruleSets[set])
+                {
+                    if (rule.Input.Length != glyphs.Length - 1 || zeroContext && (rule.Backtrack.Length > 0 || rule.Lookahead.Length > 0))
+                        continue;
+
+                    bool all = true;
+                    for (var i = 0; i < rule.Input.Length && all; i++)
+                        all = MatchesRulePosition(glyphs[i + 1], rule.Input[i], byGlyph, subtable.InputClassDef);
+                    if (all)
+                        return true;
+                }
+            }
+            return false;
         }
 
         /// <summary>
@@ -1433,7 +1783,7 @@ namespace PeachDrawing.Text.Internal.Text
         /// <paramref name="depth"/> against a pathological/adversarial font nesting indefinitely.
         /// </summary>
         private static int[] ApplyMatchedLookups(GsubTable gsub, List<PlacedGlyph> glyphs, int[] inputIndices,
-            GsubSequenceLookupRecord[] records, int depth, GdefTable? gdef)
+            GsubSequenceLookupRecord[] records, int depth, GdefTable? gdef, LookupScope scope)
         {
             if (depth >= MaxNestedContextDepth || inputIndices.Length == 0)
                 return inputIndices;
@@ -1450,7 +1800,7 @@ namespace PeachDrawing.Text.Internal.Text
                     continue;
 
                 int countBefore = glyphs.Count;
-                ApplyNestedLookup(gsub, glyphs, realIndex, record.LookupListIndex, depth, gdef);
+                ApplyNestedLookup(gsub, glyphs, realIndex, record.LookupListIndex, depth, gdef, scope);
                 int delta = glyphs.Count - countBefore;
 
                 if (delta != 0)
@@ -1481,7 +1831,8 @@ namespace PeachDrawing.Text.Internal.Text
         /// nested target - left unmodified, matching this file's existing "unsupported type is
         /// silently skipped" convention.
         /// </summary>
-        private static void ApplyNestedLookup(GsubTable gsub, List<PlacedGlyph> glyphs, int position, int lookupListIndex, int depth, GdefTable? gdef)
+        private static void ApplyNestedLookup(GsubTable gsub, List<PlacedGlyph> glyphs, int position, int lookupListIndex, int depth, GdefTable? gdef,
+            LookupScope scope)
         {
             switch (gsub.GetResolvedLookupType(lookupListIndex))
             {
@@ -1500,20 +1851,20 @@ namespace PeachDrawing.Text.Internal.Text
                 case 4:
                     var nestedLigatureScratch = new LigatureMatchScratch();
                     if (gsub.GetLigatureLookup(lookupListIndex) is { } lig)
-                        ApplyLigatureAt(lig, glyphs, position, gdef, ref nestedLigatureScratch);
+                        ApplyLigatureAt(lig, glyphs, position, gdef, ref nestedLigatureScratch, scope);
                     break;
                 case 5:
                     if (gsub.GetContextualLookup(lookupListIndex) is { } nestedContextual)
                     {
                         CoverageTable? mfs = nestedContextual.MarkFilteringSetIndex is { } m ? gdef?.GetMarkGlyphSet(m) : null;
-                        TryApplySequenceContextAt(gsub, nestedContextual.Subtables, glyphs, position, gdef, nestedContextual.LookupFlag, mfs, depth + 1);
+                        TryApplySequenceContextAt(gsub, nestedContextual.Subtables, glyphs, position, gdef, nestedContextual.LookupFlag, mfs, depth + 1, scope);
                     }
                     break;
                 case 6:
                     if (gsub.GetChainingContextLookup(lookupListIndex) is { } nestedChaining)
                     {
                         CoverageTable? mfs = nestedChaining.MarkFilteringSetIndex is { } m ? gdef?.GetMarkGlyphSet(m) : null;
-                        TryApplySequenceContextAt(gsub, nestedChaining.Subtables, glyphs, position, gdef, nestedChaining.LookupFlag, mfs, depth + 1);
+                        TryApplySequenceContextAt(gsub, nestedChaining.Subtables, glyphs, position, gdef, nestedChaining.LookupFlag, mfs, depth + 1, scope);
                     }
                     break;
                 // 8, unresolved: not supported as a nested target - left unmodified.

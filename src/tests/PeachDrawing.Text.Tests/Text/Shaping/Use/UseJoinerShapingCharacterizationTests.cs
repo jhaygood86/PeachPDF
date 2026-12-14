@@ -11,8 +11,8 @@ using Xunit;
 namespace PeachDrawing.Text.Tests.Text.Shaping.Use
 {
     /// <summary>
-    /// ZWJ in a run shaped by the Universal Shaping Engine, against real HarfBuzz's glyphs (via <c>uharfbuzz</c>) for the same
-    /// font files. HarfBuzz keeps a zero-advance glyph for the joiner, which this port leaves out; the other glyph ids and their
+    /// ZWJ in Indic text as a caller shapes it (script tag and categories), against real HarfBuzz's glyphs (via <c>uharfbuzz</c>)
+    /// for the same font files. HarfBuzz keeps a zero-advance glyph for the joiner, which this port leaves out; the other glyph ids and their
     /// order are HarfBuzz's.
     /// </summary>
     public class UseJoinerShapingCharacterizationTests
@@ -56,6 +56,7 @@ namespace PeachDrawing.Text.Tests.Text.Shaping.Use
         [Theory]
         [InlineData(new[] { 0xB95, 0xBCD, 0x200D, 0xBB7 }, new[] { 14, 8 })]
         [InlineData(new[] { 0xBB0, 0xBCD, 0x200D, 0xB95 }, new[] { 16, 5 })]
+        [InlineData(new[] { 0xB95, 0xBCD, 0xBB0, 0xBC6 }, new[] { 14, 11, 7 })]
         public void Tamil(int[] codepoints, int[] expected) =>
             Assert.Equal(expected, ShapeGlyphIds(BundledFonts.Tamil, "taml", codepoints));
     }

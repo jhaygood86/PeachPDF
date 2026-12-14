@@ -197,6 +197,12 @@ above for the full text (identical here). Everything else in `src/drawing/PeachD
 project's own license) written to consume the ported algorithm — not itself derived from HarfBuzz, so
 it carries no HarfBuzz notice.
 
+## HarfBuzz (ported Indic shaper)
+
+- **Location:** [`Internal/Text/Shaping/Indic/`](Internal/Text/Shaping/Indic/) (classification, syllable scanner, preprocessing and reordering), [`Internal/Text/Shaping/SyllableMachine.cs`](Internal/Text/Shaping/SyllableMachine.cs) (original code running the ported grammar) and the masked lookup matching and shaper selection in [`Internal/Text/GsubShaper.cs`](Internal/Text/GsubShaper.cs)
+- **Upstream source:** [HarfBuzz](https://github.com/harfbuzz/harfbuzz) `src/hb-ot-shaper-indic.cc`, `src/hb-ot-shaper-indic-machine.rl`, `src/hb-ot-shaper-vowel-constraints.cc`, `src/hb-ot-shaper-syllabic.cc`, `src/gen-indic-table.py` and the skipping iterator of `src/hb-ot-layout-gsubgpos.hh`, commit `ae8e111455a430fc51e6abe1555435192ff5db7d`
+- **License:** HarfBuzz's "Old MIT" license, the same text as the Khmer shaper's below, from HarfBuzz's [`COPYING`](https://github.com/harfbuzz/harfbuzz/blob/main/COPYING)
+
 ## HarfBuzz (ported Khmer shaper)
 
 - **Location:** [`src/drawing/PeachDrawing.Text/Internal/Text/Shaping/Khmer/KhmerSyllableScanner.cs`](Internal/Text/Shaping/Khmer/KhmerSyllableScanner.cs) (a hand-written scanner implementing the same grammar as the ported `.rl` source below, standing in for HarfBuzz's own Ragel-generated state machine, the same reason `UseSyllableScanner.cs` above is hand-written) and [`src/drawing/PeachDrawing.Text/Internal/Text/Shaping/Khmer/KhmerReorderer.cs`](Internal/Text/Shaping/Khmer/KhmerReorderer.cs) (`ReorderSyllable`, a line-by-line port of `reorder_consonant_syllable`/`reorder_syllable_khmer`)

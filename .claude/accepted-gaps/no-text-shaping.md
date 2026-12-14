@@ -26,7 +26,7 @@ Unicode `Joining_Type`/`Joining_Group` driving a ported HarfBuzz state machine
 `curs` features, with shaping always run in true logical order and only the resulting glyph list
 reversed for RTL display (`OpenTypeDescriptor.Shape`'s `ReverseForDisplay`, `CssRectWord.DisplayOrderReversed`)
 so a font's own contextual `rlig` rules (e.g. Arabic lam-alef) still match; the Universal Shaping
-Engine (USE) syllable reordering for Devanagari, Bengali, Gujarati, and Tamil - Unicode
+Engine (USE) syllable reordering, the HarfBuzz Indic shaper for the nine Indic scripts (see below) - Unicode
 `Indic_Syllabic_Category`/`Indic_Positional_Category` driving a ported HarfBuzz category
 classifier/syllable grammar/two-pass glyph reorder
 (`PeachPDF.Text.Shaping.Use.UseCategoryClassifier`/`UseSyllableScanner`/`UseReorderer`) that requests a
@@ -50,22 +50,6 @@ per-word treatment HTML text gets).
 
 ## Remaining gaps
 
-- **`GsubShaper.TryApplyRphf`'s ligature match (Lookup Type 4) has no upper bound confining it to the
-  syllable it was invoked for.** It mirrors HarfBuzz's own `setup_rphf_mask` by starting the match
-  exactly at a syllable's own start (see that method's own remarks on why that alone reproduces the
-  masked behavior for the common case), but a real font's `rphf` ligature rule needing more components
-  than remain in an unusually short/malformed (`BrokenCluster`) syllable could still consume glyph(s)
-  belonging to the next syllable - real `rphf` rules are essentially always exactly RA+VIRAMA (2
-  components, occasionally +ZWJ for 3), so this needs both an unusual font *and* a pathologically short
-  leading syllable to reach; not implemented since no real font or test case has been found that hits
-  it.
-- **`GsubShaper.TryApplyRphf`'s Type 1 (single) branch infers "did a substitution fire" from whether the
-  resulting `GlyphIndex` differs from the input**, unlike HarfBuzz's own `record_rphf_use` (which checks
-  a dedicated "was substituted" bit, independent of whether the output glyph ID happens to differ). A
-  font whose `rphf` coverage table maps a glyph to itself (a legal, if pointless, identity substitution)
-  would not be recognized as having formed a reph. Not implemented since no real font has been found
-  authored this way, and detecting it properly would mean duplicating `GsubSingleSubstitutionSubtable`'s
-  own coverage-matching logic outside `ApplySingleSubstitutionAt` rather than reusing it.
 - **A hyphenation split (`CssLayoutEngine.TryHyphenateWord`) does not carry a word's own
   `ScriptTag`/`EffectiveJoiningForms`/`EffectiveUseCategories` onto the prefix/suffix `CssRectWord`s it
   creates** - a hyphenated Arabic-family-joining or USE-shaped (Devanagari/Bengali/Gujarati/Tamil) word
@@ -80,21 +64,11 @@ per-word treatment HTML text gets).
 - **Per-language selection is a curated BCP-47 → OpenType-tag subset**, not the full ~7000-row
   OpenType Language System Tags registry (not mechanically derivable from BCP-47). A language absent
   from the table simply falls back to the script's `DefaultLangSys`, same as before this existed.
-- **Indic script reordering covers Devanagari, Bengali, Gujarati, and Tamil, not the full USE-driven
-  Brahmic family.** `UseCategoryClassifier` only ports the subset of HarfBuzz's own category predicates
-  a codepoint in one of these four scripts' own blocks can ever satisfy (verified by enumerating every
-  codepoint in all four blocks against the real UCD data, not assumed) - a script needing medial
-  consonants (Javanese/Sundanese/Batak), a static Sakot/Reordering_Killer/Consonant_With_Stacker
-  codepoint (Tibetan, others), or a *statically* UCD-assigned repha (`Consonant_Preceding_Repha`/
-  `Consonant_Prefixed` - none of these four scripts' own repha is statically assigned; each is entirely
-  font-GSUB-driven, see `GsubShaper.TryApplyRphf`'s own remarks) falls back to the classifier's `O`
-  ("other", non-participating) category rather than its true one, so such text shapes with each
-  codepoint's nominal glyph only, same as before this feature existed. Of the three scripts added
-  alongside Devanagari, only Bengali needed categories beyond Devanagari's own reachable set (`GB` for
-  its Consonant Placeholder, `FMAbv` for its one Syllable Modifier) - Gujarati and Tamil needed zero new
-  classifier/scanner code. Extending to a script family beyond these four (Gurmukhi, Kannada, Malayalam,
-  Oriya, Telugu, and the rest) means widening `UseCategoryClassifier`/`UseCategory`/
-  `UseSyllableScanner`'s grammar further, not a new mechanism.
+- **The Universal Shaping Engine here covers only what Devanagari, Bengali, Gujarati and Tamil need**, and since the
+  nine Indic scripts moved to the Indic shaper it is reached only by a font with a version 3 script tag (`dev3`) and by
+  SVG's category resolution. It has no vowel constraints, no split-vowel decomposition and no dotted circle, so a `dev3`
+  font differs from HarfBuzz on those, and a version 3 font of the other five scripts gets plain categories only.
+  Other USE scripts (Javanese, Tibetan and the rest) are not shaped.
 - **Khmer's own coeng/subjoined-consonant shaping is a separate model from the Universal Shaping
   Engine above, not a fifth USE-family script.** HarfBuzz itself still shapes Khmer with its older,
   pre-USE "Indic" shaper (`hb-ot-shaper-khmer.cc`/`hb-ot-shaper-khmer-machine.rl`), sharing only its
@@ -109,7 +83,7 @@ per-word treatment HTML text gets).
   features, the opposite order from the USE stage's own `ApplyUseShaping` - confirmed both by reading
   HarfBuzz's own `collect_features_khmer` staging and empirically, shaping KA+COENG+RO+a pre-base
   vowel sign through real HarfBuzz for a real font. A handful of remaining gaps, all narrower than
-  the four-script USE gaps above:
+  the USE gaps above:
   - **HarfBuzz's own `decompose_khmer`/`compose_khmer` normalization is not ported at all** - five
     Khmer dependent vowel signs (`U+17BE`, `U+17BF`, `U+17C0`, `U+17C4`, `U+17C5`) have no Unicode
     canonical decomposition, so real HarfBuzz decomposes each into a `U+17C1`-family piece plus
@@ -150,18 +124,6 @@ per-word treatment HTML text gets).
   CGJ appearing in the *middle* of a syllable's tail (rather than only between two already-scanned
   syllables) ends that syllable early instead of being skipped transparently mid-scan. Both degrade to
   two adjacent syllables instead of one rather than crashing or mis-rendering catastrophically.
-- **`nukt`/`ccmp`/`locl`/`akhn` and the 7 "orthographic unit shaping" features
-  (`rkrf`/`abvf`/`blwf`/`half`/`pstf`/`vatu`/`cjct`) apply globally, not masked to each syllable's own
-  span the way real HarfBuzz masks them.** For well-formed text a font's own coverage/context tables
-  only match the sequences they're authored for, so this produces the same result in practice - real
-  HarfBuzz's own per-syllable OpenType feature masking exists mainly to keep one syllable's substitution
-  from ever reaching into a neighboring syllable's glyphs, a general mechanism this codebase has no
-  other use for yet (`GsubShaper.ApplyUseShaping`'s own remarks).
-- **`pref` (pre-base-reordering consonants) and the topographical `isol`/`init`/`medi`/`fina` features
-  are not requested at all** - none of Devanagari/Bengali/Gujarati/Tamil has a codepoint that classifies
-  as a pre-base-reordering consonant, and the topographical features exist for scripts that share
-  Arabic's own joining-form model, which none of these four scripts use. Both are real HarfBuzz USE
-  stages a future USE script outside this four-script family could need.
 - **SVG `<text>`/`<tspan>` only resolves script/joining forms/USE categories for Arabic-family joining
   and Devanagari USE shaping, not Bengali/Gujarati/Tamil** - `SvgRenderer.ResolveComplexScriptRuns`
   only recognizes those two kinds; Bengali/Gujarati/Tamil text in SVG still renders as isolated nominal
