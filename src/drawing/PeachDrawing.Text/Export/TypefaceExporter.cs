@@ -32,7 +32,8 @@ namespace PeachDrawing.Text.Export
         /// <param name="glyphs">The glyph indices to keep.</param>
         /// <param name="keepCharacterMap">
         /// Whether the font keeps its character map. A font whose text is encoded as glyph indices has no use for one and
-        /// is smaller without it.
+        /// is smaller without it. In a TrueType font cut down with its character map kept, a character that maps to a glyph not
+        /// asked for has no outline and a zero advance, so text measured or drawn with the subset must use only the glyphs asked for.
         /// </param>
         /// <returns>The font file and what it holds.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="typeface"/> or <paramref name="glyphs"/> is <see langword="null"/>.</exception>
