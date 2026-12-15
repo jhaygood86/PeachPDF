@@ -83,6 +83,24 @@ namespace PeachBrackets.Html.Dom
         /// element does (CSS 2.1 section 10.3.2), and its height follows the ratio; in a box that is sized to its content it has no width to contribute
         /// (as in Chromium and WebKit), see <see cref="RatioOnlyWidth"/>.
         /// </summary>
+        /// <summary>
+        /// The box a replaced element's percentage <c>height</c> resolves against. Anonymous block boxes are ignored when resolving a
+        /// percentage that would refer to them (CSS 2.1 §9.2.1.1): a block, floated or absolutely positioned image is wrapped in one,
+        /// with an auto height, so its percentage was never definite and it kept its natural size (issue #2563). An absolutely
+        /// positioned one resolves against its nearest positioned ancestor (§10.1).
+        /// </summary>
+        private static CssBox ReplacedPercentageHeightBasis(CssBox box)
+        {
+            if (box.Position.Value is PositionMode.Absolute)
+                return DomUtils.GetNearestPositionedAncestor(box);
+
+            var basis = box.ContainingBlock;
+            while (basis.IsAnonymousBox && basis.ParentBox is not null && !ReferenceEquals(basis, basis.ContainingBlock))
+                basis = basis.ContainingBlock;
+
+            return basis;
+        }
+
         public static void MeasureIntrinsicSize(CssRect word, double? intrinsicWidth, double? intrinsicHeight, bool hasIntrinsicRatio = true, double? ratioOnly = null)
         {
             ArgumentNullException.ThrowIfNull(word);
@@ -124,9 +142,9 @@ namespace PeachBrackets.Html.Dom
 
             // A percentage height refers to the containing block's height, and only where that is definite (CSS 2.1 section 10.5; otherwise it computes to auto).
             // A flex item sized by its container is definite once the algorithm has run, so a photo set to `height: 100%` fills its figure.
-            if (!hasImageTagHeight && height is { IsPercentage: true, Number: > 0 } && IsHeightDefinite(word.OwnerBox.ContainingBlock))
+            if (!hasImageTagHeight && height is { IsPercentage: true, Number: > 0 } && ReplacedPercentageHeightBasis(word.OwnerBox) is var heightBasis && IsHeightDefinite(heightBasis))
             {
-                heightUnits = height.Number * (ResolveDefiniteHeightValue(word.OwnerBox.ContainingBlock) ?? word.OwnerBox.ContainingBlock.Size.Height);
+                heightUnits = height.Number * (ResolveDefiniteHeightValue(heightBasis) ?? heightBasis.Size.Height);
                 hasImageTagHeight = true;
             }
 

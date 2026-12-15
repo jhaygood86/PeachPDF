@@ -65,7 +65,7 @@ namespace PeachBrackets.Html.Paint.Content
         /// <summary>
         /// The rectangle the replacement content is drawn into: the phantom word's own fragment
         /// rectangle (the box's principal rectangle if the word did not land on this page), deflated by
-        /// the box's border and padding and snapped to whole units.
+        /// the box's border and padding, and snapped to the pixel grid when box decorations are.
         /// </summary>
         private Rect ContentRect(Canvas g, CssBox box, BoxFragment fragment, Rect fallback)
         {
@@ -82,7 +82,7 @@ namespace PeachBrackets.Html.Paint.Content
                 r.X = DecorationPixelSnapping.SnapCoordinate(g, r.X);
                 r.Y = DecorationPixelSnapping.SnapCoordinate(g, r.Y);
             }
-            else
+            else if (FloorsContentOrigin)
             {
                 r.X = Math.Floor(r.X);
                 r.Y = Math.Floor(r.Y);
@@ -90,6 +90,14 @@ namespace PeachBrackets.Html.Paint.Content
 
             return r;
         }
+
+        /// <summary>
+        /// Whether the content's origin is rounded down to a whole point when it is not snapped to the pixel grid. Replaced content is drawn at
+        /// the exact position of its box, like the box's own border and background; rounding it moved an image up to 1pt up and left, over
+        /// the border it sits in (issue #2562). A formula keeps it: its glyphs are placed against the same rounded origin as its inline
+        /// fragments (<see cref="Fragmentation.FormulaFragments"/>).
+        /// </summary>
+        protected virtual bool FloorsContentOrigin => false;
 
         /// <summary>
         /// Whether this box really is a replaced element. Only <c>&lt;object&gt;</c> can answer no —

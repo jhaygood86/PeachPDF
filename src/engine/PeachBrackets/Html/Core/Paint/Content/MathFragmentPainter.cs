@@ -15,6 +15,8 @@ namespace PeachBrackets.Html.Paint.Content
     {
         protected override CssRect ContentWord(CssBox box) => ((CssBoxMath)box).MathWord;
 
+        protected override bool FloorsContentOrigin => true;
+
         protected override void DrawContent(Canvas g, CssBox box, Rect rect)
         {
             rect = TopOfContent((CssBoxMath)box, rect);

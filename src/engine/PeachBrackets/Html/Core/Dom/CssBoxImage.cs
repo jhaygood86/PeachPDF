@@ -490,8 +490,6 @@ namespace PeachBrackets.Html.Dom
             var r = _imageWord.Rectangle;
             r.Height -= ActualBorderTopWidth + ActualBorderBottomWidth + ActualPaddingTop + ActualPaddingBottom;
             r.Y += ActualBorderTopWidth + ActualPaddingTop;
-            r.X = Math.Floor(r.X);
-            r.Y = Math.Floor(r.Y);
 
             return r is { Width: > 0, Height: > 0 } ? (_svgDocument, r) : null;
         }
