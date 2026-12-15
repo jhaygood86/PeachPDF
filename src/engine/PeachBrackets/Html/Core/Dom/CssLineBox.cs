@@ -194,6 +194,15 @@ namespace PeachBrackets.Html.Dom
         public double AtomicInlineRight { get; set; } = double.NegativeInfinity;
 
         /// <summary>
+        /// The right margin edge of the furthest inline-block flowed into this line as one of its items, or negative infinity when there
+        /// is none: <see cref="AtomicInlineRight"/> without the line's own <see cref="OwnerBox"/>, which an inline-block laid out on lines
+        /// of its own also records there. Line alignment measures the line's content with it (CSS Text 3 §6.1 aligns an atomic inline at
+        /// its margin-box width), since an empty inline-block, or one whose inline content joined the line, is neither a word nor a box
+        /// with lines of its own.
+        /// </summary>
+        public double FlowedInlineBlockRight { get; set; } = double.NegativeInfinity;
+
+        /// <summary>
         /// Get the height of this box line (the max height of all the words)
         /// </summary>
         public double LineHeight

@@ -102,5 +102,32 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Dom
 
             Assert.Contains(table.CollapsedBorderSegments!, s => !s.IsHorizontal && s.Rect.Y > table.Location.Y + 1);
         }
+
+        [Theory]
+        [InlineData("<tr><td colspan='2'>Title</td></tr><tr><td>a</td><td id='b'>b</td></tr><tr><td>c</td><td>d</td></tr>", 3)]
+        [InlineData("<tr><td colspan='2'>Title</td><td>x</td></tr><tr><td>a</td><td id='b'>b</td><td>e</td></tr>", 4)]
+        [InlineData("<tr><td>x</td><td colspan='2'>Title</td></tr><tr><td>a</td><td>e</td><td id='b'>b</td></tr>", 4)]
+        public async Task AColumnLineCrossedByAFirstRowColspan_IsDrawnBetweenTheColumnsBelow(string rows, int gridLines)
+        {
+            // The column line left of `b` runs through a colspan in the first row. It used to be placed at
+            // the colspan's own left edge - for a full-width title row, on top of the table's left border
+            // (issue #2555) - since the first row's slot there answered with the spanning cell.
+            var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                "<style>td{border:1pt solid #000}</style>" +
+                $"<table id='t' style='border-collapse:collapse;width:300pt'>{rows}</table>"));
+
+            var table = LayoutHarness.FindById(root, "t")!;
+            var b = LayoutHarness.FindById(root, "b")!;
+
+            var lineX = b.Location.X;
+            Assert.True(lineX > table.Location.X + 10, "fixture: b must not start at the table's left edge");
+
+            var verticals = table.CollapsedBorderSegments!.Where(s => !s.IsHorizontal).ToList();
+            Assert.Contains(verticals, s => System.Math.Abs(s.Rect.X + s.Rect.Width / 2 - lineX) < Tolerance && s.Rect.Bottom > b.Location.Y + 1);
+
+            // One distinct position per grid line: no interior line is drawn on top of another one.
+            var positions = verticals.Select(s => System.Math.Round(s.Rect.X + s.Rect.Width / 2)).Distinct().Count();
+            Assert.Equal(gridLines, positions);
+        }
     }
 }

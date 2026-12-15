@@ -5,27 +5,16 @@ using Xunit;
 namespace PeachBrackets.Engine.Tests.Integration
 {
     /// <summary>
-    /// Regression coverage for issue #840: <c>CssLayoutEngine.ApplyCenterAlignment</c> and
-    /// <c>ApplyJustifyAlignment</c> shared <c>ApplyRightAlignment</c>'s pre-#797-style overflow guard,
-    /// which discarded a negative shift and silently left an overflowing line exactly where natural
-    /// (always left-to-right-flowing) layout placed it instead of actively centering/justifying it
-    /// around the overflow.
+    /// <c>text-align: center</c> and <c>justify</c> on a line wider than its box.
+    /// <see href="https://www.w3.org/TR/css-text-3/#text-align-property">css-text-3 §6.1</see> says an overflowing line's
+    /// contents are start-aligned, so whatever overflows spills past the end edge only (issue #1013 for <c>justify</c>,
+    /// issue #2549 for <c>center</c>); a line that fits is centred or justified as usual. The multi-word justify case keeps
+    /// the words' natural spacing (issue #840).
     /// </summary>
-    /// <remarks>
-    /// <c>center</c> still works that way. <c>justify</c> no longer does, and deliberately: issue #1013
-    /// read the rule the other way round out of the spec itself -
-    /// <see href="https://www.w3.org/TR/css-text-3/#text-align-property">css-text-3 §6.1</see> says an
-    /// overflowing line's contents "are start-aligned: any content that doesn't fit overflows the line
-    /// box's end edge", and Chromium does exactly that. The difference is real rather than an
-    /// inconsistency: centering an overflowing line is a shift with no correct alternative, while
-    /// justifying one would have to distribute negative space, which the spec makes optional and no
-    /// browser does. The multi-word case below is unaffected either way - #840's floor-at-natural-
-    /// spacing walk already reproduced natural placement exactly.
-    /// </remarks>
     public class CenterJustifyOverflowAlignmentTests
     {
         [Fact]
-        public async Task Center_NowrapLine_WiderThanContainer_SpillsSymmetricallyPastBothEdges()
+        public async Task Center_NowrapLine_WiderThanContainer_IsStartAligned_SpillsPastRightEdge()
         {
             var (root, _) = await LayoutHarness.LayoutAsync(
                 LayoutHarness.Wrap(
@@ -40,13 +29,25 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.True(word.Width > boxWidth,
                 "fixture must actually overflow the container for this test to be meaningful");
 
-            var leftOverhang = d.ClientLeft - word.Left;
-            var rightOverhang = word.Right - d.ClientRight;
+            // Centering it spilled it past both edges, so its beginning was clipped under overflow:hidden.
+            Assert.Equal(d.ClientLeft, word.Left, 1);
+            Assert.True(word.Right > d.ClientRight,
+                $"expected the overflowing centered line to spill past the right edge only (word.Right={word.Right:F2}, " +
+                $"ClientRight={d.ClientRight:F2})");
+        }
 
-            Assert.True(leftOverhang > 0 && rightOverhang > 0,
-                $"expected the overflowing centered line to spill past both edges (leftOverhang={leftOverhang:F2}, " +
-                $"rightOverhang={rightOverhang:F2}) - the pre-fix guard left it flush-left instead");
-            Assert.Equal(leftOverhang, rightOverhang, 1);
+        [Fact]
+        public async Task Center_LineThatFits_StillCenters()
+        {
+            var (root, _) = await LayoutHarness.LayoutAsync(
+                LayoutHarness.Wrap(
+                    "<div id='d' style='margin:0;width:200pt;white-space:nowrap;text-align:center;font-size:18pt'>" +
+                    "abcdef</div>"));
+
+            var d = LayoutHarness.FindById(root, "d")!;
+            var word = Assert.Single(Assert.Single(d.LineBoxes).Words);
+
+            Assert.Equal(word.Left - d.ClientLeft, d.ClientRight - word.Right, 1);
         }
 
         [Fact]

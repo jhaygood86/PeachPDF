@@ -1961,13 +1961,21 @@ namespace PeachBrackets.Html.Dom
         {
             for (var r = 0; r < grid.RowCount; r++)
             {
-                if (line < grid.ColumnCount && grid.CellAt(r, line) is { } right)
+                // CellAt also answers with a colspan reaching across the line from an earlier column,
+                // whose near edge is that earlier column's line: a title row spanning the table put every
+                // interior column line on the table's left edge (issue #2555). Only a cell whose own
+                // edge is this line names its position.
+                if (line < grid.ColumnCount && grid.CellAt(r, line) is { } right && StartsAt(right, line))
                     return _isVertical ? right.Location.Y : right.Location.X;
-                if (line > 0 && grid.CellAt(r, line - 1) is { } left)
+                if (line > 0 && grid.CellAt(r, line - 1) is { } left && EndsAt(left, line))
                     return _isVertical ? left.ActualBottom : left.ActualRight;
             }
 
             return null;
+
+            bool StartsAt(CssBox cell, int column) => !grid.TryGetSpan(cell, out var span) || span.Column == column;
+
+            bool EndsAt(CssBox cell, int column) => !grid.TryGetSpan(cell, out var span) || span.Column + span.ColSpan == column;
         }
 
         /// <summary>

@@ -277,7 +277,7 @@ namespace PeachBrackets.Html.Dom
             if (rules.Count == 0)
                 return result;
 
-            PageRule? baseRule = null;
+            var baseRules = new List<PageRule>();
             var pageSpecific = new List<PageRule>();
             var matches = new List<(PageRule Rule, int Score)>();
 
@@ -287,7 +287,7 @@ namespace PeachBrackets.Html.Dom
 
                 if (entries is not { Count: > 0 })
                 {
-                    baseRule = rule;
+                    baseRules.Add(rule);
                     continue;
                 }
 
@@ -338,7 +338,11 @@ namespace PeachBrackets.Html.Dom
                 }
             }
 
-            if (baseRule != null) result.Add(baseRule);
+            // Every selector-less rule, in document order, not only the last: @page declarations and
+            // margin boxes cascade per declaration (css-page-3 §4.4), so a later `@page { size: A4 }`
+            // must not discard the @bottom-center an earlier one declared (issue #2553). SelectPageRule
+            // still takes the last entry, the same rule it took before.
+            result.AddRange(baseRules);
             // OrderBy is a stable sort — equal-score matches keep their original (declaration) order, so
             // the later-declared one still ends up last (highest precedence), matching the prior single-
             // winner behavior's ">=" tie-break.

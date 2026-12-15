@@ -341,6 +341,29 @@ namespace PeachBrackets.Engine.Tests.Integration
         }
 
         [Fact]
+        public async Task TwoStylesheetBaseRules_TheEarlierOnesMarginBox_Survives()
+        {
+            // Issue #2553: BuildDeclarativePageRules took only the stylesheet's last selector-less @page
+            // rule, so a later one dropped the footer an earlier one declared.
+            var stylesheet = await new PdfGenerator().ParseStyleSheet(
+                """
+                @page { margin: 15pt; @bottom-center { content: "Footer"; } }
+                @page { margin-left: 30pt; @top-center { content: "Header"; } }
+                """);
+
+            var (_, container) = await BuildAndLayoutPage(page =>
+            {
+                page.Content(c => c.Text("x"));
+            }, stylesheet);
+
+            var margins = PageRuleResolver.SelectApplicableMarginRules(container.PageRules, pageNumber: 1, activeNamedPage: null);
+            Assert.Contains(margins, m => m.Selector!.Text!.Contains("bottom-center", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(margins, m => m.Selector!.Text!.Contains("top-center", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal(15, container.MarginTop, 1);
+            Assert.Equal(30, container.MarginLeft, 1);
+        }
+
+        [Fact]
         public async Task HeaderMarginBoxContent_SurvivesWhenTheStylesheetsOwnPageRulesAreAllNamed_NoBaseRule()
         {
             // declarativeBase is not null (Header used) but stylesheetBase IS null (the stylesheet's only

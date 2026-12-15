@@ -425,6 +425,66 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.Equal("\"Compound\"", topLeft.Style.Content);
         }
 
+        // Issue #2553: a later selector-less @page rule replaced an earlier one outright, so a stylesheet
+        // that added `@page { size: A4 }` or a margin override after a template's footer lost the footer.
+        [Theory]
+        [InlineData("@page { margin-left: 30mm; }")]
+        [InlineData("@page { }")]
+        public void SelectApplicableMarginRules_ALaterBaseRule_KeepsAnEarlierBaseRulesMarginBoxes(string later)
+        {
+            var rules = ParsePageRules($$"""
+                @page { size: A4; margin: 20mm; @bottom-center { content: "Footer"; } }
+                {{later}}
+                """);
+
+            var margins = PagePainter.SelectApplicableMarginRules(rules, pageNumber: 1, [], pageY: 0, pageHeight: 800);
+
+            var footer = Assert.Single(margins);
+            Assert.Equal("bottom-center", footer.Selector?.Text?.Trim().ToLowerInvariant());
+            Assert.Equal("\"Footer\"", footer.Style.Content);
+        }
+
+        [Fact]
+        public void SelectApplicableMarginRules_TwoBaseRules_MergeByBoxName_TheLaterWinningAName()
+        {
+            var rules = ParsePageRules("""
+                @page { @bottom-center { content: "Footer"; } @top-center { content: "Old"; } }
+                @page { @top-center { content: "Header"; } }
+                """);
+
+            var margins = PagePainter.SelectApplicableMarginRules(rules, pageNumber: 1, [], pageY: 0, pageHeight: 800);
+            var byName = margins.ToDictionary(m => m.Selector!.Text!.Trim().ToLowerInvariant(), m => m.Style.Content);
+
+            Assert.Equal(2, byName.Count);
+            Assert.Equal("\"Footer\"", byName["bottom-center"]);
+            Assert.Equal("\"Header\"", byName["top-center"]);
+        }
+
+        [Fact]
+        public void SelectApplicablePageStyle_TwoBaseRules_CascadePerDeclaration()
+        {
+            var rules = ParsePageRules("""
+                @page { margin: 20mm; background-color: red; }
+                @page { margin-left: 30mm; }
+                """);
+
+            var style = PagePainter.SelectApplicablePageStyle(rules, pageNumber: 1, [], pageY: 0, pageHeight: 800)!;
+
+            Assert.Equal("30mm", style.MarginLeft);
+            Assert.Equal("20mm", style.MarginRight);
+            Assert.False(string.IsNullOrEmpty(style.BackgroundColor));
+        }
+
+        [Fact]
+        public void SelectPageRule_TwoBaseRules_StillReturnsTheLastOne()
+        {
+            var rules = ParsePageRules("@page { margin: 20mm; } @page { margin-left: 30mm; }");
+
+            var result = PagePainter.SelectPageRule(rules, pageNumber: 1, [], pageY: 0, pageHeight: 800);
+
+            Assert.Same(rules[1], result);
+        }
+
         [Fact]
         public void SelectApplicableMarginRules_OnlyBaseRuleMatches_ReturnsItsMarginsAlone()
         {

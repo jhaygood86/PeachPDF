@@ -4070,18 +4070,9 @@ namespace PeachBrackets.Svg
 
             var expanded = new List<(PaintColor PaintColor, double Position)>(stops.Length * cycles);
             for (var k = kMin; k < kMax; k++)
-            {
-                var reflectedCycle = reflect && PositiveMod(k, 2) != 0;
-                foreach (var stop in stops)
-                {
-                    var localPos = reflectedCycle ? 1 - stop.Position : stop.Position;
-                    var newPos = (k - kMin + localPos) / cycles;
-                    expanded.Add((stop.PaintColor, Math.Clamp(newPos, 0.0, 1.0)));
-                }
-            }
+                AddSpreadCycle(expanded, stops, k - kMin, cycles, reflect && PositiveMod(k, 2) != 0);
 
-            expanded.Sort((a, b) => a.Position.CompareTo(b.Position));
-            return (newP1, newP2, expanded.ToArray());
+            return (newP1, newP2, SortStopsStably(expanded));
         }
 
         /// <summary>Radial counterpart of <see cref="ExpandLinearSpread"/> - tiles concentric rings outward from <paramref name="center"/> to cover <paramref name="owner"/>'s bounding box.</summary>
@@ -4116,19 +4107,56 @@ namespace PeachBrackets.Svg
             var newR = r * cycles;
             var expanded = new List<(PaintColor PaintColor, double Position)>(stops.Length * cycles);
             for (var k = 0; k < cycles; k++)
+                AddSpreadCycle(expanded, stops, k, cycles, reflect && k % 2 != 0);
+
+            return (newR, SortStopsStably(expanded));
+        }
+
+        /// <summary>
+        /// Appends one cycle of a repeated or reflected gradient to <paramref name="expanded"/>, at
+        /// <paramref name="cycleIndex"/> of <paramref name="cycles"/> equal cycles.
+        /// </summary>
+        /// <remarks>
+        /// A reflected cycle walks the stops backwards, so a hard stop (two stops at one offset) is
+        /// mirrored too: forwards it is A then B, and the mirror image is B then A. Walking forwards
+        /// put A before B at the mirrored offset, which drew the reflected cycle's hard edge the wrong
+        /// way round.
+        /// <para>
+        /// Each cycle is padded to its own edges with its first and last colors, as the gradient vector is
+        /// padded before its first stop and after its last: without that, a gradient whose stops do not
+        /// reach 0 and 1 ramped from the end of one cycle into the start of the next.
+        /// </para>
+        /// </remarks>
+        internal static void AddSpreadCycle(
+            List<(PaintColor PaintColor, double Position)> expanded, (PaintColor PaintColor, double Position)[] stops,
+            int cycleIndex, int cycles, bool reflected)
+        {
+            if (stops.Length == 0) return;
+
+            var first = reflected ? stops[^1] : stops[0];
+            if ((reflected ? 1 - first.Position : first.Position) > 0) Add(first.PaintColor, 0);
+
+            for (var i = 0; i < stops.Length; i++)
             {
-                var reflectedCycle = reflect && k % 2 != 0;
-                foreach (var stop in stops)
-                {
-                    var localPos = reflectedCycle ? 1 - stop.Position : stop.Position;
-                    var newPos = (k + localPos) / cycles;
-                    expanded.Add((stop.PaintColor, Math.Clamp(newPos, 0.0, 1.0)));
-                }
+                var stop = reflected ? stops[^(i + 1)] : stops[i];
+                Add(stop.PaintColor, reflected ? 1 - stop.Position : stop.Position);
             }
 
-            expanded.Sort((a, b) => a.Position.CompareTo(b.Position));
-            return (newR, expanded.ToArray());
+            var last = reflected ? stops[0] : stops[^1];
+            if ((reflected ? 1 - last.Position : last.Position) < 1) Add(last.PaintColor, 1);
+
+            void Add(PaintColor color, double localPos) =>
+                expanded.Add((color, Math.Clamp((cycleIndex + localPos) / cycles, 0.0, 1.0)));
         }
+
+        /// <summary>
+        /// Sorts expanded gradient stops by offset, keeping stops at one offset in the order they were
+        /// added: that order is the hard stop's direction. <see cref="List{T}.Sort(Comparison{T})"/> is
+        /// unstable once the list is longer than 16 and swapped such pairs (issue #2568).
+        /// </summary>
+        internal static (PaintColor PaintColor, double Position)[] SortStopsStably(
+            List<(PaintColor PaintColor, double Position)> expanded) =>
+            [.. expanded.OrderBy(s => s.Position)];
 
         private static int PositiveMod(int a, int m) => ((a % m) + m) % m;
 

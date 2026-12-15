@@ -717,7 +717,7 @@ namespace PeachBrackets.Html.Handlers
             return (colors.ToArray(), angles.ToArray());
         }
 
-        private static (PaintColor PaintColor, double Position)[] ExpandRepeatingStops((PaintColor PaintColor, double Position)[] stops)
+        internal static (PaintColor PaintColor, double Position)[] ExpandRepeatingStops((PaintColor PaintColor, double Position)[] stops)
         {
             if (stops.Length < 2) return stops;
             double tileStart = stops[0].Position;
@@ -740,7 +740,10 @@ namespace PeachBrackets.Html.Handlers
                         result.Add((stops[i].PaintColor, Math.Clamp(adjPos, 0.0, 1.0)));
                 }
             }
-            result.Sort((a, b) => a.Position.CompareTo(b.Position));
+            // A stable sort: two stops at one position are a hard stop, and CSS Images 3 §3.4.2 draws it
+            // from the one specified first to the one specified last. List.Sort is unstable once the list
+            // is longer than 16, and swapped a pair in some tiles, which drew them as ramps (issue #2568).
+            result = [.. result.OrderBy(s => s.Position)];
             if (result.Count == 0) return stops;
             if (result[0].Position > eps)
                 result.Insert(0, (SampleRepeatingColor(stops, tileStart, tileLen, 0.0), 0.0));
