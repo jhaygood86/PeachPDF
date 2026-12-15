@@ -9,7 +9,8 @@ namespace PeachDrawing.Text.Export
         OpenType,
 
         /// <summary>
-        /// The bare Compact Font Format table of a CID-keyed CFF font, which is what a <c>CIDFontType0</c> descendant carries.
+        /// The bare Compact Font Format table of a CID-keyed CFF font, which is what a <c>CIDFontType0</c> descendant carries. The
+        /// charset gives each glyph the index it had in the typeface as its CID; its position in the table is not that index.
         /// </summary>
         CompactFontFormat,
     }

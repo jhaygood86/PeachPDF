@@ -124,8 +124,8 @@ internal sealed class PdfCidFont : PdfFont
         {
             FontDescriptor.Elements[PdfFontDescriptor.Keys.FontFile3] = fontStream.RequiredReference;
             // A CID-keyed CFF table is the program of a CIDFontType0 descendant, which resolves each CID through the CFF charset.
-            // The subsetter writes that charset as the identity, so the glyph indices the content stream writes are the CIDs,
-            // and CIDToGIDMap, which only a CIDFontType2 has, is dropped.
+            // The subsetter gives each glyph it keeps its index in the typeface as its CID, so the glyph indices the content stream
+            // writes are the CIDs, and CIDToGIDMap, which only a CIDFontType2 has, is dropped.
             if (subSet.Format == ExportedFontFormat.CompactFontFormat)
             {
                 Elements.SetName(Keys.Subtype, "/CIDFontType0");
@@ -156,8 +156,8 @@ internal sealed class PdfCidFont : PdfFont
         fontStream.CreateStream(fontData);
 
         // ISO 19005-1 (6.3.5) alone requires every CIDFont subset's descriptor to carry a /CIDSet bitmap of the CIDs it
-        // holds; PDF/A-2 and later made it optional, so only PDF/A-1 pays for the extra object. CID == glyph index
-        // here (see /CIDToGIDMap above), and glyph 0 (.notdef) is always part of the subset.
+        // holds; PDF/A-2 and later made it optional, so only PDF/A-1 pays for the extra object. A CID is the
+        // glyph's index in the typeface (through /CIDToGIDMap, or the charset of a CFF table), and glyph 0 (.notdef) is always part of the subset.
         if (Owner.Options.PdfAConformance is PdfAConformance.PdfA1B or PdfAConformance.PdfA1A)
         {
             var cids = _characterMapInfo.GlyphIndices.Append(0).Concat(_characterMapInfo.VariantCidToGlyph.Keys).ToArray();

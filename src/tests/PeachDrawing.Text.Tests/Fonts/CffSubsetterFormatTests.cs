@@ -80,12 +80,16 @@ namespace PeachDrawing.Text.Tests.Fonts
             foreach (var format in new[] { 0, 3 })
             {
                 var cff = SyntheticCff.CidKeyedFontWithFdArrayAndFdSelect(format);
-                var subset = CffSubsetter.Subset(cff, [0]);
+                var subset = CffSubsetter.Subset(cff, [1]);
 
                 Assert.NotNull(subset);
                 var rewritten = new CffTable(subset!, 0);
                 Assert.True(rewritten.IsSupported);
-                Assert.Equal([0x0E], rewritten.CharStrings[1].ToArray());
+                Assert.Equal(2, rewritten.CharStrings.Count);
+
+                // Each glyph calls local subroutine 0, and each has a font dictionary of its own.
+                Assert.Equal([149, 149, 21, 14], rewritten.CharStrings[0].ToArray());
+                Assert.Equal([159, 159, 21, 14], rewritten.CharStrings[1].ToArray());
             }
 
             Assert.Null(CffSubsetter.Subset(
