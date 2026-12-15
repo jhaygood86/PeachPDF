@@ -95,7 +95,7 @@ namespace PeachBrackets.Html.Paint.Content
         /// Whether the content's origin is rounded down to a whole point when it is not snapped to the pixel grid. Replaced content is drawn at
         /// the exact position of its box, like the box's own border and background; rounding it moved an image up to 1pt up and left, over
         /// the border it sits in (issue #2562). A formula keeps it: its glyphs are placed against the same rounded origin as its inline
-        /// fragments (<see cref="Fragmentation.FormulaFragments"/>).
+        /// fragments (<see cref="FormulaFragments"/>).
         /// </summary>
         protected virtual bool FloorsContentOrigin => false;
 
