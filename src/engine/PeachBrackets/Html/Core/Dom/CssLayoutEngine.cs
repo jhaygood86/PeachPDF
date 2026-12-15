@@ -71,6 +71,25 @@ namespace PeachBrackets.Html.Dom
         }
 
         /// <summary>
+        /// The box a replaced element's percentage <c>height</c> resolves against. Anonymous block boxes are ignored when resolving a
+        /// percentage that would refer to them (CSS 2.1 §9.2.1.1): a block or floated image is wrapped in one, with an auto height, so its
+        /// percentage was never definite and it kept its natural size (issue #2563). Only anonymous <i>block</i> boxes: an anonymous table cell
+        /// or row is a box of its own that the percentage refers to. An absolutely positioned image resolves against its nearest positioned
+        /// ancestor (§10.1, <see cref="PercentageBase"/>); a fixed one against its containing block, as before.
+        /// </summary>
+        private static CssBox ReplacedPercentageHeightBasis(CssBox box)
+        {
+            var basis = PercentageBase(box);
+            if (box.Position.Value is PositionMode.Absolute or PositionMode.Fixed) return basis;
+
+            while (basis is { IsAnonymousBox: true, ParentBox: not null } && basis.DerivedStyle.ActualDisplay == Keywords.Block
+                   && !ReferenceEquals(basis, basis.ContainingBlock))
+                basis = basis.ContainingBlock;
+
+            return basis;
+        }
+
+        /// <summary>
         /// Measure a replaced-element word's box size by the width/height set on the box and a given
         /// intrinsic size (null components mean "unknown", e.g. an image that failed to load, or an
         /// SVG with no viewBox/width/height). Shared by <see cref="MeasureImageSize"/> (backed by an
@@ -83,24 +102,6 @@ namespace PeachBrackets.Html.Dom
         /// element does (CSS 2.1 section 10.3.2), and its height follows the ratio; in a box that is sized to its content it has no width to contribute
         /// (as in Chromium and WebKit), see <see cref="RatioOnlyWidth"/>.
         /// </summary>
-        /// <summary>
-        /// The box a replaced element's percentage <c>height</c> resolves against. Anonymous block boxes are ignored when resolving a
-        /// percentage that would refer to them (CSS 2.1 §9.2.1.1): a block, floated or absolutely positioned image is wrapped in one,
-        /// with an auto height, so its percentage was never definite and it kept its natural size (issue #2563). An absolutely
-        /// positioned one resolves against its nearest positioned ancestor (§10.1).
-        /// </summary>
-        private static CssBox ReplacedPercentageHeightBasis(CssBox box)
-        {
-            if (box.Position.Value is PositionMode.Absolute)
-                return DomUtils.GetNearestPositionedAncestor(box);
-
-            var basis = box.ContainingBlock;
-            while (basis.IsAnonymousBox && basis.ParentBox is not null && !ReferenceEquals(basis, basis.ContainingBlock))
-                basis = basis.ContainingBlock;
-
-            return basis;
-        }
-
         public static void MeasureIntrinsicSize(CssRect word, double? intrinsicWidth, double? intrinsicHeight, bool hasIntrinsicRatio = true, double? ratioOnly = null)
         {
             ArgumentNullException.ThrowIfNull(word);
