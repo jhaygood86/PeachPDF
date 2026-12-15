@@ -20,7 +20,7 @@ public class DocumentNodeBuilderTests
         });
     }
 
-    // A declaratively built box has no user-agent style, so a plain one is inline.
+    // A generic declarative box has no user-agent style, so a plain one is inline.
     private static DocumentNode Block(DocumentNode parent)
     {
         var block = parent.AppendBlock();

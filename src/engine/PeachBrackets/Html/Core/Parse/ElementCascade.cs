@@ -23,11 +23,11 @@ namespace PeachBrackets.Html.Parse
         private readonly Dictionary<DomElement, StyleBuilder> _built = [];
 
         /// <summary>
-        /// Whether the cascade is that of a declarative page (a document built in code, see <c>DeclarativeDom</c>): no user-agent rules, no presentational hints, and none of the
-        /// two start rules of the HTML rendering section. What the page's builders set, and the style sheet it was given, are all that styles an element of the page's own
-        /// tree; the elements of a shadow tree in it (an HTML fragment) are styled as in an HTML document.
+        /// The elements of a declarative page that take no user-agent rules (a document built in code, see <c>DeclarativeDom.UnstyledElements</c>), or null for a cascade of any other document.
+        /// In a declarative page's own tree there are no presentational hints and none of the two start rules of the HTML rendering section, and these elements take no
+        /// user-agent rules; its other elements take the default sheet. The elements of a shadow tree in it (an HTML fragment) are styled as in an HTML document.
         /// </summary>
-        internal bool Declarative { get; init; }
+        internal IReadOnlySet<DomElement>? DeclarativeUnstyledElements { get; init; }
 
         private readonly Dictionary<DomElement, (ComputedStyle Style, bool LineHeight, bool FontSize, bool MathDepth)> _cascaded = [];
         private readonly HashSet<PeachBrackets.Dom.Document> _prepared = [];
@@ -202,7 +202,7 @@ namespace PeachBrackets.Html.Parse
             var builder = new StyleBuilder(_container, parent, element, TagOf(_container, element), !element.IsHtmlElement);
             // The declarative form is the page's own: an HTML fragment of the page is a shadow tree, whose elements are styled as an HTML document's are.
             var scope = ShadowStyleMatching.TreeScopeOf(element);
-            var declarative = Declarative && scope is null;
+            var declarative = DeclarativeUnstyledElements is not null && scope is null;
 
             // The next element under the same parent with the same tag and attributes - the next cell of a row, the next row of a body - is usually given the same style by the same rules.
             var sibling = scope is null && !declarative ? SiblingFor(element, parent, _documentData) : null;
@@ -215,7 +215,7 @@ namespace PeachBrackets.Html.Parse
             DomParser.StartStyle(_valueParser, builder, htmlRules: !declarative);
 
             var data = scope?.StyleData ?? _documentData;
-            var uaRules = declarative ? [] : data.GetUserAgentStyleRules(_media, element, _sizes);
+            var uaRules = declarative && DeclarativeUnstyledElements!.Contains(element) ? [] : data.GetUserAgentStyleRules(_media, element, _sizes);
             var (authorNormal, authorImportant) = data.GetAuthorStyleRulesForCascade(_media, element, _sizes);
             if (element.AttachedShadowRoot is not null || element.AssignedSlot is not null || scope is not null)
                 (authorNormal, authorImportant) = DomParser.AddShadowRulesOfElement(_media, element, _documentData, _sizes, authorNormal, authorImportant);
