@@ -115,6 +115,9 @@ namespace PeachPDF.Tests.TestSupport
         /// </summary>
         internal static string Tamil => Path.Combine(AppContext.BaseDirectory, "NotoSansTamilSubset.ttf");
 
+        /// <summary>A subset of "Noto Sans Sinhala" (see NotoSansSinhalaSubset.LICENSE.txt), with every GSUB/GPOS feature kept.</summary>
+        internal static string Sinhala => Path.Combine(AppContext.BaseDirectory, "NotoSansSinhalaSubset.ttf");
+
         /// <summary>
         /// A subset of "Noto Sans Khmer" (see NotoSansKhmerSubset.LICENSE.txt): KA/RO/SA/NO plus the
         /// consonants the <c>dictionary_line_breaking</c> showcase's own Khmer sentence needs, COENG,

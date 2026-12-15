@@ -10,7 +10,7 @@ namespace PeachDrawing.Text.Unicode
     /// general category of each character, by <see cref="UniversalShaping.Classify"/>.
     /// </para>
     /// <para>
-    /// Only the categories that Devanagari, Bengali, Gujarati and Tamil can produce are here. A script that needs more (medial
+    /// Only the categories that Devanagari, Bengali, Gujarati, Tamil and Sinhala can produce are here. A script that needs more (medial
     /// consonants, or a static reordering killer) needs new members.
     /// </para>
     /// </remarks>
@@ -69,5 +69,8 @@ namespace PeachDrawing.Text.Unicode
 
         /// <summary>A final syllable modifier above the base, which is the Bengali sandhi mark.</summary>
         FMAbv,
+
+        /// <summary>A sign that is either a halant or a vowel modifier, which is Sinhala al-lakuna: it joins a conjunct as a halant does, and may follow a vowel sign as a modifier does.</summary>
+        HVM,
     }
 }

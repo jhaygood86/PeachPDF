@@ -73,6 +73,9 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
         /// Ligature, 3 = Mark, 4 = Component), or 0 if this font has no `GlyphClassDef`.</summary>
         public int GetGlyphClass(ushort glyphId) => _glyphClassDef?.GetClass(glyphId) ?? 0;
 
+        /// <summary>Whether the font classifies its glyphs at all.</summary>
+        public bool HasGlyphClasses => _glyphClassDef is not null;
+
         /// <summary>Returns the glyph's `MarkAttachClassDef` class (0 = none/unclassified), or 0 if
         /// this font has no `MarkAttachClassDef`.</summary>
         public int GetMarkAttachClass(ushort glyphId) => _markAttachClassDef?.GetClass(glyphId) ?? 0;

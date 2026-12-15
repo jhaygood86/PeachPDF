@@ -9,7 +9,7 @@ namespace PeachDrawing.Text.Internal.Text
 {
     /// <summary>
     /// Applies GPOS positioning (kerning via Lookup Types 1/2, mark-to-base/mark-to-mark attachment
-    /// via Lookup Types 4/6) to a glyph run <see cref="GsubShaper.Shape"/> has already substituted -
+    /// via Lookup Types 4/6) to a glyph run <see cref="GsubShaper.Shape(OpenTypeDescriptor, string, ShapeSettings)"/> has already substituted -
     /// GPOS always runs after GSUB, since its coverage tables are authored against post-substitution
     /// glyph ids, matching universal real-shaper pipeline order. Like <see cref="GsubShaper"/>, this
     /// is general text-processing logic built from <c>PeachDrawing.Text.Internal.Fonts.OpenType</c>'s table data.
