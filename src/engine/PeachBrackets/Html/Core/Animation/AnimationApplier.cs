@@ -147,8 +147,9 @@ namespace PeachBrackets.Html.Animation
                     if (value is not null)
                     {
                         CssUtils.SetPropertyValue(valueParser, box, property, value);
-                        // An animated line-height computes to a length where it is declared, like a cascaded one.
+                        // An animated line-height, and an em spacing or indent, computes to a length where it is declared, like a cascaded one.
                         box.ResolveDeclaredLineHeight();
+                        box.ResolveDeclaredEmLengths();
                     }
                 }
             }
