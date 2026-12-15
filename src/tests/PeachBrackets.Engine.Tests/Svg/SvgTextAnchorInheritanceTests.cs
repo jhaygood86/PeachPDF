@@ -20,7 +20,9 @@ namespace PeachBrackets.Engine.Tests.Svg
         private static TestRecordingGraphics Render(string content)
         {
             var markup = $"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100">{content}</svg>""";
-            var document = SvgTreeBuilder.Build(new XElementSvgSourceNode(XDocument.Parse(markup).Root!), RenderContext);
+            var root = XDocument.Parse(markup).Root!;
+            var css = SvgCssStyling.BuildStyleData(SvgCssStyling.CollectStyleText(root), RenderContext);
+            var document = SvgTreeBuilder.Build(new XElementSvgSourceNode(root, root, css, "print"), RenderContext);
             var g = new TestRecordingGraphics();
             SvgRenderer.RenderInto(g, document, new Rect(0, 0, 400, 100));
             return g;
@@ -88,6 +90,28 @@ namespace PeachBrackets.Engine.Tests.Svg
             var start = Render("""<text y="50" font-size="20"><tspan x="200">Start anchored</tspan></text>""");
 
             AssertSameXs(start, reset);
+        }
+
+        [Theory]
+        [InlineData("""<style>.k { text-anchor: initial }</style><g text-anchor="middle"><text class="k" x="200" y="50" font-size="20">Start anchored</text></g>""")]
+        [InlineData("""<style>.k { text-anchor: initial }</style><text text-anchor="middle" y="50" font-size="20"><tspan class="k" x="200">Start anchored</tspan></text>""")]
+        [InlineData("""<style>.k { text-anchor: INITIAL }</style><g text-anchor="end"><text class="k" x="200" y="50" font-size="20">Start anchored</text></g>""")]
+        public void InitialFromAStylesheet_ResetsToStart(string content)
+        {
+            var start = Render("""<text y="50" font-size="20"><tspan x="200">Start anchored</tspan></text>""");
+
+            AssertSameXs(start, Render(content));
+        }
+
+        [Theory]
+        [InlineData("unset")]
+        [InlineData("inherit")]
+        [InlineData("revert")]
+        public void AnInheritingKeywordFromAStylesheet_KeepsTheInheritedAnchor(string keyword)
+        {
+            var inherited = Render($$"""<style>.k { text-anchor: {{keyword}} }</style><g text-anchor="middle"><text class="k" x="200" y="50" font-size="20">Middle anchored</text></g>""");
+
+            AssertSameXs(Render(Middle), inherited);
         }
     }
 }

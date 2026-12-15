@@ -15,7 +15,7 @@ namespace PeachPDF.Tests.Integration
     public class SvgTextAnchorInheritanceIntegrationTests
     {
         /// <summary>The drawing an inline <c>&lt;svg&gt;</c> becomes: the content of the form XObjects it is painted into, in object order.</summary>
-        private static async Task<string> RenderSvgContent(string svgContent)
+        private static async Task<string> RenderSvgContent(string svgContent, string css = "")
         {
             var family = TypefaceFixtures.FamilyNameOf(BundledFonts.Ttf);
             var generator = new PdfGenerator();
@@ -23,7 +23,7 @@ namespace PeachPDF.Tests.Integration
                 await generator.AddFontFromStream(stream);
 
             var svg = $"""<svg xmlns="http://www.w3.org/2000/svg" width="400" height="120" viewBox="0 0 400 120" font-family="{family}" font-size="20">{svgContent}</svg>""";
-            var html = $"<!DOCTYPE html><html><head><style>body {{ margin: 0; }}</style></head><body>{svg}</body></html>";
+            var html = $"<!DOCTYPE html><html><head><style>body {{ margin: 0; }} {css}</style></head><body>{svg}</body></html>";
             var document = await generator.GeneratePdf(html, new PdfGenerateConfig { PageSize = PageSize.A4, CompressContentStreams = false });
 
             var file = document.Inspect();
@@ -64,6 +64,15 @@ namespace PeachPDF.Tests.Integration
             var start = await RenderSvgContent("""<text y="50"><tspan x="200">Anchored</tspan></text>""");
 
             Assert.Equal(start, overridden);
+        }
+
+        [Fact]
+        public async Task InitialFromAStylesheet_ResetsTheInheritedAnchorToStart()
+        {
+            var reset = await RenderSvgContent("""<g text-anchor="middle"><text class="k" x="200" y="50">Anchored</text></g>""", ".k { text-anchor: initial }");
+            var start = await RenderSvgContent("""<g><text class="k" x="200" y="50">Anchored</text></g>""");
+
+            Assert.Equal(start, reset);
         }
     }
 }
