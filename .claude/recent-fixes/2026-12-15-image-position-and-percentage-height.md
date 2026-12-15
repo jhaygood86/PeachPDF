@@ -13,7 +13,9 @@ rectangle); all three now read the exact rectangle. (They never applied the pixe
 tree showed why only inline images worked: a `display: block` image becomes an inline image inside an anonymous block, a
 floated one sits in an anonymous block, and an absolutely positioned one in two nested anonymous blocks, all with
 `height: auto`, so the percentage was never definite. CSS 2.1 §9.2.1.1 says anonymous block boxes are ignored when
-resolving percentages; `ReplacedPercentageHeightBasis` walks past them, and uses the nearest positioned ancestor for an
+resolving percentages; `ReplacedPercentageHeightBasis` walks past them (anonymous *block* boxes only: the review pass caught a
+first version that also skipped an anonymous table cell, sizing `<div style="display:table;height:200pt"><img
+style="height:50%">` from the table's provisional height, 7.5pt instead of its natural 3pt), and uses the nearest positioned ancestor for an
 absolutely positioned image (§10.1). Scoped to replaced elements on purpose: making every percentage skip anonymous
 blocks touches all block layout and was not measured.
 

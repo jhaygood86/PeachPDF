@@ -53,5 +53,18 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.Equal(frame.Location.Y, draw.DestRect.Y, 1);
             Assert.Equal(frame.Location.X, draw.DestRect.X, 1);
         }
+
+        [Fact]
+        public async Task AnImageInAnAnonymousTableCell_ResolvesAgainstTheCell()
+        {
+            // An anonymous table cell is a box of its own, not a wrapper to look through (CSS 2.1 §9.2.1.1 skips anonymous block boxes only):
+            // its height is auto, so the percentage is not definite and the image keeps its natural size, as in browsers.
+            var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                $"<div style='display:table;height:200pt'><img id='el' src='{Png}' style='height:50%'></div>"));
+            var word = ((CssBoxImage)LayoutHarness.FindById(root, "el")!).ReplacedWord;
+
+            Assert.Equal(3, word.Height, 1);
+            Assert.Equal(3, word.Width, 1);
+        }
     }
 }
