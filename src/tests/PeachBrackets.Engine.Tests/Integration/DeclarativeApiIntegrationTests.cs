@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using PeachPDF;
 using PeachBrackets.Annotations;
 using PeachBrackets.Building;
@@ -277,6 +278,42 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.InRange(fixedCell!.ActualBoxSizingWidth, 75, 85);
 
             Assert.True(footerCell!.Location.Y > fixedCell.Location.Y, "the footer row must render below the body row");
+        }
+
+        [Theory]
+        // The issue #2590 shape, then an invoice shape with fixed columns on both sides of the relative ones.
+        [InlineData(new[] { -28.0, 1, 5 }, new[] { 28.0, 87.83, 439.17 })]
+        [InlineData(new[] { -28.0, 3, 1, -60, -60, -60 }, new[] { 28.0, 260.25, 86.75, 60, 60, 60 })]
+        public async Task Table_RelativeColumnsBesideFixedOnes_KeepTheirWeights(double[] declared, double[] expected)
+        {
+            var cells = new List<ContainerBuilder>();
+
+            await BuildAndLayoutPage(page =>
+            {
+                page.Size(PdfLength.Points(595), PdfLength.Points(400));
+                page.Margin(20);
+                page.Content(container => container.Table(table =>
+                {
+                    // A negative entry is a fixed width in points, a positive one a relative weight.
+                    table.Columns(columns =>
+                    {
+                        foreach (var column in declared)
+                            _ = column < 0 ? columns.FixedColumn(-column) : columns.RelativeColumn(column);
+                    });
+                    table.Row(row =>
+                    {
+                        foreach (var _ in declared)
+                        {
+                            var cell = (ContainerBuilder)row.Cell();
+                            cell.Text("x");
+                            cells.Add(cell);
+                        }
+                    });
+                }));
+            });
+
+            for (var i = 0; i < expected.Length; i++)
+                Assert.Equal(expected[i], cells[i].Node.Box.ActualBoxSizingWidth, tolerance: 0.1);
         }
 
         // ─── Lists ───────────────────────────────────────────────────────────────────────────────────

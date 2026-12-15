@@ -30,6 +30,9 @@ namespace PeachBrackets.Html.Dom
 
         private bool _heightWasContentKeyword;
 
+        /// <summary>Whether this is a table whose <c>width</c> is <c>min-content</c> (which reads <c>auto</c> once layout has started).</summary>
+        internal bool IsMinContentTable { get; private set; }
+
         // What each size was written as before a layout rewrote it, so the next layout generation starts from what the author wrote (a script that changes what the size is
         // measured against would otherwise find the earlier answer standing as the declared size): the property, the calc-size() text and what replaced it.
         private List<(int Slot, string Source, string Written)>? _calcSizeResolutions;
@@ -87,6 +90,7 @@ namespace PeachBrackets.Html.Dom
                 return;
 
             _calcSizeResolutions = null;
+            IsMinContentTable = false;
             foreach (var (slot, source, value) in written)
             {
                 if (string.Equals(GetCalcSizeSlot(slot), value, StringComparison.Ordinal))
@@ -123,6 +127,16 @@ namespace PeachBrackets.Html.Dom
             if (CalcSizeValue.IsCalcSize(Width))
             {
                 var sourceWidth = Width;
+
+                // A table is laid out by its own engine, which never measures a parked keyword - and needs no measurement for
+                // min-content: a table is never narrower than its columns, so a min-content table is one of zero declared width.
+                // A table is laid out by its own engine, which never measures a parked keyword - and needs no measurement for
+                // min-content: a table is never narrower than its columns, so its engine gives it no space to divide. Width stays
+                // `auto`, so a parent sizing itself to the table still measures the table's content.
+                IsMinContentTable = DerivedStyle.ActualDisplay is Keywords.Table or Keywords.InlineTable
+                    && CalcSizeValue.TryParse(Width, out var basis, out var expression)
+                    && basis.Equals("min-content", StringComparison.OrdinalIgnoreCase)
+                    && expression.Equals("size", StringComparison.OrdinalIgnoreCase);
                 Width = RewriteCalcSize(Width, Keywords.Auto, true, out var parked);
                 RecordCalcSizeResolution(0, sourceWidth);
                 _calcSizeWidth = parked ?? _calcSizeWidth;
