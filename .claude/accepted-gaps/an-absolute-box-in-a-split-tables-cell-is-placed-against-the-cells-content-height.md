@@ -12,4 +12,4 @@ it could run. Doing it for a split table means placing the boxes per row, after 
 before the row is emitted, inside the row loop; that is a change to the fragmentation path and was kept out of the
 small table batch.
 
-**Tracking issue:** not yet filed.
+**Tracking issue:** #2598.
