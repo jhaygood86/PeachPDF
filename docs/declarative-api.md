@@ -147,6 +147,16 @@ container.Columns(3).ColumnGap(16).ColumnRule(1, PdfColor.FromHex("#CCCCCC")).Co
 
 `PreventPageBreak()` and `ShowEntire()` both set `break-inside: avoid`: the box moves to the next page when it would split and fits on a page, and still splits when it is taller than one. `PageBreak()` is a terminal that sets `break-after: page` on its container. `MultiColumn` places content in columns (`column-count`, `column-gap`, `column-fill`); inside `Content()` a `Column` stacks its items as blocks rather than as a flex column, so they continue into the next column. `Columns`, `ColumnGap`, `ColumnRule` and `ColumnFill` set the same properties on any container. A container with a definite height makes no overflow columns, a float that does not fit its column overflows it, and a float inside a table cell is not split into columns.
 
+## Default styles
+
+The built-in default stylesheet, the one an HTML page gets, applies to every element with a real element name: the table elements a `Table(...)` is made of (`table`, `colgroup`, `col`, `thead`, `tfoot`, `tr`, `td`), a hyperlink (`a`), and a container renamed with `Tag(...)`. So, as in HTML:
+
+- A table has a 2px gap between cells, each cell has 1px of padding and centers its content vertically, and `Header`/`Footer` repeat on each page. A `Padding(...)` call on a cell replaces the default padding.
+- A hyperlink's text is blue and underlined. A color set on the text inside the link recolors the text only; to recolor the underline too, use a rule such as `a { color: black; }`.
+- `Tag("h1")` to `Tag("h6")` get a heading's size, weight and margins, add a PDF bookmark, and avoid a page break right after them. `Tag("p")` gets a paragraph's margins, and so on.
+
+Every other container is anonymous and takes no default style. A stylesheet rule overrides the defaults, for example `table { border-spacing: 0 }` to make cells touch.
+
 ## Class, Id, Tag, and a document-level stylesheet
 
 `Class`/`Id`/`Tag` tag a container the same way an HTML element's `class`/`id`/tag name would, so a stylesheet
@@ -177,7 +187,7 @@ var document = await generator.CreateDocument(doc =>
 
 Selector matching is real and general - class, id, compound, descendant, attribute, and `:not()`/`:is()`-style
 selectors all work, the same selector engine HTML rendering uses. `Tag(name)` renames a container's own internal
-tag (every anonymous container defaults to a synthetic `"div"`, an image to `"img"`, a hyperlink to `"a"`) so a
+tag (every anonymous container defaults to a synthetic `"div"`, an image to `"img"`, a hyperlink to `"a"`, and a table's parts to their HTML names) so a
 bare type selector like `li { ... }` can target it precisely - without a rename, a type/universal selector still
 matches this API's own internal structure (`div`/`img`/`a`), so prefer class/id/`Tag` for predictable targeting.
 
@@ -598,7 +608,7 @@ A `DocumentMerge` part can use `Append` and `Prepend` too. With `UseContinuousPa
 
 - **No `Placeholder` prototyping element** — unlike every other terminal method here, a placeholder has no CSS mapping at all, so it needs genuinely new paint code rather than a wrapper over an existing property.
 - **No per-image compression/DPI override, or `ShrinkToFit`/`ScaleToPageSize`** for a declarative document — each of these needs a re-run of the whole builder callback that a hand-built tree has no equivalent for; document-wide settings on `PdfGenerateConfig` (`DownscaleImages`, `PixelsPerInch`, ...) still apply.
-- **A bare type or universal selector in a document-level stylesheet matches this API's own internal box structure** — every anonymous container defaults to a synthetic `"div"` tag (`img`/`a` for images/hyperlinks) unless renamed with `Tag(...)`, so a rule like `div { ... }` or `* { ... }` matches broadly; prefer class/id selectors, or `Tag(...)`, for predictable targeting.
+- **A bare type or universal selector in a document-level stylesheet matches this API's own internal box structure** — every anonymous container defaults to a synthetic `"div"` tag (`img`/`a` for images/hyperlinks, and the HTML names for a table's parts) unless renamed with `Tag(...)`, so a rule like `div { ... }` or `* { ... }` matches broadly; prefer class/id selectors, or `Tag(...)`, for predictable targeting.
 - **No vertical writing modes for the declarative API** — a document-level stylesheet's `writing-mode` resolves onto individual boxes' computed style but the document root stays fixed at `horizontal-tb` regardless (a separate, much larger feature than this one, and orthogonal to it).
 - **A `<link rel="stylesheet">` inside an `Html(...)` fragment is never loaded** — there is no document context yet at the point a fragment is spliced in to resolve a network/relative URL through; author a `<style>` tag, or pass CSS via `Html`'s own stylesheet parameter, instead.
 - **A `float: footnote` element inside an `Html(...)` fragment renders as ordinary inline content** rather than being detached into a footnote area — footnote detachment needs a real document context the fragment doesn't have at splice time.

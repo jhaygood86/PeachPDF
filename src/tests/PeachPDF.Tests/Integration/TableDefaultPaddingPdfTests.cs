@@ -225,7 +225,7 @@ namespace PeachPDF.Tests.Integration
         }
 
         [Fact]
-        public async Task ADeclarativeTableCellIsNotGivenTheDefaultPadding()
+        public async Task ADeclarativeTableCellHasTheDefaultPaddingUntilPaddingSaysOtherwise()
         {
             async Task<(double Width, double Height)> CellAsync(float? padding)
             {
@@ -247,9 +247,9 @@ namespace PeachPDF.Tests.Integration
             var withDefault = await CellAsync(null);
             var withNone = await CellAsync(0);
 
-            // The browser's default is for the cells of an HTML table; a declarative cell is padded only by the Padding() call on it, as it always
-            // was. The column is as wide as the page whatever the cell holds, so the height is what shows it.
-            Assert.Equal(withNone.Height, withDefault.Height, 0.05);
+            // A declarative table takes the default sheet as an HTML one does, 1px (0.75pt) above and below; the builder's Padding() overrides it.
+            // The column is as wide as the page whatever the cell holds, so the height is what shows it.
+            Assert.Equal(withNone.Height + 2 * 0.75, withDefault.Height, 0.05);
         }
 
         [Fact]
