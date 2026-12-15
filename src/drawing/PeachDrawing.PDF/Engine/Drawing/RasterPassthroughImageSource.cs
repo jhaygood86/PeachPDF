@@ -65,7 +65,7 @@ internal static class RasterPlaneCodec
 
     /// <summary>
     /// The pass-through data for <paramref name="premultipliedRgba"/>, a <paramref name="width"/> x <paramref name="height"/> surface of premultiplied pixels:
-    /// the color plane (straight, 8-bit RGB), and for a surface that is not <paramref name="opaque"/> the alpha plane.
+    /// the color plane (straight, 8-bit RGB, with transparent pixels given their neighbors' color), and for a surface that is not <paramref name="opaque"/> the alpha plane.
     /// </summary>
     public static PngPassthroughData Encode(ReadOnlySpan<byte> premultipliedRgba, int width, int height, bool opaque)
     {
@@ -94,18 +94,38 @@ internal static class RasterPlaneCodec
     {
         var rgbRow = 3 * width;
 
-        var straight = opaque ? [] : new byte[width * 4];
         var current = new byte[rgbRow];
         var previous = new byte[rgbRow];
-        var currentAlpha = opaque ? [] : new byte[width];
         var previousAlpha = opaque ? [] : new byte[width];
+
+        // Straight color, as every PNG carries it. With alpha the whole plane is made first, because giving the transparent
+        // pixels their neighbors' color (see AlphaBleed) reads the rows above and below.
+        var color = opaque ? [] : new byte[rgbRow * height];
+        var alpha = opaque ? [] : new byte[width * height];
+        if (!opaque)
+        {
+            var straight = new byte[width * 4];
+            for (var y = 0; y < height; y++)
+            {
+                PixelMath.Unpremultiply(premultipliedRgba.Slice(y * width * 4, width * 4), straight);
+                for (int x = 0, o = y * rgbRow; x < width; x++, o += 3)
+                {
+                    color[o] = straight[x * 4];
+                    color[o + 1] = straight[x * 4 + 1];
+                    color[o + 2] = straight[x * 4 + 2];
+                    alpha[y * width + x] = straight[x * 4 + 3];
+                }
+            }
+
+            AlphaBleed.Apply(color, alpha, width, height, 3);
+        }
 
         for (var y = 0; y < height; y++)
         {
-            var row = premultipliedRgba.Slice(y * width * 4, width * 4);
             if (opaque)
             {
                 // No alpha to divide out: the color is what it is.
+                var row = premultipliedRgba.Slice(y * width * 4, width * 4);
                 for (int x = 0, o = 0; x < width; x++, o += 3)
                 {
                     current[o] = row[x * 4];
@@ -115,18 +135,10 @@ internal static class RasterPlaneCodec
             }
             else
             {
-                // Straight color, as every PNG (and so the route this replaces) carries it.
-                PixelMath.Unpremultiply(row, straight);
-                for (int x = 0, o = 0; x < width; x++, o += 3)
-                {
-                    current[o] = straight[x * 4];
-                    current[o + 1] = straight[x * 4 + 1];
-                    current[o + 2] = straight[x * 4 + 2];
-                    currentAlpha[x] = straight[x * 4 + 3];
-                }
-
+                color.AsSpan(y * rgbRow, rgbRow).CopyTo(current);
+                var currentAlpha = alpha.AsSpan(y * width, width);
                 FilterRow(currentAlpha, previousAlpha, 1, alphaFiltered.AsSpan(y * (1 + width), 1 + width));
-                (currentAlpha, previousAlpha) = (previousAlpha, currentAlpha);
+                currentAlpha.CopyTo(previousAlpha);
             }
 
             FilterRow(current, previous, 3, rgbFiltered.AsSpan(y * (1 + rgbRow), 1 + rgbRow));

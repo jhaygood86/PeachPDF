@@ -9,6 +9,7 @@ using PeachDrawing.PDF;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 
 namespace PeachDrawing.PDF.Engine.Drawing;
 
@@ -419,6 +420,7 @@ internal sealed class PeachImageSource : ImageSource
             if (PngAlphaSplit.TrySplit(in pngInfo, out var alphaSplit))
             {
                 var passthrough = BuildAlphaSplitPassthroughData(pngInfo, alphaSplit);
+                passthrough = BleedTransparentColor(bytes, pngInfo, passthrough);
                 return WithPngDensity(new PngPassthroughImageSource(name, bytes, quality, pngInfo.Width, pngInfo.Height, passthrough), bytes);
             }
         }
@@ -471,6 +473,78 @@ internal sealed class PeachImageSource : ImageSource
             AlphaBitDepth = alphaSplit.AlphaBitDepth,
             IccProfile = GetUsablePngIccProfile(PngPassthroughColorSpace.Indexed, pngInfo.IccProfileData),
         };
+    }
+
+    /// <summary>
+    /// The split color plane still holds whatever the source stored under its fully transparent pixels, usually black, which
+    /// a viewer filtering the image mixes into the visible edge (see <see cref="AlphaBleed"/>). When that would change a
+    /// sample, the source is decoded and the color plane rewritten as 8-bit gray or RGB PNG rows; the alpha plane, ICC
+    /// profile and everything else stay. A palette source becomes RGB then, because one palette entry can serve pixels with
+    /// different neighbors. A source with nothing to change keeps its bytes.
+    /// </summary>
+    private static PngPassthroughData BleedTransparentColor(byte[] bytes, in PngPassthroughInfo pngInfo, PngPassthroughData data)
+    {
+        // Most alpha channels have nothing fully transparent; the split plane says so without decoding the image.
+        if (!MayHaveTransparentPixel(data.AlphaIdatData!, pngInfo.Width, pngInfo.Height))
+            return data;
+
+        using var decoded = Image.Load(new MemoryStream(bytes), Rgba32DecoderOptions);
+        int width = decoded.Width;
+        int height = decoded.Height;
+        int channels = pngInfo.ColorType == PngColorType.GrayscaleAlpha ? 1 : 3;
+
+        var pixels = decoded.GetPixelSpan();
+        var color = new byte[width * height * channels];
+        var alpha = new byte[width * height];
+
+        for (int i = 0; i < alpha.Length; i++)
+        {
+            pixels.Slice(i * 4, channels).CopyTo(color.AsSpan(i * channels));
+            alpha[i] = pixels[i * 4 + 3];
+        }
+
+        if (!AlphaBleed.Apply(color, alpha, width, height, channels))
+            return data;
+
+        using var plane = new MemoryStream();
+        using (var zlib = new ZLibStream(plane, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            for (int y = 0; y < height; y++)
+            {
+                zlib.WriteByte(0); // PNG row filter "None", for /Predictor 15
+                zlib.Write(color.AsSpan(y * width * channels, width * channels));
+            }
+        }
+
+        var colorSpace = channels == 1 ? PngPassthroughColorSpace.Gray : PngPassthroughColorSpace.Rgb;
+        return new PngPassthroughData
+        {
+            IdatData = plane.ToArray(),
+            ColorSpace = colorSpace,
+            BitDepth = 8,
+            AlphaIdatData = data.AlphaIdatData,
+            AlphaBitDepth = data.AlphaBitDepth,
+            IccProfile = data.IccProfile,
+        };
+    }
+
+    /// <summary>
+    /// Whether the split alpha plane holds a 0. Its rows are unfiltered today; a filtered row cannot be read this simply,
+    /// and then the answer is "maybe".
+    /// </summary>
+    private static bool MayHaveTransparentPixel(byte[] alphaIdat, int width, int height)
+    {
+        using var rows = new ZLibStream(new MemoryStream(alphaIdat), CompressionMode.Decompress);
+        var row = new byte[1 + width];
+
+        for (int y = 0; y < height; y++)
+        {
+            rows.ReadExactly(row);
+            if (row[0] != 0 || row.AsSpan(1).Contains((byte)0))
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>
