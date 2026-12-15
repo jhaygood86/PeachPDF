@@ -2897,13 +2897,29 @@ namespace PeachBrackets.Html.Dom
                     ? baseline + extent.BelowBaseline
                     : line.LineBottom > line.LineTop ? line.LineBottom : double.NegativeInfinity;
 
-                // The lowest word of the line is part of the line whatever the strut says: a fallback font's glyphs can reach below it.
-                if (line.LineBottom > line.LineTop) lineBottom = Math.Max(lineBottom, line.LineBottom);
+                // Under line-height: normal a word is part of the line whatever the strut says: a fallback font's glyphs can reach below it.
+                // Under a declared line-height the line box is what ends the content: its words' rectangles, as tall as the font's own line,
+                // reach below it whenever that line-height is smaller, which moved a middle- or bottom-aligned cell's text up (issue #2558).
+                // A word is measured where it is in the flow: a relative offset moves where it is drawn, not the line (§9.4.3).
+                foreach (var word in line.Words)
+                {
+                    if (word.OwnerBox.DerivedStyle.HasDeclaredLineHeight) continue;
+                    lineBottom = Math.Max(lineBottom, word.Bottom - RelativeOffsetWithin(word.OwnerBox, cell));
+                }
 
                 bottom = Math.Max(bottom, lineBottom);
             }
 
             return bottom;
+        }
+
+        /// <summary>How far the relative offsets of <paramref name="box"/> and its ancestors below <paramref name="container"/> have moved it down.</summary>
+        private static double RelativeOffsetWithin(CssBox box, CssBox container)
+        {
+            var offset = 0d;
+            for (var current = box; current is not null && !ReferenceEquals(current, container); current = current.ParentBox)
+                offset += current.RelativeOffsetY;
+            return offset;
         }
 
         /// <summary>

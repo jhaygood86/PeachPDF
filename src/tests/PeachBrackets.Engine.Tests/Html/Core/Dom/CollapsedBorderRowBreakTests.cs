@@ -92,6 +92,29 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Dom
         }
 
         [Fact]
+        public async Task ARepeatedHeader_LeavesTheBodyRowsBeforeTheBreakTheirVerticalLines()
+        {
+            // The body's vertical runs used to start at the header's bottom edge, which a repeated header takes
+            // from the last page it is drawn on, so every body row before that page had none, and a stray piece
+            // was drawn in the page gap (issue #2554).
+            var (table, rows, pages) = await LayoutAsync(
+                "<thead><tr><th>Head</th><th>Head</th></tr></thead>", 30, "<tr id='r{0}'><td>Row {0}</td><td>Value</td></tr>");
+
+            Assert.True(pages >= 2);
+            var (end, start) = Gaps(rows).First();
+            var vertical = table.CollapsedBorderSegments!.Where(s => !s.IsHorizontal).ToList();
+
+            foreach (var row in rows.Where(r => r.ActualBottom <= end + Tolerance))
+            {
+                var lines = vertical.Where(s => s.Rect.Y <= row.Location.Y + Tolerance && s.Rect.Bottom >= row.ActualBottom - Tolerance)
+                    .Select(s => System.Math.Round(s.Rect.X + s.Rect.Width / 2)).Distinct().Count();
+                Assert.True(lines == 3, $"the row at {row.Location.Y}..{row.ActualBottom} has {lines} vertical lines, not 3");
+            }
+
+            Assert.DoesNotContain(vertical, s => s.Rect.Y < start - Tolerance && s.Rect.Bottom > end + Tolerance);
+        }
+
+        [Fact]
         public async Task ASpanningFirstRow_DoesNotRemoveTheVerticalLineBelowIt()
         {
             var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(

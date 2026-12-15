@@ -740,13 +740,20 @@ namespace PeachBrackets.Html.Dom
                 return;
 
             // A box positioned against a row or row group was placed while that part still sat at the origin (a row group is given its rectangle from its rows
-            // once they are placed), so it is placed again now that every part is where it ends up. A box whose containing block is the cell is not: the cell
-            // was placed first, and its content may since have been moved by vertical-align, which the box's static position went with.
+            // once they are placed), so it is placed again now that every part is where it ends up. A box whose containing block is the cell is placed again
+            // only when its top or bottom is set: the cell was given its content height when the box was placed, and the row has since stretched it
+            // (css-tables-3 §4.2 makes the containing block the area the cell was assigned), so `bottom: 0` came out against one line of text (issue #2559).
+            // One with both auto keeps its static position, which vertical-align has since moved with the cell's content.
             foreach (var cell in _allRows.SelectMany(row => row.Boxes).Where(c => c.DerivedStyle.ActualDisplay == Keywords.TableCell))
             {
                 foreach (var child in cell.Boxes.Where(c => c.IsAbsolutelyPositioned && c.DerivedStyle.ActualDisplay != Keywords.None).ToList())
                 {
-                    if (DomUtils.GetNearestPositionedAncestor(child).DerivedStyle.ActualDisplay is Keywords.TableRow or Keywords.TableRowGroup or Keywords.TableHeaderGroup or Keywords.TableFooterGroup)
+                    var containingBlock = DomUtils.GetNearestPositionedAncestor(child);
+                    var againstARowOrGroup = containingBlock.DerivedStyle.ActualDisplay is Keywords.TableRow or Keywords.TableRowGroup or Keywords.TableHeaderGroup or Keywords.TableFooterGroup;
+                    var againstTheCellsHeight = ReferenceEquals(containingBlock, cell)
+                        && (child.Top.Value.Value is not null || child.Bottom.Value.Value is not null);
+
+                    if (againstARowOrGroup || againstTheCellsHeight)
                         await cell.LayoutBlockChild(g, child);
                 }
             }
@@ -1263,6 +1270,15 @@ namespace PeachBrackets.Html.Dom
                     ? CollapsedBorder.None
                     : model.Horizontal(blockLine, column);
 
+            // The header boundary is read off the first body row rather than the header's last row: a repeated
+            // header's rows keep the geometry of whichever page laid them out last, so the body's runs started
+            // on that page, and every body row before it had no vertical lines (issue #2554). The two edges are
+            // the same point whenever the first body row follows the header on its page.
+            double? BodyLineY(int blockLine) =>
+                blockLine == headerBoundaryLine && blockLine < rowEnd
+                    ? RowAxisNearEdge(grid.RowAt(blockLine))
+                    : GetGridLineY(grid, blockLine);
+
             // Inline-axis lines first, block-axis lines second - see InlineLineOwnsJoint's own remarks
             // for why that order is half of what settles each joint square.
             for (var line = 0; line <= grid.ColumnCount; line++)
@@ -1277,7 +1293,7 @@ namespace PeachBrackets.Html.Dom
                     segments, grid, line, colAxisCenter.Value, rowStart, rowEnd - rowStart,
                     row => model.Vertical(row, line),
                     blockLine => BodyJointBorderAt(blockLine, jointColumn),
-                    blockLine => GetGridLineY(grid, blockLine));
+                    BodyLineY);
             }
 
             for (var line = lineStart; line <= lineEnd; line++)
@@ -2262,41 +2278,27 @@ namespace PeachBrackets.Html.Dom
         /// at all.
         /// </summary>
         /// <remarks>
-        /// <paramref name="realColumnIndex"/> is deliberately mutated across the outer loop's own
-        /// iterations rather than reset to <see cref="GetCellRealColumnIndex(CssBox)"/>'s own value per
-        /// row - matching this method's pre-extraction shape exactly, since re-deriving whether that was
-        /// itself a latent bug is out of scope for whichever change last touched this loop.
+        /// The placeholder goes before the first box of the row whose real column (from
+        /// <see cref="_columnPlacements"/>, which follows the HTML Standard's table-forming algorithm) is past
+        /// <paramref name="realColumnIndex"/>, or at the end of the row when there is none (a rowspan in the
+        /// table's last column, issue #522). Row layout walks a row's boxes in order and only ever moves right,
+        /// so a placeholder out of column order shifts every cell after it. Counting boxes and colspans to find
+        /// the position instead went wrong when an earlier column's placeholder had not been inserted yet (a
+        /// rowspan opened in a later row, issue #2550) and when a colspan in one row of the span changed the
+        /// count used for the rows after it (issue #2551).
         /// </remarks>
         private void InsertSpacingBoxesForSpan(CssBox cell, int realColumnIndex, int openingBodyRow, int endRowIndex)
         {
             for (var i = openingBodyRow + 1; i <= endRowIndex; i++)
             {
-                var columnCount = 0;
-                var inserted = false;
-                for (var j = 0; j < _bodyRows[i].Boxes.Count; j++)
-                {
-                    if (columnCount == realColumnIndex)
-                    {
-                        _bodyRows[i].Boxes.Insert(columnCount, new CssSpacingBox(_tableBox, ref cell, openingBodyRow, endRowIndex));
-                        _bodyRows[i].HoldsSpacingBox = true;
-                        inserted = true;
-                        break;
-                    }
-                    columnCount++;
-                    realColumnIndex -= GetColSpan(_bodyRows[i].Boxes[j]) - 1;
-                }
-
-                // The loop above only ever compares columnCount against a later row's *existing*
-                // cells, so a rowspan whose column sits at or past that row's last cell (the
-                // common case: a rowspan in the table's last column) never matches inside the
-                // loop and falls through here with no placeholder inserted at all - the row's
-                // column count then silently undercounts and CalculateCountAndWidth's tally
-                // (below) misses this row's contribution to it (issue #522).
-                if (!inserted && columnCount == realColumnIndex)
-                {
-                    _bodyRows[i].Boxes.Add(new CssSpacingBox(_tableBox, ref cell, openingBodyRow, endRowIndex));
-                    _bodyRows[i].HoldsSpacingBox = true;
-                }
+                var boxes = _bodyRows[i].Boxes;
+                var position = boxes.FindIndex(box => GetCellRealColumnIndex(box) > realColumnIndex);
+                var spacer = new CssSpacingBox(_tableBox, ref cell, openingBodyRow, endRowIndex);
+                if (position < 0)
+                    boxes.Add(spacer);
+                else
+                    boxes.Insert(position, spacer);
+                _bodyRows[i].HoldsSpacingBox = true;
             }
         }
 
