@@ -27,6 +27,7 @@ namespace PeachBrackets.Engine.Tests.Integration
         [InlineData("<div class='sheet'>Sheet" + Box + "</div>", 1)]
         [InlineData("<div class='sheet'>Sheet<div style='height:400pt;margin-top:260pt;background:#000'></div></div>", 1)]
         [InlineData("<div class='sheet'>Sheet<div style='margin-top:400pt'>x</div></div>", 1)]
+        [InlineData("<div class='sheet' style='position:static;transform:translateZ(0)'>Sheet" + Box + "</div>", 1)]
         public async Task ContentPastAClippingSheet_AddsNoPage(string body, int pages)
         {
             Assert.Equal(pages, await PageCountAsync(body));
@@ -37,6 +38,10 @@ namespace PeachBrackets.Engine.Tests.Integration
         [InlineData("<div class='sheet' style='overflow:visible'>Sheet" + Box + "</div>")]
         // Not clipped: the box's containing block is the page, outside the sheet that would clip it.
         [InlineData("<div class='sheet' style='position:static'>Sheet" + Box + "</div>")]
+        // Clipped in the inline axis only: the block axis is visible.
+        [InlineData("<div class='sheet' style='overflow:visible;overflow-x:clip'>Sheet" + Box + "</div>")]
+        // Inside the clip's overflow-clip-margin, so drawn.
+        [InlineData("<div class='sheet' style='overflow:clip;overflow-clip-margin:30pt'>Sheet<div style='position:absolute;left:20pt;top:295pt;width:100pt;height:40pt;background:#000'></div></div>")]
         public async Task ContentTheClipDoesNotApplyTo_StillMakesAPage(string body)
         {
             Assert.Equal(2, await PageCountAsync(body));

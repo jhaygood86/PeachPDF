@@ -4780,34 +4780,29 @@ namespace PeachBrackets.Html.Fragmentation
         }
 
         /// <summary>
-        /// The document-space band the overflow clips of <paramref name="box"/>'s ancestors leave its content: the padding box of every ancestor
-        /// that clips its overflow (CSS Overflow 3 §3) and has a definite height. An absolutely positioned box escapes the clip of the ancestors
-        /// below its containing block (CSS 2.1 §11.1.1: a box clips the descendants whose containing block is it or one of its descendants), and a
-        /// fixed one every clip. An ancestor with an automatic height is left out: its bottom can still be provisional while it continues onto later
-        /// pages, and content does not overflow it in the block direction anyway.
+        /// The document-space band the overflow clips of <paramref name="box"/>'s ancestors leave its content in the block axis. The ancestors
+        /// are those of its clipping containing-block chain (<see cref="DomUtils.ClippingContainingBlockOf"/>, the chain paint clips by: an
+        /// absolutely positioned box escapes the clips below its containing block, CSS 2.1 §11.1.1, and a fixed one every clip but a transformed
+        /// ancestor's), and each clip is the one paint draws (<see cref="RenderUtils.OverflowClipGeometryOf"/>: its <c>overflow-clip-margin</c>,
+        /// and no edge in an axis it does not clip). An ancestor with an automatic height is left out: its bottom can still be provisional while it
+        /// continues onto later pages, and content does not overflow it in the block direction anyway.
         /// </summary>
         private static (double Top, double Bottom) OverflowClipBandOf(CssBox box)
         {
             double top = double.NegativeInfinity, bottom = double.PositiveInfinity;
-            CssBox? escapesUntil = null;
 
-            for (var current = box; current.ParentBox is { } ancestor; current = ancestor)
+            for (var containingBlock = DomUtils.ClippingContainingBlockOf(box); containingBlock is not null;)
             {
-                if (current.Position.Value is PositionMode.Fixed) break;
-                if (current.Position.Value is PositionMode.Absolute && escapesUntil is null)
-                    escapesUntil = DomUtils.GetNearestPositionedAncestor(current);
-
-                if (escapesUntil is not null)
+                if (DomUtils.ClipsItsOverflow(containingBlock) && containingBlock.ClipsOverflowVertically && CssLayoutEngine.IsHeightDefinite(containingBlock))
                 {
-                    if (!ReferenceEquals(ancestor, escapesUntil)) continue;
-                    escapesUntil = null;
+                    var (clip, _, _) = RenderUtils.OverflowClipGeometryOf(containingBlock, ClipSourceBoundsOf(containingBlock, snapshot: null));
+                    top = Math.Max(top, clip.Top);
+                    bottom = Math.Min(bottom, clip.Bottom);
                 }
 
-                if (!ancestor.IsInline && DomUtils.ClipsItsOverflow(ancestor) && CssLayoutEngine.IsHeightDefinite(ancestor))
-                {
-                    top = Math.Max(top, ancestor.Location.Y + ancestor.ActualBorderTopWidth);
-                    bottom = Math.Min(bottom, ancestor.ActualBottom - ancestor.ActualBorderBottomWidth);
-                }
+                var next = DomUtils.ClippingContainingBlockOf(containingBlock);
+                if (ReferenceEquals(next, containingBlock)) break;
+                containingBlock = next;
             }
 
             return (top, bottom);
