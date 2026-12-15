@@ -19,7 +19,11 @@ that nothing is drawn inside the gap.
 
 **#2559.** `ApplyRelativePartOffsetsAsync` already placed again the absolute children of cells whose containing block is a
 row or row group. It now also does so for one whose containing block is the cell, when its `top` or `bottom` is set. One
-with both auto is left alone: its static position went with vertical-align, which this pass would not redo. Split tables
+with both auto is left alone: its static position went with vertical-align, which this pass would not redo. The pass
+looked at the cell's direct children only, for rows as well; the review pass found that a box nested in a block or an inline
+box of the cell (`<td><div><span style="position:absolute;bottom:0">`) has the same containing block and was missed, so it
+now walks the cell's content down to the first box that forms a containing block of its own and lays each found box out
+from its own parent (two cases, which failed before). Split tables
 are not covered; see `.claude/accepted-gaps/an-absolute-box-in-a-split-tables-cell-is-placed-against-the-cells-content-height.md`.
 
 **#2558.** `CellContentBottom` extended each of the cell's own lines to its lowest word rectangle, "for a fallback font's

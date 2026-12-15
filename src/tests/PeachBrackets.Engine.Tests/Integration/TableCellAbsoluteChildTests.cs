@@ -29,6 +29,8 @@ namespace PeachBrackets.Engine.Tests.Integration
         [InlineData("<tr><td id='cell'>text<div id='corner' class='c' style='bottom:0'></div></td><td style='height:60pt'>tall</td></tr>")]
         [InlineData("<tr style='height:60pt'><td id='cell' style='vertical-align:middle'>text<div id='corner' class='c' style='bottom:0'></div></td></tr>")]
         [InlineData("<tr style='height:60pt'><td id='cell'>text<div id='corner' class='c' style='top:calc(100% - 10pt)'></div></td></tr>")]
+        [InlineData("<tr style='height:60pt'><td id='cell'>text<div><div id='corner' class='c' style='bottom:0'></div></div></td></tr>")]
+        [InlineData("<tr style='height:60pt'><td id='cell'><div>text <span id='corner' class='c' style='bottom:0'></span></div></td></tr>")]
         public async Task AChildPlacedFromTheBottom_SitsAtTheBottomOfTheStretchedCell(string row)
         {
             var (cell, corner) = await LayOutAsync(row);

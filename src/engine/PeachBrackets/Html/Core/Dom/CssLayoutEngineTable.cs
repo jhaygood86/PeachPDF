@@ -743,18 +743,35 @@ namespace PeachBrackets.Html.Dom
             // once they are placed), so it is placed again now that every part is where it ends up. A box whose containing block is the cell is placed again
             // only when its top or bottom is set: the cell was given its content height when the box was placed, and the row has since stretched it
             // (css-tables-3 §4.2 makes the containing block the area the cell was assigned), so `bottom: 0` came out against one line of text (issue #2559).
-            // One with both auto keeps its static position, which vertical-align has since moved with the cell's content.
+            // One with both auto keeps its static position, which vertical-align has since moved with the cell's content. Such a box need not be a child of
+            // the cell: one inside a block or an inline box of the cell has the cell (or the row) as its containing block too, so the cell's content is walked
+            // down to the first box that would be the containing block itself, and each box is laid out again from its own parent.
             foreach (var cell in _allRows.SelectMany(row => row.Boxes).Where(c => c.DerivedStyle.ActualDisplay == Keywords.TableCell))
             {
-                foreach (var child in cell.Boxes.Where(c => c.IsAbsolutelyPositioned && c.DerivedStyle.ActualDisplay != Keywords.None).ToList())
+                foreach (var positioned in AbsolutelyPositionedIn(cell).ToList())
                 {
-                    var containingBlock = DomUtils.GetNearestPositionedAncestor(child);
+                    var containingBlock = DomUtils.GetNearestPositionedAncestor(positioned);
                     var againstARowOrGroup = containingBlock.DerivedStyle.ActualDisplay is Keywords.TableRow or Keywords.TableRowGroup or Keywords.TableHeaderGroup or Keywords.TableFooterGroup;
                     var againstTheCellsHeight = ReferenceEquals(containingBlock, cell)
-                        && (child.Top.Value.Value is not null || child.Bottom.Value.Value is not null);
+                        && (positioned.Top.Value.Value is not null || positioned.Bottom.Value.Value is not null);
 
-                    if (againstARowOrGroup || againstTheCellsHeight)
-                        await cell.LayoutBlockChild(g, child);
+                    if ((againstARowOrGroup || againstTheCellsHeight) && positioned.ParentBox is { } parent)
+                        await parent.LayoutBlockChild(g, positioned);
+                }
+            }
+
+            // The absolutely positioned boxes whose containing block is outside the cell's content: those that no box between them and the cell is one for.
+            static IEnumerable<CssBox> AbsolutelyPositionedIn(CssBox box)
+            {
+                foreach (var child in box.Boxes)
+                {
+                    if (child.DerivedStyle.ActualDisplay == Keywords.None) continue;
+
+                    if (child.IsAbsolutelyPositioned)
+                        yield return child;
+                    else if (!DomUtils.FormsAbsoluteContainingBlock(child))
+                        foreach (var nested in AbsolutelyPositionedIn(child))
+                            yield return nested;
                 }
             }
 
