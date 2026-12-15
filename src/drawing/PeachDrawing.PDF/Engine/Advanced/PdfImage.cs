@@ -599,6 +599,9 @@ internal sealed partial class PdfImage : PdfXObject
 
         if (hasMask)
         {
+            // A viewer filters color and mask separately, so what is stored under transparent pixels shows at the edges.
+            AlphaBleed.Apply(imageData, alphaMask, width, height, 3);
+
             // monochrome mask is either sufficient or
             // provided for compatibility with older reader versions
             byte[] maskDataCompressed = StreamCompression.Encode(_document.Options, maskData, out var maskFilter);

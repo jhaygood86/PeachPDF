@@ -86,7 +86,8 @@ internal readonly struct PngPassthroughData
     /// The concatenated, CRC-validated <c>IDAT</c> chunk payloads, unchanged - except when
     /// <see cref="AlphaIdatData"/> is set for a color type 4/6 source, where this is instead
     /// <see cref="PeachImage.Formats.Png.PngAlphaSplitInfo.ColorData"/>, the de-interleaved color-only
-    /// plane (see that field's own remarks).
+    /// plane (see that field's own remarks). A source whose fully transparent pixels hold another color than their visible
+    /// neighbors gets a rewritten 8-bit plane instead, so filtering viewers show no fringe (see <see cref="AlphaBleed"/>).
     /// </summary>
     public required byte[] IdatData { get; init; }
 
