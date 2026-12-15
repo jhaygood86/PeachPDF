@@ -1197,9 +1197,12 @@ namespace PeachDrawing.Text.Internal.Text
                     (int[] inputIndices, GsubSequenceLookupRecord[] records))
                     continue;
 
-                int[] finalIndices = ApplyMatchedLookups(gsub, glyphs, inputIndices, records, depth, gdef);
-                int lastIndex = finalIndices.Length > 0 ? finalIndices[^1] : pos;
-                return Math.Max(1, lastIndex - pos + 1);
+                // What the rule consumed ends where its last input glyph did, moved by however many glyphs its lookups added
+                // or removed. Glyphs a multiple substitution added are part of it: matching them again would grow without end.
+                int lastIndex = inputIndices.Length > 0 ? inputIndices[^1] : pos;
+                int countBefore = glyphs.Count;
+                ApplyMatchedLookups(gsub, glyphs, inputIndices, records, depth, gdef);
+                return Math.Max(1, lastIndex + (glyphs.Count - countBefore) - pos + 1);
             }
 
             return 0;

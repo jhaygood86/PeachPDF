@@ -71,7 +71,7 @@ namespace PeachDrawing.Text.Tests.Fonts
             // ---- LookupList ----
             int lookupListStart = b.Position;
             b.PatchU16(lookupListOffsetAt, lookupListStart);
-            b.U16(21); // lookupCount
+            b.U16(23); // lookupCount
             int lookup0At = b.PlaceholderU16();
             int lookup1At = b.PlaceholderU16();
             int lookup2At = b.PlaceholderU16();
@@ -93,6 +93,8 @@ namespace PeachDrawing.Text.Tests.Fonts
             int lookup18At = b.PlaceholderU16();
             int lookup19At = b.PlaceholderU16();
             int lookup20At = b.PlaceholderU16();
+            int lookup21At = b.PlaceholderU16();
+            int lookup22At = b.PlaceholderU16();
 
             // Lookup 0: Type 2, Multiple Substitution - glyph 10 -> [11, 12, 13].
             int lookup0Start = b.Position;
@@ -587,6 +589,56 @@ namespace PeachDrawing.Text.Tests.Fonts
                 b.U16(1); b.U16(1); b.U16(200);
             }
 
+            // Lookup 21: Type 2 - glyph 300 -> sequence [300, 300]: both outputs are covered again.
+            int lookup21Start = b.Position;
+            b.PatchU16(lookup21At, lookup21Start - lookupListStart);
+            b.U16(2); b.U16(0); b.U16(1);
+            int lookup21SubAt = b.PlaceholderU16();
+            int lookup21SubStart = b.Position;
+            b.PatchU16(lookup21SubAt, lookup21SubStart - lookup21Start);
+            {
+                int subtableStart = b.Position;
+                b.U16(1); // substFormat
+                int coverageOffsetAt = b.PlaceholderU16();
+                b.U16(1); // sequenceCount
+                int seq0OffsetAt = b.PlaceholderU16();
+                int seq0Start = b.Position;
+                b.PatchU16(seq0OffsetAt, seq0Start - subtableStart);
+                b.U16(2); // glyphCount
+                b.U16(300); b.U16(300);
+                int coverageStart = b.Position;
+                b.PatchU16(coverageOffsetAt, coverageStart - subtableStart);
+                b.U16(1); b.U16(1); b.U16(300);
+            }
+
+            // Lookup 22: Type 5 format 1 - coverage {300}; rule: input=[] (just the glyph), records=[(0,21)].
+            // The nested multiple substitution leaves a glyph that the same rule matches again.
+            int lookup22Start = b.Position;
+            b.PatchU16(lookup22At, lookup22Start - lookupListStart);
+            b.U16(5); b.U16(0); b.U16(1);
+            int lookup22SubAt = b.PlaceholderU16();
+            int lookup22SubStart = b.Position;
+            b.PatchU16(lookup22SubAt, lookup22SubStart - lookup22Start);
+            {
+                int subtableStart = b.Position;
+                b.U16(1); // format
+                int coverageOffsetAt = b.PlaceholderU16();
+                b.U16(1); // seqRuleSetCount
+                int ruleSetOffsetAt = b.PlaceholderU16();
+                int ruleSetStart = b.Position;
+                b.PatchU16(ruleSetOffsetAt, ruleSetStart - subtableStart);
+                b.U16(1); // seqRuleCount
+                int ruleOffsetAt = b.PlaceholderU16();
+                int ruleStart = b.Position;
+                b.PatchU16(ruleOffsetAt, ruleStart - ruleSetStart);
+                b.U16(1); // glyphCount
+                b.U16(1); // seqLookupCount
+                b.U16(0); b.U16(21); // sequenceIndex=0, lookupListIndex=21
+                int coverageStart = b.Position;
+                b.PatchU16(coverageOffsetAt, coverageStart - subtableStart);
+                b.U16(1); b.U16(1); b.U16(300);
+            }
+
             return b.ToArray();
         }
 
@@ -809,6 +861,21 @@ namespace PeachDrawing.Text.Tests.Fonts
             GsubShaper.ApplySequenceContextLookup(gsub, lookup.Subtables, glyphs, gdef: null, lookupFlag: 0, markFilteringSet: null);
 
             Assert.Equal([124, 125, 121], glyphs.ConvertAll(g => g.GlyphIndex));
+        }
+
+        [Fact]
+        public async Task ContextualFormat1_NestedMultipleSubstitutionOfItsOwnOutput_DoesNotMatchTheAddedGlyphsAgain()
+        {
+            var (face, tableStart) = BuildFaceWithSyntheticGsub();
+            var gsub = new GsubTable(face, tableStart);
+            var lookup = gsub.GetContextualLookup(22);
+            Assert.NotNull(lookup);
+
+            var glyphs = new List<PlacedGlyph> { new(300, 0, 1), new(5, 1, 1) };
+            await Task.Run(() => GsubShaper.ApplySequenceContextLookup(gsub, lookup.Subtables, glyphs, gdef: null, lookupFlag: 0, markFilteringSet: null),
+                TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+            Assert.Equal([300, 300, 5], glyphs.ConvertAll(g => g.GlyphIndex));
         }
 
         [Fact]
