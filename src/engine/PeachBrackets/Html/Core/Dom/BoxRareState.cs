@@ -84,6 +84,7 @@ namespace PeachBrackets.Html.Dom
         internal double? StripInlineExtent;
         internal double? ColumnsFullInlineExtent;
         internal double? AlgorithmicDefiniteHeight;
+        internal bool HeightFromContentInIndefiniteFlex;
         internal ShadowRootInfo? ShadowRoot;
         internal ShadowRootInfo? OwnedShadowRoot;
         internal ShadowRootInfo? TreeScope;

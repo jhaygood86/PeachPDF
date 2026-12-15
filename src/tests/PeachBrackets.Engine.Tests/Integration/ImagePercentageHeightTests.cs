@@ -66,5 +66,21 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.Equal(3, word.Height, 1);
             Assert.Equal(3, word.Width, 1);
         }
+
+        [Theory]
+        // The item's height is the one its content gave it, the image included: the percentage is cyclic and behaves as auto
+        // (WPT css-flexbox/percentage-heights-024).
+        [InlineData("", 3)]
+        // The item has a height of its own, which the image in its anonymous block resolves against (percentage-heights-020).
+        [InlineData("height:150pt", 150)]
+        public async Task AnImageBesideABlockInAColumnFlexItem_ResolvesOnlyAgainstAHeightTheItemHasOfItsOwn(string itemStyle, double height)
+        {
+            var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                $"<div style='display:flex;flex-direction:column'><div style='{itemStyle}'>" +
+                $"<img id='el' src='{Png}' style='height:100%'><div style='height:225pt'></div></div></div>"));
+            var word = ((CssBoxImage)LayoutHarness.FindById(root, "el")!).ReplacedWord;
+
+            Assert.Equal(height, word.Height, 1);
+        }
     }
 }
