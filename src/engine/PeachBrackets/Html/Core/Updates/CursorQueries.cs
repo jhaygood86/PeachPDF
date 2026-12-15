@@ -64,8 +64,6 @@ namespace PeachBrackets.Html.Updates
 
                 r.Height -= iframe.ActualBorderTopWidth + iframe.ActualBorderBottomWidth + iframe.ActualPaddingTop + iframe.ActualPaddingBottom;
                 r.Y += iframe.ActualBorderTopWidth + iframe.ActualPaddingTop;
-                r.X = Math.Floor(r.X);
-                r.Y = Math.Floor(r.Y);
                 return (page, ToPoints(r, FrameOf(container, fragmentainers[page])));
             }
 
