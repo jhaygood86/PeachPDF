@@ -1,3 +1,4 @@
+using System;
 using PeachBrackets.Html.Utils;
 using PeachBrackets.Html.Dom;
 using PeachPDF.Tests.TestSupport;
@@ -296,6 +297,98 @@ namespace PeachBrackets.Engine.Tests.Html.Core
             Assert.DoesNotContain(words, w => w.Text == "321");
         }
 
+        [Fact]
+        public async Task SpaceBetweenRtlWordAndFollowingNumber_StaysBetweenThemAfterReordering()
+        {
+            // "abc שלום עולם 2024": the number resolves to level 2 and the space before it to level 1
+            // (UAX#9 N1 - a neutral between R and a number takes R), so the visual order is
+            // abc, 2024, עולם, שלום with the space between 2024 and עולם. A Gotenberg invoice line
+            // ("مرحبا بالعالم 2024") showed the number glued to the word, its space pushed to the line end.
+            var html = LayoutHarness.Wrap("""<p id="p" style="width:400pt">abc שלום עולם 2024</p>""");
+
+            var (root, _) = await LayoutHarness.LayoutAsync(html);
+            var words = WordsOf(LayoutHarness.FindById(root, "p")!);
+            var abc = Assert.Single(words, w => w.Text == "abc");
+            var digits = Assert.Single(words, w => w.Text == "2024");
+            var olam = Assert.Single(words, w => w.Text == "םלוע");
+            var shalom = Assert.Single(words, w => w.Text == "םולש");
+
+            Assert.True(abc.Left < digits.Left && digits.Left < olam.Left && olam.Left < shalom.Left,
+                $"expected abc, 2024, עולם, שלום from left to right; abc={abc.Left}, 2024={digits.Left}, עולם={olam.Left}, שלום={shalom.Left}");
+
+            var spaceBeforeOlam = olam.Left - (digits.Left + digits.Width);
+            var spaceBeforeShalom = shalom.Left - (olam.Left + olam.Width);
+            Assert.True(spaceBeforeOlam > 0.5 && Math.Abs(spaceBeforeOlam - spaceBeforeShalom) < 0.01,
+                $"expected the same word space between 2024 and עולם as between עולם and שלום; got {spaceBeforeOlam} and {spaceBeforeShalom}");
+        }
+        [Fact]
+        public async Task SpaceBetweenLatinPhraseAndRtlWord_InRtlParagraph_StaysBetweenThem()
+        {
+            // dir="rtl" "שלום abc def": the Latin phrase is one level-2 run, so the visual order is
+            // "abc def" then שלום, with the word space between def and שלום, not after def's run.
+            var html = LayoutHarness.Wrap("""<p id="p" dir="rtl" style="width:400pt">שלום abc def</p>""");
+
+            var (root, _) = await LayoutHarness.LayoutAsync(html);
+            var words = WordsOf(LayoutHarness.FindById(root, "p")!);
+            var abc = Assert.Single(words, w => w.Text == "abc");
+            var def = Assert.Single(words, w => w.Text == "def");
+            var shalom = Assert.Single(words, w => w.Text == "םולש");
+
+            var spaceInsidePhrase = def.Left - (abc.Left + abc.Width);
+            var spaceBeforeShalom = shalom.Left - (def.Left + def.Width);
+            Assert.True(spaceInsidePhrase > 0.5 && Math.Abs(spaceBeforeShalom - spaceInsidePhrase) < 0.01,
+                $"expected the same word space between def and שלום as between abc and def; got {spaceBeforeShalom} and {spaceInsidePhrase}");
+        }
+        [Fact]
+        public async Task WrappedRtlLine_WithANestedLatinPhrase_KeepsOneSpaceBetweenEachWordAndStaysInsideTheBox()
+        {
+            // Line 1 holds אבג then the Latin phrase "abc def" (one deeper run of two words). Each space goes beside the run of the lower level:
+            // placing the phrase's own trailing gap as well put two spaces between def and אבג and pushed אבג past the box's right edge.
+            var html = MixedFontHtml("""<p id="p" dir="rtl" style="width:90px">אבג abc def דהו זחט</p>""");
+
+            var (root, _) = await LayoutHarness.LayoutAsync(html);
+            var p = LayoutHarness.FindById(root, "p")!;
+            var lines = WordsOf(p).GroupBy(w => w.Top).OrderBy(g => g.Key).Select(g => g.OrderBy(w => w.Left).ToList()).ToList();
+            var first = lines[0];
+
+            Assert.Equal(["abc", "def", "גבא"], first.Select(w => w.Text));
+            AssertOneWordSpaceBetweenEach(first);
+            Assert.True(first[^1].Left + first[^1].Width <= p.ActualRight + 0.01,
+                $"expected אבג inside the box; its right edge is {first[^1].Left + first[^1].Width}, the box's {p.ActualRight}");
+        }
+
+        [Fact]
+        public async Task RtlSpanHoldingAnLtrSpan_KeepsOneSpaceBetweenEachWord()
+        {
+            // xyz, then the right-to-left span (אבג, then the left-to-right "cd ef"), then ghi: visually xyz, cd ef, אבג, ghi. The space after
+            // the span belongs beside ghi, not beside the nested phrase, or אבג and ghi touch.
+            var html = MixedFontHtml("""<p id="p" dir="ltr" style="width:400pt">xyz <span dir="rtl">אבג <span dir="ltr">cd ef</span></span> ghi</p>""");
+
+            var (root, _) = await LayoutHarness.LayoutAsync(html);
+            var words = WordsOf(LayoutHarness.FindById(root, "p")!).OrderBy(w => w.Left).ToList();
+
+            Assert.Equal(["xyz", "cd", "ef", "גבא", "ghi"], words.Select(w => w.Text));
+            AssertOneWordSpaceBetweenEach(words);
+        }
+
+        // Latin and the space from Source Sans 3, Hebrew from the Noto Sans Hebrew subset, so every gap on a line is the same space.
+        private static string MixedFontHtml(string body) => $$"""
+            <!DOCTYPE html>
+            <html><head><style>
+            @font-face { font-family: 'Mixed'; src: url('data:font/truetype;base64,{{Convert.ToBase64String(System.IO.File.ReadAllBytes(BundledFonts.Ttf))}}') format('truetype'); unicode-range: U+0000-058F; }
+            @font-face { font-family: 'Mixed'; src: url('data:font/truetype;base64,{{Convert.ToBase64String(System.IO.File.ReadAllBytes(BundledFonts.Hebrew))}}') format('truetype'); unicode-range: U+0590-05FF; }
+            body { font-family: 'Mixed'; font-size: 16px; }
+            </style></head>
+            <body>{{body}}</body>
+            </html>
+            """;
+
+        private static void AssertOneWordSpaceBetweenEach(List<CssRectWord> wordsLeftToRight)
+        {
+            var gaps = wordsLeftToRight.Zip(wordsLeftToRight.Skip(1), (a, b) => b.Left - (a.Left + a.Width)).ToList();
+            Assert.True(gaps.All(g => g > 0.5) && gaps.Max() - gaps.Min() < 0.01,
+                $"expected one word space between each pair of words; got {string.Join(", ", gaps.Select(g => g.ToString("0.##")))}");
+        }
         private static List<CssRectWord> WordsOf(CssBox box) =>
             [.. LayoutHarness.Descendants(box)
                 .SelectMany(b => b.Words.OfType<CssRectWord>())

@@ -1,0 +1,5 @@
+# The space between runs of different direction stays where browsers put it
+
+Before: a space between two runs of different bidi levels always went after the run before it in reading order. In a right-to-left paragraph, `שלום abc def` rendered as `abc defשלום`: the space after the Hebrew word moved to the end of the line, where it hangs, so the phrase touched the word. A line that mixed directions more deeply (a left-to-right phrase inside a right-to-left span inside left-to-right text) could also lose a space or show two.
+
+Now each such space stays beside the run of the lower of its two levels, on the side the deeper run is, as UAX #9 N1 and N2 resolve it and browsers draw it. `שלום abc def` keeps one space between the phrase and the word, and the spacing between words on mixed-direction lines matches Chrome in more cases than before.
