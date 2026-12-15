@@ -21,3 +21,12 @@ blocks touches all block layout and was not measured.
 
 **Evidence:** three origin tests and seven percentage tests (sizes, plus where an absolute and a block image are drawn)
 fail on the old code; 3,522 image/SVG/MathML/replaced/Acid2 tests pass.
+
+**A cyclic case found by WPT.** Looking through the anonymous block lost `css-flexbox/percentage-heights-024.html`: an inline
+`<canvas style="height:100%">` beside a block, in an item of a column flex container whose height is auto. The engine
+records a column item's flexed height as definite even there (`AlgorithmicDefiniteHeight`, issue #1167), so the canvas
+resolved against a height its own content produced. The flex engine now also records `HeightFromContentInIndefiniteFlex`
+(set in the indefinite-container branch when the item has no length `flex-basis` or `height`), and the replaced-element
+walk stops at the anonymous block when it would land on such an item. Only that walk reads the flag: every other
+percentage keeps resolving against the flexed height, as #1167 wants, and `percentage-heights-020` (the item has its own
+`height`) still resolves. Two test cases, the auto one failing before.

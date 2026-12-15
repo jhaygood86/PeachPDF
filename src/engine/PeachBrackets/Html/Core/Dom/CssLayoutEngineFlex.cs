@@ -302,6 +302,7 @@ namespace PeachBrackets.Html.Dom
             {
                 ItemContentCommit.UnpinIfPinned(rawItem);
                 rawItem.AlgorithmicDefiniteHeight = null;
+                rawItem.HeightFromContentInIndefiniteFlex = false;
             }
 
             // A wrapping row can only know which page a line lands on once it has been laid out, and the
@@ -388,7 +389,11 @@ namespace PeachBrackets.Html.Dom
                             // column flex container). Without this, a percentage-height descendant of this
                             // item incorrectly sees an indefinite height and stays auto (issue #1167 covers
                             // the ResolveFlexibleLengths path; this mirrors it for the mainSizeIndefinite one).
-                            if (!_mainAxisIsPhysicalX) item.Box.AlgorithmicDefiniteHeight = final;
+                            if (!_mainAxisIsPhysicalX)
+                            {
+                                item.Box.AlgorithmicDefiniteHeight = final;
+                                item.Box.HeightFromContentInIndefiniteFlex = IsSizedByItsContent(item.Box);
+                            }
 
                             if (Math.Abs(final - item.CurrentMainSize) > 0.5)
                                 await ResizeItem(g, item, final);
@@ -1394,6 +1399,18 @@ namespace PeachBrackets.Html.Dom
         /// next to content that already fills the line still leaves the item its content (see <see cref="DistributeFlex"/>).
         /// </summary>
         private static void RecordAutoMinimum(FlexItem item, double minimum) => item.AutoMinMainSize = minimum;
+
+        /// <summary>
+        /// Whether a column item's flex base size comes from its content: no length <c>flex-basis</c> and no length <c>height</c> (a percentage of
+        /// either is indefinite in a container whose height is auto, css-flexbox-1 §9.2 step 3).
+        /// </summary>
+        private static bool IsSizedByItsContent(CssBox box)
+        {
+            var flexBasis = box.FlexBasis.Value;
+            if (flexBasis.Value is { IsCalc: false, Length.Type: not Length.Unit.Percent } or { IsCalc: true }) return false;
+            if (flexBasis.Keyword is FlexBasisKeyword.Content) return true;
+            return !CssValueParser.IsValidLength(box.Height) || box.Height.TrimEnd().EndsWith('%');
+        }
 
         private async ValueTask ResizeItem(Canvas g, FlexItem item, double finalSize)
         {

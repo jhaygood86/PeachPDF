@@ -75,18 +75,22 @@ namespace PeachBrackets.Html.Dom
         /// percentage that would refer to them (CSS 2.1 §9.2.1.1): a block or floated image is wrapped in one, with an auto height, so its
         /// percentage was never definite and it kept its natural size (issue #2563). Only anonymous <i>block</i> boxes: an anonymous table cell
         /// or row is a box of its own that the percentage refers to. An absolutely positioned image resolves against its nearest positioned
-        /// ancestor (§10.1, <see cref="PercentageBase"/>); a fixed one against its containing block, as before.
+        /// ancestor (§10.1, <see cref="PercentageBase"/>); a fixed one against its containing block, as before.<br/>
+        /// A column flex item with no height of its own in a container whose height is auto is not looked through to: its height is the one
+        /// its content gave it, the image included, so a percentage of it is cyclic and behaves as <c>auto</c> (CSS 2.1 §10.5, css-flexbox-1
+        /// §9.8). The anonymous block is returned instead, as before, whose height is not definite either.
         /// </summary>
         private static CssBox ReplacedPercentageHeightBasis(CssBox box)
         {
             var basis = PercentageBase(box);
             if (box.Position.Value is PositionMode.Absolute or PositionMode.Fixed) return basis;
 
+            var start = basis;
             while (basis is { IsAnonymousBox: true, ParentBox: not null } && basis.DerivedStyle.ActualDisplay == Keywords.Block
                    && !ReferenceEquals(basis, basis.ContainingBlock))
                 basis = basis.ContainingBlock;
 
-            return basis;
+            return !ReferenceEquals(basis, start) && basis.HeightFromContentInIndefiniteFlex ? start : basis;
         }
 
         /// <summary>
