@@ -44,6 +44,28 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.Equal(d.ClientRight, line.Words.Where(w => !w.IsSpaces).Max(w => w.Right), 1);
         }
 
+        [Theory]
+        [InlineData("", "")]
+        [InlineData("", "AB<br>")]
+        [InlineData("text-align:center", "")]
+        public async Task Rtl_AnInlineBlockAloneOnItsLine_IsAligned(string alignStyle, string before)
+        {
+            // With no text on the line there is nothing for bidi to reorder the box against, so it is aligned like
+            // any content: at the right edge by default (start), centered under text-align: center.
+            var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                $"<div id='d' style='width:300pt;direction:rtl;font-size:12pt;{alignStyle}'>{before}" +
+                "<span id='ib' style='display:inline-block;width:40pt;height:12pt'></span></div>"));
+
+            var d = LayoutHarness.FindById(root, "d")!;
+            var ib = LayoutHarness.FindById(root, "ib")!;
+            var rect = d.LineBoxes.Single(l => l.Rectangles.ContainsKey(ib)).Rectangles[ib];
+            Assert.Equal(40, rect.Width, 1);
+            if (alignStyle.Length == 0)
+                Assert.Equal(d.ClientRight, rect.Right, 1);
+            else
+                Assert.Equal(rect.Left - d.ClientLeft, d.ClientRight - rect.Right, 1);
+        }
+
         [Fact]
         public async Task RightAligned_TrailingEmptyInlineBlock_EndsAtTheContentEdge()
         {

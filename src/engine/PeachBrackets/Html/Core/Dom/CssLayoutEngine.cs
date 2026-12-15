@@ -12427,13 +12427,15 @@ namespace PeachBrackets.Html.Dom
         private static bool HasFlowedInlineBlock(CssLineBox line) => !double.IsNegativeInfinity(line.FlowedInlineBlockRight);
 
         /// <summary>
-        /// Whether alignment counts the inline-blocks flowed into <paramref name="line"/>: only on a left-to-right line. Bidi reordering
-        /// moves words but not an inline-block flowed into the line, so on a right-to-left line a trailing one stays at the right end,
-        /// where a browser draws it at the left end of the text. Counting it there pushed the text away from the right edge by the box
-        /// and the space before it, so such a line is aligned by its text alone, as it was before issue #2565.
+        /// Whether alignment counts the inline-blocks flowed into <paramref name="line"/>: on a left-to-right line, and on a right-to-left
+        /// line that holds no text. Bidi reordering moves words but not an inline-block flowed into the line, so on a right-to-left line
+        /// a trailing one stays at the right end, where a browser draws it at the left end of the text. Counting it there pushed the text
+        /// away from the right edge by the box and the space before it, so such a line is aligned by its text alone, as it was before
+        /// issue #2565. With no text there is nothing to reorder it against, and leaving it out left the line at the left edge.
         /// </summary>
         private static bool AlignsFlowedInlineBlock(CssLineBox line) =>
-            HasFlowedInlineBlock(line) && line.OwnerBox.Direction.Value != DirectionMode.Rtl;
+            HasFlowedInlineBlock(line)
+            && (line.OwnerBox.Direction.Value != DirectionMode.Rtl || line.Words.TrueForAll(static w => w.IsLineBreak || w.IsSpaces));
 
         /// <summary>
         /// Whether <paramref name="line"/> holds anything text-align can move: a word, an atomic unit, or an
