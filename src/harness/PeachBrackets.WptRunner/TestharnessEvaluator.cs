@@ -109,8 +109,11 @@ internal sealed partial class TestharnessEvaluator(string wptRoot) : IWptEvaluat
             Syntax = WptRenderer.IsXmlDocument(wptPath) ? DocumentSyntax.Xml : DocumentSyntax.Html,
             ScriptHost = new JintScriptHost(new JintScriptOptions
             {
-                // Wall-clock, with every test running at once on a loaded machine; a script's own layout reads each load the page again.
-                ScriptTimeout = TimeSpan.FromSeconds(isLong ? 540 : 90),
+                // Wall-clock, with several tests running at once on a loaded machine; a script's own layout reads each load the page again. A test that only computes
+                // (millions of assertions) takes 7 s alone and more than 30 s on a CI machine, so one script gets 90. Pages that loop do it through timers and
+                // messages, which MaxWallTime ends far sooner.
+                ScriptTimeout = TimeSpan.FromSeconds(isLong ? 180 : 90),
+                MaxWallTime = TimeSpan.FromSeconds(isLong ? 180 : 25),
                 MemoryLimitBytes = 4L << 30,
                 MaxVirtualTime = TimeSpan.FromSeconds(isLong ? 360 : 60),
                 MaxCallbacks = 100_000,
@@ -225,22 +228,6 @@ internal sealed partial class TestharnessEvaluator(string wptRoot) : IWptEvaluat
         var page = HtmlComment().Replace(text, "");
         if (FindUnported(directory, page) is { } unported)
             return unported;
-
-        // A helper script the page loads names the handlers too (the-iframe-element's tests reach stash.py through a .js file). Its names resolve against the
-        // page, as a script's requests do; the harness itself (resources/testharness*.js) is not a helper.
-        foreach (Match match in ScriptReference().Matches(page))
-        {
-            var script = ReftestParser.Resolve(directory, match.Value);
-            if (script.StartsWith("resources/testharness", StringComparison.Ordinal) || !File.Exists(Full(script)))
-                continue;
-
-            var info = new FileInfo(Full(script));
-            if (info.Length > 256 * 1024)
-                continue;
-
-            if (FindUnported(directory, File.ReadAllText(info.FullName)) is { } fromScript)
-                return fromScript;
-        }
 
         return null;
     }

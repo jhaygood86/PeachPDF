@@ -22,6 +22,28 @@ public class FrameOriginTests
     private const string Helpers = "function name(f) { try { return String(f()); } catch (e) { return e.name; } }";
 
     [Fact]
+    public async Task OpeningAFramesDocument_ErasesItsHandlers_SoClosingItDoesNotRunItsOnloadAgain()
+    {
+        var log = await LogAsync("<iframe id=f></iframe>", @"
+            var w = document.getElementById('f').contentWindow, runs = 0;
+            w.onload = function () { runs++; w.document.open(); w.document.close(); };
+            w.document.open(); w.document.close();
+            w.onload = function () { runs++; w.document.open(); w.document.close(); };
+            w.document.open(); w.document.close();
+            setTimeout(function () { Log.info(String(runs)); }, 10);");
+        Assert.Equal(["0"], log);
+    }
+
+    [Fact]
+    public async Task AScriptThatWaitsOnPerformanceNow_Ends()
+    {
+        var log = await LogAsync(string.Empty, @"
+            var start = performance.now(); while (performance.now() - start < 200) { }
+            Log.info(String(performance.now() - start >= 200));");
+        Assert.Equal(["true"], log);
+    }
+
+    [Fact]
     public async Task ASrcdocFrame_HasTheEmbeddersOriginAndItsOwnDocument()
     {
         var log = await LogAsync("<iframe id=f srcdoc='<p id=x>hi</p>'></iframe>", Helpers + @"
@@ -42,6 +64,16 @@ public class FrameOriginTests
                 typeof w.postMessage,
                 w.parent === window, w.length, w.closed].join('|'));");
         Assert.Equal(["true|SecurityError|SecurityError|SecurityError|function|true|0|false"], log);
+    }
+
+    [Fact]
+    public async Task WhatAFrameThrows_IsOfTheFramesOwnRealm_WhetherWrittenOrCalled()
+    {
+        var log = await LogAsync("", @"
+            var w = document.body.appendChild(document.createElement('iframe')).contentWindow;
+            function thrown(f) { try { f(); return 'none'; } catch (e) { return [e.name, e.constructor === w.DOMException, e.constructor === DOMException].join(); } }
+            Log.info(thrown(function () { w.location = 'http://['; }) + '|' + thrown(function () { w.location.assign('http://['); }));");
+        Assert.Equal(["SyntaxError,true,false|SyntaxError,true,false"], log);
     }
 
     [Fact]

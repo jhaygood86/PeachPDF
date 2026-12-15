@@ -82,7 +82,11 @@ internal static class TestdriverVendor
                 }
                 return Promise.resolve();
             };
+            var keyRequests = 0;
             internal.send_keys = function (element, keys) {
+                // A test that presses a key until something the engine does not do happens (a text field scrolling to its caret) would press it until the script ran
+                // out of memory, so no page gets more than a thousand requests.
+                if (++keyRequests > 1000) return Promise.reject(new Error('send_keys: more than 1000 requests in one page'));
                 for (var i = 0; i < keys.length; i++) type(element, keys[i]);
                 return Promise.resolve();
             };

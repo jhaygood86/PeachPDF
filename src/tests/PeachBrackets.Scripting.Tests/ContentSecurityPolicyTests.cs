@@ -69,6 +69,15 @@ public class ContentSecurityPolicyTests
     }
 
     [Fact]
+    public async Task ABaseTheBaseUriPolicyForbids_IsReportedOnce_WithoutRunningTheStackOut()
+    {
+        // The page's <base> is forbidden: the violation reaches the script host, which asks for the document's base address again while it is being worked out.
+        var (log, _) = await RunAsync("<script>document.addEventListener('securitypolicyviolation', function (e) { Log.info(e.violatedDirective); }); Log.info(String(document.baseURI));</script>", "base-uri 'none'");
+
+        Assert.Single(log.Texts, text => text == "base-uri");
+    }
+
+    [Fact]
     public async Task AViolationIsPostedToTheReportUriOfTheViolatedPolicy()
     {
         var (_, network) = await RunAsync("<script>fetch('https://other.test/data').catch(function () {});</script>", "default-src 'unsafe-inline'; connect-src 'self'; report-uri /csp-report");

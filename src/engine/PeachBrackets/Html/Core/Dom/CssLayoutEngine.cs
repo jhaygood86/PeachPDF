@@ -12017,7 +12017,9 @@ namespace PeachBrackets.Html.Dom
                     or UnicodeCategory.InitialQuotePunctuation or UnicodeCategory.FinalQuotePunctuation);
             if (!isStop && !isClosing) return 0d;
 
+            // "none" is nearly every block; reading it as a value for each one's first line was a large part of laying out a table of tens of thousands of rows.
             if (blockBox.HangingPunctuation is not { Length: > 0 } declared
+                || declared == "none"
                 || !HangingPunctuationGrammar.TryParse(declared, out var flags)) return 0d;
 
             var applies = isStop
@@ -12109,7 +12111,9 @@ namespace PeachBrackets.Html.Dom
         /// </summary>
         private static double MeasureHangingFirst(Canvas g, CssBox blockBox)
         {
+            // "none" is nearly every block; reading it as a value for each one's first line was a large part of laying out a table of tens of thousands of rows.
             if (blockBox.HangingPunctuation is not { Length: > 0 } declared
+                || declared == "none"
                 || !HangingPunctuationGrammar.TryParse(declared, out var flags)
                 || (flags & HangingPunctuationFlags.First) == 0)
             {
