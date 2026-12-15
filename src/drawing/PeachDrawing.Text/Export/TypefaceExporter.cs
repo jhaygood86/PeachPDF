@@ -14,7 +14,8 @@ namespace PeachDrawing.Text.Export
         /// Makes a font file that holds only the given glyphs of a typeface.
         /// </summary>
         /// <remarks>
-        /// The glyphs keep their indices, so text already encoded as glyph indices stays valid against the subset. The
+        /// Text already encoded as glyph indices stays valid against the subset: a glyph keeps its index or, in a bare CFF table,
+        /// has that index as its CID (the table stores the kept glyphs one after another and its charset names them). The
         /// glyphs a composite glyph is built from come along, and so does the notdef glyph. A colour glyph with no outline of
         /// its own, whose visible shapes are its layers, is given a small outline so that a reader can still select it.
         /// The typeface of a variable font at a location (<see cref="Typeface.WithAxes"/>) is written as a static font: its glyphs have

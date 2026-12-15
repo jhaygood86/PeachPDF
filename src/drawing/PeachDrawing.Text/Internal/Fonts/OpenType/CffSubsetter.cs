@@ -2,6 +2,7 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 namespace PeachDrawing.Text.Internal.Fonts.OpenType
 {
@@ -14,16 +15,24 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
     /// prints a name uses a handful. Without this the whole face is embedded:
     /// Noto Sans CJK put 13MB into a one page PDF.
     ///
-    /// Glyph ids are left exactly as they are. Every other approach to
-    /// subsetting a CFF renumbers the glyphs, and then has to renumber the
-    /// charset, the FDSelect and the CID mapping the PDF was built against to
-    /// match. Instead the CharStrings index keeps its original length and the
-    /// glyphs the document does not use are replaced by an empty charstring,
-    /// which is one byte. The subroutines are treated the same way: they are
-    /// called by number, so the ones nothing reaches are emptied rather than
-    /// removed. Nothing outside those two indexes has to be understood, only
-    /// moved -- the charset, FDSelect and private dictionaries are copied
-    /// across untouched.
+    /// A CID-keyed font is cut to the glyphs the document uses and nothing
+    /// else. They are packed together in order, and the charset, which is the
+    /// font's own map from its glyphs to CIDs, says which glyph each one was:
+    /// its CID is its glyph id in the source font. A PDF addresses the glyphs
+    /// of a CIDFontType0C program by CID, so everything the PDF already wrote
+    /// with the source's glyph ids (the text, the widths, the ToUnicode map)
+    /// still names the same glyphs. The FDSelect is written for the packed
+    /// glyphs, and a font dictionary none of them uses is left out.
+    ///
+    /// A font that is not CID keyed has no such map, so its glyphs stay where
+    /// they are and the ones the document does not use are replaced by an
+    /// empty charstring, which is one byte.
+    ///
+    /// The subroutines go as well: <see cref="CffCharstringInliner"/> writes
+    /// the ones a glyph calls into the glyph. When it cannot follow one of the
+    /// glyphs, or when so many glyphs are used that they would take more room
+    /// that way, the charstrings are kept as they are, with every subroutine
+    /// they might call.
     ///
     /// What does have to be understood is where those blocks are pointed at
     /// from, because moving them invalidates every offset in the top
@@ -43,9 +52,6 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
 
         /// <summary>Type 2 endchar: draws nothing.</summary>
         private static readonly byte[] EmptyCharstring = [0x0E];
-
-        /// <summary>Type 2 return: does nothing and comes straight back.</summary>
-        private static readonly byte[] EmptySubr = [0x0B];
 
         /// <summary>
         /// Returns a CFF holding only <paramref name="usedGlyphs"/>, or null
@@ -80,7 +86,7 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
             var nameIndex = ReadIndexBytes(cff, ref pos);
             var topDictIndex = CffIndex.Read(cff, ref pos);
             var stringIndex = ReadIndexBytes(cff, ref pos);
-            var globalSubrs = ReadIndexItems(cff, ref pos);
+            var globalSubrs = SubrIndex.Read(cff, pos);
 
             if (topDictIndex.Count < 1)
                 return null;
@@ -105,84 +111,112 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
 
             var isCid = HasEntry(entries, OpFdArray) && HasEntry(entries, OpFdSelect);
 
-            var charsetBytes = isCid ? BuildIdentityCharset(glyphCount) : ReadCharset(cff, entries, topDict, glyphCount);
-            var fdSelectBytes = isCid ? ReadFdSelect(cff, entries, topDict, glyphCount) : null;
-            var fdForGlyph = isCid ? ParseFdSelect(fdSelectBytes!, glyphCount) : null;
+            // Glyph 0 is .notdef and always stays.
+            var used = new SortedSet<int>(usedGlyphs.Where(glyph => glyph >= 0 && glyph < glyphCount)) { 0 };
 
-            var privates = new List<PrivateBlock>();
+            byte[]? charset;
+            byte[]? fdSelect = null;
             List<byte[]>? fontDicts = null;
+            var privates = new List<PrivateBlock>();
+
+            // The source glyph each glyph of the subset is, and the private dictionary it is drawn with.
+            int[] glyphs;
+            var privateOfGlyph = new int[glyphCount];
 
             if (isCid)
             {
+                glyphs = [.. used];
+                charset = BuildCharset(glyphs);
+                fdSelect = new byte[1 + glyphs.Length]; // Format 0: the font dictionary of each glyph.
+
+                var sourceFdSelect = ParseFdSelect(ReadFdSelect(cff, entries, topDict, glyphCount), glyphCount);
                 var fdArrayPos = GetOffset(entries, topDict, OpFdArray);
                 var fdArray = CffIndex.Read(cff, ref fdArrayPos);
+                var newFds = new Dictionary<int, int>();
                 fontDicts = [];
 
-                for (var i = 0; i < fdArray.Count; i++)
+                for (var i = 0; i < glyphs.Length; i++)
                 {
-                    var fontDict = fdArray[i].ToArray();
-                    fontDicts.Add(fontDict);
-                    privates.Add(ReadPrivate(cff, ReadDictEntries(fontDict), fontDict));
+                    var fd = sourceFdSelect[glyphs[i]];
+
+                    if (!newFds.TryGetValue(fd, out var newFd))
+                    {
+                        newFd = fontDicts.Count;
+                        newFds.Add(fd, newFd);
+
+                        var fontDict = fdArray[fd].ToArray();
+                        fontDicts.Add(fontDict);
+                        privates.Add(ReadPrivate(cff, ReadDictEntries(fontDict), fontDict));
+                    }
+
+                    fdSelect[1 + i] = (byte)newFd;
+                    privateOfGlyph[glyphs[i]] = newFd;
                 }
             }
             else
             {
+                glyphs = [.. Enumerable.Range(0, glyphCount)];
+                charset = ReadCharset(cff, entries, topDict, glyphCount);
                 privates.Add(ReadPrivate(cff, entries, topDict));
             }
 
-            var keep = new bool[glyphCount];
+            var newCharStrings = InlineSubrs(charStrings, glyphs, used, privateOfGlyph, globalSubrs, privates);
+            var keepSubrs = newCharStrings is null;
 
-            // Glyph 0 is .notdef and always stays.
-            keep[0] = true;
-
-            foreach (var glyph in usedGlyphs)
-            {
-                if (glyph >= 0 && glyph < glyphCount)
-                    keep[glyph] = true;
-            }
-
-            // Which subroutines the surviving glyphs can still reach. When any
-            // charstring cannot be followed, every subroutine is kept: one
-            // wrongly dropped would silently mis-draw a glyph.
-            var usage = new CffSubrUsage(globalSubrs, fd => privates[fd].LocalSubrs);
-
-            for (var gid = 0; gid < glyphCount && usage.Complete; gid++)
-            {
-                if (keep[gid])
-                    usage.Add(charStrings[gid], fdForGlyph is null ? 0 : fdForGlyph[gid]);
-            }
-
-            var newCharStrings = new List<byte[]>(glyphCount);
-
-            for (var gid = 0; gid < glyphCount; gid++)
-                newCharStrings.Add(keep[gid] ? charStrings[gid].ToArray() : EmptyCharstring);
-
-            var newGlobalSubrs = usage.Complete ? Blank(globalSubrs, usage.GlobalSubrs) : globalSubrs;
-
-            if (usage.Complete)
-            {
-                for (var fd = 0; fd < privates.Count; fd++)
-                {
-                    privates[fd] = privates[fd] with
-                    {
-                        LocalSubrs = Blank(privates[fd].LocalSubrs, usage.LocalSubrsForFd(fd)),
-                    };
-                }
-            }
+            newCharStrings ??= [.. glyphs.Select(glyph => used.Contains(glyph) ? charStrings[glyph].ToArray() : EmptyCharstring)];
 
             return Write(
-                nameIndex, stringIndex, newGlobalSubrs, topDict, entries,
-                charsetBytes, fdSelectBytes, newCharStrings, fontDicts, privates);
+                nameIndex, stringIndex, keepSubrs ? globalSubrs.Bytes : WriteIndex([]), topDict, entries,
+                charset, fdSelect, newCharStrings, fontDicts,
+                [.. privates.Select(block => BuildPrivateBlock(block, keepSubrs))]);
         }
 
-        private static List<byte[]> Blank(IReadOnlyList<byte[]> subrs, IReadOnlySet<int> used)
+        /// <summary>
+        /// The charstrings of the subset with their subroutines written into
+        /// them, or null when the subset has to keep the subroutines instead.
+        /// </summary>
+        private static List<byte[]>? InlineSubrs(
+            CffIndex charStrings, int[] glyphs, SortedSet<int> used, int[] privateOfGlyph,
+            SubrIndex globalSubrs, List<PrivateBlock> privates)
         {
-            var result = new List<byte[]>(subrs.Count);
+            // What the glyphs take with the subroutines beside them. Inlining may not take more, and as every
+            // call counts too, that also bounds the work a hostile font can ask for.
+            var budget = globalSubrs.Bytes.Length + privates.Sum(block => block.Subrs.Bytes.Length)
+                         + used.Sum(glyph => charStrings[glyph].Length);
 
-            for (var i = 0; i < subrs.Count; i++)
-                result.Add(used.Contains(i) ? subrs[i] : EmptySubr);
+            var inliner = new CffCharstringInliner(globalSubrs.Index);
+            var result = new List<byte[]>(glyphs.Length);
+
+            foreach (var glyph in glyphs)
+            {
+                if (!used.Contains(glyph))
+                {
+                    result.Add(EmptyCharstring);
+                    continue;
+                }
+
+                var inlined = inliner.TryInline(charStrings[glyph], privates[privateOfGlyph[glyph]].Subrs.Index, ref budget);
+
+                if (inlined is null)
+                    return null;
+
+                result.Add(inlined);
+            }
 
             return result;
+        }
+
+        /// <summary>A subroutine INDEX, and the bytes it is written as.</summary>
+        private readonly record struct SubrIndex(CffIndex Index, byte[] Bytes)
+        {
+            public static readonly SubrIndex None = new(CffIndex.Empty, []);
+
+            public static SubrIndex Read(byte[] cff, int pos)
+            {
+                var start = pos;
+                var index = CffIndex.Read(cff, ref pos);
+                return new SubrIndex(index, cff.AsSpan(start, pos - start).ToArray());
+            }
         }
 
         /// <summary>A private dictionary and the local subroutines it points at.</summary>
@@ -195,25 +229,18 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
         /// makes the rest of this file's layout free to change, and it is only
         /// possible if that one operand can be corrected.
         /// </remarks>
-        private readonly record struct PrivateBlock(byte[] Dict)
-        {
-            public int DictLength => Dict.Length;
-
-            public List<byte[]> LocalSubrs { get; init; } = [];
-
-            public bool HasSubrs { get; init; }
-        }
+        private readonly record struct PrivateBlock(byte[] Dict, SubrIndex Subrs);
 
         private static PrivateBlock ReadPrivate(
             byte[] cff, List<DictEntry> entries, byte[] dict)
         {
             if (!TryGetEntry(entries, OpPrivate, out var entry))
-                return new PrivateBlock([]);
+                return new PrivateBlock([], SubrIndex.None);
 
             var operands = ReadOperands(dict, entry.Start, entry.End);
 
             if (operands.Count < 2)
-                return new PrivateBlock([]);
+                return new PrivateBlock([], SubrIndex.None);
 
             var size = (int)operands[0];
             var offset = (int)operands[1];
@@ -222,40 +249,52 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
             var privateEntries = ReadDictEntries(privateDict);
 
             if (!TryGetEntry(privateEntries, OpSubrs, out var subrsEntry))
-                return new PrivateBlock(privateDict);
+                return new PrivateBlock(privateDict, SubrIndex.None);
 
             var subrsOperands = ReadOperands(privateDict, subrsEntry.Start, subrsEntry.End);
 
             if (subrsOperands.Count == 0)
-                return new PrivateBlock(privateDict);
+                return new PrivateBlock(privateDict, SubrIndex.None);
 
-            var subrsPos = offset + (int)subrsOperands[0];
-            var subrs = ReadIndexItems(cff, ref subrsPos);
+            return new PrivateBlock(privateDict, SubrIndex.Read(cff, offset + (int)subrsOperands[0]));
+        }
+
+        /// <summary>
+        /// A private dictionary as the subset writes it: with the subroutines
+        /// straight after it, or without them and the operator that points at
+        /// them. The first number is the length of the dictionary alone.
+        /// </summary>
+        private static (int DictLength, byte[] Bytes) BuildPrivateBlock(PrivateBlock block, bool keepSubrs)
+        {
+            if (block.Subrs.Bytes.Length == 0)
+                return (block.Dict.Length, block.Dict);
+
+            if (!keepSubrs)
+            {
+                var dict = BuildPrivateDict(block.Dict, null);
+                return (dict.Length, dict);
+            }
 
             // Built once to learn its length, then again to state it: the
             // subroutines follow the dictionary, so the offset to them is the
             // dictionary's own length. The operand is a fixed width, so the
             // second build is the same size as the first.
-            var length = BuildPrivateDict(privateDict, privateEntries, 0).Length;
-
-            return new PrivateBlock(BuildPrivateDict(privateDict, privateEntries, length))
-            {
-                LocalSubrs = subrs,
-                HasSubrs = true,
-            };
+            var length = BuildPrivateDict(block.Dict, 0).Length;
+            return (length, [.. BuildPrivateDict(block.Dict, length), .. block.Subrs.Bytes]);
         }
 
-        private static byte[] BuildPrivateDict(
-            byte[] privateDict, List<DictEntry> entries, int subrsAt)
+        private static byte[] BuildPrivateDict(byte[] privateDict, int? subrsAt)
         {
             using var dict = new MemoryStream();
 
-            foreach (var (op, start, end) in entries)
+            foreach (var (op, start, end) in ReadDictEntries(privateDict))
             {
-                if (op == OpSubrs)
-                    WriteFixedInt(dict, subrsAt);
-                else
+                if (op != OpSubrs)
                     dict.Write(privateDict.AsSpan(start, end - start));
+                else if (subrsAt is not null)
+                    WriteFixedInt(dict, subrsAt.Value);
+                else
+                    continue;
 
                 WriteOperator(dict, op);
             }
@@ -301,34 +340,49 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
         }
 
         /// <summary>
-        /// The identity charset: glyph <c>i</c> has CID <c>i</c>, for every glyph the font has.
+        /// The charset that gives each glyph of the subset its id in the
+        /// source font as its CID.
         /// </summary>
         /// <remarks>
-        /// A CID-keyed CFF's own charset is a GID-to-CID map, and in a real font it is not the
-        /// identity - Noto Sans SC sends GID 0 to CID 1, and ranges CIDs from there. This subset keeps
-        /// glyph ids where they are, and the PDF addresses the font by those same ids with
-        /// <c>/CIDToGIDMap /Identity</c>, so the two have to agree or a viewer resolves every CID
-        /// through the wrong table and draws nothing. Copying the original charset across - which is
-        /// what this did at first - happens to work only for a font whose charset already is the
-        /// identity.
+        /// The PDF addresses the glyphs by those ids, whatever CIDs the source's
+        /// own charset gives them.
         ///
-        /// Format 0 costs two bytes per glyph, uncompressed and well under the size of the outlines it
-        /// sits beside, so there is nothing to gain from the range-compressed formats here.
+        /// The ids are listed one by one, or as ranges when that is shorter,
+        /// which it is for a subset that uses most of the font.
         /// </remarks>
-        private static byte[] BuildIdentityCharset(int glyphCount)
+        private static byte[] BuildCharset(int[] glyphs)
         {
-            var charset = new byte[1 + ((glyphCount - 1) * 2)];
+            // .notdef is glyph 0 and CID 0 in every font, so it is not listed.
+            var ranges = new List<(int First, int Left)>();
 
-            // Format 0: a plain list of SIDs, one per glyph after the first.
-            charset[0] = 0;
-
-            for (var gid = 1; gid < glyphCount; gid++)
+            foreach (var glyph in glyphs.AsSpan(1))
             {
-                charset[1 + ((gid - 1) * 2)] = (byte)((gid >> 8) & 0xFF);
-                charset[2 + ((gid - 1) * 2)] = (byte)(gid & 0xFF);
+                if (ranges.Count > 0 && ranges[^1].First + ranges[^1].Left + 1 == glyph)
+                    ranges[^1] = (ranges[^1].First, ranges[^1].Left + 1);
+                else
+                    ranges.Add((glyph, 0));
             }
 
-            return charset;
+            var useRanges = ranges.Count * 2 < glyphs.Length - 1;
+            using var charset = new MemoryStream();
+
+            charset.WriteByte((byte)(useRanges ? 2 : 0));
+
+            if (useRanges)
+            {
+                foreach (var (first, left) in ranges)
+                {
+                    WriteOffset(charset, first, 2);
+                    WriteOffset(charset, left, 2);
+                }
+            }
+            else
+            {
+                foreach (var glyph in glyphs.AsSpan(1))
+                    WriteOffset(charset, glyph, 2);
+            }
+
+            return charset.ToArray();
         }
 
         private static byte[]? ReadCharset(
@@ -406,42 +460,22 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
         private static byte[] Write(
             byte[] nameIndex,
             byte[] stringIndex,
-            List<byte[]> globalSubrs,
+            byte[] globalSubrs,
             byte[] topDict,
             List<DictEntry> topEntries,
             byte[]? charset,
             byte[]? fdSelect,
             List<byte[]> charStrings,
             List<byte[]>? fontDicts,
-            List<PrivateBlock> privates)
+            List<(int DictLength, byte[] Bytes)> privates)
         {
-            var globalSubrsIndex = WriteIndex(globalSubrs);
             var charStringsIndex = WriteIndex(charStrings);
-
-            var privateBytes = new byte[privates.Count][];
-
-            for (var i = 0; i < privates.Count; i++)
-            {
-                if (!privates[i].HasSubrs)
-                {
-                    privateBytes[i] = privates[i].Dict;
-                    continue;
-                }
-
-                var subrs = WriteIndex(privates[i].LocalSubrs);
-                var block = new byte[privates[i].Dict.Length + subrs.Length];
-
-                privates[i].Dict.CopyTo(block, 0);
-                subrs.CopyTo(block, privates[i].Dict.Length);
-
-                privateBytes[i] = block;
-            }
 
             // Every offset below is written at a fixed five bytes, so the
             // dictionaries are the same size whatever the offsets turn out to
             // be and one pass settles the layout.
             var isCid = fontDicts is not null;
-            var hasTopPrivateBlock = !isCid && privateBytes.Length > 0 && privateBytes[0].Length > 0;
+            var hasTopPrivateBlock = !isCid && privates[0].Bytes.Length > 0;
 
             const int headerLength = 4;
 
@@ -466,7 +500,7 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
                 : 0;
 
             var at = headerLength + nameIndex.Length + topDictIndexLength
-                     + stringIndex.Length + globalSubrsIndex.Length;
+                     + stringIndex.Length + globalSubrs.Length;
 
             var charsetAt = at;
             at += charset?.Length ?? 0;
@@ -485,7 +519,7 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
             for (var i = 0; i < privates.Count; i++)
             {
                 privateAt[i] = at;
-                at += privateBytes[i].Length;
+                at += privates[i].Bytes.Length;
             }
 
             var fdArrayIndex = isCid ? WriteIndex(BuildFontDicts(fontDicts!, privates, privateAt)) : [];
@@ -514,7 +548,7 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
             stream.Write(nameIndex);
             stream.Write(WriteIndex([newTopDict]));
             stream.Write(stringIndex);
-            stream.Write(globalSubrsIndex);
+            stream.Write(globalSubrs);
 
             if (charset is not null)
                 stream.Write(charset);
@@ -527,14 +561,14 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
             if (isCid)
                 stream.Write(fdArrayIndex);
 
-            foreach (var block in privateBytes)
-                stream.Write(block);
+            foreach (var (_, bytes) in privates)
+                stream.Write(bytes);
 
             return stream.ToArray();
         }
 
         private static List<byte[]> BuildFontDicts(
-            List<byte[]> fontDicts, List<PrivateBlock> privates, int[]? privateAt)
+            List<byte[]> fontDicts, List<(int DictLength, byte[] Bytes)> privates, int[]? privateAt)
         {
             var result = new List<byte[]>(fontDicts.Count);
 
@@ -606,6 +640,13 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
                 }
 
                 WriteOperator(dict, op);
+            }
+
+            // Without the operator a viewer takes a glyph's position for its CID.
+            if (charsetAt is not null && !HasEntry(entries, OpCharset))
+            {
+                WriteFixedInt(dict, charsetAt.Value);
+                WriteOperator(dict, OpCharset);
             }
 
             return dict.ToArray();
@@ -694,17 +735,6 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
             var start = pos;
             CffIndex.Read(data, ref pos);
             return data.AsSpan(start, pos - start).ToArray();
-        }
-
-        private static List<byte[]> ReadIndexItems(byte[] data, ref int pos)
-        {
-            var index = CffIndex.Read(data, ref pos);
-            var items = new List<byte[]>(index.Count);
-
-            for (var i = 0; i < index.Count; i++)
-                items.Add(index[i].ToArray());
-
-            return items;
         }
 
         private static bool TryGetOffset(

@@ -3,6 +3,8 @@ using PeachDrawing.Core;
 using PeachDrawing.PDF.Engine;
 using PeachDrawing.PDF.Import;
 using PeachPDF.Tests.TestSupport;
+using System.Text;
+using System.Text.RegularExpressions;
 
 namespace PeachDrawing.PDF.Tests.Import
 {
@@ -253,6 +255,46 @@ namespace PeachDrawing.PDF.Tests.Import
             var glyph = font.Decode(((char)(cid >> 8)).ToString() + (char)(cid & 0xFF)).Single();
             Assert.Equal(cid, glyph.Code);
             Assert.Equal(gid, glyph.GlyphIndex);
+        }
+
+        private static string Points(PeachDrawing.Text.Outlines.GlyphOutline outline) => string.Join(" ", outline.Contours.Select(contour =>
+            $"M {contour.Start} " + string.Join(" ", contour.Segments.Select(s => $"{s.Control1} {s.Control2} {s.End}"))));
+
+        [Fact]
+        public async Task WrittenCidKeyedCff_HoldsTheGlyphTheTextNames_UnderTheCidTheTextWrites()
+        {
+            const string text = "W5N"; // three of the few characters whose glyphs draw something in this font
+            var context = new PdfRenderContext();
+            var name = "written-" + Guid.NewGuid().ToString("N");
+            await context.AddFontFromBytes(name, CidKeyedOtf);
+            var font = context.GetFont(name, 20, PaintFontStyle.Regular)!;
+            var source = font.Typeface!;
+
+            using var composer = new PdfComposer(context, new PdfComposerOptions { CompressContentStreams = false });
+            composer.AddPage(200, 200).Canvas.DrawString(text, font, PaintColor.FromArgb(255, 0, 0, 0), new PaintPoint(10, 40), new Size(180, 30));
+            using var stream = new MemoryStream();
+            composer.Save(stream);
+
+            var shown = Regex.Match(Encoding.Latin1.GetString(stream.ToArray()), "<([0-9A-Fa-f]+)> ?Tj").Groups[1].Value;
+            var doc = PdfSourceDocument.Open(stream.ToArray());
+            var resources = (PdfDictionary)doc.InheritedAttribute(doc.Pages[0], "Resources")!;
+            var fonts = doc.DictOf(resources, "Font")!;
+            var written = PdfImportedFont.Load(doc, doc.DictOf(fonts, fonts.Elements.Keys.Single().TrimStart('/'))!, new RasterRenderContext(), out var why)!;
+
+            Assert.Null(why);
+            var glyphs = written.Decode(Encoding.Latin1.GetString(Convert.FromHexString(shown))).ToList();
+            Assert.Equal(text.Length, glyphs.Count);
+
+            for (var i = 0; i < text.Length; i++)
+            {
+                Assert.True(source.TryMapRune(new Rune(text[i]), out var sourceGlyph));
+                Assert.True(source.TryGetOutline(sourceGlyph, out var expected));
+                Assert.True(written.Typeface!.TryGetOutline((ushort)glyphs[i].GlyphIndex, out var actual));
+
+                Assert.Equal(sourceGlyph, glyphs[i].Code);
+                Assert.False(expected.IsEmpty);
+                Assert.Equal(Points(expected), Points(actual));
+            }
         }
     }
 }

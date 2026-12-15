@@ -17,9 +17,6 @@ namespace PeachDrawing.Text.Tests.Fonts
     /// </summary>
     public class CffSubsetterTests
     {
-        // The source Noto Sans CJK CFF in the PR evidence was 15,458,582 bytes.
-        private const int OriginalNotoCffLength = 15_458_582;
-
         private static byte[] LoadCff()
         {
             var path = Path.Combine(AppContext.BaseDirectory, "NotoSansCJK-Subset-CFF.cff.gz");
@@ -39,7 +36,7 @@ namespace PeachDrawing.Text.Tests.Fonts
         }
 
         [Fact]
-        public void Subset_KeepsTheGlyphsAskedFor()
+        public void Subset_KeepsTheGlyphsAskedFor_UnderTheirOwnIds()
         {
             var cff = LoadCff();
             var original = new CffTable(cff, 0);
@@ -51,41 +48,31 @@ namespace PeachDrawing.Text.Tests.Fonts
 
             Assert.NotNull(subset);
 
-            var rewritten = new CffTable(subset!, 0);
-
-            Assert.True(rewritten.IsSupported);
-            Assert.Equal(original.IsCidKeyed, rewritten.IsCidKeyed);
-            Assert.True(rewritten.IsCidKeyed);
-
-            // The glyph count cannot change: the PDF refers to glyphs by the
-            // ids the layout was built with.
-            Assert.Equal(original.CharStrings.Count, rewritten.CharStrings.Count);
+            // The PDF refers to glyphs by the ids the layout was built with, and a viewer looks them up as CIDs.
+            var rewritten = new CidCffReader(subset!);
+            Assert.Equal(wanted.Prepend(0).Distinct().Order(), rewritten.GlyphOfCid.Keys.Order());
 
             foreach (var gid in wanted)
-                Assert.True(original.CharStrings[gid].SequenceEqual(rewritten.CharStrings[gid]));
+                Assert.Equal(CidCffReader.Outline(original, gid), rewritten.Outline(gid));
+
+            Assert.NotEmpty(rewritten.Outline(wanted[^1]));
         }
 
         [Fact]
-        public void Subset_EmptiesTheGlyphsNotAskedFor()
+        public void Subset_LeavesOutTheGlyphsNotAskedFor()
         {
             var cff = LoadCff();
             var original = new CffTable(cff, 0);
-            var nonEmpty = NonEmptyGlyphs(original.CharStrings);
-            Assert.True(nonEmpty.Length > 2);
-            var keep = nonEmpty.Take(2).ToArray();
-            var subset = CffSubsetter.Subset(cff, keep);
+            var keep = NonEmptyGlyphs(original.CharStrings).Where(glyph => glyph != 0).Take(2).ToArray();
 
-            Assert.NotNull(subset);
+            var rewritten = new CidCffReader(CffSubsetter.Subset(cff, keep)!);
 
-            var rewritten = new CffTable(subset!, 0);
-
-            // 0x0E is endchar: the glyph is still there and draws nothing.
-            foreach (var glyph in nonEmpty.Skip(2))
-                Assert.Equal([0x0E], rewritten.CharStrings[glyph].ToArray());
+            Assert.Equal(3, rewritten.Table.CharStrings.Count); // .notdef and the two
+            Assert.Equal([0, .. keep], rewritten.GlyphOfCid.Keys.Order());
         }
 
         [Fact]
-        public void Subset_RemainsSmallComparedToTheOriginalCjkCff()
+        public void Subset_TakesNoRoomForTheGlyphsAndSubroutinesLeftOut()
         {
             var cff = LoadCff();
             var original = new CffTable(cff, 0);
@@ -93,13 +80,8 @@ namespace PeachDrawing.Text.Tests.Fonts
 
             Assert.NotNull(subset);
 
-            // The fixture is the output of subsetting the 15.4MB source font in
-            // the PR evidence. Keep the deliberately loose bound: this guards
-            // against embedding the original CFF table whole, not against a few
-            // kilobytes of drift in a repeated subset.
-            Assert.True(
-                subset!.Length < OriginalNotoCffLength / 10,
-                $"The subset is {subset.Length:N0} bytes; the original CFF was {OriginalNotoCffLength:N0}.");
+            // The source font has 65,535 glyphs and thousands of subroutines, so one byte kept for each would be many times this.
+            Assert.True(subset!.Length < 2_000, $"The subset of one glyph is {subset.Length:N0} bytes.");
         }
 
         [Fact]

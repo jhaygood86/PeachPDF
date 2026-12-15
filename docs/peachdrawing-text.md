@@ -395,15 +395,16 @@ byte[] fontFile = subset.Data.ToArray();
 // subset.Format says what the bytes are; subset.HasCffOutlines says whether the glyphs are CFF; subset.IsSubset says whether it was cut down.
 ```
 
-- The glyphs keep their indices, so text already encoded as glyph indices stays valid against the subset. The glyphs a composite
-  glyph is made of come along, and so does the notdef glyph.
+- Text already encoded as glyph indices stays valid against the subset: a glyph keeps its index or, in a bare CFF table, has that
+  index as its CID. The glyphs a composite glyph is made of come along, and so does the notdef glyph.
 - A color glyph that has no outline of its own (its shapes are its layers) is given a small outline, so a reader can still
   select the text it stands for.
 - A subset carries no name table, so it is meant to be embedded, not loaded back into a `FontSet`.
 - For a typeface from `WithAxes` the subset is a static font at that location: each glyph's points and component offsets have the
   variations applied, the side bearings and advances of the glyphs are set to match, and the hinting tables are left out.
 - A CID-keyed CFF font is cut down to a bare CFF table: `Format` is `CompactFontFormat`, and a PDF embeds it under a `CIDFontType0`
-  descendant. Any other font with CFF outlines is returned whole, and `IsSubset` is `false`.
+  descendant. The table holds only the notdef glyph and the glyphs you ask for, one after another, and its charset gives each one the
+  index it had in the typeface as its CID. Any other font with CFF outlines is returned whole, and `IsSubset` is `false`.
 - A variable font with CFF2 outlines is always written afresh, at its default location or at the one `WithAxes` gave: each glyph you
   ask for is drawn at the location and written as a charstring of lines and curves over whole-number coordinates (no hints, no
   subroutines), in a CID-keyed OpenType font with CFF outlines whose glyph indices are its CIDs. `HasCffOutlines` and `IsSubset` are `true`, and `Format` is `OpenType`; a glyph that was not asked for is an empty glyph in its place.
