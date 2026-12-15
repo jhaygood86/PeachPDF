@@ -4280,7 +4280,7 @@
     },
     {
       "name": "word-spacing",
-      "comment": "CssKeywordOrValue<NormalKeyword, LengthOrCalc>-backed (issue #598's follow-up: typed union storage instead of a raw string) — see CssKeywordOrValueParser.FromCssText. The eager em-to-pt resolution (valueComputation \"no-ems\") that used to run in the CssBox setter now runs in RegistryEmitter.BuildHtmlAssignment against the raw text before FromCssText parses it — see StylePropertiesEmitter's doc comment.",
+      "comment": "CssKeywordOrValue<NormalKeyword, LengthOrCalc>-backed (issue #598's follow-up: typed union storage instead of a raw string) — see CssKeywordOrValueParser.FromCssText. valueComputation \"no-ems\" calls StyleCarrier.NoEms from RegistryEmitter.BuildHtmlAssignment on the raw text; it keeps an em length as declared, and StyleCarrier.ResolveDeclaredEmLengths makes it absolute once the cascade has settled and font-size is final (issue #2560).",
       "inherited": true,
       "cssom": {"converter": "Converters.OptionalLengthConverter", "animatable": true, "unitless": true, "registryAnimatable": true},
       "initialValue": "normal",
@@ -4307,7 +4307,7 @@
     },
     {
       "name": "letter-spacing",
-      "comment": "CssKeywordOrValue<NormalKeyword, LengthOrCalc>-backed (issue #598's follow-up). Same no-ems eager em-resolution as word-spacing — see its comment. CSS Text 4 §4.2 also allows a <percentage>; the spec leaves its basis to the UA, so DerivedStyle.MeasureLetterSpacing resolves it against the box's own font size.",
+      "comment": "CssKeywordOrValue<NormalKeyword, LengthOrCalc>-backed (issue #598's follow-up). Same no-ems em handling as word-spacing — see its comment. CSS Text 4 §4.2 also allows a <percentage>; the spec leaves its basis to the UA, so DerivedStyle.MeasureLetterSpacing resolves it against the box's own font size.",
       "inherited": true,
       "cssom": {"converter": "Converters.LengthOrPercentConverter.Or(Keywords.Normal)", "unitless": true},
       "initialValue": "normal",
