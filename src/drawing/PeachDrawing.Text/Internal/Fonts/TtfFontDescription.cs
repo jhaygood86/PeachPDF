@@ -50,6 +50,9 @@ namespace PeachDrawing.Text.Internal.Fonts
         /// </summary>
         public AxisRange? ObliqueRange { get; init; }
 
+        /// <summary>Whether the face is monospaced: the <c>isFixedPitch</c> field of its <c>post</c> table.</summary>
+        public bool IsFixedPitch { get; init; }
+
         public static TtfFontDescription LoadDescription(string path)
         {
             using var stream = SystemFontStorage.OpenForDescription(path);
@@ -124,6 +127,8 @@ namespace PeachDrawing.Text.Internal.Fonts
             long os2TableOffset = -1;
             long fvarTableOffset = -1;
             long fvarTableLength = 0;
+            long postTableOffset = -1;
+            long postTableLength = 0;
             var isBitmapFont = false;
             for (int i = 0; i < numTables; i++)
             {
@@ -145,6 +150,11 @@ namespace PeachDrawing.Text.Internal.Fonts
                 {
                     fvarTableOffset = tableOffset;
                     fvarTableLength = tableLength;
+                }
+                else if (tag == 0x706F7374u)
+                {
+                    postTableOffset = tableOffset;
+                    postTableLength = tableLength;
                 }
             }
 
@@ -209,8 +219,24 @@ namespace PeachDrawing.Text.Internal.Fonts
                 Stretch                    = stretch,
                 WeightRange                = weightRange,
                 WidthRange                 = widthRange,
-                ObliqueRange               = obliqueRange
+                ObliqueRange               = obliqueRange,
+                IsFixedPitch               = ReadIsFixedPitch(stream, postTableOffset, postTableLength)
             };
+        }
+
+        /// <summary>
+        /// The <c>isFixedPitch</c> field of the <c>post</c> table (a uint32 at offset 12; non-zero for a monospaced font). False for a font
+        /// with no <c>post</c> table, or one too short to hold the field.
+        /// </summary>
+        private static bool ReadIsFixedPitch(Stream stream, long postTableOffset, long postTableLength)
+        {
+            if (postTableLength < 16 || postTableOffset + 16 > stream.Length)
+                return false;
+
+            Span<byte> field = stackalloc byte[4];
+            stream.Seek(postTableOffset + 12, SeekOrigin.Begin);
+            stream.ReadExactly(field);
+            return ReadUInt32BE(field) != 0;
         }
 
         /// <summary>

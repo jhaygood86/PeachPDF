@@ -29,6 +29,12 @@ namespace PeachDrawing.Text.Internal.Fonts
         private static readonly FrozenDictionary<string, (string Path, int FaceIndex)> _systemFontPaths;
         private static readonly FrozenDictionary<string, FontFamilyModel> _systemFamilies;
 
+        /// <summary>
+        /// The display names of <see cref="_systemFamilies"/> in <see cref="PreferredFamilyOrder"/>, with the first that covers Latin moved to
+        /// the front (<see cref="LatinStandInFirst"/>). Lazy, because finding that family reads a cmap or two.
+        /// </summary>
+        private static readonly Lazy<IReadOnlyList<string>> _systemFamilyOrder;
+
         // A system font file never changes during the process's lifetime (same rationale as
         // _systemFontPaths/_systemFamilies above), so caching its bytes by path here - once, process-wide -
         // means every FontResolver instance after the first to need a given face (e.g. a per-codepoint
@@ -115,8 +121,11 @@ namespace PeachDrawing.Text.Internal.Fonts
         /// that only needs the family names (e.g. <c>PdfRenderContext</c>
         /// registering them with <c>RAdapter.AddFontFamily</c>) avoid re-opening and re-parsing every
         /// font file on disk purely to recompute a name this static constructor already produced.
+        /// In <see cref="PreferredFamilyOrder"/>, with the first family that covers Latin at the front, so a caller that takes the first
+        /// name as a stand-in (the engine's default font when no Arial substitute is installed) gets the same family on every run, one
+        /// that draws Latin text and is proportional when a proportional family does.
         /// </summary>
-        internal static IEnumerable<string> SystemFamilyDisplayNames => _systemFamilies.Values.Select(f => f.Name);
+        internal static IEnumerable<string> SystemFamilyDisplayNames => _systemFamilyOrder.Value;
 
         // Collections (.ttc/.otc) come last so a machine's first discovered font is still an ordinary one. A
         // collection is where a platform ships some of its own fonts - Windows' Cambria Math and MS Gothic,
@@ -154,7 +163,8 @@ namespace PeachDrawing.Text.Internal.Fonts
 
             SupportedFonts = DiscoverSupportedFonts(isOSX, isLinux, isWindows, isAndroid, isIOS, isMacCatalyst, isTvOS);
 
-            (_systemFontPaths, _systemFamilies) = ParseSystemFonts(SupportedFonts);
+            (_systemFontPaths, _systemFamilies) = ParseSystemFonts(SupportedFonts, out var familyOrder);
+            _systemFamilyOrder = new Lazy<IReadOnlyList<string>>(() => LatinStandInFirst(familyOrder, SystemFamilyCoversLatin));
         }
 
         /// <summary>
@@ -476,10 +486,17 @@ namespace PeachDrawing.Text.Internal.Fonts
             return true;
         }
 
-        internal static (FrozenDictionary<string, (string Path, int FaceIndex)> Paths, FrozenDictionary<string, FontFamilyModel> Families) ParseSystemFonts(string[] sSupportedFonts)
+        internal static (FrozenDictionary<string, (string Path, int FaceIndex)> Paths, FrozenDictionary<string, FontFamilyModel> Families) ParseSystemFonts(string[] sSupportedFonts) =>
+            ParseSystemFonts(sSupportedFonts, out _);
+
+        /// <inheritdoc cref="ParseSystemFonts(string[])"/>
+        /// <param name="sSupportedFonts">the font files</param>
+        /// <param name="familyOrder">the families found, in <see cref="PreferredFamilyOrder"/></param>
+        internal static (FrozenDictionary<string, (string Path, int FaceIndex)> Paths, FrozenDictionary<string, FontFamilyModel> Families) ParseSystemFonts(string[] sSupportedFonts, out IReadOnlyList<string> familyOrder)
         {
             var fontPaths = new Dictionary<string, (string Path, int FaceIndex)>();
             var tempFontInfoList = new List<FontFileInfo>();
+            var faces = new List<(string Path, int FaceIndex, TtfFontDescription Description)>();
 
             foreach (var fontPathFile in sSupportedFonts)
             {
@@ -493,6 +510,7 @@ namespace PeachDrawing.Text.Internal.Fonts
                     {
                         var fontInfo = FontFileInfo.From(description);
                         tempFontInfoList.Add(fontInfo);
+                        faces.Add((fontPathFile, faceIndex, description));
 
                         if (!fontPaths.ContainsKey(description.FontNameInvariantCulture))
                         {
@@ -521,9 +539,77 @@ namespace PeachDrawing.Text.Internal.Fonts
                     Debug.WriteLine(e);
                 }
 
+            familyOrder = [.. PreferredFamilyOrder(faces).Where(families.ContainsKey).Select(name => families[name].Name)];
             return (fontPaths.ToFrozenDictionary(), families.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase));
         }
 
+
+        /// <summary>
+        /// The installed families in the order a stand-in is taken from when nothing names one (the default font when no Arial
+        /// substitute is installed, the last resort for a family nobody has): families with a proportional face before
+        /// monospaced-only ones, then by the first face's file path (ordinal) and face index. Discovery order (fontconfig's list,
+        /// a directory walk) and hash order are not stable, and taking the first of them put a monospaced face such as
+        /// "Noto Sans Mono CJK HK" - the last face of the Noto CJK collection - behind every unnamed family.
+        /// </summary>
+        internal static IReadOnlyList<string> PreferredFamilyOrder(IEnumerable<(string Path, int FaceIndex, TtfFontDescription Description)> faces)
+        {
+            return [.. faces
+                .Where(face => !string.IsNullOrEmpty(face.Description.FontFamilyInvariantCulture))
+                .GroupBy(face => face.Description.FontFamilyInvariantCulture, StringComparer.OrdinalIgnoreCase)
+                .Select(family =>
+                {
+                    var first = family.OrderBy(face => face.Path, StringComparer.Ordinal).ThenBy(face => face.FaceIndex).First();
+                    return (first.Description.FontFamilyInvariantCulture, first.Path, first.FaceIndex, Proportional: family.Any(face => !face.Description.IsFixedPitch));
+                })
+                .OrderBy(family => family.Proportional ? 0 : 1)
+                .ThenBy(family => family.Path, StringComparer.Ordinal)
+                .ThenBy(family => family.FaceIndex)
+                .Select(family => family.FontFamilyInvariantCulture)];
+        }
+
+        /// <summary>
+        /// <paramref name="order"/> with its first family that covers Latin moved to the front, so the stand-in taken from the front
+        /// (the default font, the last resort for an unknown family) can draw the text nobody gave a font. A family that sorts first
+        /// but covers no Latin (Noto Sans Arabic beside Noto Sans) would otherwise leave every Latin letter to per-character fallback.
+        /// Families are asked about in order and only until one covers Latin, so a coverage read of every installed font is avoided.
+        /// The order is unchanged when the first family covers Latin or none does.
+        /// </summary>
+        /// <param name="order">The installed families in <see cref="PreferredFamilyOrder"/>.</param>
+        /// <param name="coversLatin">Whether a family covers Latin.</param>
+        internal static IReadOnlyList<string> LatinStandInFirst(IReadOnlyList<string> order, Func<string, bool> coversLatin)
+        {
+            for (var i = 0; i < order.Count; i++)
+            {
+                if (!coversLatin(order[i]))
+                    continue;
+
+                if (i == 0)
+                    return order;
+
+                return [order[i], .. order.Take(i), .. order.Skip(i + 1)];
+            }
+
+            return order;
+        }
+
+        /// <summary>Whether <paramref name="coverage"/> includes every ASCII letter, A to Z and a to z.</summary>
+        /// <param name="coverage">What a face's <c>cmap</c> covers.</param>
+        internal static bool CoversBasicLatinLetters(IReadOnlyList<RuneInterval> coverage)
+        {
+            static bool Covers(IReadOnlyList<RuneInterval> coverage, int first, int last)
+            {
+                for (var c = first; c <= last; c++)
+                {
+                    var rune = new Rune(c);
+                    if (!coverage.Any(interval => interval.Contains(rune)))
+                        return false;
+                }
+
+                return true;
+            }
+
+            return Covers(coverage, 'A', 'Z') && Covers(coverage, 'a', 'z');
+        }
 
         private static FontFamilyModel DeserializeFontFamily(string fontFamilyName, IEnumerable<FontFileInfo> fontList)
         {
@@ -695,6 +781,15 @@ namespace PeachDrawing.Text.Internal.Fonts
 
             if (NullIfFontNotFound)
                 return null;
+
+            // The stand-in is the first installed family in the preferred order (a family that covers Latin, then proportional before
+            // monospaced, by file and face index), at the face nearest the request; dictionary order would make it whatever family
+            // happened to hash first.
+            foreach (var name in _systemFamilyOrder.Value)
+            {
+                if (InstalledFonts.TryGetValue(name, out var standIn) && TryFindNearestFace(standIn, request, out var standInFace))
+                    return new FontResolverInfo(standInFace.Description.FontNameInvariantCulture);
+            }
 
             var description = InstalledFonts.First().Value.Faces[0].Description;
             return new FontResolverInfo(description.FontNameInvariantCulture);
@@ -979,6 +1074,33 @@ namespace PeachDrawing.Text.Internal.Fonts
             }
 
             return [];
+        }
+
+        /// <summary>
+        /// Whether the system family <paramref name="family"/> covers Latin: the <c>cmap</c> of its first face has every ASCII letter,
+        /// read alone and shared through <see cref="_systemCoverageCache"/>.
+        /// </summary>
+        private static bool SystemFamilyCoversLatin(string family) =>
+            _systemFamilies.TryGetValue(family, out var model)
+            && model.Faces.Count > 0
+            && _systemFontPaths.TryGetValue(model.Faces[0].Description.FontNameInvariantCulture, out var face)
+            && CoverageCoversLatin(() => _systemCoverageCache.GetOrAdd(face, static f => ReadSystemCoverage(f.Path, f.FaceIndex)));
+
+        /// <summary>
+        /// Whether the coverage <paramref name="read"/> returns has every basic Latin letter, and false when reading it throws, as a face
+        /// whose coverage cannot be read covers nothing. The family order that asks is built once and kept, so an exception here would
+        /// fail every later request for it.
+        /// </summary>
+        internal static bool CoverageCoversLatin(Func<IReadOnlyList<RuneInterval>> read)
+        {
+            try
+            {
+                return CoversBasicLatinLetters(read());
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private const uint CMapTableTag = 0x636D6170; // 'cmap'
