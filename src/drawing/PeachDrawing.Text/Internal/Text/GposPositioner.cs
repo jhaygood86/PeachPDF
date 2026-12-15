@@ -124,19 +124,13 @@ namespace PeachDrawing.Text.Internal.Text
                 // GsubShaper.ApplyArabicJoiningFeatures already substituted) is requested exactly when
                 // this run carries resolved joining forms - it has no meaning, and nothing to attach to
                 // correctly, for a run that never requested joining forms in the first place.
-                var tags = new HashSet<string> { "mark", "mkmk" };
+                // `abvm`/`blwm` (above- and below-base marks) and `dist` (required distances) are where Indic,
+                // Khmer and Tibetan fonts put their positioning; HarfBuzz applies them to every run.
+                var tags = new HashSet<string> { "mark", "mkmk", "abvm", "blwm", "dist" };
                 if (key.Kerning)
                     tags.Add("kern");
                 if (key.JoiningForms is { Count: > 0 })
                     tags.Add("curs");
-
-                // The features HarfBuzz positions Indic text with: above- and below-base marks, and the distances between forms.
-                if (GsubShaper.IsIndic(key.ScriptTag))
-                {
-                    tags.Add("abvm");
-                    tags.Add("blwm");
-                    tags.Add("dist");
-                }
 
                 var active = gpos.GetActiveLookupIndices(GsubShaper.ResolveScriptPreference(key.ScriptTag), tags);
                 var ordered = new int[active.Count];
@@ -656,6 +650,10 @@ namespace PeachDrawing.Text.Internal.Text
             IReadOnlyList<GposSequenceContextSubtable> subtables, List<PlacedGlyph> glyphs, int pos, GdefTable? gdef,
             ushort lookupFlag, CoverageTable? markFilteringSet)
         {
+            // The rule starts only on a glyph the lookup's flag lets take part, as every other position of the match must.
+            if (!GlyphSequenceFilter.Participates((ushort)glyphs[pos].GlyphIndex, lookupFlag, gdef, markFilteringSet))
+                return 0;
+
             for (int subtableIndex = 0; subtableIndex < subtables.Count; subtableIndex++)
             {
                 GposSequenceContextSubtable subtable = subtables[subtableIndex];
