@@ -50,7 +50,7 @@ namespace PeachDrawing.Text.Internal.Text.Shaping.Use
     /// <code>
     /// consonant_modifiers = CMAbv* CMBlw* ( (H B) CMAbv* CMBlw* )*
     /// dependent_vowels    = VPre* VAbv* VBlw* VPst* | H
-    /// vowel_modifiers     = VMPre* VMAbv* VMBlw* VMPst*
+    /// vowel_modifiers     = HVM? VMPre* VMAbv* VMBlw* VMPst*
     /// final_modifiers     = FMAbv*
     /// tail                = consonant_modifiers dependent_vowels vowel_modifiers final_modifiers
     /// standard_cluster    = (B | GB) tail
@@ -88,12 +88,8 @@ namespace PeachDrawing.Text.Internal.Text.Shaping.Use
     /// of whatever precedes it, so one in the middle of a conjunct (virama, ZWJ, consonant) does not split it. A CGJ with
     /// nothing before it is its own <see cref="UseSyllableType.NonCluster"/>.
     ///
-    /// Unlike HarfBuzz's own scanner, this one does not special-case <see cref="UseCategory.ZWNJ"/>'s
-    /// visibility based on what follows it (HarfBuzz keeps a ZWNJ visible to the grammar only when a
-    /// combining mark follows, otherwise drops it) - here, a trailing ZWNJ is always consumed as the
-    /// current syllable's own optional final token (matching every grammar alternative's own trailing
-    /// <c>... ZWNJ?</c>), which achieves the same practical outcome for the common case (ZWNJ right
-    /// after a virama, forcing/blocking conjunct formation) without the extra lookahead rule.
+    /// A <see cref="UseCategory.ZWNJ"/> before a combining mark is hidden from this scanner by its caller, as HarfBuzz hides
+    /// it; one with no syllable to end is a broken cluster.
     /// </summary>
     internal static class UseSyllableScanner
     {
@@ -139,6 +135,10 @@ namespace PeachDrawing.Text.Internal.Text.Shaping.Use
         {
             UseCategory cat = categories[i];
 
+            // A ZWNJ with nothing to end is a cluster with no base.
+            if (cat == UseCategory.ZWNJ)
+                return (i + 1, UseSyllableType.BrokenCluster);
+
             if (cat is UseCategory.B or UseCategory.GB)
                 return (ConsumeTrailingZwnj(categories, ConsumeTail(categories, i + 1)), UseSyllableType.StandardCluster);
 
@@ -150,7 +150,7 @@ namespace PeachDrawing.Text.Internal.Text.Shaping.Use
                 return (ConsumeTrailingZwnj(categories, ConsumeTail(categories, i)), UseSyllableType.BrokenCluster);
 
             // R (only reachable if something upstream pre-tagged it, which never happens before this scan runs - see
-            // UseCategory.R's own remarks) and anything else (a lone ZWNJ, or a category this classifier never assigns) -
+            // UseCategory.R's own remarks) and anything else (a category this classifier never assigns) -
             // a single-glyph fallback, matching the grammar's own catch-all `other => use_non_cluster` rule.
             return (i + 1, UseSyllableType.NonCluster);
         }
@@ -160,7 +160,7 @@ namespace PeachDrawing.Text.Internal.Text.Shaping.Use
             UseCategory.VPre or UseCategory.VAbv or UseCategory.VBlw or UseCategory.VPst or
             UseCategory.VMPre or UseCategory.VMAbv or UseCategory.VMBlw or UseCategory.VMPst or
             UseCategory.FMAbv or
-            UseCategory.H;
+            UseCategory.H or UseCategory.HVM;
 
         /// <summary><c>tail = consonant_modifiers dependent_vowels vowel_modifiers final_modifiers</c> -
         /// may consume zero tokens (every component can be empty), which is exactly what lets
@@ -184,7 +184,7 @@ namespace PeachDrawing.Text.Internal.Text.Shaping.Use
             int n = categories.Count;
             i = ConsumeWhile(categories, i, UseCategory.CMAbv);
             i = ConsumeWhile(categories, i, UseCategory.CMBlw);
-            while (i + 1 < n && categories[i] == UseCategory.H && categories[i + 1] == UseCategory.B)
+            while (i + 1 < n && categories[i] is UseCategory.H or UseCategory.HVM && categories[i + 1] == UseCategory.B)
             {
                 i += 2;
                 i = ConsumeWhile(categories, i, UseCategory.CMAbv);
@@ -209,9 +209,12 @@ namespace PeachDrawing.Text.Internal.Text.Shaping.Use
             return i;
         }
 
-        /// <summary><c>vowel_modifiers = VMPre* VMAbv* VMBlw* VMPst*</c>.</summary>
+        /// <summary><c>vowel_modifiers = HVM? VMPre* VMAbv* VMBlw* VMPst*</c>.</summary>
         private static int ConsumeVowelModifiers(IReadOnlyList<UseCategory> categories, int i)
         {
+            if (i < categories.Count && categories[i] == UseCategory.HVM)
+                i++;
+
             i = ConsumeWhile(categories, i, UseCategory.VMPre);
             i = ConsumeWhile(categories, i, UseCategory.VMAbv);
             i = ConsumeWhile(categories, i, UseCategory.VMBlw);

@@ -41,7 +41,7 @@ the dedicated bullet below), a ported category classifier/syllable grammar/singl
 `psts` features and reorders a coeng+RO pair and a pre-base vowel sign to each syllable's own start
 (verified byte-for-byte against real HarfBuzz's own output for a real font, `uharfbuzz`, and against two
 PDF renderers); and a real UAX#9 Unicode Bidi
-Algorithm (see `PeachPDF.Text.Bidi.BidiResolver`). Arabic-family joining and Devanagari USE shaping (not
+Algorithm (see `PeachPDF.Text.Bidi.BidiResolver`). Arabic-family joining and Devanagari and Sinhala USE shaping (not
 Bengali/Gujarati/Tamil/Khmer - see the SVG-specific remaining gaps below) also apply to SVG `<text>`/`<tspan>`
 content, resolved over each `<text>` element's own flattened character stream via
 `SvgRenderer.ResolveComplexScriptRuns` (a maximal run of mutually-joining/same-syllable characters
@@ -64,11 +64,12 @@ per-word treatment HTML text gets).
 - **Per-language selection is a curated BCP-47 → OpenType-tag subset**, not the full ~7000-row
   OpenType Language System Tags registry (not mechanically derivable from BCP-47). A language absent
   from the table simply falls back to the script's `DefaultLangSys`, same as before this existed.
-- **The Universal Shaping Engine here covers only what Devanagari, Bengali, Gujarati and Tamil need**, and since the
-  nine Indic scripts moved to the Indic shaper it is reached only by a font with a version 3 script tag (`dev3`) and by
-  SVG's category resolution. It has no vowel constraints, no split-vowel decomposition and no dotted circle, so a `dev3`
-  font differs from HarfBuzz on those, and a version 3 font of the other five scripts gets plain categories only.
-  Other USE scripts (Javanese, Tibetan and the rest) are not shaped.
+- **The Universal Shaping Engine here covers only what Devanagari, Bengali, Gujarati, Tamil and Sinhala need.** It
+  shapes Sinhala, and the other Indic scripts only in a font with a version 3 script tag (`dev3`). A version 3 font of
+  Gurmukhi, Kannada, Malayalam, Oriya or Telugu gets plain categories only. Other USE scripts (Javanese, Tibetan and the
+  rest) are not shaped. `pref` and the topographical features are not applied.
+- **A few malformed Sinhala sequences differ from HarfBuzz** (under 0.2% of random strings): text that starts with a
+  joiner followed by al-lakuna, and the offset of a repaya that ends up on a dotted circle. Tracked as [issue #2608](https://github.com/jhaygood86/PeachPDF/issues/2608).
 - **Khmer's own coeng/subjoined-consonant shaping is a separate model from the Universal Shaping
   Engine above, not a fifth USE-family script.** HarfBuzz itself still shapes Khmer with its older,
   pre-USE "Indic" shaper (`hb-ot-shaper-khmer.cc`/`hb-ot-shaper-khmer-machine.rl`), sharing only its
@@ -125,7 +126,7 @@ per-word treatment HTML text gets).
   syllables) ends that syllable early instead of being skipped transparently mid-scan. Both degrade to
   two adjacent syllables instead of one rather than crashing or mis-rendering catastrophically.
 - **SVG `<text>`/`<tspan>` only resolves script/joining forms/USE categories for Arabic-family joining
-  and Devanagari USE shaping, not Bengali/Gujarati/Tamil** - `SvgRenderer.ResolveComplexScriptRuns`
+  and Devanagari/Sinhala USE shaping, not Bengali/Gujarati/Tamil** - `SvgRenderer.ResolveComplexScriptRuns`
   only recognizes those two kinds; Bengali/Gujarati/Tamil text in SVG still renders as isolated nominal
   glyphs in logical order, exactly as it did before this SVG support landed. Extending it to the other
   three USE-shaped scripts is expected to be a small, low-risk addition (the same

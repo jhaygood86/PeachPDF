@@ -556,7 +556,7 @@ namespace PeachBrackets.Svg
 
             /// <summary>
             /// Non-null when this glyph participates in a multi-character Arabic-family joining or
-            /// Devanagari USE shaping run - a reference to the run's own first <see cref="GlyphInfo"/>
+            /// Devanagari/Sinhala USE shaping run - a reference to the run's own first <see cref="GlyphInfo"/>
             /// (which may be this instance itself, for a lone participating character), carrying the
             /// run's shared state (<see cref="RunText"/>/<see cref="RunJoiningForms"/>/
             /// <see cref="RunUseCategories"/>/<see cref="RunScriptTag"/>/<see cref="RunMeasuredWidth"/>/
@@ -577,7 +577,7 @@ namespace PeachBrackets.Svg
             /// first glyph.</summary>
             public ArabicJoiningForm[]? RunJoiningForms { get; set; }
 
-            /// <summary>This run's per-character Devanagari USE categories (parallel to
+            /// <summary>This run's per-character Devanagari/Sinhala USE categories (parallel to
             /// <see cref="RunText"/>'s Runes), or null for an Arabic-family joining run - only
             /// meaningful on the run's own first glyph.</summary>
             public UseCategory[]? RunUseCategories { get; set; }
@@ -600,7 +600,7 @@ namespace PeachBrackets.Svg
             /// Whether this run's shaped glyph list should reverse for display - only meaningful on the
             /// run's own first glyph. Set true by <see cref="ApplyBidiReordering"/> for an Arabic-family
             /// joining run (<see cref="RunJoiningForms"/> non-null) that falls inside a right-to-left
-            /// visual run; a USE (Devanagari) run is never display-reversed, mirroring
+            /// visual run; a USE (Devanagari/Sinhala) run is never display-reversed, mirroring
             /// <c>CssRectWord.DisplayOrderReversed</c>'s own <c>EffectiveJoiningForms</c>-only gating on
             /// the HTML side.
             /// </summary>
@@ -628,7 +628,7 @@ namespace PeachBrackets.Svg
                 // change of pen-advance axis mid-text has no defined real-world meaning to preserve.
                 var isVertical = IsVerticalWritingMode(text.WritingMode);
 
-                // Arabic-family joining/Devanagari USE shaping runs are horizontal-tb-only (see
+                // Arabic-family joining/Devanagari/Sinhala USE shaping runs are horizontal-tb-only (see
                 // ResolveComplexScriptRuns's own remarks) - must run before LayoutGlyphs, which reads
                 // GlyphInfo.ShapingRunFirst to decide per-run vs per-glyph measurement.
                 if (!isVertical)
@@ -750,7 +750,7 @@ namespace PeachBrackets.Svg
 
                             if (gi.ShapingRunFirst is { } shapingFirst)
                             {
-                                // A complex-shaping run (Arabic-family joining or Devanagari USE) reorders as
+                                // A complex-shaping run (Arabic-family joining or Devanagari/Sinhala USE) reorders as
                                 // one atomic block, preserving its own internal logical-order adjacency -
                                 // mirroring CssLayoutEngine.MirrorWordTextIfNeeded's HTML precedent (a
                                 // joining word's text is never itself reversed/mirrored; only the resulting
@@ -769,7 +769,7 @@ namespace PeachBrackets.Svg
                                 var blockOffsetFromRunStart = originalPos[blockStart] - runOldStart;
                                 var blockWidth = shapingFirst.RunMeasuredWidth;
 
-                                // USE (Devanagari) never display-reverses - only Arabic-family joining does,
+                                // USE (Devanagari/Sinhala) never display-reverses - only Arabic-family joining does,
                                 // matching CssRectWord.DisplayOrderReversed's own EffectiveJoiningForms-only
                                 // gating on the HTML side.
                                 if (shapingFirst.RunJoiningForms is not null)
@@ -968,14 +968,14 @@ namespace PeachBrackets.Svg
         }
 
         /// <summary>
-        /// Resolves per-character Arabic-family joining forms and Devanagari USE categories over
+        /// Resolves per-character Arabic-family joining forms and Devanagari/Sinhala USE categories over
         /// <paramref name="glyphs"/>' full logical (document) order - the SVG-side equivalent of
         /// <c>CssBidiParagraphResolver.ResolveScriptsAndJoining</c>, simpler here since
         /// <see cref="FlattenRun"/> already produces exactly one <see cref="GlyphInfo"/> per Rune (no
         /// UTF-16 surrogate-pair re-indexing needed the way <c>CssBox</c>'s char-indexed arrays require -
         /// see <see cref="ApplyBidiReordering"/>'s own remarks on that distinction). Then groups maximal
         /// contiguous runs of participating characters - sharing one <see cref="SvgTextElement"/> run,
-        /// one participating script (Arabic-family or Devanagari), zero <c>letter-spacing</c> (non-zero
+        /// one participating script (Arabic-family, Devanagari or Sinhala), zero <c>letter-spacing</c> (non-zero
         /// letter-spacing inserts space between glyphs, which real shapers - and real browsers - already
         /// treat as disabling optional ligature/cursive joining, so this simply never forms a run rather
         /// than forming an incorrect one), and no explicit per-character <c>x</c>/<c>y</c>/<c>dx</c>/<c>dy</c>/
@@ -1012,12 +1012,12 @@ namespace PeachBrackets.Svg
             // ArabicJoiningShaper resolves to ArabicJoiningForm.None for free.
             var joiningForms = ArabicJoining.Resolve(codepoints);
 
-            // Only classified (and only allocated at all) when the stream actually contains Devanagari
+            // Only classified (and only allocated at all) when the stream actually contains Devanagari or Sinhala
             // text - same "don't activate syllable scanning for every run" reasoning as the HTML side.
             UseCategory[]? useCategories = null;
             for (var i = 0; i < count; i++)
             {
-                if (resolvedScripts[i] != "Devanagari")
+                if (resolvedScripts[i] is not ("Devanagari" or "Sinhala"))
                     continue;
                 useCategories ??= new UseCategory[count];
                 useCategories[i] = UniversalShaping.Classify(codepoints[i]);
@@ -1027,7 +1027,7 @@ namespace PeachBrackets.Svg
             while (pos < count)
             {
                 var isArabicParticipant = ArabicJoining.TypeOf(codepoints[pos]) != ArabicJoiningType.U;
-                var isUseParticipant = !isArabicParticipant && resolvedScripts[pos] == "Devanagari";
+                var isUseParticipant = !isArabicParticipant && resolvedScripts[pos] is "Devanagari" or "Sinhala";
 
                 if (!isArabicParticipant && !isUseParticipant)
                 {
@@ -1058,7 +1058,7 @@ namespace PeachBrackets.Svg
                        && glyphs[end].Dx is null && glyphs[end].Dy is null
                        && (isArabicParticipant
                            ? ArabicJoining.TypeOf(codepoints[end]) != ArabicJoiningType.U
-                           : resolvedScripts[end] == "Devanagari"))
+                           : resolvedScripts[end] == resolvedScripts[pos]))
                 {
                     end++;
                 }

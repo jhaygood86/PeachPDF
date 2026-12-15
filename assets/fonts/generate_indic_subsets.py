@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Generates the subsets of Noto Sans Gurmukhi, Kannada, Malayalam, Oriya and Telugu (OFL 1.1) the Indic shaper tests use.
+Generates the subsets of Noto Sans Gurmukhi, Kannada, Malayalam, Oriya, Sinhala and Telugu (OFL 1.1) the Indic and
+Sinhala shaping tests use.
 
 Each keeps the letters, vowel signs and signs that exercise the shaper (reph, pre-base and split vowel signs, half and
 below-base forms, nukta, vowel constraints), the joiners and the dotted circle, with every GSUB/GPOS feature; the glyphs
@@ -28,14 +29,26 @@ OFFSETS = [
 ]
 SHARED = [0x0020, 0x200C, 0x200D, 0x25CC]
 BLOCKS = {"Gurmukhi": 0x0A00, "Oriya": 0x0B00, "Telugu": 0x0C00, "Kannada": 0x0C80, "Malayalam": 0x0D00}
+# Sinhala does not share the other blocks' layout.
+SINHALA = [
+    0x0D81, 0x0D82, 0x0D83,  # candrabindu, anusvaraya, visargaya
+    0x0D85, 0x0D86, 0x0D89, 0x0D8B, 0x0D8D, 0x0D8F, 0x0D91, 0x0D94,  # independent vowels
+    0x0D9A, 0x0D9C, 0x0DA2, 0x0DA7, 0x0DAD, 0x0DAF, 0x0DB1, 0x0DB4, 0x0DB8, 0x0DBA, 0x0DBB, 0x0DBD, 0x0DC0, 0x0DC3, 0x0DC4, 0x0DC5,  # consonants
+    0x0DB9,
+    0x0DCA,  # al-lakuna
+    0x0DCF, 0x0DD0, 0x0DD1, 0x0DD2, 0x0DD3, 0x0DD4, 0x0DD6, 0x0DD8, 0x0DD9, 0x0DDA, 0x0DDB, 0x0DDC, 0x0DDD, 0x0DDE, 0x0DDF,  # vowel signs
+    0x0DF2, 0x0DF3, 0x0DF4,
+]
 
 
 def main(source_folder):
     here = os.path.dirname(os.path.abspath(__file__))
-    for script, block in BLOCKS.items():
+    scripts = {script: [block + o for o in OFFSETS] for script, block in BLOCKS.items()}
+    scripts["Sinhala"] = SINHALA
+    for script, letters in scripts.items():
         font = TTFont(os.path.join(source_folder, f"NotoSans{script}-Regular.ttf"))
         cmap = font.getBestCmap()
-        codepoints = [c for c in [block + o for o in OFFSETS] + SHARED if c in cmap]
+        codepoints = [c for c in letters + SHARED if c in cmap]
 
         options = Options()
         options.name_IDs = ["*"]
@@ -54,7 +67,7 @@ def main(source_folder):
             f"the dotted circle and the space, with every GSUB/GPOS feature kept) of the \"Noto Sans {script}\" font.\n"
             f"{copyright_line}\n"
             "Licensed under the SIL Open Font License, Version 1.1 (OFL-1.1). The glyph outlines are unmodified.\n\n"
-            "The font is bundled only as a test asset, for the Indic shaper.\n\n"
+            f"The font is bundled only as a test asset, for the {'Universal Shaping Engine' if script == 'Sinhala' else 'Indic shaper'}.\n\n"
             "Full license text: https://openfontlicense.org/open-font-license-official-text/\n"
             f"Source: https://fonts.google.com/noto/specimen/Noto+Sans+{script}\n"
         )

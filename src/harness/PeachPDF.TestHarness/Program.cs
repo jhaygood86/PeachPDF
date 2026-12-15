@@ -14084,6 +14084,7 @@ await SaveShowcaseAsync("devanagari_use", "Typography & Text", "Devanagari Unive
 var notoBengaliB64 = Convert.ToBase64String(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "NotoSansBengaliSubset.ttf")));
 var notoGujaratiB64 = Convert.ToBase64String(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "NotoSansGujaratiSubset.ttf")));
 var notoTamilB64 = Convert.ToBase64String(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "NotoSansTamilSubset.ttf")));
+var notoSinhalaB64 = Convert.ToBase64String(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "NotoSansSinhalaSubset.ttf")));
 var bengaliGujaratiTamilUseHtml =
     "<!DOCTYPE html><html><head><style>" +
     "@page { size: a4; margin: 15mm }" +
@@ -14091,6 +14092,7 @@ var bengaliGujaratiTamilUseHtml =
     $"@font-face {{ font-family: 'Bengali'; src: url('data:font/truetype;base64,{notoBengaliB64}') format('truetype'); }}" +
     $"@font-face {{ font-family: 'Gujarati'; src: url('data:font/truetype;base64,{notoGujaratiB64}') format('truetype'); }}" +
     $"@font-face {{ font-family: 'Tamil'; src: url('data:font/truetype;base64,{notoTamilB64}') format('truetype'); }}" +
+    $"@font-face {{ font-family: 'Sinhala'; src: url('data:font/truetype;base64,{notoSinhalaB64}') format('truetype'); }}" +
     "body { font-family: 'SS3', sans-serif; margin: 0; color: #222; font-size: 11pt }" +
     "h1 { font-size: 15pt; margin: 0 0 0.3em }" +
     "h2 { font-size: 12pt; margin: 1.2em 0 0.2em }" +
@@ -14100,13 +14102,14 @@ var bengaliGujaratiTamilUseHtml =
     "p.sample.bengali { font-family: 'Bengali', sans-serif }" +
     "p.sample.gujarati { font-family: 'Gujarati', sans-serif; border-left-color: #7fbf4a }" +
     "p.sample.tamil { font-family: 'Tamil', sans-serif; border-left-color: #d94a8f }" +
+    "p.sample.sinhala { font-family: 'Sinhala', sans-serif; border-left-color: #8f4ad9 }" +
     "table.forms { border-collapse: collapse; margin: 0.3em 0; font-size: 9pt }" +
     "table.forms th, table.forms td { border: 1px solid #ccc; padding: 0.3em 0.6em; text-align: center }" +
     "table.forms td.bengali { font-family: 'Bengali', sans-serif; font-size: 16pt }" +
     "</style></head><body>" +
-    "<h1>Universal Shaping Engine (USE): Bengali, Gujarati &amp; Tamil</h1>" +
+    "<h1>Universal Shaping Engine (USE): Bengali, Gujarati, Tamil &amp; Sinhala</h1>" +
     "<p class=\"intro\">The same Indic_Syllabic_Category/Indic_Positional_Category-driven classify/" +
-    "scan/reorder pipeline as Devanagari, extended to three more Brahmic scripts.</p>" +
+    "scan/reorder pipeline as Devanagari, extended to more Brahmic scripts.</p>" +
 
     "<h2>Bengali</h2>" +
     "<h3>Pre-base vowel sign reordering and conjunct formation</h3>" +
@@ -14139,9 +14142,15 @@ var bengaliGujaratiTamilUseHtml =
     "via the font's own <code>cjct</code>/<code>half</code> features, exactly like a native Indic " +
     "conjunct:</p>" +
     "<p class=\"sample tamil\">கெ &nbsp; க்ஷெ</p>" +
+
+    "<h2>Sinhala</h2>" +
+    "<h3>Pre-base and two-part vowel signs, and conjuncts made with al-lakuna and ZWJ</h3>" +
+    "<p class=\"intro\">කෙ (\"ke\") draws its vowel sign before the consonant; the two-part vowel of කො is split around it; " +
+    "ක්\u200Dර, ක්\u200Dය and ර්\u200Dක are the rakar, yansaya and repaya forms:</p>" +
+    "<p class=\"sample sinhala\">කෙ &nbsp; කොළඹ &nbsp; ක්\u200Dර &nbsp; ක්\u200Dය &nbsp; ර්\u200Dක</p>" +
     "</body></html>";
-await SaveShowcaseAsync("bengali_gujarati_tamil_use", "Typography & Text", "USE: Bengali, Gujarati & Tamil",
-    "Universal Shaping Engine syllable reordering extended to three more Brahmic scripts - pre-base " +
+await SaveShowcaseAsync("bengali_gujarati_tamil_use", "Typography & Text", "USE: Bengali, Gujarati, Tamil & Sinhala",
+    "Universal Shaping Engine syllable reordering extended to more Brahmic scripts - Sinhala's split vowels and al-lakuna conjuncts, pre-base " +
     "matra movement, conjunct (cjct)/reph (rphf) formation, and Bengali's own two additional USE " +
     "categories (Consonant Placeholder, Syllable Modifier) no Devanagari codepoint reaches.",
     bengaliGujaratiTamilUseHtml, new PdfGenerateConfig { PageSize = PageSize.A4 });

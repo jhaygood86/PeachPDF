@@ -170,12 +170,8 @@ namespace PeachDrawing.Text.Internal.Text.Shaping.Use
             UseCategory.VMPre or UseCategory.VMAbv or UseCategory.VMBlw or UseCategory.VMPst or
             UseCategory.FMAbv;
 
-        /// <summary>HarfBuzz's own <c>is_halant_use</c>, minus its "not ligated" guard - a virama that
-        /// a font's <c>half</c>/<c>cjct</c> feature merged away as part of a conjunct ligature simply
-        /// has no surviving glyph of its own by the time this runs (see <see cref="GsubShaper"/>'s own
-        /// USE-stage remarks on why re-deriving categories from each glyph's current
-        /// <see cref="PlacedGlyph.ClusterStart"/> after every substitution stage makes that guard
-        /// unnecessary here).</summary>
-        private static bool IsHalant(UseCategory category) => category == UseCategory.H;
+        /// <summary>HarfBuzz's own <c>is_halant_use</c>. Its "not ligated" guard is the caller's: a ligated halant arrives as
+        /// <see cref="UseCategory.O"/>.</summary>
+        private static bool IsHalant(UseCategory category) => category is UseCategory.H or UseCategory.HVM;
     }
 }
