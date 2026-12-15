@@ -217,7 +217,8 @@ namespace PeachBrackets.Svg
                         //    attribute (itself author origin, specificity 0) to inherited/initial → null-present.
                         //  - unset: every SVG paint/geometry property that reaches here is inherited, so unset
                         //    behaves as inherit → null-present (inherited).
-                        //  - initial: the property's SVG initial value (or null-present when unknown).
+                        //  - initial: the property's SVG initial value (or null-present when unknown). font-size and text-anchor keep the keyword
+                        //    itself, which the builder resolves (see below).
                         //  - inherit: falls through as the literal "inherit" below — the SVG paint consumers
                         //    already map both "inherit" and null to the inherited value.
                         var trimmed = property.Value.Trim();
@@ -228,8 +229,11 @@ namespace PeachBrackets.Svg
                             resolved = null;
                         else if (trimmed.Equals(Keywords.Initial, StringComparison.OrdinalIgnoreCase))
                             // font-size's initial value is the medium keyword, which the builder's font resolution reads itself: the registry's
-                            // value for it is the resting text size, which would change the em basis of the whole SVG.
-                            resolved = property.Name.Equals("font-size", StringComparison.OrdinalIgnoreCase) ? Keywords.Initial : SvgPropertyRegistry.GetInitialValue(property.Name);
+                            // value for it is the resting text size, which would change the em basis of the whole SVG. text-anchor has no SVG
+                            // registry entry, and null-present would mean inherited for it, so it keeps the keyword the builder maps to start.
+                            resolved = property.Name.Equals("font-size", StringComparison.OrdinalIgnoreCase) || property.Name.Equals("text-anchor", StringComparison.OrdinalIgnoreCase)
+                                ? Keywords.Initial
+                                : SvgPropertyRegistry.GetInitialValue(property.Name);
                         else
                             resolved = CssVarResolver.Resolve(node, property.Value, varContext);
 
