@@ -237,6 +237,16 @@ namespace PeachPDF.Tests.TestSupport
         internal static string GsubTestLookup3 => Path.Combine(AppContext.BaseDirectory, "gsubtest-lookup3.otf");
 
         /// <summary>
+        /// A hand-authored fixture (see MarkFilteringSetTest.LICENSE.txt) whose Latin GPOS lookups
+        /// (mark-to-base, mark-to-ligature, and a chaining context) all filter marks to the grave accent,
+        /// by a mark filtering set or a mark attachment type, so the acute is a mark they must not
+        /// position; its <c>khmr</c> script has a reahmuk with no advance of its own that <c>dist</c>
+        /// gives one. Regenerate with
+        /// <c>assets/fonts/generate_mark_filtering_set_font.py</c>.
+        /// </summary>
+        internal static string MarkFilteringSet => Path.Combine(AppContext.BaseDirectory, "MarkFilteringSetTest.ttf");
+
+        /// <summary>
         /// STIX Two Math Regular (see StixTwoMath.LICENSE.txt): a real production OpenType math font
         /// with a full <c>MATH</c> table (MathConstants/MathGlyphInfo/MathVariants) - PeachPDF's default
         /// math typeface for MathML rendering, and what proves the <c>MATH</c>-table reader and the math

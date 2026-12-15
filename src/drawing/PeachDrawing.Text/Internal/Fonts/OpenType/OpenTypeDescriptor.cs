@@ -355,7 +355,9 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
         {
             List<PlacedGlyph> glyphs = GsubShaper.Shape(this, text, features);
             GposPositioner.Apply(this, glyphs, features);
-            ZeroMarkAdvances(glyphs, text);
+            // HarfBuzz's Khmer shaper, like its Indic one (see PlacedGlyph.KeepsMarkAdvance), zeroes no mark's advance.
+            if (features.KhmerCategories is not { Count: > 0 })
+                ZeroMarkAdvances(glyphs, text);
             DropHiddenIgnorables(glyphs);
 
             if (features.ReverseForDisplay)

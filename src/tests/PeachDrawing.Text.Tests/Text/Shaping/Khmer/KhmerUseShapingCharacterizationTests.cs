@@ -40,6 +40,9 @@ namespace PeachDrawing.Text.Tests.Text.Shaping.Khmer
         private const int VowelSignUBelow = 0x17BB;
         private const int VowelSignAaPost = 0x17B6;
         private const int Robat = 0x17CC;
+        private const int Nikahit = 0x17C6;
+        private const int Bantoc = 0x17CB;
+        private const int IndependentQa = 0x17A2;
         private const int Zwnj = 0x200C;
         private const int Zwj = 0x200D;
 
@@ -75,6 +78,23 @@ namespace PeachDrawing.Text.Tests.Text.Shaping.Khmer
             var glyphs = await Task.Run(() => ShapeGlyphIds(Descriptor(), codepoints), TestContext.Current.CancellationToken);
 
             Assert.Equal(expected, glyphs);
+        }
+
+        [Theory]
+        [InlineData(new[] { Sa, Bantoc }, new[] { 31, 46 })]
+        [InlineData(new[] { Sa, Nikahit }, new[] { 31, 43 })]
+        [InlineData(new[] { IndependentQa, Sa, Bantoc }, new[] { 33, 31, 46 })]
+        public void AboveBaseSign_IsPositionedOverTheConsonant_ByTheFontsAbvmFeature(int[] codepoints, int[] expectedGlyphs)
+        {
+            // ស់, សំ and អស់: the font positions the sign through GPOS abvm. Real HarfBuzz output: the sign
+            // drawn 32 units left of the pen and 29 down.
+            var text = string.Concat(codepoints.Select(cp => new System.Text.Rune(cp).ToString()));
+            var categories = codepoints.Select(cp => KhmerCategoryClassifier.Classify(cp)).ToList();
+            var glyphs = Descriptor().Shape(text, new ShapeSettings(ScriptTag: "khmr", KhmerCategories: categories));
+
+            Assert.Equal(expectedGlyphs, glyphs.Select(g => g.GlyphIndex));
+            Assert.Equal(-32, glyphs[^1].XOffset);
+            Assert.Equal(-29, glyphs[^1].YOffset);
         }
 
         [Fact]
