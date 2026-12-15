@@ -4749,20 +4749,68 @@ namespace PeachBrackets.Html.Fragmentation
             // rather than off the container's live bounds, which a box still continuing has not settled.
             var cappedClip = CappedScrollContainer.ContainerOf(box) is { } capped && DomUtils.ClipsItsOverflow(capped);
 
+            // Ink an ancestor's overflow clip cuts away is not printed either: content past the bottom of an `overflow: hidden` sheet used to
+            // add a blank page after it (issue #2567). A captured instance's geometry is its own, so only a live box is clipped here.
+            var (clipTop, clipBottom) = snapshot is null ? OverflowClipBandOf(box) : (double.NegativeInfinity, double.PositiveInfinity);
+
+            bool InSlot(double top, double bottom)
+            {
+                var visibleTop = Math.Max(top, clipTop);
+                var visibleBottom = Math.Min(bottom, clipBottom);
+                if (visibleBottom < visibleTop) return false;
+
+                // A clipped rectangle has to reach into the band: one cut off exactly at the band's top (a sheet that ends where its page
+                // does) has nothing on the next page.
+                var reaches = visibleBottom < bottom ? visibleBottom > slot.BandTop : visibleBottom >= slot.BandTop;
+                return reaches && visibleTop < slot.BandBottom && !(cappedClip && CappedScrollContainer.IsPastCap(box, top));
+            }
+
             if (rectangles.Count > 0)
             {
                 foreach (var rect in rectangles.Values)
                 {
-                    if (rect.Bottom >= slot.BandTop && rect.Top < slot.BandBottom
-                        && !(cappedClip && CappedScrollContainer.IsPastCap(box, rect.Top))) return true;
+                    if (InSlot(rect.Top, rect.Bottom)) return true;
                 }
 
                 return false;
             }
 
             var bounds = BoundsOf(box, snapshot);
-            return bounds.Bottom >= slot.BandTop && bounds.Top < slot.BandBottom
-                   && !(cappedClip && CappedScrollContainer.IsPastCap(box, bounds.Top));
+            return InSlot(bounds.Top, bounds.Bottom);
+        }
+
+        /// <summary>
+        /// The document-space band the overflow clips of <paramref name="box"/>'s ancestors leave its content: the padding box of every ancestor
+        /// that clips its overflow (CSS Overflow 3 §3) and has a definite height. An absolutely positioned box escapes the clip of the ancestors
+        /// below its containing block (CSS 2.1 §11.1.1: a box clips the descendants whose containing block is it or one of its descendants), and a
+        /// fixed one every clip. An ancestor with an automatic height is left out: its bottom can still be provisional while it continues onto later
+        /// pages, and content does not overflow it in the block direction anyway.
+        /// </summary>
+        private static (double Top, double Bottom) OverflowClipBandOf(CssBox box)
+        {
+            double top = double.NegativeInfinity, bottom = double.PositiveInfinity;
+            CssBox? escapesUntil = null;
+
+            for (var current = box; current.ParentBox is { } ancestor; current = ancestor)
+            {
+                if (current.Position.Value is PositionMode.Fixed) break;
+                if (current.Position.Value is PositionMode.Absolute && escapesUntil is null)
+                    escapesUntil = DomUtils.GetNearestPositionedAncestor(current);
+
+                if (escapesUntil is not null)
+                {
+                    if (!ReferenceEquals(ancestor, escapesUntil)) continue;
+                    escapesUntil = null;
+                }
+
+                if (!ancestor.IsInline && DomUtils.ClipsItsOverflow(ancestor) && CssLayoutEngine.IsHeightDefinite(ancestor))
+                {
+                    top = Math.Max(top, ancestor.Location.Y + ancestor.ActualBorderTopWidth);
+                    bottom = Math.Min(bottom, ancestor.ActualBottom - ancestor.ActualBorderBottomWidth);
+                }
+            }
+
+            return (top, bottom);
         }
 
 

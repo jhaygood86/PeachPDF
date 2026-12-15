@@ -829,14 +829,14 @@ namespace PeachBrackets.Engine.Tests.Integration
         [Fact]
         public async Task GridTallerThanPage_PaginatesWithoutError()
         {
-            // A grid whose rows exceed one A4 page must render across pages without throwing.
-            var rows = string.Concat(Enumerable.Range(0, 40)
+            // A grid whose rows exceed one A4 page must render across pages without throwing: 30 rows of 40pt.
+            var rows = string.Concat(Enumerable.Range(0, 60)
                 .Select(i => $"<div class='item' style='height:40pt;'>row {i}</div>"));
             var html = Wrap($@"
                 <div style='display:grid; grid-template-columns:1fr 1fr;'>{rows}</div>");
             var (root, container) = await BuildAndLayout(html);
             var items = FindAllByClass(root, "item");
-            Assert.Equal(40, items.Count);
+            Assert.Equal(60, items.Count);
             // The grid extends well past a single A4 page (842pt) in total height.
             Assert.True(container.ActualSize.Height > 842, $"grid should span multiple pages, was {container.ActualSize.Height}");
         }

@@ -7492,7 +7492,10 @@ namespace PeachBrackets.Html.Dom
             {
                 if (child.Position.Value is PositionMode.Static or PositionMode.Relative or PositionMode.Sticky)
                 {
-                    var prevSibling = PreviousInFlowSibling(child);
+                    // A flex or grid item does not follow its previous sibling in block flow: its engine positions it, and measures it
+                    // at the container's content top. Stacked below the item before it, a table in a second item was measured against a
+                    // page foot it never reaches, split there, and the container came out up to a page band too tall (issue #2556).
+                    var prevSibling = IsFlexOrGridItem(child) ? null : PreviousInFlowSibling(child);
 
                     var left = child.ContainingBlock.ClientLeft;
                     // prevSibling.ActualBottom is already the outer border-box edge (CssBox.
