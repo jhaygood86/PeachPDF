@@ -212,6 +212,35 @@ namespace PeachBrackets.Html.Entities
         /// there belonged to the line the break discarded, and are placed as usual.
         /// </summary>
         public IReadOnlyList<CssBox>? EmptyInlinesBeforeResume { get; init; }
+
+        /// <summary>
+        /// The empty inlines whose span the line before this flow's resume point already holds (<see cref="CssLineBox.EmptyInlineSpans"/>),
+        /// or null on a flow that is not resuming. One passed after a space is held for the next word, but its span stays on the line its
+        /// padding was reserved on; if that word starts the next fragmentainer, the resumed flow reaches the inline again.
+        /// </summary>
+        public IReadOnlyList<CssBox>? EmptyInlineSpansBeforeResume { get; init; }
+
+        /// <summary>
+        /// The border box, along the line, of the plain inline <see cref="CssLayoutEngine.FlowBox"/> most recently finished: its left
+        /// border edge and its width, whitespace it advanced over included. Read straight after, when that inline turns out to be empty.
+        /// </summary>
+        public (CssBox Box, double Left, double Width)? ClosedInlineSpan { get; set; }
+    }
+
+    /// <summary>
+    /// An empty inline on a line, and where it sits along it.
+    /// </summary>
+    /// <param name="Start">its left border edge, as a place on the line that follows the line's alignment and bidi reordering</param>
+    /// <param name="Width">its border-box width</param>
+    /// <param name="EdgeWidth">the part of <paramref name="Width"/> its own border, padding and right margin take, which counts toward the
+    /// line's content end; whitespace inside it may hang at the end of the line instead</param>
+    internal sealed record EmptyInlineSpan(SetAsideBox Start, double Width, double EdgeWidth)
+    {
+        /// <summary>The empty inline.</summary>
+        public CssBox Box => Start.Box;
+
+        /// <summary><see cref="Start"/>, once given the word after it as its anchor where it needs one.</summary>
+        public SetAsideBox Start { get; set; } = Start;
     }
 
     /// <summary>

@@ -145,6 +145,13 @@ namespace PeachBrackets.Html.Dom
         internal List<CssBox>? EmptyInlines { get; set; }
 
         /// <summary>
+        /// Where the empty inlines on this line sit along it: an empty inline places no word, so no rectangle is derived for it, yet it
+        /// still has its border, padding and background (CSS 2.1 §10.8, Appendix E). <c>CssLayoutEngine.FinalizeLineBoxes</c> states
+        /// its rectangle from this once the line is aligned.
+        /// </summary>
+        internal List<EmptyInlineSpan>? EmptyInlineSpans { get; set; }
+
+        /// <summary>
         /// The tallest replaced margin box aligned to the line box's top edge.
         /// </summary>
         internal double TopAlignedAtomicHeight { get; set; }

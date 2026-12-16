@@ -1,0 +1,164 @@
+using PeachDrawing.Core;
+using PeachBrackets.Html.Dom;
+using PeachPDF.Tests.TestSupport;
+
+namespace PeachBrackets.Engine.Tests.Integration;
+
+/// <summary>
+/// An empty inline element still generates an inline box, with its padding, border and background (CSS 2.1 §10.8, Appendix E): its padding
+/// was reserved on the line, but no word derived a rectangle for it, so its border and background were never painted (issue #2566). The
+/// line now states one for it, along the line where its padding was reserved and across it where its content area would sit, which is
+/// where the same span holding a character is drawn.
+/// </summary>
+public class EmptyInlineDecorationTests
+{
+    private const string Blank = "border-bottom:2pt solid black;padding-left:40pt";
+
+    // The font is pinned so the measurements are the same on every platform.
+    private static async Task<CssBox> LayoutAsync(string body)
+    {
+        var html = LayoutHarness.Wrap(
+            $"<style>{BundledFonts.FontFaceRule(BundledFonts.Ttf, "EmptyInlineFont", "font/truetype")}</style>" +
+            $"<div style='font-family:EmptyInlineFont;font-size:20pt;width:300pt'>{body}</div>");
+        var (root, _) = await LayoutHarness.LayoutAsync(html, pageHeight: 600);
+        return root;
+    }
+
+    private static Rect RectOf(CssBox root, string id) => Assert.Single(LayoutHarness.FindById(root, id)!.Rectangles.Values);
+
+    private static CssRect WordOf(CssBox root, string paragraphId, string text) =>
+        LayoutHarness.FindById(root, paragraphId)!.LineBoxes[0].Words.Single(word => word.Text == text);
+
+    [Fact]
+    public async Task AnEmptySpanBetweenTwoWords_IsDrawnWhereItsPaddingWasReserved_AtTheHeightOfOneHoldingACharacter()
+    {
+        var root = await LayoutAsync(
+            $"<p id='p' style='margin:0'>A<span id='e' style='{Blank}'></span>B</p>" +
+            $"<p style='margin:0'>A<span id='x' style='{Blank}'>x</span>B</p>");
+
+        var empty = RectOf(root, "e");
+        var holding = RectOf(root, "x");
+
+        Assert.Equal(WordOf(root, "p", "A").Right, empty.Left, 3);
+        Assert.Equal(40, empty.Width, 3);
+        Assert.Equal(WordOf(root, "p", "B").Left, empty.Right, 3);
+
+        // The second paragraph is one line lower; across the line the two sit the same.
+        var lineOffset = LayoutHarness.FindById(root, "x")!.ParentBox!.LineBoxes[0].BaselineY!.Value
+                         - LayoutHarness.FindById(root, "p")!.LineBoxes[0].BaselineY!.Value;
+        Assert.Equal(holding.Top - lineOffset, empty.Top, 3);
+        Assert.Equal(holding.Bottom - lineOffset, empty.Bottom, 3);
+    }
+
+    [Fact]
+    public async Task AnEmptySpanWithOnlyABackground_GetsARectangle()
+    {
+        var root = await LayoutAsync("<p style='margin:0'>A<span id='e' style='background:yellow;padding-left:40pt'></span>B</p>");
+
+        Assert.Equal(40, RectOf(root, "e").Width, 3);
+    }
+
+    [Fact]
+    public async Task ASpanHoldingOnlyASpace_ReachesOverTheSpace()
+    {
+        var root = await LayoutAsync($"<p id='p' style='margin:0'>A<span id='e' style='{Blank}'> </span>B</p>");
+
+        var rect = RectOf(root, "e");
+        Assert.Equal(WordOf(root, "p", "A").Right, rect.Left, 3);
+        Assert.True(rect.Width > 40.5, $"width {rect.Width}");
+        Assert.Equal(WordOf(root, "p", "B").Left, rect.Right, 3);
+    }
+
+    [Fact]
+    public async Task AnEmptySpanAfterASpace_IsDrawnAfterTheSpace()
+    {
+        var root = await LayoutAsync($"<p id='p' style='margin:0'>A <span id='e' style='{Blank}'></span>B</p>");
+
+        var rect = RectOf(root, "e");
+        Assert.True(rect.Left > WordOf(root, "p", "A").Right + 1, $"left {rect.Left}");
+        Assert.Equal(WordOf(root, "p", "B").Left, rect.Right, 3);
+    }
+
+    [Fact]
+    public async Task AnEmptySpanAloneOnACentredLine_IsCentred()
+    {
+        var root = await LayoutAsync($"<p id='p' style='margin:0;text-align:center'><span id='e' style='{Blank}'></span></p>");
+
+        var p = LayoutHarness.FindById(root, "p")!;
+        var rect = RectOf(root, "e");
+        Assert.Equal(p.ClientLeft + (300 - 40) / 2.0, rect.Left, 3);
+    }
+
+    [Fact]
+    public async Task AnEmptySpanAloneOnARightToLeftLine_IsAtTheRightEdge()
+    {
+        var root = await LayoutAsync($"<p id='p' style='margin:0;direction:rtl'><span id='e' style='{Blank}'></span></p>");
+
+        var p = LayoutHarness.FindById(root, "p")!;
+        Assert.Equal(p.ClientRight, RectOf(root, "e").Right, 3);
+    }
+
+    [Fact]
+    public async Task AnEmptySpanEndingARightAlignedLine_StaysInsideIt()
+    {
+        var root = await LayoutAsync($"<p id='p' style='margin:0;text-align:right'>A<span id='e' style='{Blank}'></span></p>");
+
+        var p = LayoutHarness.FindById(root, "p")!;
+        var rect = RectOf(root, "e");
+        Assert.Equal(p.ClientRight, rect.Right, 3);
+        Assert.Equal(WordOf(root, "p", "A").Right, rect.Left, 3);
+    }
+
+    [Fact]
+    public async Task AJustifiedLine_MovesAnEmptySpanWithTheWordAfterIt()
+    {
+        var root = await LayoutAsync(
+            $"<p id='p' style='margin:0;text-align:justify;text-align-last:justify'>A <span id='e' style='{Blank}'></span>B C</p>");
+
+        Assert.Equal(WordOf(root, "p", "B").Left, RectOf(root, "e").Right, 3);
+    }
+
+    [Fact]
+    public async Task ARelativelyPositionedEmptySpan_IsMovedByItsOffset()
+    {
+        var root = await LayoutAsync(
+            $"<p id='p' style='margin:0'>A<span id='e' style='{Blank};position:relative;left:10pt;top:5pt'></span>B</p>");
+
+        var rect = RectOf(root, "e");
+        Assert.Equal(WordOf(root, "p", "A").Right + 10, rect.Left, 3);
+    }
+
+    [Fact]
+    public async Task AParagraphHoldingOnlyAPaddedEmptySpan_IsOneLineTall_AndTheSpanIsOnThatLine()
+    {
+        // A line holding an inline with padding or a border is not a zero-height one (CSS 2.1 §9.4.2): the "signature line" alone in its paragraph.
+        var root = await LayoutAsync(
+            $"<p id='p' style='margin:0'><span id='e' style='{Blank}'></span></p>" +
+            "<p id='q' style='margin:0'>A</p>");
+
+        var p = LayoutHarness.FindById(root, "p")!;
+        var q = LayoutHarness.FindById(root, "q")!;
+        Assert.Equal(q.ActualBottom - q.Location.Y, p.ActualBottom - p.Location.Y, 3);
+
+        var rect = RectOf(root, "e");
+        Assert.InRange(rect.Top, p.Location.Y, p.ActualBottom);
+        Assert.InRange(rect.Bottom, p.Location.Y, p.ActualBottom + 2.01);
+    }
+
+    [Fact]
+    public async Task AParagraphHoldingOnlyABareEmptySpan_StaysZeroHeight()
+    {
+        var root = await LayoutAsync("<p id='p' style='margin:0'><span style='color:red'></span></p>");
+
+        var p = LayoutHarness.FindById(root, "p")!;
+        Assert.Equal(0, p.ActualBottom - p.Location.Y, 3);
+    }
+
+    [Fact]
+    public async Task AnEmptySpanThatDrawsNothing_GetsNoRectangle()
+    {
+        var root = await LayoutAsync("<p style='margin:0'>A<span id='e' style='padding-left:40pt'></span>B</p>");
+
+        Assert.Empty(LayoutHarness.FindById(root, "e")!.Rectangles);
+    }
+}
