@@ -55,5 +55,5 @@ absolutely positioned image (§10.1). On main an inline image already used the b
 **Still wrong, not regressions:** an absolutely positioned `height: 100%` image in a positioned container whose height is auto keeps its
 natural size, because the container's height is only known after the image is measured (main did the same).
 
-**Evidence:** eleven new cases (six vanishing frames, an SVG image, two min-height flex, the absolute image beside a flex item, five
+**Evidence:** fifteen new cases (six vanishing frames, an SVG image, two min-height flex, the absolute image beside a flex item, five
 content-box) fail before these commits; 4,483 image/replaced/flex/SVG/MathML/Acid tests pass after.
