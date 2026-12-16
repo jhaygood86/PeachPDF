@@ -1417,13 +1417,14 @@ namespace PeachBrackets.Html.Dom
         private static bool IsSizedByItsContent(CssBox box)
         {
             var flexBasis = box.FlexBasis.Value;
-            if (flexBasis.Value is { IsCalc: false, Length.Type: not Length.Unit.Percent } or { IsCalc: true }) return false;
+            if (flexBasis.Value is { IsCalc: false, Length.Type: not Length.Unit.Percent }) return false;
+            if (flexBasis.Value is { IsCalc: true, CalcText: { } calc } && !calc.Contains('%')) return false;
             if (flexBasis.Keyword is FlexBasisKeyword.Content) return true;
             return !HasALengthHeight(box);
         }
 
         /// <summary>Whether <paramref name="box"/> has a <c>height</c> that is a length (a percentage is indefinite in a container whose height is auto).</summary>
-        private static bool HasALengthHeight(CssBox box) => CssValueParser.IsValidLength(box.Height) && !box.Height.TrimEnd().EndsWith('%');
+        private static bool HasALengthHeight(CssBox box) => CssValueParser.IsValidLength(box.Height) && !CssValueParser.DependsOnPercentage(box.Height);
 
         private async ValueTask ResizeItem(Canvas g, FlexItem item, double finalSize)
         {

@@ -85,9 +85,10 @@ namespace PeachBrackets.Html.Dom
         /// </summary>
         private static CssBox ReplacedPercentageHeightBasis(CssBox box, out bool againstPaddingBox)
         {
-            var basis = PercentageBase(box);
             againstPaddingBox = box.Position.Value is PositionMode.Absolute or PositionMode.Fixed;
-            if (againstPaddingBox) return basis;
+            if (againstPaddingBox) return PositionedBasis(box);
+
+            var basis = PercentageBase(box);
 
             var start = basis;
             while (basis is { IsAnonymousBox: true, ParentBox: not null } && basis.DerivedStyle.ActualDisplay == Keywords.Block
@@ -98,10 +99,23 @@ namespace PeachBrackets.Html.Dom
             if (basis is { IsAnonymousBox: true } && basis.Position.Value is PositionMode.Absolute or PositionMode.Fixed)
             {
                 againstPaddingBox = true;
-                return PercentageBase(basis);
+                return PositionedBasis(basis);
             }
 
             return !ReferenceEquals(basis, start) && basis.HeightFromContentInIndefiniteFlex ? start : basis;
+        }
+
+        /// <summary>
+        /// The box an absolutely positioned or fixed box's percentages refer to: its nearest positioned ancestor, or for a fixed box the
+        /// page area, which the root box stands for (CSS 2.1 §10.1).
+        /// </summary>
+        private static CssBox PositionedBasis(CssBox box)
+        {
+            if (box.Position.Value is not PositionMode.Fixed) return PercentageBase(box);
+
+            var root = box;
+            while (!ReferenceEquals(root, root.ContainingBlock)) root = root.ContainingBlock;
+            return root;
         }
 
         /// <summary>
