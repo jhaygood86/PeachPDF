@@ -161,4 +161,59 @@ public class EmptyInlineDecorationTests
 
         Assert.Empty(LayoutHarness.FindById(root, "e")!.Rectangles);
     }
+    [Fact]
+    public async Task TwoEmptySpansAloneOnARightAlignedLine_SitSideBySide_AgainstTheRightEdge()
+    {
+        // On a line with no word the empty inlines are the content, and are aligned as one run with their margins.
+        var root = await LayoutAsync(
+            $"<p id='p' style='margin:0;text-align:right'><span id='a' style='{Blank};margin-right:10pt'></span><span id='b' style='{Blank}'></span></p>");
+
+        var p = LayoutHarness.FindById(root, "p")!;
+        var a = RectOf(root, "a");
+        var b = RectOf(root, "b");
+        Assert.Equal(p.ClientRight, b.Right, 3);
+        Assert.Equal(b.Left - 10, a.Right, 3);
+        Assert.Equal(40, a.Width, 3);
+    }
+
+    [Fact]
+    public async Task TwoEmptySpansAloneOnACentredLine_AreCentredTogether()
+    {
+        var root = await LayoutAsync(
+            $"<p id='p' style='margin:0;text-align:center'><span id='a' style='{Blank}'></span><span id='b' style='{Blank}'></span></p>");
+
+        var p = LayoutHarness.FindById(root, "p")!;
+        Assert.Equal(p.ClientLeft + (300 - 80) / 2.0, RectOf(root, "a").Left, 3);
+        Assert.Equal(RectOf(root, "a").Right, RectOf(root, "b").Left, 3);
+    }
+
+    [Fact]
+    public async Task AnEmptySpanWithALeftMargin_IsDrawnAfterItsMargin()
+    {
+        var root = await LayoutAsync($"<p id='p' style='margin:0'>A<span id='e' style='{Blank};margin-left:15pt'></span>B</p>");
+
+        var rect = RectOf(root, "e");
+        Assert.Equal(WordOf(root, "p", "A").Right + 15, rect.Left, 3);
+        Assert.Equal(WordOf(root, "p", "B").Left, rect.Right, 3);
+    }
+
+    [Fact]
+    public async Task AJustifiedLine_KeepsAnEmptySpanWithALeftMarginAgainstTheWordBeforeIt()
+    {
+        // The margin is not a space: the span stays after "A", not moved with "B" as one after a space is.
+        var root = await LayoutAsync(
+            $"<p id='p' style='margin:0;text-align:justify;text-align-last:justify'>A<span id='e' style='{Blank};margin-left:15pt'></span> B C</p>");
+
+        Assert.Equal(WordOf(root, "p", "A").Right + 15, RectOf(root, "e").Left, 3);
+    }
+
+    [Fact]
+    public async Task AnEmptySpanInsideAnInlineWithABackground_WidensThatInline()
+    {
+        var root = await LayoutAsync(
+            $"<p id='p' style='margin:0'><span id='o' style='background:yellow'>A<span id='e' style='{Blank}'></span></span>B</p>");
+
+        Assert.Equal(RectOf(root, "e").Right, RectOf(root, "o").Right, 3);
+        Assert.Equal(WordOf(root, "p", "B").Left, RectOf(root, "o").Right, 3);
+    }
 }

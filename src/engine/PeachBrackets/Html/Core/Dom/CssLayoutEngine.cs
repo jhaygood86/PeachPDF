@@ -1022,7 +1022,7 @@ namespace PeachBrackets.Html.Dom
             if (coordinates.ClosedInlineSpan is not { } closed || !ReferenceEquals(closed.Box, emptyInline)) return;
             if (coordinates.EmptyInlineSpansBeforeResume?.Contains(emptyInline) == true) return;
 
-            var edgeWidth = emptyInline.ActualBorderLeftWidth + emptyInline.ActualPaddingLeft
+            var edgeWidth = emptyInline.ActualMarginLeft + emptyInline.ActualBorderLeftWidth + emptyInline.ActualPaddingLeft
                             + emptyInline.ActualPaddingRight + emptyInline.ActualBorderRightWidth + emptyInline.ActualMarginRight;
 
             // Nothing to draw and nothing that would move the line's alignment.
@@ -1030,7 +1030,8 @@ namespace PeachBrackets.Html.Dom
 
             var words = line.Words;
             var preceding = words.Count > 0 ? words[^1] : null;
-            var start = new SetAsideBox(emptyInline, coordinates.WordOrdinal, line, closed.Left, coordinates.CurrentY,
+            // The place is the box's margin edge, so a margin-left right after a word is not read as a space before the box (WithItsFinalAnchor).
+            var start = new SetAsideBox(emptyInline, coordinates.WordOrdinal, line, closed.Left - emptyInline.ActualMarginLeft, coordinates.CurrentY,
                 words.Count, preceding, preceding?.Left ?? 0);
 
             var spans = line.EmptyInlineSpans ??= [];
@@ -1082,22 +1083,36 @@ namespace PeachBrackets.Html.Dom
         {
             if (line.EmptyInlineSpans is not { } spans) return;
 
+            // On a line with no word the empty inlines are the line's content, so they are aligned together, as one run from the first one's margin
+            // edge to the last one's (a span has no anchor only there: WithItsFinalAnchor takes the word after it when no word precedes it).
+            double? runLeft = null;
+            double runStart = 0;
+            if (spans.Exists(span => span.Start.Anchor is null))
+            {
+                runStart = spans.Min(span => span.Start.X);
+                var runEnd = spans.Max(span => span.Start.X + span.Box.ActualMarginLeft + span.Width + span.Box.ActualMarginRight);
+                var first = spans.MinBy(span => span.Start.X)!;
+                runLeft = PlaceOnWordlessLine(first.Start, runEnd - runStart);
+            }
+
             foreach (var span in spans)
             {
                 var box = span.Box;
-                if (!PaintsInlineDecorations(box)) continue;
 
                 double left;
                 if (span.Start.Anchor is null)
                 {
-                    left = PlaceOnWordlessLine(span.Start, span.Width);
+                    left = runLeft!.Value + (span.Start.X - runStart) + box.ActualMarginLeft;
                 }
                 else
                 {
                     // Under rtl the place is the box's inline start, which is its right edge.
                     var place = PlaceOnFinalLine(span.Start, out var rtlLevel);
-                    left = rtlLevel ? place - span.Width : place;
+                    left = rtlLevel ? place - box.ActualMarginLeft - span.Width : place + box.ActualMarginLeft;
                 }
+
+                ExtendInlineAncestors(line, box, left - box.ActualMarginLeft, left + span.Width + box.ActualMarginRight);
+                if (!PaintsInlineDecorations(box)) continue;
 
                 var font = box.ActualFont;
                 var contentTop = line.BaselineY is { } baseline
@@ -1108,6 +1123,36 @@ namespace PeachBrackets.Html.Dom
                 var bottom = contentTop + font.Height + box.ActualPaddingBottom + box.ActualBorderBottomWidth;
 
                 line.Rectangles[box] = new Rect(left, top, span.Width, bottom - top);
+            }
+        }
+
+        /// <summary>
+        /// Widens the rectangle each inline box around an empty inline has on <paramref name="line"/> to hold it: its rectangle comes from its words
+        /// (<see cref="BubbleRectangles"/>), and the empty inline, though its padding was reserved inside it, has none. So
+        /// <c>&lt;span style="background:yellow"&gt;abc&lt;span style="padding-left:40px"&gt;&lt;/span&gt;&lt;/span&gt;</c> is yellow across the 40px too.
+        /// </summary>
+        /// <param name="line">the line</param>
+        /// <param name="box">the empty inline</param>
+        /// <param name="outerLeft">its left margin edge on the line</param>
+        /// <param name="outerRight">its right margin edge on the line</param>
+        private static void ExtendInlineAncestors(CssLineBox line, CssBox box, double outerLeft, double outerRight)
+        {
+            for (var parent = box.ParentBox; parent is not null && !ReferenceEquals(parent, line.OwnerBox); parent = parent.ParentBox)
+            {
+                // An ancestor with no rectangle on this line holds no word here, and so draws nothing on it yet.
+                if (!line.Rectangles.TryGetValue(parent, out var rect)) return;
+
+                var clones = parent.BoxDecorationBreak.Value == BoxDecorationBreakMode.Clone;
+                var left = outerLeft - (clones || ReferenceEquals(parent.FirstHostingLineBox, line) ? parent.ActualBorderLeftWidth + parent.ActualPaddingLeft : 0);
+                var right = outerRight + (clones || ReferenceEquals(parent.LastHostingLineBox, line) ? parent.ActualPaddingRight + parent.ActualBorderRightWidth : 0);
+                if (left >= rect.Left && right <= rect.Right) return;
+
+                var newLeft = Math.Min(rect.Left, left);
+                var newRight = Math.Max(rect.Right, right);
+                line.Rectangles[parent] = new Rect(newLeft, rect.Top, newRight - newLeft, rect.Height);
+
+                outerLeft = newLeft - (newLeft < rect.Left ? parent.ActualMarginLeft : 0);
+                outerRight = newRight + (newRight > rect.Right ? parent.ActualMarginRight : 0);
             }
         }
 

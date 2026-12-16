@@ -27,6 +27,12 @@ edge), but stays rectangle-less, so empty anchors and the like are untouched.
 zero-height: CSS 2.1 §9.4.2 exempts exactly such lines. `GrowLineForEmptyInlines` takes `keepsALine` at the block-end hand-off and adds
 the strut. Without it the "signature line" alone in a paragraph sat on a zero-height line, over whatever followed.
 
+**Found by the review pass and fixed.** Several empty inlines alone on a right-aligned or centred line were each aligned as if alone,
+so they overlapped: on a line with no word they are now aligned as one run from the first margin edge to the last (`StateEmptyInlineRectangles`).
+A `margin-left` right after a word was read as a space before the box, so justification moved the box with the word after it: the span
+now records its margin edge as its place. And an inline around the empty one did not reach over it, so its own background stopped short:
+`ExtendInlineAncestors` widens each ancestor's rectangle on the line. Four of the five tests added for these fail on the first commit.
+
 **Deliberately not done.**
 - An empty inline held after a space whose next word wraps is drawn at the end of the earlier line, where its padding was reserved;
   Chrome moves it, padding and all, to the next line. Moving the padding is a flow change, not a painting one.

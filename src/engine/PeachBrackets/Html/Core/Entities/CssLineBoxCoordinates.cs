@@ -230,9 +230,9 @@ namespace PeachBrackets.Html.Entities
     /// <summary>
     /// An empty inline on a line, and where it sits along it.
     /// </summary>
-    /// <param name="Start">its left border edge, as a place on the line that follows the line's alignment and bidi reordering</param>
+    /// <param name="Start">its left margin edge, as a place on the line that follows the line's alignment and bidi reordering</param>
     /// <param name="Width">its border-box width</param>
-    /// <param name="EdgeWidth">the part of <paramref name="Width"/> its own border, padding and right margin take, which counts toward the
+    /// <param name="EdgeWidth">its own border, padding and margins, which counts toward the
     /// line's content end; whitespace inside it may hang at the end of the line instead</param>
     internal sealed record EmptyInlineSpan(SetAsideBox Start, double Width, double EdgeWidth)
     {
