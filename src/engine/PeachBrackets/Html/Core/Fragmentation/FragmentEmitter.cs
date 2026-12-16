@@ -4328,6 +4328,10 @@ namespace PeachBrackets.Html.Fragmentation
             return instance with { Region = region with { Right = double.PositiveInfinity } };
         }
 
+        /// <summary>Whether <paramref name="cell"/>'s row is in a <c>thead</c> or <c>tfoot</c> group.</summary>
+        private static bool IsInHeaderOrFooterGroup(CssBox cell) =>
+            cell.ParentBox?.ParentBox?.DerivedStyle.ActualDisplay is Keywords.TableHeaderGroup or Keywords.TableFooterGroup;
+
         /// <summary>
         /// A box's children for fragment-building purposes. This is <see cref="CssBox.Boxes"/> for an
         /// ordinary box, filtered to skip any <see cref="CssBox.IsFragmentWalkPlaceholder"/> entry - a
@@ -4357,10 +4361,6 @@ namespace PeachBrackets.Html.Fragmentation
         /// instance to begin with, so every capture recorded for the box is its own, unfiltered.
         /// </para>
         /// </remarks>
-        /// <summary>Whether <paramref name="cell"/>'s row is in a <c>thead</c> or <c>tfoot</c> group.</summary>
-        private static bool IsInHeaderOrFooterGroup(CssBox cell) =>
-            cell.ParentBox?.ParentBox?.DerivedStyle.ActualDisplay is Keywords.TableHeaderGroup or Keywords.TableFooterGroup;
-
         private IEnumerable<(CssBox Box, BoxGeometrySnapshot? Snapshot,
             CapturedInstance? Capture, int Instance)> ChildrenOf(
             CssBox box, BoxGeometrySnapshot? snapshot, Slot slot,
