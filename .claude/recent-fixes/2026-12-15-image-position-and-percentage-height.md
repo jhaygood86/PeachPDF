@@ -57,3 +57,9 @@ natural size, because the container's height is only known after the image is me
 
 **Evidence:** fifteen new cases (six vanishing frames, an SVG image, two min-height flex, the absolute image beside a flex item, five
 content-box) fail before these commits; 4,483 image/replaced/flex/SVG/MathML/Acid tests pass after.
+
+**From the review pass.** `HasALengthHeight` tested for a trailing `%`, so `height: calc(100% - 1pt)` counted as a length and the
+image resolved against a cyclic height again; it uses `CssValueParser.DependsOnPercentage`, and `IsSizedByItsContent` treats a
+`calc()` `flex-basis` with a percentage the same way. A `position: fixed` image is not wrapped like an absolute one, and resolved against
+its parent block (or nothing); `PositionedBasis` resolves it against the root box, whose definite height is the page band (§10.1).
+Both have tests that failed first.
