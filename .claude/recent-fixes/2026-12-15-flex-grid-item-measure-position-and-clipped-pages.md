@@ -32,3 +32,21 @@ Applied only to live boxes, not captured instances (`snapshot` non-null), whose 
 the fix; the four #2552 cases (flex and grid, tall item first or second) fail without it; four of the six original #2567 page
 counts fail on the old emitter, and the two guard cases (visible overflow, containing block outside the sheet) pass
 either way. 2,643 flex/grid/fragmentation/page/break tests pass.
+
+## After the maintainer's review
+
+**Whole pages lost under a tall clipping box.** `OverflowClipBandOf` read the ancestor's live `Bounds`, but a box that continues onto
+a later page has no height applied while its earlier slots are frozen: the band ran from its top to its top, and every page it was on
+came out empty or was not made (`overflow: clip`, `overflow-y: clip`, `contain: paint`, an `aspect-ratio` box, an
+`overflow-clip-margin`). The band now uses the larger of the live height and `ResolveDefiniteHeightValue` (fragmentation only ever adds
+to the live one), and leaves out an ancestor whose height is still nothing, which keeps content rather than cutting it. `overflow:
+hidden` happened to survive in the first fixtures. The new tests use a clipping box three pages tall.
+
+**Items in a column measured at the container's top.** Skipping the previous sibling is right only for items that can share a row.
+`CssBox.StacksItsItems` now keeps it for a column flex container and for a grid with at most one column track, no template areas and
+row auto-placement (a vertical writing mode is left as it was). Without it a split inside a later table was not counted in that item's
+height, and the totals after it were drawn over the repeated header. The fixture that reproduces it needs the table to split near the
+top of the next page: 20pt rows reproduce it, 30pt rows do not. With the change the positions match `main` exactly.
+
+**Evidence:** eight clipping-box cases (five failed before) and four stacking cases (all failed before); 3,916
+flex/grid/fragmentation/overflow/clip/page/break/table tests pass.
