@@ -161,8 +161,7 @@ namespace PeachDrawing.Text.Internal.Fonts
                 // The actual glyph bytes still safely reuse FontFactory's global, content-addressed
                 // FontFileData cache (keyed by a hash of the font's own bytes, not by family/face name -
                 // confirmed collision-free across instances, so there's no need for a third cache here).
-                byte[] bytes = instanceResolver.GetFont(fontResolverInfo.FaceName);
-                fontSource = FontFileData.GetOrCreateFrom(bytes);
+                fontSource = instanceResolver.GetFontSource(fontResolverInfo.FaceName);
             }
             else
             {
@@ -220,7 +219,7 @@ namespace PeachDrawing.Text.Internal.Fonts
             if (TypefaceCache.ForInstance(resolver).TryGetValue(key, out var cached))
                 return cached;
 
-            var fontSource = FontFileData.GetOrCreateFrom(resolver.GetFont(info.FaceName));
+            var fontSource = resolver.GetFontSource(info.FaceName);
             var glyphTypeface = new LoadedTypeface(key, fontSource, info.StyleSimulations)
             {
                 OwningInstanceResolver = resolver,
