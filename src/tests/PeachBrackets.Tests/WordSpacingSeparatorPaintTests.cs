@@ -50,6 +50,50 @@ public class WordSpacingSeparatorPaintTests
         return -1;
     }
 
+    [Fact]
+    public async Task AnUnderlineSkipsTheDescendersOfAWordMovedAlongByTheSpacing()
+    {
+        // The underline is broken where descenders cross it, measured where each piece of a word holding a no-break space is drawn: under the second "gy" it is broken
+        // exactly as under the same word drawn without the spacing, not one word-spacing to its left.
+        const string Style = "margin:0;font-size:32px;text-decoration:underline;text-decoration-skip-ink:auto";
+        using var spaced = await RenderAsync($"<p style='{Style};word-spacing:40px'>gy&nbsp;gy</p>");
+        using var plain = await RenderAsync($"<p style='{Style}'>gy&nbsp;gy</p>");
+
+        var row = UnderlineRow(plain);
+        var spacedStart = SecondWordStart(spaced, row);
+        var plainStart = SecondWordStart(plain, row);
+        Assert.InRange(spacedStart - plainStart, 38, 42);
+
+        var differences = Enumerable.Range(0, 30).Count(i => IsInk(spaced, spacedStart + i, row) != IsInk(plain, plainStart + i, row));
+        Assert.True(differences <= 2, $"{differences} columns of the underline under the second word differ");
+    }
+
+    // The row with the most ink: the underline.
+    private static int UnderlineRow(RasterCanvas canvas) =>
+        Enumerable.Range(0, 40).MaxBy(y => Enumerable.Range(0, 200).Count(x => IsInk(canvas, x, y)));
+
+    // The first column of the second word: the first inked column, above the underline, after a run of at least 8 empty ones.
+    private static int SecondWordStart(RasterCanvas canvas, int underline)
+    {
+        bool Inked(int x) => Enumerable.Range(0, underline - 1).Any(y => IsInk(canvas, x, y));
+        var first = Enumerable.Range(0, 200).First(Inked);
+        var empty = 0;
+        for (var x = first; x < 200; x++)
+        {
+            if (!Inked(x)) { empty++; continue; }
+            if (empty >= 8) return x;
+            empty = 0;
+        }
+
+        return -1;
+    }
+
+    private static bool IsInk(RasterCanvas canvas, int x, int y)
+    {
+        var (r, g, b, _) = TestDocument.Pixel(canvas, x, y);
+        return r < 128 && g < 128 && b < 128;
+    }
+
     [Theory]
     [InlineData("A&nbsp;B")]
     [InlineData("<span style='white-space:pre'>A B</span>")]

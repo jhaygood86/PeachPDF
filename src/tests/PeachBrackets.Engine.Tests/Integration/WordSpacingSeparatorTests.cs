@@ -95,6 +95,14 @@ public class WordSpacingSeparatorTests
     }
 
     [Fact]
+    public async Task APreservedTab_StillReachesItsTabStop()
+    {
+        // A tab is expanded into filler spaces up to its stop; word-spacing adds to none of them (a tab is not a word separator), so the text after
+        // it lines up the same with and without it.
+        Assert.Equal(0, await WidthDifferenceAsync("white-space:pre;tab-size:4", "a\tb"), 3);
+    }
+
+    [Fact]
     public async Task AWordWithNoSeparator_IsNotWidened()
     {
         Assert.Equal(0, await WidthDifferenceAsync("white-space:pre", "ABC"), 3);

@@ -2433,7 +2433,7 @@ namespace PeachBrackets.Html.Dom
                     var width = word.Text != "\n" ? g.MeasureString(word.Text!, font, wordFeatures).Width : 0;
                     if (word.Text != "\n" && styleSource.ActualLetterSpacing != 0)
                         width += g.CountShapedGlyphs(word.Text!, font, wordFeatures) * styleSource.ActualLetterSpacing;
-                    width += CssBox.WordSeparatorSpacing(word.Text, styleSource);
+                    width += CssBox.WordSeparatorSpacing(word, word.Text, styleSource);
 
                     natural = (width, styleSource.ActualFont.Height);
                 }
@@ -8752,7 +8752,7 @@ namespace PeachBrackets.Html.Dom
                                 expandedWidth += g.CountShapedGlyphs(expandedTabText, tabFont, tabStyleSource.ActualTextShapingFeatures) *
                                                  tabStyleSource.ActualLetterSpacing;
                             }
-                            word.Width = expandedWidth + CssBox.WordSeparatorSpacing(expandedTabText, tabStyleSource);
+                            word.Width = expandedWidth;
                         }
 
                         word.Left = coordinates.CurrentX;
@@ -9782,7 +9782,7 @@ namespace PeachBrackets.Html.Dom
             if (styleSource.ActualLetterSpacing != 0)
                 width += g.CountShapedGlyphs(text, font, features) * styleSource.ActualLetterSpacing;
 
-            word.Width = width + CssBox.WordSeparatorSpacing(text, styleSource);
+            word.Width = width + CssBox.WordSeparatorSpacing(word, text, styleSource);
             word.Height = styleSource.ActualFont.Height;
             return width;
         }

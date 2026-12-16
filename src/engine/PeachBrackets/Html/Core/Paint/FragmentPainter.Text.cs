@@ -417,7 +417,7 @@ namespace PeachBrackets.Html.Paint
                     g.PushTransform(rotation);
                     if (precededBySeparator)
                         PaintWordSeparator(g, styleSource, word, new Rect(0, 0, naturalSize.Width, naturalSize.Height), baselineShift, SeparatorPlacement.Inline, null);
-                    if (styleSource.ActualAddedWordSpacing != 0 && CssBox.HasWordSeparator(text))
+                    if (IsDrawnSpaced(word, text, styleSource))
                     {
                         // Measured with the spacing (CssLayoutEngine's sideways natural size), so drawn with it, in the run's own unrotated frame.
                         DrawSpacedRun(g, styleSource, effectsStyle ?? styleSource, font, text, logicalText, 0, baselineAdjust, naturalSize.Height, wordFeatures, colorOverride, sideways: true);
@@ -440,7 +440,7 @@ namespace PeachBrackets.Html.Paint
                 // (a flex item centered at a half pixel, a box after a fractional line height). Opt-in with the rest of the pixel snapping.
                 if (box.HtmlContainer is { SnapBoxDecorationsToCssPixels: true })
                     wordTop = snapsThroughTranslation ? DecorationPixelSnapping.SnapBaselineUnderTranslation(g, wordTop, font.Ascent) : DecorationPixelSnapping.SnapBaseline(g, wordTop, font.Ascent);
-                if (styleSource.ActualAddedWordSpacing != 0 && CssBox.HasWordSeparator(text))
+                if (IsDrawnSpaced(word, text, styleSource))
                 {
                     DrawSpacedRun(g, styleSource, effectsStyle ?? styleSource, font, text, logicalText, rect.X, wordTop, textSize.Height, wordFeatures, colorOverride);
                     return;
@@ -475,12 +475,46 @@ namespace PeachBrackets.Html.Paint
         private static void DrawSpacedRun(Canvas g, CssBox styleSource, CssBox effects, Font font, string text, string? logicalText, double x, double top,
             double height, ShapeSettings features, PaintColor? colorOverride, bool sideways = false)
         {
+            var letterSpacing = styleSource.ActualLetterSpacing;
+            foreach (var (piece, pieceLogical, offset, width) in SpacedPieces(g, styleSource, font, text, logicalText, features))
+            {
+                var point = new PaintPoint(x + offset, top);
+                var size = new Size(width, height);
+                if (!sideways)
+                    PaintTextShadows(g, effects, font, piece, point, size, features, pieceLogical);
+                g.DrawString(piece, font, colorOverride ?? styleSource.ActualTextFillColor, point, size, letterSpacing, styleSource.ActualFontPalette, features, pieceLogical);
+                PaintTextStroke(g, effects, font, piece, point, features);
+                PaintTextEmphasis(g, styleSource, piece, point, size, features, font, vertical: sideways);
+            }
+        }
+
+        /// <summary>
+        /// Whether <paramref name="word"/>, drawn as <paramref name="text"/> in <paramref name="styleSource"/>, is drawn in pieces by
+        /// <see cref="DrawSpacedRun"/>: it holds a word separator, <c>word-spacing</c> adds to it, and it holds no tab.
+        /// </summary>
+        internal static bool IsDrawnSpaced(CssRect word, string text, CssBox styleSource) =>
+            styleSource.ActualAddedWordSpacing != 0 && CssBox.HasWordSeparator(text) && !CssBox.HoldsTab(word);
+
+        /// <summary>
+        /// Splits <paramref name="text"/> into the pieces <see cref="DrawSpacedRun"/> draws: each ends in a word separator (but the last), and starts
+        /// <c>Offset</c> along from the word's start, which is the pieces before it plus the <c>word-spacing</c> each of their separators adds.
+        /// </summary>
+        /// <param name="g">the canvas measuring the pieces</param>
+        /// <param name="styleSource">the style the word was measured with</param>
+        /// <param name="font">the word's font</param>
+        /// <param name="text">the word's text, in visual order</param>
+        /// <param name="logicalText">its logical-order text, positionally aligned with <paramref name="text"/>, or null</param>
+        /// <param name="features">the word's shaping features</param>
+        internal static IEnumerable<(string Piece, string? Logical, double Offset, double Width)> SpacedPieces(Canvas g, CssBox styleSource, Font font,
+            string text, string? logicalText, ShapeSettings features)
+        {
             var added = styleSource.ActualAddedWordSpacing;
             var letterSpacing = styleSource.ActualLetterSpacing;
+            var offset = 0.0;
             var start = 0;
             while (start < text.Length)
             {
-                var separator = text.AsSpan(start).IndexOfAny(' ', ' ');
+                var separator = text.AsSpan(start).IndexOfAny(' ', '\u00A0');
                 var end = separator < 0 ? text.Length : start + separator + 1;
                 var piece = text[start..end];
                 var pieceLogical = logicalText is { Length: var n } && n == text.Length ? logicalText[start..end] : null;
@@ -488,15 +522,9 @@ namespace PeachBrackets.Html.Paint
                 if (letterSpacing != 0)
                     width += g.CountShapedGlyphs(piece, font, features) * letterSpacing;
 
-                var point = new PaintPoint(x, top);
-                var size = new Size(width, height);
-                if (!sideways)
-                    PaintTextShadows(g, effects, font, piece, point, size, features, pieceLogical);
-                g.DrawString(piece, font, colorOverride ?? styleSource.ActualTextFillColor, point, size, letterSpacing, styleSource.ActualFontPalette, features, pieceLogical);
-                PaintTextStroke(g, effects, font, piece, point, features);
-                PaintTextEmphasis(g, styleSource, piece, point, size, features, font, vertical: sideways);
+                yield return (piece, pieceLogical, offset, width);
 
-                x += width + (separator < 0 ? 0 : added);
+                offset += width + (separator < 0 ? 0 : added);
                 start = end;
             }
         }

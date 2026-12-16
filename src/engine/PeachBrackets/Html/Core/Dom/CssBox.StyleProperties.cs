@@ -182,22 +182,30 @@ namespace PeachBrackets.Html.Dom
         /// each U+0020 SPACE and U+00A0 NO-BREAK SPACE in it (CSS Text 3 §7.1 lists both as word separators). Spaces <c>white-space: pre</c> or <c>pre-wrap</c>
         /// keep and <c>&amp;nbsp;</c> are part of a word's text, so they do not get the gap a collapsed space between two words does.
         /// </summary>
-        internal static double WordSeparatorSpacing(string? text, CssBox styleSource)
+        /// <remarks>
+        /// A word holding a tab gets none: a preserved tab is expanded into filler spaces up to its tab stop (<see cref="ExpandTabs"/>), which are not word
+        /// separators (a tab is not one either), and spacing them would push the text off its stops. The real spaces in such a word keep their natural
+        /// width.
+        /// </remarks>
+        internal static double WordSeparatorSpacing(CssRect word, string? text, CssBox styleSource)
         {
             var added = styleSource.ActualAddedWordSpacing;
-            if (added == 0 || string.IsNullOrEmpty(text)) return 0;
+            if (added == 0 || string.IsNullOrEmpty(text) || HoldsTab(word)) return 0;
 
             var separators = 0;
             foreach (var c in text)
             {
-                if (c is ' ' or ' ') separators++;
+                if (c is ' ' or '\u00A0') separators++;
             }
 
             return separators * added;
         }
 
         /// <summary>Whether <paramref name="text"/> holds a word separator <see cref="WordSeparatorSpacing"/> adds space to.</summary>
-        internal static bool HasWordSeparator(string? text) => text is not null && text.AsSpan().IndexOfAny(' ', ' ') >= 0;
+        internal static bool HasWordSeparator(string? text) => text is not null && text.AsSpan().IndexOfAny(' ', '\u00A0') >= 0;
+
+        /// <summary>Whether <paramref name="word"/> holds a preserved tab, in its source text or its own.</summary>
+        internal static bool HoldsTab(CssRect word) => word.OriginalText?.Contains('\t') == true || word.Text?.Contains('\t') == true;
 
         /// <summary>Gets the actual extra space added between each pair of adjacent characters.</summary>
         public double ActualLetterSpacing => DerivedStyle.ActualLetterSpacing;
