@@ -13,8 +13,10 @@ public class CellOwnLineVerticalAlignTests
 {
     private static async Task<(double Actual, double Reference)> BaselinesAsync(string align, string cellLineHeight, string content, string referenceContent)
     {
+        // The font is pinned: what "no font-family" resolves to differs by platform, and under `normal` the result depends on its metrics.
         var html = LayoutHarness.Wrap(
-            "<table cellpadding='0' cellspacing='0'><tr style='height:80pt'>" +
+            $"<style>{BundledFonts.FontFaceRule(BundledFonts.Ttf, "CellAlignTestFont", "font/truetype")}</style>" +
+            "<table cellpadding='0' cellspacing='0' style='font-family:CellAlignTestFont'><tr style='height:80pt'>" +
             $"<td id='a' style='vertical-align:{align};width:100pt;font-size:30pt;{cellLineHeight}'>{content}</td>" +
             $"<td id='r' style='vertical-align:{align};width:100pt;font-size:30pt'>{referenceContent}</td>" +
             "</tr></table>");
