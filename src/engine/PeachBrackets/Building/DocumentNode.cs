@@ -235,7 +235,18 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
 
     /// <summary>Adds a plain block-level child, the building block of most structure. It inherits the node's text styles.</summary>
     /// <returns>the new child</returns>
-    public DocumentNode AppendBlock() => Mirrored(CssPropertyFactory.CreateAnonymousBox(Box), "div", null);
+    public DocumentNode AppendBlock()
+    {
+        var node = Mirrored(CssPropertyFactory.CreateAnonymousBox(Box), "div", null);
+        node.ExemptFromDefaultSheet();
+        return node;
+    }
+
+    private void ExemptFromDefaultSheet()
+    {
+        if (Binding is { Node: PeachBrackets.Dom.Element element } binding)
+            binding.Dom.UnstyledElements.Add(element);
+    }
 
     /// <summary>Adds a child that is a text node with the given text.</summary>
     /// <param name="text">the text</param>
@@ -302,7 +313,12 @@ public sealed class DocumentNode : IEquatable<DocumentNode>
         var tag = new HtmlTag("img", attributes is null ? null : new Dictionary<string, string>(attributes, StringComparer.OrdinalIgnoreCase));
         var image = (CssBoxImage)CssBox.CreateBox(tag, Box);
         image.InheritStyle();
-        return Mirrored(image, "img", attributes);
+        var node = Mirrored(image, "img", attributes);
+
+        // The default sheet only tags an image as a figure, which leaves one without alternative text out of a tagged document
+        // altogether, and most images built here have none. So a built image takes no default rules.
+        node.ExemptFromDefaultSheet();
+        return node;
     }
 
     /// <summary>Gives an image node a decoded raster picture.</summary>

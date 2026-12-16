@@ -28,6 +28,7 @@ namespace PeachBrackets.Building
             var rootElement = Document.CreateElement("div");
             Document.AppendChild(rootElement);
             Root = Bind(rootElement);
+            UnstyledElements.Add(rootElement);
 
             // The root box is a block, which no rule says here: an element with nothing declared is inline.
             Root.AddDeclaration("display", "block");
@@ -38,6 +39,14 @@ namespace PeachBrackets.Building
 
         /// <summary>The binding of the page's root block.</summary>
         public DomBinding Root { get; }
+
+        /// <summary>
+        /// The elements no user-agent rule applies to. Most stand for a generic box of the builders (the page's root block, a container, a row, a run of text): they are
+        /// <c>div</c>s only so that selectors have something to match, and keep the initial values, as an anonymous box does. The builders' images are here too (see
+        /// <see cref="DocumentNode.AppendImage"/>). An element named by the builders (<c>td</c>, <c>a</c>, <c>thead</c>) or by the caller (a rename, which makes a new
+        /// element) takes the default sheet.
+        /// </summary>
+        public HashSet<Element> UnstyledElements { get; } = [];
 
         /// <summary>The boxes of the hosts of HTML fragments, once the page is loaded.</summary>
         public List<CssBox> FragmentBoxes { get; set; } = [];

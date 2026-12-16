@@ -295,7 +295,7 @@ namespace PeachPDF.Layout
 
         private IContainer AddTransform(string function)
         {
-            // A declaratively built box has no user-agent style, so it is `display: inline` unless something says otherwise, and `transform`
+            // A generic declarative box has no user-agent style, so it is `display: inline` unless something says otherwise, and `transform`
             // does not apply to a non-replaced inline box. A container is a block of content, so the first transform makes it one.
             if (_transforms.Count == 0) box.SetStyle("display", "block");
             _transforms.Add(function);
@@ -370,7 +370,7 @@ namespace PeachPDF.Layout
             ArgumentNullException.ThrowIfNull(handler);
             MarkTerminal();
             var flow = box.AppendBlock();
-            // A declaratively built box has no user-agent style, so a plain one is inline.
+            // A generic declarative box has no user-agent style, so a plain one is inline.
             flow.SetStyle("display", "block");
             handler(new MultiColumnDescriptorBuilder(flow));
         }
@@ -830,7 +830,7 @@ namespace PeachPDF.Layout
         {
             ArgumentNullException.ThrowIfNull(handler);
             MarkTerminal();
-            var tableBox = box.AppendBlock();
+            var tableBox = box.AppendElement("table");
             tableBox.SetStyle("display", "table");
             handler(new TableDescriptorBuilder(tableBox));
         }
@@ -857,8 +857,8 @@ namespace PeachPDF.Layout
 
             // list-style-position defaults to "outside" (CSS Lists Level 3's own initial value), which
             // needs real room to its left to draw into - real HTML gets this for free from the UA
-            // stylesheet's own ul/ol { padding-left: 40px }; a hand-built declarative tree has no UA
-            // stylesheet to inherit that from, so an outside marker would otherwise compute a negative,
+            // stylesheet's own ul/ol { padding-left: 40px }; the generic list box takes no UA
+            // rule to inherit that from, so an outside marker would otherwise compute a negative,
             // off-page X (CssBoxMarker.PerformLayoutImp: left = owner.ClientLeft - width - margin) and
             // never actually be visible. Matches the same 40px browsers have used for decades.
             listBox.SetStyle("padding-left", PdfLength.Pixels(40));

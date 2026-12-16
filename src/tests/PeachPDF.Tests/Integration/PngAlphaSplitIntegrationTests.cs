@@ -138,7 +138,7 @@ namespace PeachPDF.Tests.Integration
         public async Task PalettePartialAlphaTrns_EmbedsIndexedColorPlusSMask()
         {
             (byte, byte, byte)[] palette = [(255, 0, 0), (0, 255, 0), (0, 0, 255)];
-            byte[] alphas = [255, 128, 0];
+            byte[] alphas = [255, 128, 64];
             var bytes = RasterPngFixture.MakeIndexedPngBytesWithTrns(4, 4, palette, alphas, (x, y) => (byte)((x + y) % 3));
             var html = $"<html><body><img src=\"{DataUri(bytes)}\" width=\"4\" height=\"4\" /></body></html>";
 
@@ -147,6 +147,22 @@ namespace PeachPDF.Tests.Integration
             Assert.Contains("/SMask", pdfText);
             Assert.Matches(new Regex(@"/Indexed\s*/DeviceRGB\s+\d+"), pdfText);
             Assert.DoesNotContain("/Mask", pdfText); // no color-key - alpha rides the SMask instead
+        }
+
+        [Fact]
+        public async Task PalettePartialAlphaTrnsWithATransparentEntry_EmbedsRgbColorPlusSMask()
+        {
+            // The transparent pixels need their neighbors' color, which one shared palette entry cannot give them.
+            (byte, byte, byte)[] palette = [(255, 0, 0), (0, 255, 0), (0, 0, 255)];
+            byte[] alphas = [255, 128, 0];
+            var bytes = RasterPngFixture.MakeIndexedPngBytesWithTrns(4, 4, palette, alphas, (x, y) => (byte)((x + y) % 3));
+            var html = $"<html><body><img src=\"{DataUri(bytes)}\" width=\"4\" height=\"4\" /></body></html>";
+
+            var pdfText = await GetPdfText(html, new PdfGenerateConfig { PageSize = PageSize.A4 });
+
+            Assert.Contains("/SMask", pdfText);
+            Assert.DoesNotContain("/Indexed", pdfText);
+            Assert.Contains("/DeviceRGB", pdfText);
         }
 
         [Fact]

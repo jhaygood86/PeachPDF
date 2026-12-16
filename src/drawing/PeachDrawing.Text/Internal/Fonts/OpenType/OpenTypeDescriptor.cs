@@ -353,10 +353,13 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
         /// </remarks>
         public IReadOnlyList<PlacedGlyph> Shape(string text, ShapeSettings features)
         {
-            List<PlacedGlyph> glyphs = GsubShaper.Shape(this, text, features);
+            List<PlacedGlyph> glyphs = GsubShaper.Shape(this, text, features, out bool universal);
+            // The Universal Shaping Engine takes a mark's advance away before positioning rather than after it.
+            if (universal)
+                ZeroMarkAdvancesBeforePositioning(glyphs, text);
             GposPositioner.Apply(this, glyphs, features);
             // HarfBuzz's Khmer shaper, like its Indic one (see PlacedGlyph.KeepsMarkAdvance), zeroes no mark's advance.
-            if (features.KhmerCategories is not { Count: > 0 })
+            if (!universal && features.KhmerCategories is not { Count: > 0 })
                 ZeroMarkAdvances(glyphs, text);
             DropHiddenIgnorables(glyphs);
 
@@ -392,6 +395,29 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
                     continue;
 
                 glyphs[i] = glyph with { XAdvanceDelta = glyph.XAdvanceDelta - width, XOffset = glyph.XOffset - width };
+            }
+        }
+
+        /// <summary>
+        /// HarfBuzz's early zeroing of mark advances, by the font's glyph classes (else by the character's Unicode category). The
+        /// glyph is moved back over what it follows only in a font with no positioning table to place it.
+        /// </summary>
+        private void ZeroMarkAdvancesBeforePositioning(List<PlacedGlyph> glyphs, string text)
+        {
+            var gdef = FontFace.gdef?.Table;
+            bool positioned = PositioningTable is not null;
+            for (var i = 0; i < glyphs.Count; i++)
+            {
+                var glyph = glyphs[i];
+                var isMark = gdef is { HasGlyphClasses: true }
+                    ? gdef.GetGlyphClass((ushort)glyph.GlyphIndex) == 3
+                    : glyph.ClusterLength > 0 && glyph.ClusterStart < text.Length && Rune.TryGetRuneAt(text, glyph.ClusterStart, out var rune)
+                        && Rune.GetUnicodeCategory(rune) == System.Globalization.UnicodeCategory.NonSpacingMark;
+                if (!isMark)
+                    continue;
+
+                var width = GlyphIndexToWidth(glyph.GlyphIndex) + glyph.XAdvanceDelta;
+                glyphs[i] = glyph with { XAdvanceDelta = glyph.XAdvanceDelta - width, XOffset = positioned ? glyph.XOffset : glyph.XOffset - width };
             }
         }
 

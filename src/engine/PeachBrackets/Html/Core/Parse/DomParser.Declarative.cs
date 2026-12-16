@@ -11,7 +11,7 @@ namespace PeachBrackets.Html.Parse
     {
         /// <summary>
         /// Styles the boxes of a declarative page from the elements of the DOM its builders kept beside them (<see cref="DeclarativeDom"/>), as the boxes of an HTML page are
-        /// styled from theirs: by the element cascade, in its declarative form (no user-agent rules, no presentational hints, none of the two start rules of the HTML rendering
+        /// styled from theirs: by the element cascade, in its declarative form (no user-agent rules for the builders' generic boxes, no presentational hints, none of the two start rules of the HTML rendering
         /// section), so what a builder set is the element's <c>style</c> and what a style sheet says is matched against the element. A box inherits when its parent's style is
         /// final, which is what the cascade of a document means, and not when the builder made it. Of what the HTML cascade does to a box once its element's style is known
         /// only what a declarative page ever had is done: the current color, a relative font weight, and <c>display: contents</c> recorded for the splice that follows (a
@@ -60,7 +60,7 @@ namespace PeachBrackets.Html.Parse
             if (hostBoxes.Count > 0)
                 ShadowTrees.Flatten(root);
 
-            var cascade = new ElementCascade(container, valueParser, cssData, media, null) { Declarative = true };
+            var cascade = new ElementCascade(container, valueParser, cssData, media, null) { DeclarativeUnstyledElements = dom.UnstyledElements };
             var savedCascade = ActiveElementCascade.Value;
             var savedDirection = DomElement.ResolveDirectionForMatching;
             var savedOverrides = DomElement.MatchingOverrides;

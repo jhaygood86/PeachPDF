@@ -87,6 +87,9 @@
     <None Include="..\..\..\assets\fonts\NotoSansOriyaSubset.ttf" Link="NotoSansOriyaSubset.ttf">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <None Include="..\..\..\assets\fonts\NotoSansSinhalaSubset.ttf" Link="NotoSansSinhalaSubset.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Include="..\..\..\assets\fonts\NotoSansTeluguSubset.ttf" Link="NotoSansTeluguSubset.ttf">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>

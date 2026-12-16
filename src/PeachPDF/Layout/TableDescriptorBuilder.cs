@@ -5,7 +5,8 @@ namespace PeachPDF.Layout
 {
     /// <summary>
     /// Builds one <see cref="IContainer.Table"/> call's column/header/footer/row children of
-    /// <paramref name="tableBox"/> (a <c>display: table</c> box). Every child is classified purely by its
+    /// <paramref name="tableBox"/> (a <c>table</c> element). The table, its column group, columns, row groups, rows and cells are
+    /// real elements of those names, so the default style sheet and the tagged-PDF structure treat them as HTML's. Every child is classified purely by its
     /// own <c>display</c> value (<c>CssLayoutEngineTable</c> scans <c>tableBox.Boxes</c> once,
     /// switching on each child's resolved display) - unlike HTML's own anonymous-table-object
     /// construction, there's no positional requirement (colgroup need not precede rows), so each builder
@@ -17,7 +18,7 @@ namespace PeachPDF.Layout
         {
             ArgumentNullException.ThrowIfNull(handler);
 
-            var colGroupBox = tableBox.AppendBlock();
+            var colGroupBox = tableBox.AppendElement("colgroup");
             colGroupBox.SetStyle("display", "table-column-group");
 
             // table-layout: fixed makes each <col>'s own width authoritative (CSS Tables §3.3) instead of
@@ -51,17 +52,19 @@ namespace PeachPDF.Layout
         {
             ArgumentNullException.ThrowIfNull(handler);
 
-            var row = tableBox.AppendBlock();
+            var row = tableBox.AppendElement("tr");
             row.SetStyle("display", "table-row");
             handler(new TableRowDescriptorBuilder(row));
         }
 
         private void BuildRowGroup(string groupDisplay, Action<ITableRowDescriptor> handler)
         {
-            var group = tableBox.AppendBlock();
+            // Named like the table and its rows, so the default sheet's rules apply: among them thead/tfoot's
+            // break-inside: avoid, without which css-tables-3 §6.2 does not repeat the group on each page.
+            var group = tableBox.AppendElement(groupDisplay == "table-header-group" ? "thead" : "tfoot");
             group.SetStyle("display", groupDisplay);
 
-            var row = group.AppendBlock();
+            var row = group.AppendElement("tr");
             row.SetStyle("display", "table-row");
             handler(new TableRowDescriptorBuilder(row));
         }

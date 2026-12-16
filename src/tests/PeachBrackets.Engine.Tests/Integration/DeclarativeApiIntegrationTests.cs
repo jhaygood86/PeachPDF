@@ -16,6 +16,7 @@ using PeachDrawing.PDF.Engine;
 using PeachDrawing.PDF.Engine.Drawing;
 using PeachPDF.Tests.TestSupport;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -239,6 +240,98 @@ namespace PeachBrackets.Engine.Tests.Integration
         }
 
         [Fact]
+        public async Task Table_IsMadeOfTableElements_TakingTheDefaultSheet()
+        {
+            CssBox? cell = null;
+            var (_, _) = await BuildAndLayoutPage(page => page.Content(c => c.Table(table =>
+            {
+                table.Columns(columns => columns.RelativeColumn());
+                table.Row(row =>
+                {
+                    var built = (ContainerBuilder)row.Cell();
+                    built.Text("A");
+                    cell = built.Node.Box;
+                });
+            })));
+
+            var tr = cell!.ParentBox!;
+            var tableBox = tr.ParentBox!;
+            Assert.Equal("tr", tr.HtmlTag!.Name);
+            Assert.Equal("table", tableBox.HtmlTag!.Name);
+            Assert.Equal(["colgroup", "tr"], tableBox.Boxes.Select(box => box.HtmlTag!.Name));
+            Assert.Equal(1.5, tableBox.ActualBorderSpacingHorizontal, 0.01);
+            Assert.Equal(0.75, cell.ActualPaddingLeft, 0.01);
+            Assert.Equal("middle", cell.VerticalAlign.ToString(), ignoreCase: true);
+        }
+
+        [Fact]
+        public async Task AnImageWithoutAlternativeText_StaysInTheTaggedStructure()
+        {
+            var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGM8wQACTGCSAQAKUgDMgs4KeQAAAABJRU5ErkJggg==");
+            var document = await new PdfGenerator().CreateDocument(
+                doc => doc.Page(page => page.Content(c => c.Image(png))),
+                new PdfGenerateConfig { EnableTaggedPdf = true });
+
+            // The default sheet's figure tag would make an image with no alt text an artifact, and the builder cannot give it one.
+            static IEnumerable<string> Types(StructElem element) => element.Kids.SelectMany(Types).Prepend(element.StructureType);
+            var types = document.Inspect().StructureRoot.SelectMany(Types).ToList();
+            Assert.True(types.Contains("/Span"), "no element holds the image: " + string.Join(" ", types));
+        }
+
+        [Fact]
+        public async Task GenericContainers_TakeNoDefaultSheetRules()
+        {
+            CssBox? generic = null;
+            CssBox? heading = null;
+            await BuildAndLayoutPage(page => page.Content(c => c.Column(column =>
+            {
+                var plain = (ContainerBuilder)column.Item();
+                plain.Text("plain");
+                generic = plain.Node.Box;
+                var tagged = (ContainerBuilder)column.Item().Tag("h1");
+                tagged.Text("title");
+                heading = tagged.Node.Box;
+            })));
+
+            // A renamed container is the element it was named; a generic one keeps the initial values.
+            Assert.Equal(0, generic!.ActualMarginTop);
+            Assert.True(heading!.ActualMarginTop > 0);
+        }
+
+        [Fact]
+        public async Task Table_HeaderAndFooter_RepeatOnEveryPageTheTableSpans()
+        {
+            var (_, container) = await BuildAndLayoutPage(page =>
+            {
+                page.Size(PdfLength.Points(300), PdfLength.Points(200));
+                page.Margin(10);
+                page.Content(c => c.Table(table =>
+                {
+                    table.Columns(columns => { columns.RelativeColumn(); columns.RelativeColumn(); });
+                    table.Header(header => { header.Cell().Text("HEADWORD"); header.Cell().Text("x"); });
+                    for (var i = 0; i < 60; i++)
+                    {
+                        table.Row(row => { row.Cell().Text("r"); row.Cell().Text("x"); });
+                    }
+                    table.Footer(footer => { footer.Cell().Text("FOOTWORD"); footer.Cell().Text("x"); });
+                }));
+            });
+
+            var pages = container.FragmentTree!.Fragmentainers;
+            Assert.True(pages.Count > 2, "the table must span several pages");
+
+            foreach (var page in pages)
+            {
+                var words = WordsIn(page.Root).ToList();
+                Assert.Single(words, "HEADWORD");
+                Assert.Single(words, "FOOTWORD");
+            }
+
+            static System.Collections.Generic.IEnumerable<string?> WordsIn(BoxFragment fragment) =>
+                fragment.Words.Select(w => w.Word.Text).Concat(fragment.Children.SelectMany(WordsIn));
+        }
+
+        [Fact]
         public async Task Table_FixedColumnAndFooter_ReachResolvedBox()
         {
             CssBox? fixedCell = null;
@@ -376,7 +469,7 @@ namespace PeachBrackets.Engine.Tests.Integration
 
             // Position, not just shape: an "outside" marker (the CSS default) needs real room to its
             // left to draw into - one a declarative list must supply itself with its own padding-left,
-            // since there is no UA stylesheet ul/ol default to inherit it from. Without that, the marker
+            // since the generic list box takes no UA ul/ol default to inherit it from. Without that, the marker
             // computes a negative, off-page X (CssBoxMarker.PerformLayoutImp) and never actually renders,
             // even though its shape/content resolved correctly - exactly the kind of gap a shape-only
             // assertion misses (see ContainerBuilder.BuildList's own padding-left default).
@@ -748,7 +841,7 @@ namespace PeachBrackets.Engine.Tests.Integration
                 Assert.Same(footerBox, footerMarginBox.Content.Box);
 
                 // Rect/position assertions, not just presence: a header/footer box with no explicit
-                // `display` defaults to inline (there is no UA stylesheet to give it `block` the way a
+                // `display` defaults to inline (a generic box takes no UA rule to give it `block` the way a
                 // real HTML heading/footer element would get), which measures to a degenerate,
                 // zero-width rect glued to the page's top-left corner instead of the actual top-center/
                 // bottom-center margin-box slot - exactly the kind of bug a same-object-identity check

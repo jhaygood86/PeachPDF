@@ -4,6 +4,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -115,7 +116,7 @@ namespace PeachDrawing.Text.Internal.Text
         /// <summary>
         /// The GSUB feature tag(s) that implement <paramref name="capsFeature"/> - the single source
         /// of truth for the CSS <c>font-variant-caps</c> keyword -&gt; OpenType tag mapping, used both
-        /// by <see cref="Shape"/>'s own tag computation and by <see cref="OpenTypeDescriptor.SupportsFeatureTags"/>
+        /// by <see cref="Shape(OpenTypeDescriptor, string, ShapeSettings)"/>'s own tag computation and by <see cref="OpenTypeDescriptor.SupportsFeatureTags"/>
         /// callers building a capability-query tag set for a given keyword.
         /// </summary>
         public static IReadOnlySet<string> GetFeatureTags(CapsMode capsFeature) => capsFeature switch
@@ -132,7 +133,7 @@ namespace PeachDrawing.Text.Internal.Text
         /// <summary>
         /// The GSUB feature tag(s) that implement <paramref name="positionFeature"/> - the single source
         /// of truth for the CSS <c>font-variant-position</c> keyword -&gt; OpenType tag mapping, used both
-        /// by <see cref="Shape"/>'s own tag computation and by the capability query that decides whether
+        /// by <see cref="Shape(OpenTypeDescriptor, string, ShapeSettings)"/>'s own tag computation and by the capability query that decides whether
         /// a run gets real substitution or a synthesized sub/superscript.
         /// </summary>
         public static IReadOnlySet<string> GetFeatureTags(SubSuperMode positionFeature) => positionFeature switch
@@ -146,8 +147,18 @@ namespace PeachDrawing.Text.Internal.Text
         /// positioning deltas in place after GSUB substitution runs - see
         /// <see cref="OpenTypeDescriptor.Shape"/>, the only real caller (returned to its own callers
         /// as <c>IReadOnlyList&lt;PlacedGlyph&gt;</c>).</summary>
-        public static List<PlacedGlyph> Shape(OpenTypeDescriptor descriptor, string text, ShapeSettings features)
+        public static List<PlacedGlyph> Shape(OpenTypeDescriptor descriptor, string text, ShapeSettings features) =>
+            Shape(descriptor, text, features, out _);
+
+        /// <summary>As <see cref="Shape(OpenTypeDescriptor, string, ShapeSettings)"/>, also telling whether the Universal Shaping
+        /// Engine shaped the run, which changes how its marks are spaced.</summary>
+        public static List<PlacedGlyph> Shape(OpenTypeDescriptor descriptor, string text, ShapeSettings features, out bool universal)
         {
+            universal = false;
+            // Sinhala is the Universal Shaping Engine's, which a font made for no script in particular does not get.
+            if (features.ScriptTag == "sinh" && descriptor.SubstitutionTable?.FindScriptTag(ResolveScriptPreference("sinh")) is "DFLT" or "dflt" or "latn")
+                features = features with { UseCategories = null };
+
             // HarfBuzz's Universal, Indic and Khmer shapers do not let their substitutions skip a joiner.
             bool joinersBlock = features.UseCategories is { Count: > 0 } || features.KhmerCategories is { Count: > 0 };
             List<PlacedGlyph> glyphs = MapToGlyphs(descriptor, text, features.EmojiMode, joinersBlock);
@@ -257,7 +268,8 @@ namespace PeachDrawing.Text.Internal.Text
             {
                 var languageTag = features.LanguageSystemTag ?? OpenTypeLanguageTags.ResolveSystemTag(features.Language);
                 var scriptPreference = ResolveScriptPreference(features.ScriptTag);
-                ApplyUseShaping(gsub, glyphs, useCategories, languageTag, scriptPreference, gdef);
+                ApplyUseShaping(descriptor, gsub, text, glyphs, useCategories, languageTag, scriptPreference, gdef);
+                universal = true;
             }
 
             if (features.KhmerCategories is { Count: > 0 } khmerCategories)
@@ -268,8 +280,16 @@ namespace PeachDrawing.Text.Internal.Text
             }
 
             KeyValuePair<int, int>[] lookupIndices = GetActiveLookupIndices(gsub, features);
-            if (lookupIndices.Length == 0)
-                return glyphs;
+
+            // Under the Universal Shaping Engine every lookup sees past a ZWNJ around a substitution, and its presentation
+            // features leave a ZWJ to the font.
+            LookupScope generalScope = universal
+                ? new LookupScope(ShapingGlyphState.GlobalMask, PerSyllable: false, AutoZwnj: true, AutoZwj: true)
+                : default;
+            HashSet<int>? presentation = universal
+                ? [.. gsub.GetActiveLookupIndices(ResolveScriptPreference(features.ScriptTag),
+                    features.LanguageSystemTag ?? OpenTypeLanguageTags.ResolveSystemTag(features.Language), UsePresentationTags)]
+                : null;
 
             // One pass over the combined, font-LookupList-index-ordered set, dispatching each lookup
             // by its real type - this is what makes cross-feature lookup ordering (e.g. a caps
@@ -279,12 +299,19 @@ namespace PeachDrawing.Text.Internal.Text
             {
                 try
                 {
-                    ApplyLookup(gsub, lookupIndex, alternateIndex, glyphs, gdef);
+                    ApplyLookup(gsub, lookupIndex, alternateIndex, glyphs, gdef,
+                        presentation?.Contains(lookupIndex) == true ? generalScope with { AutoZwj = false } : generalScope);
                 }
                 catch (Exception ex) when (ex is IndexOutOfRangeException or ArgumentOutOfRangeException or OverflowException or InvalidOperationException)
                 {
                     // A lookup the font's own data cannot be read for (a damaged table) is skipped, not fatal to the text.
                 }
+            }
+
+            if (universal)
+            {
+                for (var i = 0; i < glyphs.Count; i++)
+                    glyphs[i] = glyphs[i] with { State = null };
             }
 
             return glyphs;
@@ -298,7 +325,7 @@ namespace PeachDrawing.Text.Internal.Text
             return [.. categories];
         }
 
-        /// <summary>The <c>ccmp</c>/<c>locl</c> feature tags - see <see cref="Shape"/>'s own remarks on
+        /// <summary>The <c>ccmp</c>/<c>locl</c> feature tags - see <see cref="Shape(OpenTypeDescriptor, string, ShapeSettings)"/>'s own remarks on
         /// why these need their own pre-stage ahead of positional joining-form substitution.</summary>
         private static readonly IReadOnlySet<string> CcmpLoclTags = new HashSet<string> { "ccmp", "locl" };
 
@@ -318,7 +345,7 @@ namespace PeachDrawing.Text.Internal.Text
 
         /// <summary>
         /// Dispatches one lookup by its real (post-Extension-unwrapping) type - the single switch every
-        /// stage of <see cref="Shape"/> shares (the main per-feature pass, and the <c>ccmp</c>/<c>locl</c>
+        /// stage of <see cref="Shape(OpenTypeDescriptor, string, ShapeSettings)"/> shares (the main per-feature pass, and the <c>ccmp</c>/<c>locl</c>
         /// pre-stage <see cref="ShapeSettings.JoiningForms"/> needs), so a lookup type gains
         /// support in exactly one place regardless of which stage ends up needing it.
         /// </summary>
@@ -620,7 +647,7 @@ namespace PeachDrawing.Text.Internal.Text
         /// both are handled here. <paramref name="formsByClusterStart"/> is keyed by each source
         /// codepoint's own UTF-16 offset (<see cref="PlacedGlyph.ClusterStart"/>) rather than by glyph
         /// position, since <paramref name="glyphs"/> may already have been expanded by an earlier stage
-        /// (the <c>ccmp</c>/<c>locl</c> pre-stage <see cref="Shape"/> runs immediately before this) - a
+        /// (the <c>ccmp</c>/<c>locl</c> pre-stage <see cref="Shape(OpenTypeDescriptor, string, ShapeSettings)"/> runs immediately before this) - a
         /// glyph with <see cref="PlacedGlyph.ClusterLength"/> 0 is one of that expansion's own trailing
         /// output glyphs (e.g. a mark split off a decomposed base letter), never itself a joining
         /// position, so it's skipped rather than mis-keyed against the wrong source codepoint entirely.
@@ -675,137 +702,154 @@ namespace PeachDrawing.Text.Internal.Text
             }
         }
 
-        /// <summary>The Universal Shaping Engine's own "default glyph pre-processing" feature
-        /// tags - applied globally rather than per-syllable-masked (see <see cref="ApplyUseShaping"/>'s
-        /// own remarks on why that's an acceptable v1 simplification for well-formed text).</summary>
-        private static readonly IReadOnlySet<string> UseNuktaCcmpLoclAkhnTags = new HashSet<string> { "nukt", "ccmp", "locl", "akhn" };
+        /// <summary>The Universal Shaping Engine's "default glyph pre-processing" features.</summary>
+        private static readonly IReadOnlySet<string> UsePreprocessingTags = new HashSet<string> { "locl", "ccmp", "nukt" };
+
+        /// <summary>`akhn` belongs to the pre-processing group, but leaves ZWJ to the font.</summary>
+        private static readonly IReadOnlySet<string> UseAkhandTags = new HashSet<string> { "akhn" };
+
+        /// <summary>The Universal Shaping Engine's "standard typographic presentation" features.</summary>
+        private static readonly IReadOnlySet<string> UsePresentationTags = new HashSet<string> { "abvs", "blws", "haln", "pres", "psts" };
 
         /// <summary>The `rphf` (Reph Form) feature tag - see <see cref="TryApplyRphf"/>.</summary>
         private static readonly IReadOnlySet<string> RphfTags = new HashSet<string> { "rphf" };
 
-        /// <summary>The Universal Shaping Engine's own "orthographic unit shaping" feature tags
-        /// (conjunct/half-form/subjoined-form formation) - applied globally, before
-        /// <see cref="UseReorderer"/> runs, matching HarfBuzz's own <c>collect_features_use</c>
-        /// staging.</summary>
+        /// <summary>The Universal Shaping Engine's "orthographic unit shaping" features.</summary>
         private static readonly IReadOnlySet<string> UseBasicFeatureTags = new HashSet<string>
         {
             "rkrf", "abvf", "blwf", "half", "pstf", "vatu", "cjct",
         };
 
         /// <summary>
-        /// Applies the Universal Shaping Engine's own pre-reorder GSUB stages, then reorders the
-        /// resulting glyphs - Devanagari/Bengali/Gujarati/Tamil's own use of HarfBuzz's
-        /// <c>collect_features_use</c>/<c>reorder_use</c> pipeline (ported per
-        /// <see cref="UseCategoryClassifier"/>/<see cref="UseSyllableScanner"/>/
-        /// <see cref="UseReorderer"/>'s own remarks), reduced to the stages this four-script-scoped port
-        /// actually needs: default glyph pre-processing (<c>locl</c>/<c>ccmp</c>/<c>nukt</c>/<c>akhn</c>),
-        /// reph formation (<c>rphf</c>, tried once at each syllable's own start - see
-        /// <see cref="TryApplyRphf"/> for why this needs no general OpenType-mask mechanism), the 7
-        /// "orthographic unit shaping" features (conjunct/half-form formation), and finally the glyph
-        /// reorder itself. The remaining two HarfBuzz stages - <c>pref</c> (pre-base-reordering
-        /// consonants) and the topographical (<c>isol</c>/<c>init</c>/<c>medi</c>/<c>fina</c>) features
-        /// - are both skipped: none of these four scripts has a codepoint that classifies as a
-        /// pre-base-reordering consonant at all (see <see cref="UseCategoryClassifier"/>'s own
-        /// remarks), and the topographical features exist for scripts that share Arabic's own
-        /// joining-form model, which none of these four use. The
-        /// final "standard typographic presentation" group (<c>abvs</c>/<c>blws</c>/<c>haln</c>/
-        /// <c>pres</c>/<c>psts</c>) runs afterward, folded into <see cref="Shape"/>'s own ordered
-        /// general feature pass (see <see cref="GetActiveLookupIndices(GsubTable, ShapeSettings)"/>'s
-        /// own <c>UseCategories</c> check) rather than applied here directly - unlike <c>rphf</c>/the
-        /// basic features, HarfBuzz runs this group after clearing per-syllable state entirely, so it
-        /// has no per-syllable masking concern this method's own stages need to replicate.
-        ///
-        /// Every stage here keys a glyph's own semantic content by <see cref="PlacedGlyph.ClusterStart"/>,
-        /// never by raw glyph-list position - the same technique <see cref="ApplyArabicJoiningFeatures"/>
-        /// uses and for the identical reason: an earlier stage (nukt/ccmp composing or decomposing a
-        /// glyph, rphf/the basic features merging a conjunct into one ligature glyph) can change
-        /// <paramref name="glyphs"/>'s own count before a later stage runs, and ClusterStart is what
-        /// keeps every later stage pointed at the right semantic content regardless.
+        /// The Universal Shaping Engine up to and including its reorder (HarfBuzz's <c>hb-ot-shaper-use</c>): vowel constraints and
+        /// split-vowel decomposition, syllables, the dotted circle of a broken one, then the pre-processing, `rphf` and basic
+        /// features within each syllable. The presentation features run afterwards in <see cref="Shape(OpenTypeDescriptor, string, ShapeSettings)"/>'s general pass.
+        /// `pref` and the topographical features are not applied: no script supported here needs them.
+        /// Each glyph carries its category and syllable in a <see cref="ShapingGlyphState"/>, which the caller removes after the
+        /// general pass.
         /// </summary>
-        private static void ApplyUseShaping(GsubTable gsub, List<PlacedGlyph> glyphs, IReadOnlyList<UseCategory> useCategories,
-            string? languageTag, IReadOnlyList<string> scriptPreference, GdefTable? gdef)
+        private static void ApplyUseShaping(OpenTypeDescriptor descriptor, GsubTable gsub, string text, List<PlacedGlyph> glyphs,
+            IReadOnlyList<UseCategory> useCategories, string? languageTag, IReadOnlyList<string> scriptPreference, GdefTable? gdef)
         {
-            // Snapshot: ClusterStart -> initial category, computed before any substitution in this
-            // stage runs (mirrors ApplyArabicJoiningFeatures' own formsByClusterStart exactly).
+            // The caller's categories are one for each character, in text order.
             var categoryByClusterStart = new Dictionary<int, UseCategory>();
             for (var i = 0; i < glyphs.Count && i < useCategories.Count; i++)
                 categoryByClusterStart[glyphs[i].ClusterStart] = useCategories[i];
 
-            // Syllable boundaries are computed once, over the initial (pre-substitution) category
-            // sequence - matching HarfBuzz's own setup_syllables_use, which runs before any lookup at
-            // all (add_gsub_pause(setup_syllables_use) is the very first thing collect_features_use
-            // does). Recorded as ClusterStart ranges (not raw indices), so they too survive later
-            // glyph-count changes exactly like categoryByClusterStart does.
-            List<UseSyllable> initialSyllables = UseSyllableScanner.Scan(useCategories);
-            var syllableRanges = new (int ClusterStart, int ClusterEnd, UseSyllableType Type)[initialSyllables.Count];
-            for (var s = 0; s < initialSyllables.Count; s++)
-            {
-                UseSyllable syllable = initialSyllables[s];
-                int clusterStart = glyphs[syllable.Start].ClusterStart;
-                int clusterEnd = syllable.Start + syllable.Length < glyphs.Count
-                    ? glyphs[syllable.Start + syllable.Length].ClusterStart
-                    : int.MaxValue;
-                syllableRanges[s] = (clusterStart, clusterEnd, syllable.Type);
-            }
+            SetUpUseGlyphs(descriptor, text, glyphs, categoryByClusterStart);
 
-            // Stage: default glyph pre-processing - applied globally rather than per-syllable-masked.
-            // HarfBuzz masks this (and the basic features below) to each syllable's own span mainly so
-            // one syllable's substitution can never reach into its neighbor's glyphs; for well-formed
-            // text a font's own coverage/context tables already only match the sequences they're
-            // authored for, so applying globally produces the same result in practice - a documented,
-            // narrower-than-ideal v1 simplification rather than building a general OpenType-mask
-            // mechanism this codebase has no other use for yet.
-            foreach (int lookupIndex in gsub.GetActiveLookupIndices(scriptPreference, languageTag, UseNuktaCcmpLoclAkhnTags))
-                ApplyLookup(gsub, lookupIndex, alternateIndex: 0, glyphs, gdef);
+            var scope = new LookupScope(ShapingGlyphState.GlobalMask, PerSyllable: true, AutoZwnj: true, AutoZwj: true);
+            var manualZwj = scope with { AutoZwj = false };
 
-            // Stage: rphf, tried once at each syllable's own current start position - retagging that
-            // position's category to R on success, mirroring record_rphf_use exactly (the first
-            // masked glyph the GSUB engine actually substituted becomes the reph).
-            foreach ((int clusterStart, _, _) in syllableRanges)
-            {
-                int startIndex = FindGlyphIndexByClusterStart(glyphs, clusterStart);
-                if (startIndex < 0)
-                    continue;
-                if (TryApplyRphf(gsub, glyphs, startIndex, gdef, languageTag, scriptPreference))
-                    categoryByClusterStart[glyphs[startIndex].ClusterStart] = UseCategory.R;
-            }
+            // One stage, in the font's lookup order.
+            var preprocessing = new SortedDictionary<int, LookupScope>();
+            foreach (int lookupIndex in gsub.GetActiveLookupIndices(scriptPreference, languageTag, UsePreprocessingTags))
+                preprocessing[lookupIndex] = scope;
+            foreach (int lookupIndex in gsub.GetActiveLookupIndices(scriptPreference, languageTag, UseAkhandTags))
+                preprocessing[lookupIndex] = manualZwj;
+            foreach ((int lookupIndex, LookupScope stageScope) in preprocessing)
+                ApplyScopedLookup(gsub, lookupIndex, alternateIndex: 0, glyphs, gdef, stageScope);
 
-            // Stage: the 7 "orthographic unit shaping" features - global, same rationale as the
-            // pre-processing stage above.
-            foreach (int lookupIndex in gsub.GetActiveLookupIndices(scriptPreference, languageTag, UseBasicFeatureTags))
-                ApplyLookup(gsub, lookupIndex, alternateIndex: 0, glyphs, gdef);
-
-            // Stage: reorder. Re-derive each CURRENT glyph's category from its own ClusterStart (never
-            // stale positional data - see this method's own remarks), and each syllable's CURRENT
-            // [start, length) span from its own ClusterStart range, then run the two-pass reorder over
-            // exactly that. A glyph with ClusterLength 0 (a Multiple Substitution's own trailing output
-            // glyph - see ApplyMultipleSubstitutionAt's convention) always resolves to O rather than
-            // whatever categoryByClusterStart happens to hold for its ClusterStart: that ClusterStart is
-            // by construction the very next source character's own offset (original.ClusterStart +
-            // original.ClusterLength), so looking it up here would silently borrow a neighboring
-            // syllable's real category for an unrelated expansion artifact - the same ClusterLength == 0
-            // skip ApplyArabicJoiningFeatures already applies for the identical hazard (see its own
-            // remarks), applied here to the category re-derivation instead of a substitution guard.
-            var currentCategories = new UseCategory[glyphs.Count];
+            // rphf, tried once at each syllable's start; a glyph it substitutes is the repha (record_rphf_use).
             for (var i = 0; i < glyphs.Count; i++)
-                currentCategories[i] = glyphs[i].ClusterLength > 0 && categoryByClusterStart.TryGetValue(glyphs[i].ClusterStart, out var category)
-                    ? category
-                    : UseCategory.O;
-
-            var currentSyllables = new List<UseSyllable>(syllableRanges.Length);
-            foreach ((int clusterStart, int clusterEnd, UseSyllableType type) in syllableRanges)
             {
-                int start = FindGlyphIndexByClusterStart(glyphs, clusterStart);
-                if (start < 0)
+                if (i > 0 && glyphs[i].State!.Syllable == glyphs[i - 1].State!.Syllable)
                     continue;
-                int end = clusterEnd == int.MaxValue ? glyphs.Count : FindGlyphIndexByClusterStart(glyphs, clusterEnd);
-                if (end < 0)
-                    end = glyphs.Count;
-                if (end > start)
-                    currentSyllables.Add(new UseSyllable(start, end - start, type));
+                if (TryApplyRphf(gsub, glyphs, i, gdef, languageTag, scriptPreference))
+                    glyphs[i].State!.Category = (byte)UseCategory.R;
             }
 
-            UseReorderer.ReorderAll(glyphs, currentCategories, currentSyllables);
+            foreach (int lookupIndex in gsub.GetActiveLookupIndices(scriptPreference, languageTag, UseBasicFeatureTags))
+                ApplyScopedLookup(gsub, lookupIndex, alternateIndex: 0, glyphs, gdef, manualZwj);
+
+            var categories = new UseCategory[glyphs.Count];
+            var syllables = new List<UseSyllable>();
+            var start = 0;
+            for (var i = 0; i < glyphs.Count; i++)
+            {
+                ShapingGlyphState state = glyphs[i].State!;
+                var category = (UseCategory)state.Category;
+
+                // A ligated halant is no longer a halant, and only the first glyph of a split one moves back.
+                if (state.Ligated && category is UseCategory.H or UseCategory.HVM
+                    || state.Multiplied && glyphs[i].ClusterLength == 0 && category is UseCategory.VPre or UseCategory.VMPre)
+                {
+                    category = UseCategory.O;
+                }
+                categories[i] = category;
+
+                if (i + 1 == glyphs.Count || glyphs[i + 1].State!.Syllable != state.Syllable)
+                {
+                    syllables.Add(new UseSyllable(start, i + 1 - start, (UseSyllableType)state.SyllableType));
+                    start = i + 1;
+                }
+            }
+
+            UseReorderer.ReorderAll(glyphs, categories, syllables);
+        }
+
+        /// <summary>Normalizes the text as HarfBuzz does, and gives every glyph its category and syllable.</summary>
+        private static void SetUpUseGlyphs(OpenTypeDescriptor descriptor, string text, List<PlacedGlyph> glyphs,
+            Dictionary<int, UseCategory> categoryByClusterStart)
+        {
+            List<IndicChar> chars = IndicPreprocessor.Prepare(descriptor, text, glyphs);
+
+            var categories = new UseCategory[chars.Count];
+            for (var i = 0; i < chars.Count; i++)
+            {
+                PlacedGlyph glyph = chars[i].Glyph;
+
+                // A part of a split vowel sign and a dotted circle are not the character the caller classified.
+                categories[i] = glyph.ClusterStart < text.Length && Rune.TryGetRuneAt(text, glyph.ClusterStart, out Rune rune) && rune.Value == chars[i].Codepoint
+                    && categoryByClusterStart.TryGetValue(glyph.ClusterStart, out UseCategory given)
+                        ? given
+                        : UseCategoryClassifier.Classify(chars[i].Codepoint);
+            }
+
+            // A ZWNJ before a mark does not end the syllable the mark belongs to, so the grammar does not see it.
+            var scanned = (UseCategory[])categories.Clone();
+            var markFollows = false;
+            for (int i = chars.Count - 1; i >= 0; i--)
+            {
+                if (categories[i] == UseCategory.ZWNJ && markFollows)
+                    scanned[i] = UseCategory.CGJ;
+                if (categories[i] != UseCategory.CGJ)
+                    markFollows = IsMark(chars[i].Codepoint);
+            }
+
+            int circle = descriptor.CharCodeToGlyphIndex(new Rune(0x25CC));
+
+            glyphs.Clear();
+            var serial = 0;
+            foreach (UseSyllable syllable in UseSyllableScanner.Scan(scanned))
+            {
+                serial++;
+                bool needsCircle = syllable.Type == UseSyllableType.BrokenCluster && circle != 0;
+                for (int i = syllable.Start; i < syllable.Start + syllable.Length; i++)
+                {
+                    // The circle goes after a leading repha.
+                    if (needsCircle && categories[i] != UseCategory.R)
+                    {
+                        var dotted = new PlacedGlyph(circle, chars[i].Glyph.ClusterStart, 0);
+                        glyphs.Add(dotted with { State = StateOf(UseCategory.B, syllable.Type, serial, 0x25CC) });
+                        needsCircle = false;
+                    }
+                    glyphs.Add(chars[i].Glyph with { State = StateOf(categories[i], syllable.Type, serial, chars[i].Codepoint) });
+                }
+            }
+
+            static bool IsMark(int codepoint) => Rune.GetUnicodeCategory(new Rune(codepoint)) is UnicodeCategory.NonSpacingMark
+                or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark;
+
+            static ShapingGlyphState StateOf(UseCategory category, UseSyllableType type, int syllable, int codepoint) => new()
+            {
+                Syllable = syllable,
+                SyllableType = (byte)type,
+                Category = (byte)category,
+                IsZwj = codepoint == 0x200D,
+                IsZwnj = codepoint == 0x200C,
+                IsDefaultIgnorable = UnicodeDefaultIgnorables.IsDefaultIgnorable(codepoint),
+            };
         }
 
         /// <summary>The Khmer shaper's own "basic features", applied globally after the reorder pass -
@@ -814,7 +858,7 @@ namespace PeachDrawing.Text.Internal.Text
         private static readonly IReadOnlySet<string> KhmerBasicFeatureTags = new HashSet<string> { "pref", "blwf", "abvf", "pstf" };
 
         /// <summary>The Khmer shaper's own default glyph pre-processing tags, requested in their own
-        /// stage <b>after</b> the reorder pass runs - unlike <see cref="UseNuktaCcmpLoclAkhnTags"/>'s
+        /// stage <b>after</b> the reorder pass runs - unlike <see cref="UsePreprocessingTags"/>'s
         /// equivalent for the Universal Shaping Engine, which runs before its own reorder (see
         /// <see cref="ApplyKhmerShaping"/>'s own remarks on why Khmer's real stage order is the
         /// opposite).</summary>
@@ -848,7 +892,7 @@ namespace PeachDrawing.Text.Internal.Text
         /// inconsistency in this port.
         ///
         /// The final "other features" group (<c>pres</c>/<c>abvs</c>/<c>blws</c>/<c>psts</c>) is folded
-        /// into <see cref="Shape"/>'s own ordered general feature pass instead of applied here directly -
+        /// into <see cref="Shape(OpenTypeDescriptor, string, ShapeSettings)"/>'s own ordered general feature pass instead of applied here directly -
         /// see <see cref="GetActiveLookupIndices(GsubTable, ShapeSettings)"/>'s own <c>KhmerCategories</c>
         /// check - exactly mirroring how <see cref="ApplyUseShaping"/>'s own remarks describe the same
         /// choice for the Universal Shaping Engine.
@@ -932,22 +976,6 @@ namespace PeachDrawing.Text.Internal.Text
                 }
             }
             return false;
-        }
-
-        /// <summary>
-        /// Finds the glyph that genuinely represents source position <paramref name="clusterStart"/> -
-        /// skipping any glyph with <see cref="PlacedGlyph.ClusterLength"/> 0, since a Multiple
-        /// Substitution's own trailing output glyph carries the *next* source character's own
-        /// ClusterStart (see <c>ApplyMultipleSubstitutionAt</c>'s convention), not its own; without this
-        /// skip, such a glyph could be returned instead of the real next-syllable-start glyph whenever
-        /// the two happen to share that value, corrupting the caller's own syllable-boundary resolution.
-        /// </summary>
-        private static int FindGlyphIndexByClusterStart(List<PlacedGlyph> glyphs, int clusterStart)
-        {
-            for (var i = 0; i < glyphs.Count; i++)
-                if (glyphs[i].ClusterStart == clusterStart && glyphs[i].ClusterLength > 0)
-                    return i;
-            return -1;
         }
 
         /// <summary>

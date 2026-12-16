@@ -21,7 +21,7 @@ namespace PeachDrawing.Text.Layout
     public sealed class Paragraph
     {
         // Scripts the Universal Shaping Engine classification covers; other text never gets categories.
-        private static readonly HashSet<string> UseShapedScripts = ["Devanagari", "Bengali", "Gujarati", "Tamil"];
+        private static readonly HashSet<string> UseShapedScripts = ["Devanagari", "Bengali", "Gujarati", "Tamil", "Sinhala"];
 
         // The other Indic scripts, which the engine shapes from their script tag alone and need only to be kept out of joining.
         private static readonly HashSet<string> OtherIndicScripts = ["Gurmukhi", "Kannada", "Malayalam", "Oriya", "Telugu"];

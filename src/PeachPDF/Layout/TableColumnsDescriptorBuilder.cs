@@ -17,7 +17,7 @@ namespace PeachPDF.Layout
 
         public ITableColumnsDescriptor RelativeColumn(double weight = 1)
         {
-            var column = colGroupBox.AppendBlock();
+            var column = colGroupBox.AppendElement("col");
             column.SetStyle("display", "table-column");
             _relativeColumns.Add((column, weight));
             return this;
@@ -25,7 +25,7 @@ namespace PeachPDF.Layout
 
         public ITableColumnsDescriptor FixedColumn(PdfLength width)
         {
-            var column = colGroupBox.AppendBlock();
+            var column = colGroupBox.AppendElement("col");
             column.SetStyle("display", "table-column");
 
             // CssLayoutEngineTable.TryGetColumnElementWidth only reads a <col>'s width when it's a

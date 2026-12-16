@@ -991,6 +991,7 @@ PeachDrawing.Text.Unicode.UseCategory : enum Byte
   FMAbv = 17
   GB = 16
   H = 3
+  HVM = 18
   O = 0
   R = 5
   VAbv = 9

@@ -236,7 +236,7 @@ namespace PeachBrackets.Html.Dom
         /// (see its own remarks) - a run resolving to one of these is the only case
         /// <see cref="ResolveScriptsAndJoining"/> ever classifies/allocates USE categories for.
         /// </summary>
-        private static readonly HashSet<string> UseShapedScripts = ["Devanagari", "Bengali", "Gujarati", "Tamil"];
+        private static readonly HashSet<string> UseShapedScripts = ["Devanagari", "Bengali", "Gujarati", "Tamil", "Sinhala"];
 
         // The other Indic scripts, which the engine shapes from their script tag alone and need only to be kept out of joining.
         private static readonly HashSet<string> OtherIndicScripts = ["Gurmukhi", "Kannada", "Malayalam", "Oriya", "Telugu"];

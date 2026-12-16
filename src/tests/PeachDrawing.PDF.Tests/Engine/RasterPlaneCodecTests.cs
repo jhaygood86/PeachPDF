@@ -43,6 +43,21 @@ public class RasterPlaneCodecTests
         return straight;
     }
 
+    // What a fully transparent pixel holds is not the surface's: it takes its neighbors' color (see AlphaBleedTests).
+    private static bool SameWhereVisible(byte[] expected, byte[] actual)
+    {
+        if (expected.Length != actual.Length)
+            return false;
+
+        for (var i = 0; i < expected.Length; i += 4)
+        {
+            if (expected[i + 3] != actual[i + 3] || (expected[i + 3] != 0 && !expected.AsSpan(i, 3).SequenceEqual(actual.AsSpan(i, 3))))
+                return false;
+        }
+
+        return true;
+    }
+
     [Theory]
     [InlineData(1, 1, false)]
     [InlineData(1, 17, false)]
@@ -64,7 +79,7 @@ public class RasterPlaneCodecTests
 
         var expected = Straight(surface, opaque);
         var actual = RasterPlaneCodec.ToRgba(data, width, height);
-        Assert.True(expected.AsSpan().SequenceEqual(actual), $"{width}x{height}, opaque {opaque}");
+        Assert.True(SameWhereVisible(expected, actual), $"{width}x{height}, opaque {opaque}");
     }
 
     [Fact]
@@ -77,7 +92,7 @@ public class RasterPlaneCodecTests
         Assert.True(source.TryGetRgba(out var width, out var height, out var rgba));
 
         Assert.Equal((23, 19), (width, height));
-        Assert.True(Straight(surface, opaque: false).AsSpan().SequenceEqual(rgba));
+        Assert.True(SameWhereVisible(Straight(surface, opaque: false), rgba));
     }
 
     [Fact]

@@ -86,6 +86,10 @@ namespace PeachDrawing.Text.Internal.Text.Shaping.Use
             // left resolving to UseCategory.O here (this classifier's existing catch-all for them, same
             // as before Bengali support existed) rather than widened to cover codepoints no in-scope
             // script actually needs, matching this classifier's own documented scope limitation.
+            // The dotted circle stands for any base, so that a halant joins it as it would a letter.
+            if (codepoint == 0x25CC)
+                return UseCategory.B;
+
             if (uisc == IndicSyllabicCategory.ConsonantPlaceholder)
                 return UseCategory.GB;
 
@@ -107,9 +111,12 @@ namespace PeachDrawing.Text.Internal.Text.Shaping.Use
             if (uisc == IndicSyllabicCategory.SyllableModifier)
                 return UseCategory.FMAbv;
 
-            // is_HALANT - Virama, except U+0DCA (Sinhala's HALANT_OR_VOWEL_MODIFIER split-off,
-            // unreachable for a Devanagari codepoint but kept for fidelity to the ported predicate).
-            if (uisc == IndicSyllabicCategory.Virama && codepoint != 0x0DCA)
+            // is_HALANT_OR_VOWEL_MODIFIER - split off from Virama: Sinhala's al-lakuna.
+            if (codepoint == 0x0DCA)
+                return UseCategory.HVM;
+
+            // is_HALANT.
+            if (uisc == IndicSyllabicCategory.Virama)
                 return UseCategory.H;
 
             // is_ZWNJ.

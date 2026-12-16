@@ -1,5 +1,5 @@
 ## page 1
-full-sha256: 52D43E5357DC933029D78A8F51793068
+full-sha256: 7C6ABC8A4EA93C0DB3343E561E4C033F
 CssBox -
  column-rule-color: black
  outline-color: black
@@ -34,109 +34,206 @@ CssBox -
    column-rule-color: black
    display: inline
    outline-color: black
-   CssBox div
+   CssBox table
+    -peachpdf-pdf-tag-type: table
+    border-bottom-color: rgb(223, 223, 223)
+    border-left-color: rgb(223, 223, 223)
+    border-right-color: rgb(223, 223, 223)
+    border-spacing: 2px
+    border-top-color: rgb(223, 223, 223)
+    box-sizing: border-box
     column-rule-color: black
     display: table
     outline-color: black
     table-layout: fixed
     width: 100%
-    CssBox div
+    CssBox colgroup
+     border-spacing: 2px
      column-rule-color: black
      display: table-column-group
      outline-color: black
      table-layout: fixed
-     CssBox div
+     CssBox col
+      border-spacing: 2px
       column-rule-color: black
       display: table-column
       outline-color: black
       table-layout: fixed
       width: 75%
-     CssBox div
+     CssBox col
+      border-spacing: 2px
       column-rule-color: black
       display: table-column
       outline-color: black
       table-layout: fixed
       width: 25%
-    CssBox div
+    CssBox thead
+     -peachpdf-pdf-tag-type: thead
+     -webkit-column-break-inside: avoid
+     border-spacing: 2px
+     break-inside: avoid
      column-rule-color: black
      display: table-header-group
      outline-color: black
+     page-break-inside: avoid
      table-layout: fixed
-     CssBox div
+     vertical-align: middle
+     CssBox tr
+      -peachpdf-pdf-tag-type: tr
+      border-spacing: 2px
       column-rule-color: black
       display: table-row
       outline-color: black
       table-layout: fixed
+      vertical-align: middle
       CssBox td
+       -peachpdf-pdf-tag-type: td
+       border-bottom-color: rgb(223, 223, 223)
+       border-left-color: rgb(223, 223, 223)
+       border-right-color: rgb(223, 223, 223)
+       border-spacing: 2px
+       border-top-color: rgb(223, 223, 223)
        column-rule-color: black
        display: table-cell
        outline-color: black
+       padding-bottom: 1px
+       padding-left: 1px
+       padding-right: 1px
+       padding-top: 1px
        table-layout: fixed
+       vertical-align: middle
        CssBox div text="Item"
+        border-spacing: 2px
         column-rule-color: black
         display: inline
         font-weight: 700
         outline-color: black
         table-layout: fixed
       CssBox td
+       -peachpdf-pdf-tag-type: td
+       border-bottom-color: rgb(223, 223, 223)
+       border-left-color: rgb(223, 223, 223)
+       border-right-color: rgb(223, 223, 223)
+       border-spacing: 2px
+       border-top-color: rgb(223, 223, 223)
        column-rule-color: black
        display: table-cell
        outline-color: black
+       padding-bottom: 1px
+       padding-left: 1px
+       padding-right: 1px
+       padding-top: 1px
        table-layout: fixed
+       vertical-align: middle
        CssBox div text="Amount"
+        border-spacing: 2px
         column-rule-color: black
         display: inline
         font-weight: 700
         outline-color: black
         table-layout: fixed
-    CssBox div
+    CssBox tr
+     -peachpdf-pdf-tag-type: tr
+     border-spacing: 2px
      column-rule-color: black
      display: table-row
      outline-color: black
      table-layout: fixed
+     vertical-align: middle
      CssBox td class="line-item"
+      -peachpdf-pdf-tag-type: td
+      border-bottom-color: rgb(223, 223, 223)
+      border-left-color: rgb(223, 223, 223)
+      border-right-color: rgb(223, 223, 223)
+      border-spacing: 2px
+      border-top-color: rgb(223, 223, 223)
       column-rule-color: black
       display: table-cell
       outline-color: black
+      padding-bottom: 1px
+      padding-left: 1px
+      padding-right: 1px
+      padding-top: 1px
       table-layout: fixed
+      vertical-align: middle
       CssBox div text="Consulting hours"
+       border-spacing: 2px
        column-rule-color: black
        display: inline
        outline-color: black
        table-layout: fixed
      CssBox td class="line-item"
+      -peachpdf-pdf-tag-type: td
+      border-bottom-color: rgb(223, 223, 223)
+      border-left-color: rgb(223, 223, 223)
+      border-right-color: rgb(223, 223, 223)
+      border-spacing: 2px
+      border-top-color: rgb(223, 223, 223)
       column-rule-color: black
       display: table-cell
       outline-color: black
+      padding-bottom: 1px
+      padding-left: 1px
+      padding-right: 1px
+      padding-top: 1px
       table-layout: fixed
+      vertical-align: middle
       CssBox div text="$4,200"
+       border-spacing: 2px
        column-rule-color: black
        display: inline
        outline-color: black
        table-layout: fixed
-    CssBox div
+    CssBox tr
+     -peachpdf-pdf-tag-type: tr
+     border-spacing: 2px
      column-rule-color: black
      display: table-row
      outline-color: black
      table-layout: fixed
+     vertical-align: middle
      CssBox td class="line-item highlight"
+      -peachpdf-pdf-tag-type: td
       background-color: rgb(255, 243, 205)
+      border-bottom-color: rgb(223, 223, 223)
+      border-left-color: rgb(223, 223, 223)
+      border-right-color: rgb(223, 223, 223)
+      border-spacing: 2px
+      border-top-color: rgb(223, 223, 223)
       column-rule-color: black
       display: table-cell
       outline-color: black
+      padding-bottom: 1px
+      padding-left: 1px
+      padding-right: 1px
+      padding-top: 1px
       table-layout: fixed
+      vertical-align: middle
       CssBox div text="Rush delivery fee"
+       border-spacing: 2px
        column-rule-color: black
        display: inline
        outline-color: black
        table-layout: fixed
      CssBox td class="line-item highlight"
+      -peachpdf-pdf-tag-type: td
       background-color: rgb(255, 243, 205)
+      border-bottom-color: rgb(223, 223, 223)
+      border-left-color: rgb(223, 223, 223)
+      border-right-color: rgb(223, 223, 223)
+      border-spacing: 2px
+      border-top-color: rgb(223, 223, 223)
       column-rule-color: black
       display: table-cell
       outline-color: black
+      padding-bottom: 1px
+      padding-left: 1px
+      padding-right: 1px
+      padding-top: 1px
       table-layout: fixed
+      vertical-align: middle
       CssBox div text="$350"
+       border-spacing: 2px
        column-rule-color: black
        display: inline
        outline-color: black
