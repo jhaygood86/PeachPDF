@@ -157,5 +157,30 @@ namespace PeachBrackets.Engine.Tests.Integration
 
             Assert.True(word.Height > 0 && word.Width > 0, $"{word.Width}x{word.Height}");
         }
+
+        [Theory]
+        [InlineData("height:calc(100% - 1pt)")]
+        [InlineData("flex-basis:calc(50% + 1pt)")]
+        public async Task AnImageInAFlexItemWithAPercentageCalc_KeepsItsNaturalSize(string itemStyle)
+        {
+            // A calc() with a percentage is no more definite than the percentage in a container whose height is auto.
+            var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                $"<div style='display:flex;flex-direction:column;min-height:90pt'><div style='flex-grow:1;{itemStyle}'><img id='el' src='{Png}' style='display:block;height:100%'></div></div>"));
+            var word = ((CssBoxImage)LayoutHarness.FindById(root, "el")!).ReplacedWord;
+
+            Assert.Equal(3, word.Height, 1);
+        }
+
+        [Fact]
+        public async Task AFixedImage_ResolvesAgainstThePageArea()
+        {
+            var (root, _) = await PdfGeneratorLayoutHarness.LayoutAsync(
+                "<!DOCTYPE html><html><head><style>@page { size: 400pt 300pt; margin: 0 } body { margin: 0 }</style></head><body>" +
+                $"<div style='height:100pt'><img id='el' src='{Png}' style='position:fixed;top:0;left:0;height:50%'></div></body></html>",
+                new PeachPDF.PdfGenerateConfig());
+            var word = ((CssBoxImage)LayoutHarness.FindById(root, "el")!).ReplacedWord;
+
+            Assert.Equal(150, word.Height, 1);
+        }
     }
 }
