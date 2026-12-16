@@ -15,7 +15,14 @@ left after white-space processing, U+0020 and U+00A0 among them.
   separators before it, with shadows, stroke and emphasis per piece, horizontally and sideways inside the rotation. A word with no separator
   or no declared spacing takes the old single `DrawString` path, so ordinary text is drawn exactly as before.
 
-**Deliberately not done.** Upright vertical text (`text-orientation: upright`) is measured and drawn one character per cell with no
+**Found by the review pass and fixed.** A preserved tab is expanded into filler spaces up to its stop (`CssBox.ExpandTabs`), and spacing
+those pushed every tab past its stop: a word holding a tab (`CssBox.HoldsTab`) now gets no added spacing, measured or drawn, and the tab
+site in `FlowBox` adds none. Skip-ink measured the descender crossings of a spaced `&nbsp;` word from the unspaced run, so the gaps sat one
+word-spacing to the left of the glyphs: `FragmentPainter.InkCrossings` now measures each `SpacedPieces` piece where it is drawn. In `pre`
+text each space ends its own word, so only `&nbsp;` words were affected; a first pixel test written with `pre` text passed without the fix.
+
+**Deliberately not done.** The real spaces in a word that also holds a tab keep their natural width. `background-clip: text`
+(`BuildTextClipPath`) and `DecorationContent` still read a spaced word's outline as one unspaced run. Upright vertical text (`text-orientation: upright`) is measured and drawn one character per cell with no
 spacing on either side, so it stays consistent; separators there get no added spacing. The selection/highlight and text-overflow paths
 measure sub-ranges without the spacing, so a selection highlight over spaced `&nbsp;` text can sit slightly off.
 

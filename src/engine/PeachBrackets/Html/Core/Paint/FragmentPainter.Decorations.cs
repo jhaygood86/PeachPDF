@@ -1744,8 +1744,8 @@ namespace PeachBrackets.Html.Paint
                     var counterClockwise = placed.Owner.WritingMode.Value == WritingMode.SidewaysLr;
                     var naturalCenter = counterClockwise ? cross - rect.X : rect.Right - cross;
 
-                    var crossings = g.GetInkCrossings(text, font, naturalOrigin,
-                        naturalCenter - half, naturalCenter + half, wordStyle.ActualLetterSpacing, features);
+                    var crossings = InkCrossings(g, word, text, wordStyle, font, naturalOrigin,
+                        naturalCenter - half, naturalCenter + half, features);
 
                     if (crossings is null) continue;
 
@@ -1765,8 +1765,8 @@ namespace PeachBrackets.Html.Paint
                 // which is rounded to a whole unit - half the height of a default-thickness band.
                 var origin = new PaintPoint(placed.Rect.X, placed.Rect.Y + baselineAdjust);
 
-                var horizontalCrossings = g.GetInkCrossings(text, font, origin,
-                    cross - half, cross + half, wordStyle.ActualLetterSpacing, features);
+                var horizontalCrossings = InkCrossings(g, word, text, wordStyle, font, origin,
+                    cross - half, cross + half, features);
 
                 if (horizontalCrossings is null) continue;
 
@@ -1775,6 +1775,27 @@ namespace PeachBrackets.Html.Paint
                     into.Add(new DecorationInterval(crossing.Start, crossing.End).Dilated(clearance));
                 }
             }
+        }
+
+        /// <summary>
+        /// Where the glyphs of <paramref name="word"/>, drawn as <paramref name="text"/> from <paramref name="origin"/>, cross the band between
+        /// <paramref name="bandTop"/> and <paramref name="bandBottom"/>: one measure of the whole run, or, for a word drawn in pieces moved apart by
+        /// <c>word-spacing</c> (<see cref="IsDrawnSpaced"/>), one per piece from where that piece is drawn.
+        /// </summary>
+        private static IReadOnlyList<InkSpan>? InkCrossings(Canvas g, CssRect word, string text, CssBox wordStyle, Font font, PaintPoint origin,
+            double bandTop, double bandBottom, ShapeSettings features)
+        {
+            if (!IsDrawnSpaced(word, text, wordStyle))
+                return g.GetInkCrossings(text, font, origin, bandTop, bandBottom, wordStyle.ActualLetterSpacing, features);
+
+            List<InkSpan>? crossings = null;
+            foreach (var (piece, _, offset, _) in SpacedPieces(g, wordStyle, font, text, null, features))
+            {
+                if (g.GetInkCrossings(piece, font, new PaintPoint(origin.X + offset, origin.Y), bandTop, bandBottom, wordStyle.ActualLetterSpacing, features) is { } spans)
+                    (crossings ??= []).AddRange(spans);
+            }
+
+            return crossings;
         }
 
         /// <summary>
