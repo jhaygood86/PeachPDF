@@ -106,6 +106,27 @@ namespace PeachBrackets.Engine.Tests.Integration
         }
 
         /// <summary>
+        /// A table moved because its first row did not fit under the header (issue #2610) paginates the same
+        /// way when the document is laid out again.
+        /// </summary>
+        [Fact]
+        public async Task ATableMovedForItsFirstRow_PaginatesTheSameWhenLaidOutAgain()
+        {
+            var passes = await LayoutHarness.LayoutRepeatedlyAsync(
+                LayoutHarness.Wrap(
+                    "<div style='height:130pt'>filler</div><table style='width:100pt;font-size:10pt'>"
+                    + "<thead><tr><th>HEADWORD</th></tr></thead><tbody><tr><td style='height:40pt'>ROWWORD</td></tr>"
+                    + string.Concat(Enumerable.Repeat("<tr><td>ROWWORD</td></tr>", 20)) + "</tbody></table>"),
+                passes: 2,
+                (_, container) => string.Join(",", CountPerPage(container, "HEADWORD")) + "|"
+                                  + string.Join(",", CountPerPage(container, "ROWWORD")),
+                pageHeight: PageHeight, margin: Margin);
+
+            Assert.StartsWith("0,1", passes[0]);
+            Assert.Equal(passes[0], passes[1]);
+        }
+
+        /// <summary>
         /// css-tables-3 §6.2 repeats the group on each page the table spans — so exactly one wherever
         /// a row of it lands, and none anywhere else. A stranded copy fails the second half; a copy
         /// drawn on top of itself fails the first.

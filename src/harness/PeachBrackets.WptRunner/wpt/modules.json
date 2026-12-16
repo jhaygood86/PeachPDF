@@ -7,6 +7,7 @@
     { "id": "css2-generated", "dirs": ["css/CSS2/generate", "css/CSS2/generated-content", "css/CSS2/lists"] },
     { "id": "css-flexbox", "dirs": ["css/css-flexbox"] },
     { "id": "css-grid", "dirs": ["css/css-grid"] },
+    { "id": "css-break-table", "dirs": ["css/css-break/table"] },
     { "id": "css-tables", "dirs": ["css/css-tables"] },
     { "id": "css-shadow", "dirs": ["css/css-shadow"] },
     { "id": "css-position", "dirs": ["css/css-position"] },
