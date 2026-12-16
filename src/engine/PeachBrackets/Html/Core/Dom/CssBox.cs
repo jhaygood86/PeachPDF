@@ -9286,6 +9286,9 @@ namespace PeachBrackets.Html.Dom
                     // would suggest.
                     if (boxWord.Text != "\n" && ActualLetterSpacing != 0)
                         boxWord.Width += g.CountShapedGlyphs(boxWord.Text!, font, ResolveWordShapingFeatures(boxWord)) * ActualLetterSpacing;
+
+                    // word-spacing also widens the spaces and no-break spaces the word holds (preserved ones, &nbsp;).
+                    boxWord.Width += WordSeparatorSpacing(boxWord.Text, this);
                     boxWord.Height = ActualFont.Height;
 
                 }
@@ -9357,6 +9360,7 @@ namespace PeachBrackets.Html.Dom
                 // and the shaped glyph count rather than the character count.
                 if (effectiveText != "\n" && firstLineStyle.ActualLetterSpacing != 0)
                     boxWord.Width += g.CountShapedGlyphs(effectiveText!, font, firstLineWordFeatures) * firstLineStyle.ActualLetterSpacing;
+                boxWord.Width += WordSeparatorSpacing(effectiveText, firstLineStyle);
                 boxWord.Height = font.Height;
             }
         }
@@ -9405,6 +9409,7 @@ namespace PeachBrackets.Html.Dom
                 // and the shaped glyph count rather than the character count.
                 if (boxWord.Text != "\n" && ActualLetterSpacing != 0)
                     boxWord.Width += g.CountShapedGlyphs(measureText, font, tailWordFeatures) * ActualLetterSpacing;
+                boxWord.Width += WordSeparatorSpacing(measureText, this);
                 boxWord.Height = font.Height;
             }
         }

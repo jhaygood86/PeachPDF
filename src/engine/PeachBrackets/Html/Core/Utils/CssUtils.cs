@@ -32,20 +32,21 @@ namespace PeachBrackets.Html.Utils
         /// <param name="g"></param>
         /// <param name="box"></param>
         /// <returns></returns>
-        public static double WhiteSpace(Canvas g, CssBox box)
-        {
-            var w = box.ActualSpaceFont.GetWhitespaceWidth(g);
+        public static double WhiteSpace(Canvas g, CssBox box) => box.ActualSpaceFont.GetWhitespaceWidth(g) + AddedWordSpacing(box);
 
-            if (box.WordSpacing.Value is { IsValue: true, Value: { } wordSpacing })
-            {
-                // word-spacing is a plain length in the same layout coordinate space as margin/padding/
-                // width/etc.; ParseLength resolves every unit (including spec-correct CSS px) through
-                // the shared Length.ToPixels conversion.
-                w += CssValueParser.ParseLength(wordSpacing, 0, box);
-            }
-
-            return w;
-        }
+        /// <summary>
+        /// The space <c>word-spacing</c> adds to each word-separator character (CSS Text 3 §7.1): its declared length, or zero for
+        /// <c>normal</c>.
+        /// </summary>
+        /// <param name="box">the box whose <c>word-spacing</c> to resolve</param>
+        /// <returns>the added space, in layout units</returns>
+        public static double AddedWordSpacing(CssBox box) =>
+            // word-spacing is a plain length in the same layout coordinate space as margin/padding/
+            // width/etc.; ParseLength resolves every unit (including spec-correct CSS px) through
+            // the shared Length.ToPixels conversion.
+            box.WordSpacing.Value is { IsValue: true, Value: { } wordSpacing }
+                ? CssValueParser.ParseLength(wordSpacing, 0, box)
+                : 0;
 
         /// <summary>
         /// Get CSS box property value by the CSS name.<br/>
