@@ -1362,7 +1362,7 @@ namespace PeachBrackets.Html.Paint
                 var borderBuilder = _taggingSuppressed ? null : box.HtmlContainer?.StructureTagBuilder;
                 using (borderBuilder is { IsInMarkedContent: false } ? borderBuilder.OpenArtifact(g) : null)
                 {
-                    PaintCollapsedTableBorders(g, box, fragment.OriginY, clip, container.SnapBoxDecorationsToCssPixels);
+                    PaintCollapsedTableBorders(g, box, fragment, clip, container.SnapBoxDecorationsToCssPixels);
                 }
             }
 

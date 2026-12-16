@@ -1895,14 +1895,19 @@ namespace PeachBrackets.Html.Paint
         /// <see cref="CssBox.CollapsedBorderSegments"/> and the call site's own remarks for why this runs
         /// where it does.
         /// </summary>
-        private static void PaintCollapsedTableBorders(Canvas g, CssBox box, double originY, Rect clip, bool snap)
+        private static void PaintCollapsedTableBorders(Canvas g, CssBox box, BoxFragment fragment, Rect clip, bool snap)
         {
             // Segments are recorded in document space, same as ColumnRuleSegments - see PaintColumnRules.
             foreach (var segment in box.CollapsedBorderSegments!)
             {
-                var visualRect = new Rect(segment.Rect.X, segment.Rect.Y - originY, segment.Rect.Width, segment.Rect.Height);
+                var visualRect = new Rect(segment.Rect.X, segment.Rect.Y - fragment.OriginY, segment.Rect.Width, segment.Rect.Height);
 
                 if (!IsRectVisible(visualRect, clip)) continue;
+
+                // Only the segments of the part of the box this fragment shows. A repeated header or footer holds the segments
+                // of every page it repeats on, and each page's copy is drawn from the same list: without this, a page drew the
+                // next page's header lines in its bottom margin. A segment straddles the box's edge by half its width.
+                if (visualRect.Bottom < fragment.Rect.Top - segment.Width || visualRect.Top > fragment.Rect.Bottom + segment.Width) continue;
 
                 // Snapped like the cell backgrounds they sit between (SnapBoxDecorationsToCssPixels), or a
                 // background would show beside a line on its exact fractional position.
