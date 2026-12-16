@@ -374,9 +374,10 @@ namespace PeachBrackets.Engine.Tests.Integration
         }
 
         [Theory]
+        // 555pt of content, less the default sheet's 1.5pt of border spacing around each column, less the fixed columns: the rest is split by weight.
         // The issue #2590 shape, then an invoice shape with fixed columns on both sides of the relative ones.
-        [InlineData(new[] { -28.0, 1, 5 }, new[] { 28.0, 87.83, 439.17 })]
-        [InlineData(new[] { -28.0, 3, 1, -60, -60, -60 }, new[] { 28.0, 260.25, 86.75, 60, 60, 60 })]
+        [InlineData(new[] { -28.0, 1, 5 }, new[] { 28.0, 86.83, 434.17 })]
+        [InlineData(new[] { -28.0, 3, 1, -60, -60, -60 }, new[] { 28.0, 252.375, 84.125, 60, 60, 60 })]
         public async Task Table_RelativeColumnsBesideFixedOnes_KeepTheirWeights(double[] declared, double[] expected)
         {
             var cells = new List<ContainerBuilder>();
