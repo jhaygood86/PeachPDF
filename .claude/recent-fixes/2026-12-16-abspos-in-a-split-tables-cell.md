@@ -13,7 +13,7 @@ why a first test with ten short rows passed with and without the fix.
 helpers `AbsolutelyPositionedIn`/`IsPlacedAgainstTheCellsHeight` are shared with the finishing pass, which still runs for a one-pass
 table (placing a box twice is idempotent: the same containing block both times).
 
-**Not done.** A box whose containing block is a positioned *row* or row group, and `position: relative` offsets of table parts, still need
+**Not done.** A box inside the cell whose own content splits (that cell is skipped by the row loop; see `.claude/accepted-gaps/an-absolute-box-in-a-table-cell-that-splits-is-placed-against-its-content-height.md`). A box whose containing block is a positioned *row* or row group, and `position: relative` offsets of table parts, still need
 the finishing pass, so a split table still does neither (unchanged by this fix).
 
 **Evidence.** `TableCellAbsoluteChildTests.InATableSplitAcrossPages_...` (2: `bottom:0`, `top:calc(100% - 10pt)`), a 40-line first cell

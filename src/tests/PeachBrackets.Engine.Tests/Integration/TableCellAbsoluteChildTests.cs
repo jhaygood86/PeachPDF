@@ -84,16 +84,17 @@ namespace PeachBrackets.Engine.Tests.Integration
         }
 
         [Theory]
-        [InlineData("bottom:0")]
-        [InlineData("top:calc(100% - 10pt)")]
-        public async Task InATableSplitAcrossPages_AChildPlacedFromTheBottom_SitsAtTheBottomOfItsStretchedCell(string placement)
+        [InlineData("bottom:0", "")]
+        [InlineData("top:calc(100% - 10pt)", "")]
+        [InlineData("bottom:0", "position:static;contain:paint")]
+        public async Task InATableSplitAcrossPages_AChildPlacedFromTheBottom_SitsAtTheBottomOfItsStretchedCell(string placement, string cellStyle)
         {
             // The first row's cell is taller than a 200pt page, so its content splits and the table is laid out in more than one pass. Then the pass
             // that places boxes again once a table is done never runs, and each row places its cells' boxes before it is emitted (issue #2598). A table
             // whose rows only move to the next page is laid out in one pass, and that pass does run.
             var tall = string.Concat(Enumerable.Repeat("line<br>", 40));
             var rows = $"<tr><td>{tall}</td></tr>" +
-                       $"<tr style='height:60pt'><td id='cell'>text<div id='corner' class='c' style='{placement}'></div></td></tr>" +
+                       $"<tr style='height:60pt'><td id='cell' style='{cellStyle}'>text<div id='corner' class='c' style='{placement}'></div></td></tr>" +
                        "<tr style='height:60pt'><td>text</td></tr>";
             var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap($"{Style}<table>{rows}</table>"), pageHeight: 200);
 
