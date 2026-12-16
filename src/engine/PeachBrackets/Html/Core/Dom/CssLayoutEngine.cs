@@ -10888,6 +10888,12 @@ namespace PeachBrackets.Html.Dom
             var (textAlign, opportunities) = ResolveUsedAlignment(lineBox,
                 isLastColumn || lineBox.PrecedesForcedBreak, declared, towardStart, towardEnd);
 
+            // A column longer than its box is start-aligned whatever text-align says, so it spills past the end edge only
+            // (CSS Text 3 §6.1), as a horizontal line is (ApplyRightAlignment, ApplyCenterAlignment). The start edge is the
+            // physical top, or the bottom when InlineStartIsBottom.
+            if (ColumnOverflows(lineBox, clientTop, clientBottom))
+                textAlign = towardStart;
+
             switch (textAlign)
             {
                 case HorizontalAlignment.Left:
@@ -10966,6 +10972,18 @@ namespace PeachBrackets.Html.Dom
             {
                 word.Top += diff;
             }
+        }
+
+        /// <summary>Whether a column's content is longer than the room between <paramref name="clientTop"/> and <paramref name="clientBottom"/>.</summary>
+        /// <param name="lineBox">the column</param>
+        /// <param name="clientTop">its box's physical top content edge</param>
+        /// <param name="clientBottom">its box's physical bottom content edge</param>
+        private static bool ColumnOverflows(CssLineBox lineBox, double clientTop, double clientBottom)
+        {
+            if (lineBox.Words.Count == 0) return false;
+
+            var (contentTop, contentBottom) = GetColumnContentExtent(lineBox);
+            return contentBottom - contentTop > clientBottom - clientTop + 0.001;
         }
 
         /// <summary>
