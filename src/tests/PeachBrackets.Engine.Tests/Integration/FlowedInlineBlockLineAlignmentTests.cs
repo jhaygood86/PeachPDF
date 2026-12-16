@@ -66,6 +66,31 @@ namespace PeachBrackets.Engine.Tests.Integration
                 Assert.Equal(rect.Left - d.ClientLeft, d.ClientRight - rect.Right, 1);
         }
 
+        [Theory]
+        [InlineData("direction:rtl", 1)]
+        [InlineData("direction:rtl", 2)]
+        [InlineData("text-align:right", 1)]
+        [InlineData("text-align:right", 2)]
+        public async Task InlineBlocksAlignedToTheEnd_StopAtARightFloat(string alignStyle, int boxes)
+        {
+            // A right float beside the line pulls in the edge the line is aligned to (css-text-3 §6.1), as it does for text: the boxes end at the
+            // float's left edge instead of being drawn under it.
+            var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                $"<div id='d' style='width:300pt;height:60pt;font-size:12pt;{alignStyle}'>" +
+                "<div style='float:right;width:50pt;height:40pt'></div>" +
+                string.Concat(Enumerable.Range(0, boxes).Select(i => $"<span id='b{i}' style='display:inline-block;width:40pt;height:20pt'></span>")) +
+                "</div>"));
+
+            var d = LayoutHarness.FindById(root, "d")!;
+            var rects = Enumerable.Range(0, boxes)
+                .Select(i => LayoutHarness.FindById(root, $"b{i}")!)
+                .Select(b => d.LineBoxes.Single(l => l.Rectangles.ContainsKey(b)).Rectangles[b])
+                .ToList();
+
+            Assert.Equal(d.ClientRight - 50, rects.Max(r => r.Right), 1);
+            Assert.Equal(d.ClientRight - 50 - 40 * boxes, rects.Min(r => r.Left), 1);
+        }
+
         [Fact]
         public async Task RightAligned_TrailingEmptyInlineBlock_EndsAtTheContentEdge()
         {
