@@ -1,4 +1,5 @@
 using PeachPDF;
+using PeachBrackets.Engine.Tests.TestSupport;
 using PeachPDF.Tests.TestSupport;
 
 namespace PeachBrackets.Engine.Tests.Integration
@@ -45,6 +46,30 @@ namespace PeachBrackets.Engine.Tests.Integration
         public async Task ContentTheClipDoesNotApplyTo_StillMakesAPage(string body)
         {
             Assert.Equal(2, await PageCountAsync(body));
+        }
+
+        [Theory]
+        [InlineData("height:900pt;overflow:clip")]
+        [InlineData("height:900pt;overflow-y:clip")]
+        [InlineData("height:900pt;overflow:hidden")]
+        [InlineData("height:900pt;contain:paint")]
+        [InlineData("height:900pt;overflow:clip;overflow-clip-margin:6pt")]
+        [InlineData("height:900pt;overflow:hidden;content-visibility:auto")]
+        [InlineData("height:1500pt;max-height:900pt;overflow:hidden")]
+        [InlineData("width:400pt;aspect-ratio:400/900;overflow:hidden")]
+        public async Task AClippingBoxTallerThanAPage_KeepsEveryPageItsContentIsOn(string style)
+        {
+            // The box's own bottom is not applied until it is complete, so the clip read off its live bounds while its first pages were
+            // frozen ran from its top to its top, and those pages were left empty or not made at all.
+            var rows = string.Concat(Enumerable.Range(1, 100).Select(i => $"<div>w{i}_0</div>"));
+            var (painted, pages) = await PaintedWords.LayOutAndPaintAsync(
+                "<!DOCTYPE html><html><head><style>@page { size: 400pt 300pt; margin: 0 } body { margin: 0; font: 10pt/12pt sans-serif }</style></head>" +
+                $"<body><div style='{style}'>{rows}</div><div>w999_0</div></body></html>");
+
+            Assert.Equal(4, pages);
+            foreach (var row in Enumerable.Range(1, 75))
+                Assert.Contains($"w{row}_0", painted);
+            Assert.Contains("w999_0", painted);
         }
     }
 }

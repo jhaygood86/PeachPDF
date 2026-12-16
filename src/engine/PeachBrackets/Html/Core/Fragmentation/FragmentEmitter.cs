@@ -4785,7 +4785,11 @@ namespace PeachBrackets.Html.Fragmentation
         /// absolutely positioned box escapes the clips below its containing block, CSS 2.1 §11.1.1, and a fixed one every clip but a transformed
         /// ancestor's), and each clip is the one paint draws (<see cref="RenderUtils.OverflowClipGeometryOf"/>: its <c>overflow-clip-margin</c>,
         /// and no edge in an axis it does not clip). An ancestor with an automatic height is left out: its bottom can still be provisional while it
-        /// continues onto later pages, and content does not overflow it in the block direction anyway.
+        /// continues onto later pages, and content does not overflow it in the block direction anyway.<br/>
+        /// An ancestor that continues onto a later page has no height applied yet while its earlier pages are frozen: its live bounds run from
+        /// its top to its top, which cut away every page it is on. Its height is taken as the larger of the live one and its resolved definite
+        /// height (fragmentation can only add to the live one), and an ancestor whose height resolves to nothing yet is left out, which keeps
+        /// its content rather than cutting it.
         /// </summary>
         private static (double Top, double Bottom) OverflowClipBandOf(CssBox box)
         {
@@ -4795,9 +4799,14 @@ namespace PeachBrackets.Html.Fragmentation
             {
                 if (DomUtils.ClipsItsOverflow(containingBlock) && containingBlock.ClipsOverflowVertically && CssLayoutEngine.IsHeightDefinite(containingBlock))
                 {
-                    var (clip, _, _) = RenderUtils.OverflowClipGeometryOf(containingBlock, ClipSourceBoundsOf(containingBlock, snapshot: null));
-                    top = Math.Max(top, clip.Top);
-                    bottom = Math.Min(bottom, clip.Bottom);
+                    var bounds = ClipSourceBoundsOf(containingBlock, snapshot: null);
+                    var height = Math.Max(bounds.Height, CssLayoutEngine.ResolveDefiniteHeightValue(containingBlock) ?? 0);
+                    if (height > 0)
+                    {
+                        var (clip, _, _) = RenderUtils.OverflowClipGeometryOf(containingBlock, bounds with { Height = height });
+                        top = Math.Max(top, clip.Top);
+                        bottom = Math.Min(bottom, clip.Bottom);
+                    }
                 }
 
                 var next = DomUtils.ClippingContainingBlockOf(containingBlock);

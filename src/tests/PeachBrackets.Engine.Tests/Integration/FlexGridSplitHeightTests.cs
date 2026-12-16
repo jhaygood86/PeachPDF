@@ -1,3 +1,4 @@
+using PeachBrackets.Engine.Tests.TestSupport;
 using PeachBrackets.Html.Dom;
 using PeachPDF;
 using PeachPDF.Tests.TestSupport;
@@ -40,6 +41,32 @@ namespace PeachBrackets.Engine.Tests.Integration
 
             Assert.True(lastRow.ActualBottom <= panel.ActualBottom + 0.01, $"panel ends at {panel.ActualBottom:F2}, its last row at {lastRow.ActualBottom:F2}");
             Assert.True(lastRow.ActualBottom <= after.Location.Y + 0.01, $"AFTER starts at {after.Location.Y:F2}, the last row ends at {lastRow.ActualBottom:F2}");
+        }
+
+        [Theory]
+        [InlineData("<div style='display:flex;flex-direction:column'>{0}</div><div>w999_0</div>", "")]
+        [InlineData("<div style='display:grid'>{0}</div><div>w999_0</div>", "")]
+        [InlineData("<div style='display:grid;grid-template-columns:1fr'>{0}</div><div>w999_0</div>", "")]
+        [InlineData("{0}<div>w999_0</div>", "body { display: flex; flex-direction: column }")]
+        public async Task InAContainerThatStacksItsItems_WhatFollowsASplitTableIsNotDrawnOverIt(string body, string bodyStyle)
+        {
+            // Each item starts below the one before it. Measured at the container's top instead, the split inside the table was left out of
+            // its height, and the totals after it were drawn over the repeated header and the block after the container over its last row.
+            var rows = string.Concat(Enumerable.Range(1, 32).Select(i => $"<tr><td>w{i}_0</td><td>9.99</td></tr>"));
+            var items = "<div><h1>w0_0</h1><p>w0_1</p></div>" +
+                $"<table><thead><tr><th>Item</th><th>Price</th></tr></thead><tbody>{rows}</tbody></table><div>w998_0<br>w998_1</div>";
+            var positions = await PaintedWords.PositionsAsync(
+                "<!DOCTYPE html><html><head><style>@page { size: A4; margin: 10mm } body { margin: 0; font: 10pt/12pt sans-serif } " +
+                $"td {{ height: 20pt }} {bodyStyle}</style></head><body>{string.Format(body, items)}</body></html>");
+
+            var words = new[] { "w0_0", "w0_1" }.Concat(Enumerable.Range(1, 32).Select(i => $"w{i}_0")).Concat(["w998_0", "w998_1", "w999_0"]).ToList();
+            Assert.True(positions[words[^1]].Page > 0, "fixture: the table has to split");
+            for (var i = 1; i < words.Count; i++)
+            {
+                var (previous, next) = (positions[words[i - 1]], positions[words[i]]);
+                Assert.True(next.Page > previous.Page || (next.Page == previous.Page && next.Y >= previous.Y + 10),
+                    $"{words[i]} at page {next.Page} y {next.Y}, {words[i - 1]} at page {previous.Page} y {previous.Y}");
+            }
         }
     }
 }

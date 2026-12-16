@@ -7492,10 +7492,12 @@ namespace PeachBrackets.Html.Dom
             {
                 if (child.Position.Value is PositionMode.Static or PositionMode.Relative or PositionMode.Sticky)
                 {
-                    // A flex or grid item does not follow its previous sibling in block flow: its engine positions it, and measures it
-                    // at the container's content top. Stacked below the item before it, a table in a second item was measured against a
-                    // page foot it never reaches, split there, and the container came out up to a page band too tall (issue #2556).
-                    var prevSibling = IsFlexOrGridItem(child) ? null : PreviousInFlowSibling(child);
+                    // A flex or grid item does not follow its previous sibling in block flow: its engine positions it, and an item that shares
+                    // a row with the one before it is measured at the container's content top. Stacked below that item, a table in a second
+                    // item was measured against a page foot it never reaches, split there, and the container came out up to a page band too
+                    // tall (issue #2556). In a container that stacks its items, each one does start below the item before it: measured at the
+                    // top, a table in a later item split at the wrong place and what followed it was drawn over its rows.
+                    var prevSibling = IsFlexOrGridItem(child) && !StacksItsItems(this) ? null : PreviousInFlowSibling(child);
 
                     var left = child.ContainingBlock.ClientLeft;
                     // prevSibling.ActualBottom is already the outer border-box edge (CssBox.
@@ -9987,6 +9989,25 @@ namespace PeachBrackets.Html.Dom
         /// answers for a box the cascade never visited, such as an anonymous text run, and for
         /// <c>MonolithicContent</c>, which needs "is this an item" rather than "is this block-level".
         /// </summary>
+        /// <summary>
+        /// Whether a flex or grid container places its items one below the other in the block direction: a column flex container, or a grid with
+        /// at most one column track, no template areas and row auto-placement. Then an item starts where the one before it ends.
+        /// </summary>
+        private static bool StacksItsItems(CssBox container)
+        {
+            if (WritingModeFrame.For(container).IsVertical) return false;
+
+            return container.DerivedStyle.ActualDisplay switch
+            {
+                Keywords.Flex or Keywords.InlineFlex => container.FlexDirection.Value is Css.FlexDirection.Column or Css.FlexDirection.ColumnReverse,
+                Keywords.Grid or Keywords.InlineGrid =>
+                    container.GridTemplateColumns.Value is null or { IsSubgrid: false, Tracks.Count: <= 1, AutoRepeat: Css.GridAutoRepeatKind.None }
+                    && (string.IsNullOrEmpty(container.GridTemplateAreas) || container.GridTemplateAreas.Isi(Keywords.None))
+                    && !(container.GridAutoFlow?.Contains(Keywords.Column, StringComparison.OrdinalIgnoreCase) ?? false),
+                _ => false,
+            };
+        }
+
         internal static bool IsFlexOrGridItem(CssBox box) =>
             box.ParentBox?.DerivedStyle.ActualDisplay is Keywords.Flex or Keywords.InlineFlex
                 or Keywords.Grid or Keywords.InlineGrid;
