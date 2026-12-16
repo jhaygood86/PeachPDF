@@ -273,7 +273,7 @@ namespace PeachBrackets.Engine.Tests.Integration
                 new PdfGenerateConfig { EnableTaggedPdf = true });
 
             // The default sheet's figure tag would make an image with no alt text an artifact, and the builder cannot give it one.
-            static IEnumerable<string> Types(StructElem element) => element.Kids.SelectMany(Types).Prepend(element.StructureType);
+            static IEnumerable<string> Types(StructElem element) => element.Kids.SelectMany(Types).Prepend(element.StructureType ?? "");
             var types = document.Inspect().StructureRoot.SelectMany(Types).ToList();
             Assert.True(types.Contains("/Span"), "no element holds the image: " + string.Join(" ", types));
         }

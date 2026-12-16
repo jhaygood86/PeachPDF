@@ -159,6 +159,15 @@ namespace PeachPDF.Tests.Integration
         }
 
         [Fact]
+        public async Task AJoinerThatIsNotDrawn_StaysInTheTextAReaderCopies()
+        {
+            // STIX Two Math has its own glyph for ZWNJ, which is not drawn: only /ActualText can still carry it.
+            var pdf = await RenderWithColorFont(BundledFonts.Math, "a\u200Cb");
+
+            Assert.Contains("/ActualText <FEFF0061200C0062>", pdf);
+        }
+
+        [Fact]
         public async Task ColorEmojiSequence_CarriesItsWholeSourceAsActualText()
         {
             // Noto composes this six-UTF-16-unit sequence to one COLR glyph. Its vector paint must be

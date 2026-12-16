@@ -182,12 +182,12 @@ namespace PeachDrawing.Text.Internal.Text
             // A mark filtering set of a pair lookup is not read, so its flag is left out rather than filtering everything.
             const ushort useMarkFilteringSet = 0x0010;
             var lookupFlag = (ushort)(lookup.LookupFlag & ~useMarkFilteringSet);
-            if (glyphs[i].IsScriptJoiner || !GlyphSequenceFilter.Participates(first, lookupFlag, gdef, null))
+            if (glyphs[i].IsSkippedByPositioning || !GlyphSequenceFilter.Participates(first, lookupFlag, gdef, null))
                 return;
 
             // The second glyph of the pair is the next one the lookup sees: not one its flags filter out, nor a joiner.
             int next = i + 1;
-            while (next < glyphs.Count && (glyphs[next].IsScriptJoiner
+            while (next < glyphs.Count && (glyphs[next].IsSkippedByPositioning
                 || !GlyphSequenceFilter.Participates((ushort)glyphs[next].GlyphIndex, lookupFlag, gdef, null)))
             {
                 next++;
@@ -363,14 +363,14 @@ namespace PeachDrawing.Text.Internal.Text
             // A mark filtering set of a mark-to-mark lookup is not read, so its flag is left out rather than filtering everything.
             const ushort useMarkFilteringSet = 0x0010;
             var lookupFlag = (ushort)(lookup.LookupFlag & ~useMarkFilteringSet);
-            if (glyphs[i].IsScriptJoiner || !GlyphSequenceFilter.Participates(markGlyph, lookupFlag, gdef, null))
+            if (glyphs[i].IsSkippedByPositioning || !GlyphSequenceFilter.Participates(markGlyph, lookupFlag, gdef, null))
                 return;
 
             // The mark before, past joiners and past marks the lookup filters out.
             const ushort ignoreFlags = 0x000E;
             var flags = (ushort)(lookupFlag & ~ignoreFlags);
             int mark2Index = i - 1;
-            while (mark2Index >= 0 && (glyphs[mark2Index].IsScriptJoiner
+            while (mark2Index >= 0 && (glyphs[mark2Index].IsSkippedByPositioning
                 || !GlyphSequenceFilter.Participates((ushort)glyphs[mark2Index].GlyphIndex, flags, gdef, null)))
             {
                 mark2Index--;
@@ -573,7 +573,7 @@ namespace PeachDrawing.Text.Internal.Text
 
             for (int i = markIndex - 1; i >= search.Until; i--)
             {
-                if (!glyphs[i].IsScriptJoiner && gdef?.GetGlyphClass((ushort)glyphs[i].GlyphIndex) != markClass)
+                if (!glyphs[i].IsSkippedByPositioning && gdef?.GetGlyphClass((ushort)glyphs[i].GlyphIndex) != markClass)
                 {
                     search.Base = i;
                     break;

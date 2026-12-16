@@ -16,8 +16,12 @@ source codepoint: a ligature merge rewrites cluster spans, so re-deriving "was t
 a single ignorable codepoint?" from `(text, ClusterStart, ClusterLength)` after the fact is guesswork. Map
 time is the one place the codepoint and its resolved glyph are both in hand.
 
-**Only glyph index 0 is ever flagged.** A font that ships a real (blank, zero-advance) glyph for an
-ignorable is honored as authored rather than second-guessed. This is also what keeps a soft hyphen
+**Only glyph index 0 is ever flagged** (variation selectors and bidi controls apart). A font that ships a real glyph for
+another ignorable is honored as authored, with one exception: ZWJ and ZWNJ. Nirmala UI and Noto Sans Devanagari map them to
+tall visible marks, so one that still has the font's own glyph after GSUB is dropped, as HarfBuzz hides it
+(`PlacedGlyph.UnsubstitutedJoinerGlyph`). Do not fold this into `IsHiddenIgnorable` at map time: ligature matching reads that
+flag and would step over a mapped joiner. Its advance is cancelled before GPOS, not at deletion, or a mark attached across it
+is offset by the width of a glyph that is not drawn. This is also what keeps a soft hyphen
 (U+00AD — itself default-ignorable, and drawn as a visible hyphen by most fonts when `hyphens: none`
 leaves it in the text) rendering as it always did. A future "simplification" that drops every
 default-ignorable regardless of glyph coverage will start swallowing visible soft hyphens.

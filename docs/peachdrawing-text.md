@@ -148,7 +148,7 @@ foreach (PlacedGlyph glyph in run.Glyphs)
   for the defaults; `default(ShapeSettings)` is all zeros and means no ligatures and no kerning.
 - A ligature is one glyph whose cluster covers the matched characters. A variation selector, and another invisible character
   (a joiner, a bidi control) that the font has no glyph for, takes part in substitution and positioning, so a lookup that
-  matches on it still sees it, and is removed from the result at the end; a font that does map such a character keeps its glyph.
+  matches on it still sees it, and is removed from the result at the end; a font that does map such a character keeps its glyph, except that a joiner no lookup substituted is removed too.
 - Explicit features (`FeatureSetting`) are substitution features asked for by tag. Kerning is its own setting, and a value of 0
   leaves a feature unrequested; it cannot switch off one that shaping applies on its own, such as `ccmp` and `locl`.
 - For a run of a joining script, `ArabicJoining.Resolve` gives the positional form of every character. An Indic script
