@@ -20,6 +20,7 @@ on:
       - 'src/drawing/PeachDrawing/**'
       - 'src/drawing/PeachDrawing.Text/**'
       - 'src/Directory.*.props'
+      - 'src/Directory.Build.targets'
       - 'src/Version.props'
       - '.github/workflows/apple.yml'
       - '.github/scripts/ios-smoke.sh'
