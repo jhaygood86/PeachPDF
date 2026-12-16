@@ -1,4 +1,6 @@
 using System.Linq;
+using PeachPDF.Tests.TestSupport;
+using PeachDrawing.Text.Export;
 using PeachDrawing.Text.Internal.Fonts.OpenType;
 using static PeachDrawing.Text.Tests.Fonts.SyntheticCidCff;
 
@@ -43,6 +45,57 @@ namespace PeachDrawing.Text.Tests.Fonts
 
             // The same operators, each once: every offset in the source is written as long as the subset writes it.
             Assert.Equal(new CidCffReader(cff).TopDictLength, subset.TopDictLength);
+        }
+
+        [Fact]
+        public void ATableInsideAFontFile_IsSubsetWithoutBeingCopied()
+        {
+            // Long charstrings, so that the table is far bigger than what its index and the subset take.
+            byte[] cff = Build([.. Enumerable.Range(0, 100).Select(i => (byte[])[.. Enumerable.Repeat(Line(i % 97), 1500).SelectMany(line => line), EndChar])],
+                [new FontDict(500)], new byte[100]);
+            byte[] file = [.. new byte[1234], .. cff, .. new byte[99]];
+            int[] glyphs = [3, 42];
+
+            Assert.Equal(CffSubsetter.Subset(cff, glyphs), CffSubsetter.Subset(file.AsMemory(1234, cff.Length), glyphs));
+
+            long allocated = AllocationProbe.Bytes(() => CffSubsetter.Subset(file.AsMemory(1234, cff.Length), glyphs), iterations: 1);
+            Assert.True(allocated < cff.Length / 2, $"Subsetting a table of {cff.Length:N0} bytes allocated {allocated:N0}.");
+        }
+
+        [Fact]
+        public void ExportingASubset_DoesNotCopyTheTypefacesTable()
+        {
+            // A bundled CFF font with its outlines swapped for a CID-keyed table of far more bytes than the rest of the work takes.
+            var tables = SyntheticUvsFont.ReadTables(File.ReadAllBytes(BundledFonts.Otf), out var version);
+            int glyphCount = (tables["maxp"][4] << 8) | tables["maxp"][5];
+            byte[] line = [.. Enumerable.Repeat(Line(7), 500).SelectMany(bytes => bytes), EndChar];
+            tables["CFF "] = Build([.. Enumerable.Repeat(line, glyphCount)], [new FontDict(500)], new byte[glyphCount]);
+            var set = new FontSet();
+            var family = set.AddData(SyntheticUvsFont.WriteTables(tables, version), new AddOptions { FamilyName = "CidExport-" + Guid.NewGuid().ToString("N") });
+            Assert.True(family.TryMatch(new TypefaceQuery(), out var match));
+
+            Assert.Equal(ExportedFontFormat.CompactFontFormat, TypefaceExporter.ExportSubset(match.Typeface, [3, 42], keepCharacterMap: false).Format);
+            long allocated = AllocationProbe.Bytes(() => TypefaceExporter.ExportSubset(match.Typeface, [3, 42], keepCharacterMap: false), iterations: 1);
+
+            Assert.True(allocated < tables["CFF "].Length / 2, $"Exporting two glyphs of a {tables["CFF "].Length:N0} byte table allocated {allocated:N0}.");
+        }
+
+        [Fact]
+        public void SubroutinesNoGlyphNeeds_AreNotCopied()
+        {
+            byte[] cff = Build([[EndChar], [.. Line(1), EndChar], [.. Line(2), EndChar]], [new FontDict(500, new byte[400_000])], new byte[3], new byte[400_000]);
+
+            long allocated = AllocationProbe.Bytes(() => CffSubsetter.Subset(cff, [1]), iterations: 1);
+
+            Assert.True(allocated < 400_000, $"Subsetting a font with 800,000 bytes of subroutines allocated {allocated:N0}.");
+        }
+
+        [Fact]
+        public void AnOffsetPastTheTable_IsNotFollowedIntoTheRestOfTheFile()
+        {
+            byte[] cff = Font(20);
+            int cut = cff.Length - 10;
+            Assert.Null(CffSubsetter.Subset(cff.AsMemory(0, cut), [19]));
         }
 
         [Fact]

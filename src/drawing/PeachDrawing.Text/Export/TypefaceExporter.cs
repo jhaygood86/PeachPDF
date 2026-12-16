@@ -113,10 +113,7 @@ namespace PeachDrawing.Text.Export
                 return null;
             }
 
-            var cff = new byte[entry.Length];
-            Array.Copy(source, entry.Offset, cff, 0, entry.Length);
-
-            return CffSubsetter.Subset(cff, [.. usedGlyphs]);
+            return CffSubsetter.Subset(source.AsMemory(entry.Offset, entry.Length), [.. usedGlyphs]);
         }
     }
 }

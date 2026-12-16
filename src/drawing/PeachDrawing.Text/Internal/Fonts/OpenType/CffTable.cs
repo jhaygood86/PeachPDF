@@ -38,12 +38,12 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
     /// </summary>
     internal readonly struct CffIndex
     {
-        private readonly byte[] _data;
+        private readonly ReadOnlyMemory<byte> _data;
         private readonly int[] _absoluteOffsets; // Count+1 entries; entry i spans [_absoluteOffsets[i], _absoluteOffsets[i+1])
 
-        public static readonly CffIndex Empty = new([], [0]);
+        public static readonly CffIndex Empty = new(ReadOnlyMemory<byte>.Empty, [0]);
 
-        private CffIndex(byte[] data, int[] absoluteOffsets)
+        private CffIndex(ReadOnlyMemory<byte> data, int[] absoluteOffsets)
         {
             _data = data;
             _absoluteOffsets = absoluteOffsets;
@@ -52,7 +52,7 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
         public int Count => _absoluteOffsets.Length - 1;
 
         public ReadOnlySpan<byte> this[int index] =>
-            _data.AsSpan(_absoluteOffsets[index], _absoluteOffsets[index + 1] - _absoluteOffsets[index]);
+            _data.Span[_absoluteOffsets[index].._absoluteOffsets[index + 1]];
 
         /// <summary>The absolute start offset of entry <paramref name="index"/> - used to locate a DICT's own byte range.</summary>
         public int StartOffset(int index) => _absoluteOffsets[index];
@@ -61,30 +61,27 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
         public int EndOffset(int index) => _absoluteOffsets[index + 1];
 
         /// <summary>
-        /// Reads one INDEX structure from <paramref name="data"/> starting at <paramref name="pos"/>,
+        /// Reads one INDEX structure from <paramref name="memory"/> starting at <paramref name="pos"/>,
         /// advancing <paramref name="pos"/> past it (to the first byte after the INDEX's own object
         /// data - where the next structure, if any, begins).
         /// </summary>
-        public static CffIndex Read(byte[] data, ref int pos)
+        public static CffIndex Read(ReadOnlyMemory<byte> memory, ref int pos)
         {
+            var data = memory.Span;
             int count = ReadU16(data, ref pos);
             if (count == 0) return Empty;
 
             int offSize = data[pos++];
             if (offSize is < 1 or > 4) throw new FormatException("Invalid CFF INDEX offSize.");
 
-            var rawOffsets = new int[count + 1];
-            for (var i = 0; i <= count; i++)
-                rawOffsets[i] = ReadOffset(data, ref pos, offSize);
-
             // Offsets are 1-based, relative to the byte immediately following the offset array itself.
-            int dataStart = pos - 1;
+            int dataStart = pos + (count + 1) * offSize - 1;
             var absoluteOffsets = new int[count + 1];
             for (var i = 0; i <= count; i++)
-                absoluteOffsets[i] = dataStart + rawOffsets[i];
+                absoluteOffsets[i] = dataStart + ReadOffset(data, ref pos, offSize);
 
             pos = absoluteOffsets[count];
-            return new CffIndex(data, absoluteOffsets);
+            return new CffIndex(memory, absoluteOffsets);
         }
 
         /// <summary>
@@ -136,14 +133,14 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
         }
 
         /// <summary>A big-endian 16-bit read, advancing <paramref name="pos"/> past it - shared with <see cref="CffTable.ReadFdSelect"/>, which needs the same read for FDSelect's own 16-bit fields.</summary>
-        internal static int ReadU16(byte[] data, ref int pos)
+        internal static int ReadU16(ReadOnlySpan<byte> data, ref int pos)
         {
             int v = (data[pos] << 8) | data[pos + 1];
             pos += 2;
             return v;
         }
 
-        private static int ReadOffset(byte[] data, ref int pos, int offSize)
+        private static int ReadOffset(ReadOnlySpan<byte> data, ref int pos, int offSize)
         {
             var v = 0;
             for (var i = 0; i < offSize; i++)

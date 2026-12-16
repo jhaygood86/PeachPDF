@@ -57,9 +57,8 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
         /// Returns a CFF holding only <paramref name="usedGlyphs"/>, or null
         /// when the font is not one this can rewrite safely.
         /// </summary>
-        public static byte[]? Subset(byte[] cff, IReadOnlyCollection<int> usedGlyphs)
+        public static byte[]? Subset(ReadOnlyMemory<byte> cff, IReadOnlyCollection<int> usedGlyphs)
         {
-            ArgumentNullException.ThrowIfNull(cff);
             ArgumentNullException.ThrowIfNull(usedGlyphs);
 
             try
@@ -75,13 +74,13 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
             }
         }
 
-        private static byte[]? SubsetCore(byte[] cff, IReadOnlyCollection<int> usedGlyphs)
+        private static byte[]? SubsetCore(ReadOnlyMemory<byte> cff, IReadOnlyCollection<int> usedGlyphs)
         {
             if (cff.Length < 4)
                 return null;
 
             // Header: major, minor, hdrSize, offSize.
-            int pos = cff[2];
+            int pos = cff.Span[2];
 
             var nameIndex = ReadIndexBytes(cff, ref pos);
             var topDictIndex = CffIndex.Read(cff, ref pos);
@@ -119,17 +118,18 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
             List<byte[]>? fontDicts = null;
             var privates = new List<PrivateBlock>();
 
-            // The source glyph each glyph of the subset is, and the private dictionary it is drawn with.
+            // The source glyph each glyph of the subset is, and in the same order the private dictionary it is drawn with.
             int[] glyphs;
-            var privateOfGlyph = new int[glyphCount];
+            int[] privateOfGlyph;
 
             if (isCid)
             {
                 glyphs = [.. used];
                 charset = BuildCharset(glyphs);
+                privateOfGlyph = new int[glyphs.Length];
                 fdSelect = new byte[1 + glyphs.Length]; // Format 0: the font dictionary of each glyph.
 
-                var sourceFdSelect = ParseFdSelect(ReadFdSelect(cff, entries, topDict, glyphCount), glyphCount);
+                var sourceFdSelect = ParseFdSelect(ReadFdSelect(cff.Span, entries, topDict, glyphCount), glyphCount);
                 var fdArrayPos = GetOffset(entries, topDict, OpFdArray);
                 var fdArray = CffIndex.Read(cff, ref fdArrayPos);
                 var newFds = new Dictionary<int, int>();
@@ -150,13 +150,14 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
                     }
 
                     fdSelect[1 + i] = (byte)newFd;
-                    privateOfGlyph[glyphs[i]] = newFd;
+                    privateOfGlyph[i] = newFd;
                 }
             }
             else
             {
                 glyphs = [.. Enumerable.Range(0, glyphCount)];
-                charset = ReadCharset(cff, entries, topDict, glyphCount);
+                privateOfGlyph = new int[glyphCount];
+                charset = ReadCharset(cff.Span, entries, topDict, glyphCount);
                 privates.Add(ReadPrivate(cff, entries, topDict));
             }
 
@@ -166,7 +167,7 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
             newCharStrings ??= [.. glyphs.Select(glyph => used.Contains(glyph) ? charStrings[glyph].ToArray() : EmptyCharstring)];
 
             return Write(
-                nameIndex, stringIndex, keepSubrs ? globalSubrs.Bytes : WriteIndex([]), topDict, entries,
+                nameIndex, stringIndex, keepSubrs ? globalSubrs.Bytes.ToArray() : WriteIndex([]), topDict, entries,
                 charset, fdSelect, newCharStrings, fontDicts,
                 [.. privates.Select(block => BuildPrivateBlock(block, keepSubrs))]);
         }
@@ -187,15 +188,17 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
             var inliner = new CffCharstringInliner(globalSubrs.Index);
             var result = new List<byte[]>(glyphs.Length);
 
-            foreach (var glyph in glyphs)
+            for (var i = 0; i < glyphs.Length; i++)
             {
+                var glyph = glyphs[i];
+
                 if (!used.Contains(glyph))
                 {
                     result.Add(EmptyCharstring);
                     continue;
                 }
 
-                var inlined = inliner.TryInline(charStrings[glyph], privates[privateOfGlyph[glyph]].Subrs.Index, ref budget);
+                var inlined = inliner.TryInline(charStrings[glyph], privates[privateOfGlyph[i]].Subrs.Index, ref budget);
 
                 if (inlined is null)
                     return null;
@@ -207,15 +210,15 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
         }
 
         /// <summary>A subroutine INDEX, and the bytes it is written as.</summary>
-        private readonly record struct SubrIndex(CffIndex Index, byte[] Bytes)
+        private readonly record struct SubrIndex(CffIndex Index, ReadOnlyMemory<byte> Bytes)
         {
-            public static readonly SubrIndex None = new(CffIndex.Empty, []);
+            public static readonly SubrIndex None = new(CffIndex.Empty, ReadOnlyMemory<byte>.Empty);
 
-            public static SubrIndex Read(byte[] cff, int pos)
+            public static SubrIndex Read(ReadOnlyMemory<byte> cff, int pos)
             {
                 var start = pos;
                 var index = CffIndex.Read(cff, ref pos);
-                return new SubrIndex(index, cff.AsSpan(start, pos - start).ToArray());
+                return new SubrIndex(index, cff[start..pos]);
             }
         }
 
@@ -232,7 +235,7 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
         private readonly record struct PrivateBlock(byte[] Dict, SubrIndex Subrs);
 
         private static PrivateBlock ReadPrivate(
-            byte[] cff, List<DictEntry> entries, byte[] dict)
+            ReadOnlyMemory<byte> cff, List<DictEntry> entries, byte[] dict)
         {
             if (!TryGetEntry(entries, OpPrivate, out var entry))
                 return new PrivateBlock([], SubrIndex.None);
@@ -245,7 +248,7 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
             var size = (int)operands[0];
             var offset = (int)operands[1];
 
-            var privateDict = cff.AsSpan(offset, size).ToArray();
+            var privateDict = cff.Span.Slice(offset, size).ToArray();
             var privateEntries = ReadDictEntries(privateDict);
 
             if (!TryGetEntry(privateEntries, OpSubrs, out var subrsEntry))
@@ -280,7 +283,7 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
             // dictionary's own length. The operand is a fixed width, so the
             // second build is the same size as the first.
             var length = BuildPrivateDict(block.Dict, 0).Length;
-            return (length, [.. BuildPrivateDict(block.Dict, length), .. block.Subrs.Bytes]);
+            return (length, [.. BuildPrivateDict(block.Dict, length), .. block.Subrs.Bytes.Span]);
         }
 
         private static byte[] BuildPrivateDict(byte[] privateDict, int? subrsAt)
@@ -302,9 +305,9 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
             return dict.ToArray();
         }
 
-        private static int[] ParseFdSelect(byte[] fdSelect, int glyphCount)
+        private static byte[] ParseFdSelect(byte[] fdSelect, int glyphCount)
         {
-            var result = new int[glyphCount];
+            var result = new byte[glyphCount];
 
             switch (fdSelect[0])
             {
@@ -386,7 +389,7 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
         }
 
         private static byte[]? ReadCharset(
-            byte[] cff, List<DictEntry> entries, byte[] dict, int glyphCount)
+            ReadOnlySpan<byte> cff, List<DictEntry> entries, byte[] dict, int glyphCount)
         {
             if (!TryGetEntry(entries, OpCharset, out var entry))
                 return null;
@@ -422,7 +425,7 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
                         {
                             var left = format == 1
                                 ? cff[at + 2]
-                                : BinaryPrimitives.ReadUInt16BigEndian(cff.AsSpan(at + 2));
+                                : BinaryPrimitives.ReadUInt16BigEndian(cff[(at + 2)..]);
 
                             covered += left + 1;
                             at += rangeSize;
@@ -436,11 +439,11 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
                     throw new InvalidOperationException($"Unknown charset format {format}.");
             }
 
-            return cff.AsSpan(offset, length).ToArray();
+            return cff.Slice(offset, length).ToArray();
         }
 
         private static byte[] ReadFdSelect(
-            byte[] cff, List<DictEntry> entries, byte[] dict, int glyphCount)
+            ReadOnlySpan<byte> cff, List<DictEntry> entries, byte[] dict, int glyphCount)
         {
             var offset = GetOffset(entries, dict, OpFdSelect);
             var format = cff[offset];
@@ -450,11 +453,11 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
                 0 => 1 + glyphCount,
                 // Format 3: the range count, that many three byte ranges, then
                 // the sentinel glyph id.
-                3 => 3 + (BinaryPrimitives.ReadUInt16BigEndian(cff.AsSpan(offset + 1)) * 3) + 2,
+                3 => 3 + (BinaryPrimitives.ReadUInt16BigEndian(cff[(offset + 1)..]) * 3) + 2,
                 _ => throw new InvalidOperationException($"Unknown FDSelect format {format}."),
             };
 
-            return cff.AsSpan(offset, length).ToArray();
+            return cff.Slice(offset, length).ToArray();
         }
 
         private static byte[] Write(
@@ -730,11 +733,11 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
                 stream.WriteByte((byte)(value >> shift));
         }
 
-        private static byte[] ReadIndexBytes(byte[] data, ref int pos)
+        private static byte[] ReadIndexBytes(ReadOnlyMemory<byte> data, ref int pos)
         {
             var start = pos;
             CffIndex.Read(data, ref pos);
-            return data.AsSpan(start, pos - start).ToArray();
+            return data.Span[start..pos].ToArray();
         }
 
         private static bool TryGetOffset(
