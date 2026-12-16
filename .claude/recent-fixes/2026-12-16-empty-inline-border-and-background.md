@@ -33,6 +33,16 @@ A `margin-left` right after a word was read as a space before the box, so justif
 now records its margin edge as its place. And an inline around the empty one did not reach over it, so its own background stopped short:
 `ExtendInlineAncestors` widens each ancestor's rectangle on the line. Four of the five tests added for these fail on the first commit.
 
+**Found by WPT and fixed.** The first commit lost five reftests while gaining five, so the painted rectangle was wrong in three ways:
+- `CSS2/floats/float-in-inline-001`/`-002`: `FinalLineEdgesOf` takes a line's top from every rectangle on it, and the empty span's
+  rectangle includes its vertical padding and border, so an absolutely positioned block beside it got a static position 60px too high. Empty
+  inlines' rectangles are stated after alignment and are now left out there, as the method's own doc comment already implied.
+- `CSS2/text/white-space-normal-007` and `css-text/line-break/line-break-anywhere-and-white-space-004`: a span ending its line kept the width
+  of the collapsible spaces it held, which CSS Text 3 §4.1.3 removes there (`DrawnWidth`).
+- `css-text/letter-spacing/letter-spacing-205`: a word's measure ends with the spacing after its last letter, and the span was placed after it.
+  The spacing belongs between the two letters, outside the empty inline, so a span directly after a letter-spaced word now starts where the
+  letter ends. On main neither half of that test painted the spans, which is why it passed there.
+
 **Deliberately not done.**
 - An empty inline held after a space whose next word wraps is drawn at the end of the earlier line, where its padding was reserved;
   Chrome moves it, padding and all, to the next line. Moving the padding is a flow change, not a painting one.

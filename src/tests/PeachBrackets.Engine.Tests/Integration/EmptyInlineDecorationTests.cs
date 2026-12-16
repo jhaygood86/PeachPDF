@@ -216,4 +216,39 @@ public class EmptyInlineDecorationTests
         Assert.Equal(RectOf(root, "e").Right, RectOf(root, "o").Right, 3);
         Assert.Equal(WordOf(root, "p", "B").Left, RectOf(root, "o").Right, 3);
     }
+    [Fact]
+    public async Task AnEmptySpanEndingItsLine_DropsTheSpacesItHolds()
+    {
+        // Collapsible spaces at the end of a line are removed (CSS Text 3 §4.1.3), so the span keeps only its padding and border there.
+        var root = await LayoutAsync($"<p id='p' style='margin:0'>A<span id='e' style='{Blank}'> </span></p>");
+
+        var rect = RectOf(root, "e");
+        Assert.Equal(WordOf(root, "p", "A").Right, rect.Left, 3);
+        Assert.Equal(40, rect.Width, 3);
+    }
+
+    [Fact]
+    public async Task AnEmptySpanAfterALetterSpacedWord_StartsWhereTheLetterEnds()
+    {
+        // The spacing after "A" belongs between "A" and "B", outside the empty spans (CSS Text 3 §8.2): they sit against "A", the spacing after them.
+        var root = await LayoutAsync(
+            $"<p id='p' style='margin:0;letter-spacing:10pt'>A<span id='e' style='{Blank}'></span><span id='f' style='{Blank}'></span>B</p>");
+
+        var a = WordOf(root, "p", "A");
+        Assert.Equal(a.Right - 10, RectOf(root, "e").Left, 3);
+        Assert.Equal(RectOf(root, "e").Right, RectOf(root, "f").Left, 3);
+        Assert.Equal(WordOf(root, "p", "B").Left - 10, RectOf(root, "f").Right, 3);
+    }
+
+    [Fact]
+    public async Task AnAbsoluteBlockBesideAPaddedEmptySpan_KeepsItsStaticPositionAtTheLineTop()
+    {
+        // The span's padding and border reach above the line, but do not make it taller (CSS 2.1 §10.8.1), so the line's top is where the block sits.
+        var root = await LayoutAsync(
+            "<div id='d' style='position:absolute;width:10pt;height:10pt'></div>" +
+            "<span style='padding:30pt;border:30pt solid transparent'><span style='float:left;width:20pt;height:20pt'></span></span>");
+
+        var block = LayoutHarness.FindById(root, "d")!;
+        Assert.Equal(block.ParentBox!.Location.Y, block.Location.Y, 3);
+    }
 }

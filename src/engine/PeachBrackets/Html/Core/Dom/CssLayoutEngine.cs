@@ -965,8 +965,12 @@ namespace PeachBrackets.Html.Dom
                 ? flowTop + extent.Height
                 : double.MinValue;
 
-            foreach (var rect in line.Rectangles.Values)
+            foreach (var (box, rect) in line.Rectangles)
             {
+                // An empty inline's rectangle is stated after the line is aligned (StateEmptyInlineRectangles), and its padding and border, like any
+                // inline's, do not make the line taller.
+                if (line.EmptyInlineSpans?.Exists(span => ReferenceEquals(span.Box, box)) == true) continue;
+
                 top = Math.Min(top, rect.Top);
                 bottom = Math.Max(bottom, rect.Bottom);
             }
@@ -1030,12 +1034,23 @@ namespace PeachBrackets.Html.Dom
 
             var words = line.Words;
             var preceding = words.Count > 0 ? words[^1] : null;
-            // The place is the box's margin edge, so a margin-left right after a word is not read as a space before the box (WithItsFinalAnchor).
-            var start = new SetAsideBox(emptyInline, coordinates.WordOrdinal, line, closed.Left - emptyInline.ActualMarginLeft, coordinates.CurrentY,
-                words.Count, preceding, preceding?.Left ?? 0);
-
             var spans = line.EmptyInlineSpans ??= [];
             spans.RemoveAll(span => ReferenceEquals(span.Box, emptyInline));
+
+            // The place is the box's margin edge, so a margin-left right after a word is not read as a space before the box (WithItsFinalAnchor).
+            var place = closed.Left - emptyInline.ActualMarginLeft;
+
+            // The word's measure ends with the letter-spacing after its last letter. Between that letter and the next one the spacing belongs to the
+            // inline holding both (CSS Text 3 §8.2), so it goes outside the empty inline, after it: the box starts where the letter ends.
+            if (preceding is { IsImage: false, OwnerBox.ActualLetterSpacing: var letterSpacing and not 0 })
+            {
+                var edgesSince = spans.Where(span => span.Start.WordIndex == words.Count).Sum(span => span.EdgeWidth);
+                if (Math.Abs(place - (preceding.Right + edgesSince)) < 0.001) place -= letterSpacing;
+            }
+
+            var start = new SetAsideBox(emptyInline, coordinates.WordOrdinal, line, place, coordinates.CurrentY,
+                words.Count, preceding, preceding?.Left ?? 0);
+
             spans.Add(new EmptyInlineSpan(start, closed.Width, edgeWidth));
         }
 
@@ -1090,7 +1105,7 @@ namespace PeachBrackets.Html.Dom
             if (spans.Exists(span => span.Start.Anchor is null))
             {
                 runStart = spans.Min(span => span.Start.X);
-                var runEnd = spans.Max(span => span.Start.X + span.Box.ActualMarginLeft + span.Width + span.Box.ActualMarginRight);
+                var runEnd = spans.Max(span => span.Start.X + span.Box.ActualMarginLeft + DrawnWidth(line, span) + span.Box.ActualMarginRight);
                 var first = spans.MinBy(span => span.Start.X)!;
                 runLeft = PlaceOnWordlessLine(first.Start, runEnd - runStart);
             }
@@ -1098,6 +1113,7 @@ namespace PeachBrackets.Html.Dom
             foreach (var span in spans)
             {
                 var box = span.Box;
+                var width = DrawnWidth(line, span);
 
                 double left;
                 if (span.Start.Anchor is null)
@@ -1108,10 +1124,10 @@ namespace PeachBrackets.Html.Dom
                 {
                     // Under rtl the place is the box's inline start, which is its right edge.
                     var place = PlaceOnFinalLine(span.Start, out var rtlLevel);
-                    left = rtlLevel ? place - box.ActualMarginLeft - span.Width : place + box.ActualMarginLeft;
+                    left = rtlLevel ? place - box.ActualMarginLeft - width : place + box.ActualMarginLeft;
                 }
 
-                ExtendInlineAncestors(line, box, left - box.ActualMarginLeft, left + span.Width + box.ActualMarginRight);
+                ExtendInlineAncestors(line, box, left - box.ActualMarginLeft, left + width + box.ActualMarginRight);
                 if (!PaintsInlineDecorations(box)) continue;
 
                 var font = box.ActualFont;
@@ -1122,8 +1138,20 @@ namespace PeachBrackets.Html.Dom
                 var top = contentTop - box.ActualBorderTopWidth - box.ActualPaddingTop;
                 var bottom = contentTop + font.Height + box.ActualPaddingBottom + box.ActualBorderBottomWidth;
 
-                line.Rectangles[box] = new Rect(left, top, span.Width, bottom - top);
+                line.Rectangles[box] = new Rect(left, top, width, bottom - top);
             }
+        }
+
+        /// <summary>
+        /// How wide <paramref name="span"/> is drawn: its border box, except that a span ending its line under collapsible white-space keeps only its padding
+        /// and border, since the spaces it holds are removed there (CSS Text 3 §4.1.3), as they are for alignment (<see cref="EmptyInlineSpan.EdgeWidth"/>).
+        /// </summary>
+        private static double DrawnWidth(CssLineBox line, EmptyInlineSpan span)
+        {
+            var box = span.Box;
+            if (span.Start.WordIndex < line.Words.Count || box.PreservesSpaces) return span.Width;
+
+            return Math.Min(span.Width, box.ActualBorderLeftWidth + box.ActualPaddingLeft + box.ActualPaddingRight + box.ActualBorderRightWidth);
         }
 
         /// <summary>
