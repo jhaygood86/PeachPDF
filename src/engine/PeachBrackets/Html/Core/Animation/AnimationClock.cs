@@ -305,6 +305,7 @@ namespace PeachBrackets.Html.Animation
 
                 // Start at the old value; the next frame mixes toward the new one.
                 CssPropertyRegistry.TrySet(_parser, box, property, oldValue);
+                box.ResolveDeclaredEmLengths();
                 layoutWritten |= !paintOnly;
             }
 
@@ -330,7 +331,12 @@ namespace PeachBrackets.Html.Animation
         // The dictionary is shared by boxes that were given the same style, so a changed one is a copy.
         private static bool WriteProperty(CssValueParser parser, StyleCarrier box, string property, string value)
         {
-            if (!PropertyFactory.IsCustomPropertyName(property)) return CssPropertyRegistry.TrySet(parser, box, property, value);
+            if (!PropertyFactory.IsCustomPropertyName(property))
+            {
+                var set = CssPropertyRegistry.TrySet(parser, box, property, value);
+                box.ResolveDeclaredEmLengths();
+                return set;
+            }
 
             var copy = box.CustomProperties is { } existing ? new Dictionary<string, string>(existing) : [];
             copy[property] = value;
