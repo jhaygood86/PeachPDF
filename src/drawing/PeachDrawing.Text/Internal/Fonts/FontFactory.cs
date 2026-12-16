@@ -149,7 +149,16 @@ namespace PeachDrawing.Text.Internal.Fonts
         public static FontFileData GetFontSourceByFontName(string fontName)
         {
             FontFileData fontSource;
-            if (FontSourcesByName.TryGetValue(fontName, out fontSource))
+            bool found;
+            try
+            {
+                // A Dictionary read while another thread adds to it can miss an entry that is there
+                FontLock.Enter();
+                found = FontSourcesByName.TryGetValue(fontName, out fontSource);
+            }
+            finally { FontLock.Exit(); }
+
+            if (found)
                 return fontSource;
 
             Debug.Assert(false, string.Format("A font file with the name '{0}' does not exist.", fontName));
