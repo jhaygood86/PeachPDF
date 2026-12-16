@@ -16,5 +16,5 @@ table (placing a box twice is idempotent: the same containing block both times).
 **Not done.** A box inside the cell whose own content splits (that cell is skipped by the row loop; see `.claude/accepted-gaps/an-absolute-box-in-a-table-cell-that-splits-is-placed-against-its-content-height.md`). A box whose containing block is a positioned *row* or row group, and `position: relative` offsets of table parts, still need
 the finishing pass, so a split table still does neither (unchanged by this fix).
 
-**Evidence.** `TableCellAbsoluteChildTests.InATableSplitAcrossPages_...` (2: `bottom:0`, `top:calc(100% - 10pt)`), a 40-line first cell
+**Evidence.** `TableCellAbsoluteChildTests.InATableSplitAcrossPages_...` (3: `bottom:0`, `top:calc(100% - 10pt)`, and a `position:static;contain:paint` cell), a 40-line first cell
 splitting over 200pt pages and the target row after it: 501.25 (content height) without the change, 550 (the cell's bottom) with it.
