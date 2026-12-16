@@ -35,3 +35,32 @@ child's, which the test tolerates.
 
 **Evidence:** the three #2550/#2551 cases, the #2554 row check, four #2559 cases and six #2558 cases all fail on the old
 code and pass on the new. 1,070 table tests and the cell-alignment tests pass.
+
+## After the maintainer's review
+
+The maintainer measured four regressions against `main` and Chrome; each now has a test that fails on the reviewed head.
+
+- **Tall inline boxes left their cell.** The #2558 change measured a cell's own lines to their word rectangles only, so
+  an inline-block, inline-table, image or svg reaching below the baseline was dropped and a middle-aligned cell's content
+  moved down over the next row (12pt in their example). Every rectangle on the line counts again; only an inline's text
+  under a declared `line-height` is left to the line box. A block child is not a usable reference for a line holding an
+  inline-block whose text is flowed into it (its rectangles are not moved with its words when the cell aligns, which
+  `main` does too), so the test asserts that a row sized by one cell is not moved by `vertical-align: middle`: the
+  baseline matches `top` within half a point (under `line-height: 1.2` the text's rectangles start 0.68pt above the
+  content box the row was sized by, which `main` measures the same way).
+- **Absolute boxes lost their static x, and nesting was exponential.** The #2559 pass laid each box out again from its
+  parent, which replaced its static position and re-laid a nested table once per level (depth 16: 30s). Only the block
+  axis depends on the cell's final height, so `CssBox.PlaceAgainstFinalContainingBlockHeight` moves the box there with
+  the existing idempotent `PlaceAbsoluteBottomEdge`/`RevisePercentageInsets` (depth 16: 36ms). Boxes positioned against a
+  row or row group are still laid out again, as on `main`.
+- **A header cell's text was painted twice.** A header or footer cell whose rowspan reaches the body (#788) leaves a
+  placeholder there, and `FragmentEmitter.ChildrenOf` showed the cell again through it, although its fragment under its
+  own row holds the whole cell. On `main` this happened whenever the body row held a cell; the new placeholder insertion
+  made it happen for an empty row too. The emitter no longer yields such a cell through its placeholder.
+- **#2554's stray piece was still drawn.** The detached header holds the segments of every page it repeats on, and each
+  page's proxy drew the whole list, so page 1 drew page 2's header lines in its bottom margin. `PaintCollapsedTableBorders`
+  now draws only the segments that meet the fragment being painted. This was on `main` too.
+
+Not reproduced: the extra page break they saw in 4 of 400 random tables with a one-row `thead` and a final `rowspan="2"`
+cell near the page foot. 4,976 layouts sweeping such a table down a page (separate and collapsed borders, 2 to 8 body rows)
+gave the same page count on `main` and here.
