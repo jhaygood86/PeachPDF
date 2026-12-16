@@ -14,6 +14,7 @@ on:
       - 'src/tests/PeachDrawing.CoreGraphics.Tests/**'
       - 'src/drawing/PeachDrawing.Core/**'
       - 'src/drawing/PeachDrawing/**'
+      - 'src/Directory.Build.targets'
       - '.github/workflows/coregraphics.yml'
   workflow_dispatch:
 

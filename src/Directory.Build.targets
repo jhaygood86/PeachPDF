@@ -1,0 +1,15 @@
+<Project>
+
+  <!--
+    Some of the .NET runtime packs' libraries (libclrgc.dylib on macOS, libmono-component-hot_reload.dylib on iOS) arrive signed by Microsoft, and codesign
+    refuses to replace that signature when it re-signs the app bundle ("timestamps differ by 182 seconds - check your system clock"), failing the build.
+    Removing the old signatures first lets the SDK sign each library itself, which it does for every one in the bundle.
+  -->
+  <Target Name="RemoveRuntimePackSignatures" BeforeTargets="_CodesignAppBundle" Condition="$([MSBuild]::IsOSPlatform('OSX')) And '$(AppBundleDir)' != ''">
+    <ItemGroup>
+      <_AppBundleLibrary Include="$(AppBundleDir)/**/*.dylib" />
+    </ItemGroup>
+    <Exec Condition="'@(_AppBundleLibrary)' != ''" Command="/usr/bin/codesign --remove-signature &quot;%(_AppBundleLibrary.Identity)&quot;" />
+  </Target>
+
+</Project>

@@ -29,6 +29,7 @@ namespace PeachBrackets.Html.Parse
             CssUtils.ApplyCurrentColor(box, valueParser);
             ResolveRelativeFontWeight(valueParser, box);
             box.ResolveDeclaredLineHeight();
+            box.ResolveDeclaredEmLengths();
         }
 
         /// <summary>

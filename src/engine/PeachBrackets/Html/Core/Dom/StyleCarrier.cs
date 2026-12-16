@@ -422,47 +422,77 @@ namespace PeachBrackets.Html.Dom
             _computedStyle = _computedStyle.AdoptAreaShared(cache, generatedContent, newGeneratedContent, static (s, a) => s with { GeneratedContent = a });
         }
 
-        /// <summary>Ensures that the specified length is converted to pixels if necessary.</summary>
+        /// <summary>
+        /// <c>word-spacing</c>'s and <c>letter-spacing</c>'s hook (the <c>html.valueComputation</c> "no-ems" case), run against the raw
+        /// authored text. It leaves an <c>em</c> length as it is: it cannot be made absolute yet, because declarations apply in source order and
+        /// this box's own <c>font-size</c>, which <c>em</c> is measured against (CSS Values 4 §6.1.1), may be declared after it, or by a rule
+        /// applied later. Converting here used the parent's font size then (issue #2560). <see cref="ResolveDeclaredEmLengths"/> does it once the
+        /// cascade has settled, as <see cref="ResolveDeclaredLineHeight"/> does for <c>line-height</c>.
+        /// </summary>
         /// <remarks>
-        /// Internal, not protected: for a <c>keyword-or-value</c>-shaped property (<c>word-spacing</c>/
-        /// <c>letter-spacing</c>), <c>RegistryEmitter.BuildHtmlAssignment</c> calls this on the raw
-        /// authored text *before* <c>CssKeywordOrValueParser.FromCssText</c> parses it, from the
-        /// generated <c>CssPropertyRegistry</c> class (a same-assembly, but unrelated, type) - see the
-        /// source generator's <c>StylePropertiesEmitter</c> doc comment for why the resolution has to
-        /// happen there rather than in this box's own generated property setter once the setter's
-        /// parameter is a typed union instead of a string.
+        /// Internal, not protected: for a <c>keyword-or-value</c>-shaped property, <c>RegistryEmitter.BuildHtmlAssignment</c> calls this from the
+        /// generated <c>CssPropertyRegistry</c> class (a same-assembly, but unrelated, type) - see the source generator's
+        /// <c>StylePropertiesEmitter</c> doc comment.
         /// </remarks>
-        internal string NoEms(string length)
+        internal string NoEms(string length) => length;
+
+        /// <summary>Like <see cref="NoEms"/>, for <c>text-indent</c>'s compound <c>&lt;length-percentage&gt; &amp;&amp; hanging? &amp;&amp; each-line?</c> grammar.</summary>
+        internal string NoEmsTextIndent(string value) => value;
+
+        /// <summary>
+        /// Makes an <c>em</c> length in this box's <c>word-spacing</c>, <c>letter-spacing</c> or <c>text-indent</c> absolute, now that its
+        /// <c>font-size</c> is final. These are inherited, and a descendant inherits the computed length (CSS Values 4 §6.1.1): left as
+        /// <c>1em</c>, each would measure it against its own font size. An <c>em</c> can only have been declared here: a value inherited from
+        /// the parent was made absolute there, so no flag has to travel with the style (the cascade hands a box the style it computed
+        /// before this ran, see <c>ElementCascade</c>).
+        /// </summary>
+        internal void ResolveDeclaredEmLengths()
         {
-            var len = new CssLength(length);
-            if (len.Unit == CssUnit.Ems)
+            if (IsEm(WordSpacing) && ConvertedEms(WordSpacing.ToString()) is { } wordSpacing)
+                WordSpacing = CssKeywordOrValueParser.FromCssText<NormalKeyword, LengthOrCalc>(
+                    wordSpacing, Map.NormalKeywords, CssValueParser.TryParseLengthOrCalc, NormalKeyword.Normal);
+
+            if (IsEm(LetterSpacing) && ConvertedEms(LetterSpacing.ToString()) is { } letterSpacing)
+                LetterSpacing = CssKeywordOrValueParser.FromCssText<NormalKeyword, LengthOrCalc>(
+                    letterSpacing, Map.NormalKeywords, CssValueParser.TryParseLengthOrCalc, NormalKeyword.Normal);
+
+            if (TextIndent is { } indentText && indentText.Contains("em", StringComparison.OrdinalIgnoreCase)
+                && TryParseTextIndent(indentText, out var indent, out var hasHanging, out var hasEachLine) && ConvertedEms(indent) is { } converted)
             {
-                // GetEmHeight() is in true CSS points. The result is later re-parsed through ParseLength - so
-                // serialize as "pt" (identity), not "px" (which now resolves at the spec-correct 0.75pt and would
-                // shrink the value on re-parse).
-                length = len.ConvertEmToPoints(GetEmHeight()).ToString();
+                List<string> parts = [converted];
+                if (hasHanging) parts.Add(Keywords.Hanging);
+                if (hasEachLine) parts.Add(Keywords.EachLine);
+                TextIndent = string.Join(' ', parts);
             }
-            return length;
+
+            static bool IsEm(CssProperty<CssKeywordOrValue<NormalKeyword, LengthOrCalc>> property) =>
+                property.Value.Value is { IsCalc: false, Length.Type: Length.Unit.Em };
         }
 
-        /// <summary>Like <see cref="NoEms"/>, but for <c>text-indent</c>'s compound
-        /// <c>&lt;length-percentage&gt; &amp;&amp; hanging? &amp;&amp; each-line?</c> grammar - <see cref="CssLength"/>
-        /// only understands a bare length, so it must be isolated from any trailing keyword before eager
-        /// em-to-pt conversion can run, then the keywords reattached.</summary>
-        internal string NoEmsTextIndent(string value)
+        /// <summary>An <c>em</c> length in points against this box's font size, or null for anything else.</summary>
+        private string? ConvertedEms(string? length)
         {
-            if (string.IsNullOrEmpty(value)) return value;
+            if (string.IsNullOrEmpty(length)) return null;
+
+            // GetEmHeight() is in true CSS points. The result is later re-parsed through ParseLength - so serialize as "pt" (identity), not
+            // "px" (which resolves at the spec-correct 0.75pt and would shrink the value on re-parse).
+            var len = new CssLength(length);
+            return len.Unit == CssUnit.Ems ? len.ConvertEmToPoints(GetEmHeight()).ToString() : null;
+        }
+
+        /// <summary><c>text-indent</c>'s length and keywords, or false for a global keyword or an invalid value.</summary>
+        private static bool TryParseTextIndent(string? value, out string length, out bool hasHanging, out bool hasEachLine)
+        {
+            length = string.Empty;
+            hasHanging = hasEachLine = false;
+            if (string.IsNullOrEmpty(value)) return false;
 
             using var pooledTokens = CssValueParser.GetCssTokensPooled(value);
             List<Token> tokens = pooledTokens;
-            if (!TextIndentGrammar.TryParse(tokens, out var length, out var hasHanging, out var hasEachLine))
-                return value; // a global keyword (initial/inherit/...) or an already-invalid value - left untouched, as NoEms does
+            if (!TextIndentGrammar.TryParse(tokens, out var parsed, out hasHanging, out hasEachLine)) return false;
 
-            List<string> parts = [NoEms(length.Text)];
-            if (hasHanging) parts.Add(Keywords.Hanging);
-            if (hasEachLine) parts.Add(Keywords.EachLine);
-
-            return string.Join(' ', parts);
+            length = parsed.Text;
+            return true;
         }
 
         /// <summary>
