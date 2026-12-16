@@ -8530,13 +8530,15 @@ namespace PeachBrackets.Html.Dom
         /// The item a flex or grid item <paramref name="child"/> of this container is measured below, or null for one in the container's first
         /// row, which starts at its content top. A row flex container that does not wrap holds every item in one row; a column one stacks them,
         /// each below the one before it. A grid with N column tracks, auto-placed in rows, puts each item below the one N before it. Where the
-        /// rows are only known after layout (a wrapping flex container, template areas, a repeated or column-flowing track list, a vertical
-        /// writing mode) the previous item stands for the one above, as it always did.
+        /// rows are only known after layout (a wrapping flex container, template areas, a repeated or column-flowing track list) the previous
+        /// item stands for the one above, as it always did. In a vertical writing mode the physical top is not where a row starts, and every
+        /// item is measured at the top (WPT css-flexbox/gap-004-lr and -rl pass only so).
         /// </summary>
         private CssBox? ItemAbove(CssBox child)
         {
+            if (WritingModeFrame.For(this).IsVertical) return null;
+
             var previous = PreviousInFlowSibling(child);
-            if (WritingModeFrame.For(this).IsVertical) return previous;
 
             switch (DerivedStyle.ActualDisplay)
             {
