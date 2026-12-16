@@ -1136,6 +1136,12 @@ namespace PeachBrackets.Html.Dom
         public double ActualWordSpacing => _actualWordSpacing;
         public double ActualLetterSpacing => _actualLetterSpacing;
 
+        /// <summary>
+        /// The part of <see cref="ActualWordSpacing"/> the declared <c>word-spacing</c> adds, which also goes to every space and no-break space
+        /// inside a word: preserved spaces and <c>&amp;nbsp;</c> (CSS Text 3 §7.1). Zero until <see cref="MeasureWordSpacing"/> runs.
+        /// </summary>
+        public double ActualAddedWordSpacing { get; private set; }
+
         /// <summary>Measures the width of whitespace between words (populates <see cref="ActualWordSpacing"/>).</summary>
         internal void MeasureWordSpacing(Canvas g)
         {
@@ -1145,6 +1151,7 @@ namespace PeachBrackets.Html.Dom
             // whitespace glyph's own width) when WordSpacing isn't "normal" - a second addition here
             // used to double-count the declared value on top of that.
             _actualWordSpacing = CssUtils.WhiteSpace(g, Box);
+            ActualAddedWordSpacing = CssUtils.AddedWordSpacing(Box);
         }
 
         /// <summary>

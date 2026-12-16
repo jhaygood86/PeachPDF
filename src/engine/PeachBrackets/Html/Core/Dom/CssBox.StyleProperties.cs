@@ -174,6 +174,31 @@ namespace PeachBrackets.Html.Dom
         /// <summary>Gets the actual width of whitespace between words.</summary>
         public double ActualWordSpacing => DerivedStyle.ActualWordSpacing;
 
+        /// <summary>Gets the space the declared <c>word-spacing</c> adds to each space and no-break space (see <see cref="Dom.DerivedStyle.ActualAddedWordSpacing"/>).</summary>
+        public double ActualAddedWordSpacing => DerivedStyle.ActualAddedWordSpacing;
+
+        /// <summary>
+        /// The space <c>word-spacing</c> adds inside <paramref name="text"/>, a word's own text styled by <paramref name="styleSource"/>: the declared amount for
+        /// each U+0020 SPACE and U+00A0 NO-BREAK SPACE in it (CSS Text 3 §7.1 lists both as word separators). Spaces <c>white-space: pre</c> or <c>pre-wrap</c>
+        /// keep and <c>&amp;nbsp;</c> are part of a word's text, so they do not get the gap a collapsed space between two words does.
+        /// </summary>
+        internal static double WordSeparatorSpacing(string? text, CssBox styleSource)
+        {
+            var added = styleSource.ActualAddedWordSpacing;
+            if (added == 0 || string.IsNullOrEmpty(text)) return 0;
+
+            var separators = 0;
+            foreach (var c in text)
+            {
+                if (c is ' ' or ' ') separators++;
+            }
+
+            return separators * added;
+        }
+
+        /// <summary>Whether <paramref name="text"/> holds a word separator <see cref="WordSeparatorSpacing"/> adds space to.</summary>
+        internal static bool HasWordSeparator(string? text) => text is not null && text.AsSpan().IndexOfAny(' ', ' ') >= 0;
+
         /// <summary>Gets the actual extra space added between each pair of adjacent characters.</summary>
         public double ActualLetterSpacing => DerivedStyle.ActualLetterSpacing;
 
