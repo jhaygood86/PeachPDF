@@ -129,5 +129,33 @@ namespace PeachBrackets.Engine.Tests.Integration
 
             Assert.True(word.Height > 100, $"height {word.Height}");
         }
+
+        [Theory]
+        [InlineData("height:75pt;padding:15pt", "display:block;height:100%", 75)]
+        [InlineData("height:75pt;padding:15pt", "height:100%", 75)]
+        [InlineData("height:75pt;border:15pt solid", "float:left;height:100%", 75)]
+        [InlineData("height:75pt;padding:15pt;box-sizing:border-box", "display:block;height:100%", 45)]
+        // An absolutely positioned image refers to its positioned ancestor's padding box (CSS 2.1 §10.1).
+        [InlineData("position:relative;height:75pt;padding:15pt;border:6pt solid", "position:absolute;top:0;height:100%", 105)]
+        public async Task APercentageHeight_RefersToTheContentBoxNotTheBorderBox(string divStyle, string imgStyle, double height)
+        {
+            var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                $"<div style='{divStyle}'><img id='el' src='{Png}' style='{imgStyle}'></div>"));
+            var word = ((CssBoxImage)LayoutHarness.FindById(root, "el")!).ReplacedWord;
+
+            Assert.Equal(height, word.Height, 1);
+        }
+
+        [Fact]
+        public async Task AnSvgImageInAnAbsoluteWrapperWithAPercentageHeight_IsStillDrawn()
+        {
+            const string svg = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='10' height='10'/%3E%3C/svg%3E";
+            var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                "<div style='position:relative;height:150pt'><div style='position:absolute;top:0;left:0;width:100%;height:50%'>" +
+                $"<img id='el' src=\"{svg}\" style='display:block;height:100%'></div></div>"));
+            var word = ((CssBoxImage)LayoutHarness.FindById(root, "el")!).ReplacedWord;
+
+            Assert.True(word.Height > 0 && word.Width > 0, $"{word.Width}x{word.Height}");
+        }
     }
 }

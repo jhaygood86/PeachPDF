@@ -79,12 +79,15 @@ namespace PeachBrackets.Html.Dom
         /// the wrapper's would (its nearest positioned ancestor, §10.1), not the box the wrapper sits in.<br/>
         /// A column flex item with no height of its own in a container whose height is auto is not looked through to: its height is the one
         /// its content gave it, the image included, so a percentage of it is cyclic and behaves as <c>auto</c> (CSS 2.1 §10.5, css-flexbox-1
-        /// §9.8). The anonymous block is returned instead, as before, whose height is not definite either.
+        /// §9.8). The anonymous block is returned instead, as before, whose height is not definite either.<br/>
+        /// <paramref name="againstPaddingBox"/> is whether the image is absolutely positioned, so the percentage refers to the basis's padding
+        /// box rather than its content box (§10.1).
         /// </summary>
-        private static CssBox ReplacedPercentageHeightBasis(CssBox box)
+        private static CssBox ReplacedPercentageHeightBasis(CssBox box, out bool againstPaddingBox)
         {
             var basis = PercentageBase(box);
-            if (box.Position.Value is PositionMode.Absolute or PositionMode.Fixed) return basis;
+            againstPaddingBox = box.Position.Value is PositionMode.Absolute or PositionMode.Fixed;
+            if (againstPaddingBox) return basis;
 
             var start = basis;
             while (basis is { IsAnonymousBox: true, ParentBox: not null } && basis.DerivedStyle.ActualDisplay == Keywords.Block
@@ -93,7 +96,10 @@ namespace PeachBrackets.Html.Dom
                 basis = basis.ContainingBlock;
 
             if (basis is { IsAnonymousBox: true } && basis.Position.Value is PositionMode.Absolute or PositionMode.Fixed)
+            {
+                againstPaddingBox = true;
                 return PercentageBase(basis);
+            }
 
             return !ReferenceEquals(basis, start) && basis.HeightFromContentInIndefiniteFlex ? start : basis;
         }
@@ -155,10 +161,14 @@ namespace PeachBrackets.Html.Dom
             // A basis that is definite but has no height yet (one sized by an aspect-ratio, an absolutely positioned box or a stretched cell, whose
             // height is resolved after the image is measured) leaves the image at its natural size, as an indefinite one does: resolving the
             // percentage against the zero it has so far drew nothing.
-            if (!hasImageTagHeight && height is { IsPercentage: true, Number: > 0 } && ReplacedPercentageHeightBasis(word.OwnerBox) is var heightBasis
+            // The height found is the basis's border box; the percentage refers to its content box, or its padding box for an absolutely
+            // positioned image (CSS 2.1 §10.1), as it does for a block child.
+            if (!hasImageTagHeight && height is { IsPercentage: true, Number: > 0 } && ReplacedPercentageHeightBasis(word.OwnerBox, out var againstPaddingBox) is var heightBasis
                 && IsHeightDefinite(heightBasis) && (ResolveDefiniteHeightValue(heightBasis) ?? (heightBasis.Size.Height > 0 ? heightBasis.Size.Height : null)) is { } basisHeight)
             {
-                heightUnits = height.Number * basisHeight;
+                var edges = heightBasis.ActualBorderTopWidth + heightBasis.ActualBorderBottomWidth
+                    + (againstPaddingBox ? 0 : heightBasis.ActualPaddingTop + heightBasis.ActualPaddingBottom);
+                heightUnits = height.Number * Math.Max(0, basisHeight - edges);
                 hasImageTagHeight = true;
             }
 
