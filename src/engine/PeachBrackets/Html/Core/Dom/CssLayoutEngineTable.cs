@@ -798,8 +798,8 @@ namespace PeachBrackets.Html.Dom
         /// <param name="cell">a cell its row has just given its final height</param>
         private static void PlaceBoxesAgainstTheCellsFinalHeight(CssBox cell)
         {
-            // Only a positioned cell can be a containing block, so a static one has nothing to place.
-            if (cell.Position.Value is PositionMode.Static) return;
+            // Only a cell that is a containing block (positioned, or with layout or paint containment) has boxes placed against it.
+            if (!DomUtils.FormsAbsoluteContainingBlock(cell)) return;
 
             foreach (var positioned in AbsolutelyPositionedIn(cell).ToList())
             {
