@@ -4800,7 +4800,10 @@ namespace PeachBrackets.Html.Fragmentation
                 if (DomUtils.ClipsItsOverflow(containingBlock) && containingBlock.ClipsOverflowVertically && CssLayoutEngine.IsHeightDefinite(containingBlock))
                 {
                     var bounds = ClipSourceBoundsOf(containingBlock, snapshot: null);
-                    var height = Math.Max(bounds.Height, CssLayoutEngine.ResolveDefiniteHeightValue(containingBlock) ?? 0);
+                    // A table cell's height is only a minimum (CSS 2.1 §17.5.3): its row decides the used one, so its declared height says
+                    // nothing about where the clip ends.
+                    var declared = containingBlock.IsTableCell ? null : CssLayoutEngine.ResolveDefiniteHeightValue(containingBlock);
+                    var height = Math.Max(bounds.Height, declared ?? 0);
                     if (height > 0)
                     {
                         var (clip, _, _) = RenderUtils.OverflowClipGeometryOf(containingBlock, bounds with { Height = height });

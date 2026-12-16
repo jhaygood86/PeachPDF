@@ -7492,12 +7492,12 @@ namespace PeachBrackets.Html.Dom
             {
                 if (child.Position.Value is PositionMode.Static or PositionMode.Relative or PositionMode.Sticky)
                 {
-                    // A flex or grid item does not follow its previous sibling in block flow: its engine positions it, and an item that shares
-                    // a row with the one before it is measured at the container's content top. Stacked below that item, a table in a second
-                    // item was measured against a page foot it never reaches, split there, and the container came out up to a page band too
-                    // tall (issue #2556). In a container that stacks its items, each one does start below the item before it: measured at the
-                    // top, a table in a later item split at the wrong place and what followed it was drawn over its rows.
-                    var prevSibling = IsFlexOrGridItem(child) && !StacksItsItems(this) ? null : PreviousInFlowSibling(child);
+                    // A flex or grid item does not follow its previous sibling in block flow: its engine positions it, and an item in the
+                    // container's first row is measured at its content top. Stacked below the item beside it, a table in a second item was
+                    // measured against a page foot it never reaches, split there, and the container came out up to a page band too tall
+                    // (issue #2556). An item in a later row does start lower (ItemAbove): measured at the top, a table in it split at the
+                    // wrong place and what followed it was drawn over its rows.
+                    var prevSibling = IsFlexOrGridItem(child) ? ItemAbove(child) : PreviousInFlowSibling(child);
 
                     var left = child.ContainingBlock.ClientLeft;
                     // prevSibling.ActualBottom is already the outer border-box edge (CssBox.
@@ -8525,6 +8525,41 @@ namespace PeachBrackets.Html.Dom
         /// </summary>
         private static string StaticSelfAlignment(string self, string items) =>
             string.IsNullOrEmpty(self) || self.Isi(Keywords.Auto) ? items : self;
+
+        /// <summary>
+        /// The item a flex or grid item <paramref name="child"/> of this container is measured below, or null for one in the container's first
+        /// row, which starts at its content top. A row flex container that does not wrap holds every item in one row; a column one stacks them,
+        /// each below the one before it. A grid with N column tracks, auto-placed in rows, puts each item below the one N before it. Where the
+        /// rows are only known after layout (a wrapping flex container, template areas, a repeated or column-flowing track list, a vertical
+        /// writing mode) the previous item stands for the one above, as it always did.
+        /// </summary>
+        private CssBox? ItemAbove(CssBox child)
+        {
+            var previous = PreviousInFlowSibling(child);
+            if (WritingModeFrame.For(this).IsVertical) return previous;
+
+            switch (DerivedStyle.ActualDisplay)
+            {
+                case Keywords.Flex or Keywords.InlineFlex:
+                    return FlexDirection.Value is Css.FlexDirection.Row or Css.FlexDirection.RowReverse && FlexWrap.Value is Css.FlexWrap.NoWrap
+                        ? null
+                        : previous;
+
+                case Keywords.Grid or Keywords.InlineGrid:
+                    if (GridTemplateColumns.Value is not { IsSubgrid: false, AutoRepeat: Css.GridAutoRepeatKind.None, Tracks.Count: > 1 } template
+                        || !(string.IsNullOrEmpty(GridTemplateAreas) || GridTemplateAreas.Isi(Keywords.None))
+                        || (GridAutoFlow?.Contains(Keywords.Column, StringComparison.OrdinalIgnoreCase) ?? false))
+                        return previous;
+
+                    var above = child;
+                    for (var step = 0; step < template.Tracks.Count && above is not null; step++)
+                        above = PreviousInFlowSibling(above);
+                    return above;
+
+                default:
+                    return previous;
+            }
+        }
 
         private CssBox? PreviousInFlowSibling(CssBox child) =>
             ReferenceEquals(child.ParentBox, this) ? DomUtils.GetPreviousSibling(child, false) : null;
@@ -9989,25 +10024,6 @@ namespace PeachBrackets.Html.Dom
         /// answers for a box the cascade never visited, such as an anonymous text run, and for
         /// <c>MonolithicContent</c>, which needs "is this an item" rather than "is this block-level".
         /// </summary>
-        /// <summary>
-        /// Whether a flex or grid container places its items one below the other in the block direction: a column flex container, or a grid with
-        /// at most one column track, no template areas and row auto-placement. Then an item starts where the one before it ends.
-        /// </summary>
-        private static bool StacksItsItems(CssBox container)
-        {
-            if (WritingModeFrame.For(container).IsVertical) return false;
-
-            return container.DerivedStyle.ActualDisplay switch
-            {
-                Keywords.Flex or Keywords.InlineFlex => container.FlexDirection.Value is Css.FlexDirection.Column or Css.FlexDirection.ColumnReverse,
-                Keywords.Grid or Keywords.InlineGrid =>
-                    container.GridTemplateColumns.Value is null or { IsSubgrid: false, Tracks.Count: <= 1, AutoRepeat: Css.GridAutoRepeatKind.None }
-                    && (string.IsNullOrEmpty(container.GridTemplateAreas) || container.GridTemplateAreas.Isi(Keywords.None))
-                    && !(container.GridAutoFlow?.Contains(Keywords.Column, StringComparison.OrdinalIgnoreCase) ?? false),
-                _ => false,
-            };
-        }
-
         internal static bool IsFlexOrGridItem(CssBox box) =>
             box.ParentBox?.DerivedStyle.ActualDisplay is Keywords.Flex or Keywords.InlineFlex
                 or Keywords.Grid or Keywords.InlineGrid;

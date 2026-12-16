@@ -68,5 +68,30 @@ namespace PeachBrackets.Engine.Tests.Integration
                     $"{words[i]} at page {next.Page} y {next.Y}, {words[i - 1]} at page {previous.Page} y {previous.Y}");
             }
         }
+
+        [Theory]
+        [InlineData("display:grid;grid-template-columns:1fr 1fr", "", 0, 26)]
+        [InlineData("display:grid;grid-template-columns:1fr 1fr", "", 200, 26)]
+        [InlineData("display:flex;flex-wrap:wrap", "flex:0 0 100%", 25, 20)]
+        public async Task ATableInALaterRow_IsNotDrawnOverWhatFollows(string panelStyle, string itemStyle, double spacer, double rowHeight)
+        {
+            // An item past the first row starts below the row above it, not at the container's top.
+            var rows = string.Concat(Enumerable.Range(1, 32).Select(i => $"<tr><td>w{i}_0</td><td>9.99</td></tr>"));
+            var positions = await PaintedWords.PositionsAsync(
+                "<!DOCTYPE html><html><head><style>@page { size: A4; margin: 10mm } body { margin: 0; font: 10pt/12pt sans-serif } " +
+                $"td {{ height: {rowHeight}pt }} .panel > div {{ {itemStyle} }}</style></head><body><div style='height:{spacer}pt'></div>" +
+                $"<div class='panel' style='{panelStyle}'>" +
+                "<div><h1>w0_0</h1></div><div><p>w0_1</p></div>" +
+                $"<div><table>{rows}</table></div><div>w998_0</div></div><div>w999_0</div></body></html>");
+
+            var words = new[] { "w0_0" }.Concat(Enumerable.Range(1, 32).Select(i => $"w{i}_0")).Append("w999_0").ToList();
+            Assert.True(positions["w999_0"].Page > 0, "fixture: the table has to split");
+            for (var i = 1; i < words.Count; i++)
+            {
+                var (previous, next) = (positions[words[i - 1]], positions[words[i]]);
+                Assert.True(next.Page > previous.Page || (next.Page == previous.Page && next.Y >= previous.Y + 10),
+                    $"{words[i]} at page {next.Page} y {next.Y}, {words[i - 1]} at page {previous.Page} y {previous.Y}");
+            }
+        }
     }
 }

@@ -71,5 +71,19 @@ namespace PeachBrackets.Engine.Tests.Integration
                 Assert.Contains($"w{row}_0", painted);
             Assert.Contains("w999_0", painted);
         }
+
+        [Fact]
+        public async Task AClippingTableCellTallerThanAPage_KeepsEveryPage()
+        {
+            // A cell's height is a minimum: its row makes it as tall as its content, so a declared height says nothing about where it clips.
+            var rows = string.Concat(Enumerable.Range(1, 60).Select(i => $"<div>w{i}_0</div>"));
+            var (painted, pages) = await PaintedWords.LayOutAndPaintAsync(
+                "<!DOCTYPE html><html><head><style>@page { size: 400pt 300pt; margin: 0 } body { margin: 0; font: 10pt/12pt sans-serif }</style></head>" +
+                $"<body><table><tr><td style='height:15pt;overflow:hidden'>{rows}</td></tr></table></body></html>");
+
+            Assert.True(pages >= 3, $"{pages} pages");
+            foreach (var row in Enumerable.Range(1, 60))
+                Assert.Contains($"w{row}_0", painted);
+        }
     }
 }
