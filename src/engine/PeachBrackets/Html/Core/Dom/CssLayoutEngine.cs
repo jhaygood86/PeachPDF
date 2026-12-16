@@ -176,14 +176,24 @@ namespace PeachBrackets.Html.Dom
             // height is resolved after the image is measured) leaves the image at its natural size, as an indefinite one does: resolving the
             // percentage against the zero it has so far drew nothing.
             // The height found is the basis's border box; the percentage refers to its content box, or its padding box for an absolutely
-            // positioned image (CSS 2.1 §10.1), as it does for a block child.
-            if (!hasImageTagHeight && height is { IsPercentage: true, Number: > 0 } && ReplacedPercentageHeightBasis(word.OwnerBox, out var againstPaddingBox) is var heightBasis
-                && IsHeightDefinite(heightBasis) && (ResolveDefiniteHeightValue(heightBasis) ?? (heightBasis.Size.Height > 0 ? heightBasis.Size.Height : null)) is { } basisHeight)
+            // positioned image (CSS 2.1 §10.1), as it does for a block child. An image with no natural height whose basis has no height yet
+            // keeps the zero it always had: left unresolved it would take the placeholder's height from its width, and grow a table cell whose
+            // own height is a percentage (WPT css-tables/percent-height-replaced-in-percent-cell).
+            if (!hasImageTagHeight && height is { IsPercentage: true, Number: > 0 }
+                && ReplacedPercentageHeightBasis(word.OwnerBox, out var againstPaddingBox) is var heightBasis && IsHeightDefinite(heightBasis))
             {
-                var edges = heightBasis.ActualBorderTopWidth + heightBasis.ActualBorderBottomWidth
-                    + (againstPaddingBox ? 0 : heightBasis.ActualPaddingTop + heightBasis.ActualPaddingBottom);
-                heightUnits = height.Number * Math.Max(0, basisHeight - edges);
-                hasImageTagHeight = true;
+                if ((ResolveDefiniteHeightValue(heightBasis) ?? (heightBasis.Size.Height > 0 ? heightBasis.Size.Height : null)) is { } basisHeight)
+                {
+                    var edges = heightBasis.ActualBorderTopWidth + heightBasis.ActualBorderBottomWidth
+                        + (againstPaddingBox ? 0 : heightBasis.ActualPaddingTop + heightBasis.ActualPaddingBottom);
+                    heightUnits = height.Number * Math.Max(0, basisHeight - edges);
+                    hasImageTagHeight = true;
+                }
+                else if (intrinsicHeight is not > 0)
+                {
+                    heightUnits = 0;
+                    hasImageTagHeight = true;
+                }
             }
 
             // The element's natural (intrinsic) width/height ratio, if it has one, combined with any CSS
