@@ -74,8 +74,9 @@ namespace PeachBrackets.Html.Dom
         /// The box a replaced element's percentage <c>height</c> resolves against. Anonymous block boxes are ignored when resolving a
         /// percentage that would refer to them (CSS 2.1 §9.2.1.1): a block or floated image is wrapped in one, with an auto height, so its
         /// percentage was never definite and it kept its natural size (issue #2563). Only anonymous <i>block</i> boxes: an anonymous table cell
-        /// or row is a box of its own that the percentage refers to. An absolutely positioned image resolves against its nearest positioned
-        /// ancestor (§10.1, <see cref="PercentageBase"/>); a fixed one against its containing block, as before.<br/>
+        /// or row is a box of its own that the percentage refers to. An absolutely positioned image is wrapped in an anonymous block that
+        /// carries its position, so the image itself is static: that wrapper stands for the image, and the percentage resolves against what
+        /// the wrapper's would (its nearest positioned ancestor, §10.1), not the box the wrapper sits in.<br/>
         /// A column flex item with no height of its own in a container whose height is auto is not looked through to: its height is the one
         /// its content gave it, the image included, so a percentage of it is cyclic and behaves as <c>auto</c> (CSS 2.1 §10.5, css-flexbox-1
         /// §9.8). The anonymous block is returned instead, as before, whose height is not definite either.
@@ -87,8 +88,12 @@ namespace PeachBrackets.Html.Dom
 
             var start = basis;
             while (basis is { IsAnonymousBox: true, ParentBox: not null } && basis.DerivedStyle.ActualDisplay == Keywords.Block
+                   && basis.Position.Value is not (PositionMode.Absolute or PositionMode.Fixed)
                    && !ReferenceEquals(basis, basis.ContainingBlock))
                 basis = basis.ContainingBlock;
+
+            if (basis is { IsAnonymousBox: true } && basis.Position.Value is PositionMode.Absolute or PositionMode.Fixed)
+                return PercentageBase(basis);
 
             return !ReferenceEquals(basis, start) && basis.HeightFromContentInIndefiniteFlex ? start : basis;
         }
@@ -147,9 +152,13 @@ namespace PeachBrackets.Html.Dom
 
             // A percentage height refers to the containing block's height, and only where that is definite (CSS 2.1 section 10.5; otherwise it computes to auto).
             // A flex item sized by its container is definite once the algorithm has run, so a photo set to `height: 100%` fills its figure.
-            if (!hasImageTagHeight && height is { IsPercentage: true, Number: > 0 } && ReplacedPercentageHeightBasis(word.OwnerBox) is var heightBasis && IsHeightDefinite(heightBasis))
+            // A basis that is definite but has no height yet (one sized by an aspect-ratio, an absolutely positioned box or a stretched cell, whose
+            // height is resolved after the image is measured) leaves the image at its natural size, as an indefinite one does: resolving the
+            // percentage against the zero it has so far drew nothing.
+            if (!hasImageTagHeight && height is { IsPercentage: true, Number: > 0 } && ReplacedPercentageHeightBasis(word.OwnerBox) is var heightBasis
+                && IsHeightDefinite(heightBasis) && (ResolveDefiniteHeightValue(heightBasis) ?? (heightBasis.Size.Height > 0 ? heightBasis.Size.Height : null)) is { } basisHeight)
             {
-                heightUnits = height.Number * (ResolveDefiniteHeightValue(heightBasis) ?? heightBasis.Size.Height);
+                heightUnits = height.Number * basisHeight;
                 hasImageTagHeight = true;
             }
 

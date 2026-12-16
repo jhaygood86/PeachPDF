@@ -82,5 +82,52 @@ namespace PeachBrackets.Engine.Tests.Integration
 
             Assert.Equal(height, word.Height, 1);
         }
+
+        [Theory]
+        [InlineData("<div style='width:225pt;aspect-ratio:16/9;overflow:hidden'>{0}</div>", "display:block;width:100%;height:100%;object-fit:cover")]
+        [InlineData("<div style='position:relative;height:150pt'><div style='position:absolute;top:0;left:0;width:100%;height:100%'>{0}</div></div>", "display:block;width:100%;height:100%")]
+        [InlineData("<div style='position:relative;height:150pt'><div style='position:absolute;top:0;left:0;width:100%;height:50%'>{0}</div></div>", "display:block;height:100%")]
+        [InlineData("<div style='display:inline-block;width:150pt;aspect-ratio:2'>{0}</div>", "display:block;width:100%;height:100%")]
+        [InlineData("<table style='height:150pt'><tr><td style='height:100%'>{0}</td></tr></table>", "display:block;height:100%")]
+        [InlineData("<div style='display:grid'><div>{0}</div></div>", "position:absolute;height:100%")]
+        public async Task AnImageWhoseBasisHasNoHeightYet_IsStillDrawn(string frame, string imgStyle)
+        {
+            // A basis whose height is resolved only after the image is measured used to give the percentage a zero height, and the image was
+            // not drawn at all; it keeps its natural size instead, as an indefinite basis leaves it.
+            var (root, container) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                string.Format(frame, $"<img id='el' src='{Png}' style='{imgStyle}'>")));
+            var image = LayoutHarness.FindById(root, "el")!;
+
+            Assert.True(((CssBoxImage)image).ReplacedWord.Height > 0);
+
+            var g = new TestRecordingGraphics();
+            FragmentPaintHarness.PaintBox(container, image, g);
+            var draw = Assert.Single(g.DrawImageCalls);
+            Assert.True(draw.DestRect.Width > 0 && draw.DestRect.Height > 0, $"drawn at {draw.DestRect}");
+        }
+
+        [Theory]
+        [InlineData("display:block;height:100%")]
+        [InlineData("float:left;height:100%")]
+        public async Task AnImageInAFlexItemGrowingIntoTheContainersMinHeight_KeepsItsNaturalSize(string imgStyle)
+        {
+            // The container's height is auto, so the item's flexed height is not definite (css-flexbox-1 §9.8) and the percentage behaves as auto.
+            var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                $"<div style='display:flex;flex-direction:column;min-height:90pt'><div style='flex:1'><img id='el' src='{Png}' style='{imgStyle}'></div></div>"));
+            var word = ((CssBoxImage)LayoutHarness.FindById(root, "el")!).ReplacedWord;
+
+            Assert.Equal(3, word.Height, 1);
+        }
+
+        [Fact]
+        public async Task AnAbsoluteImageWithNoPositionedAncestor_DoesNotResolveAgainstItsFlexItem()
+        {
+            // Its containing block is the initial one, not the flex item around it.
+            var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                $"<div style='display:flex;height:60pt'><div style='width:90pt'><img id='el' src='{Png}' style='position:absolute;top:0;height:100%'></div></div>"));
+            var word = ((CssBoxImage)LayoutHarness.FindById(root, "el")!).ReplacedWord;
+
+            Assert.True(word.Height > 100, $"height {word.Height}");
+        }
     }
 }

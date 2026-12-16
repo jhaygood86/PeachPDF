@@ -372,6 +372,16 @@ namespace PeachBrackets.Html.Dom
                 }
                 else if (!mainSizeIndefinite || growIntoMinHeight)
                 {
+                    // Growing into a min-height leaves the container's own height auto, so an item's flexed height is not definite (css-flexbox-1 §9.8
+                    // needs a definite container) unless it has a length height of its own: see CssBox.HeightFromContentInIndefiniteFlex. Set before
+                    // the lengths are resolved, which lays each item out again at its flexed size.
+                    if (mainSizeIndefinite && !_mainAxisIsPhysicalX)
+                    {
+                        foreach (var line in lines)
+                            foreach (var item in line.Items)
+                                item.Box.HeightFromContentInIndefiniteFlex = !HasALengthHeight(item.Box);
+                    }
+
                     foreach (var line in lines)
                         await ResolveFlexibleLengths(g, line, mainSize);
                 }
@@ -1409,8 +1419,11 @@ namespace PeachBrackets.Html.Dom
             var flexBasis = box.FlexBasis.Value;
             if (flexBasis.Value is { IsCalc: false, Length.Type: not Length.Unit.Percent } or { IsCalc: true }) return false;
             if (flexBasis.Keyword is FlexBasisKeyword.Content) return true;
-            return !CssValueParser.IsValidLength(box.Height) || box.Height.TrimEnd().EndsWith('%');
+            return !HasALengthHeight(box);
         }
+
+        /// <summary>Whether <paramref name="box"/> has a <c>height</c> that is a length (a percentage is indefinite in a container whose height is auto).</summary>
+        private static bool HasALengthHeight(CssBox box) => CssValueParser.IsValidLength(box.Height) && !box.Height.TrimEnd().EndsWith('%');
 
         private async ValueTask ResizeItem(Canvas g, FlexItem item, double finalSize)
         {
