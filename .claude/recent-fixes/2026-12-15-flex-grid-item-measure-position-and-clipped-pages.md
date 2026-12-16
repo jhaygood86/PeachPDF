@@ -50,3 +50,15 @@ top of the next page: 20pt rows reproduce it, 30pt rows do not. With the change 
 
 **Evidence:** eight clipping-box cases (five failed before) and four stacking cases (all failed before); 3,916
 flex/grid/fragmentation/overflow/clip/page/break/table tests pass.
+
+**Later rows (from the review pass).** The first version of `StacksItsItems` made every item of a multi-column grid or a wrapping
+row flex container skip its previous sibling, so items past the first row were measured at the container's top: a regression from
+`main`, where they were measured below the item before them. `CssBox.ItemAbove` replaces it: null only for an item in the first row
+(every item of a row flex container that does not wrap, the first N of a grid with N column tracks); the item N before it in such a
+grid; the previous item everywhere the rows are only known after layout (a wrapping flex container, template areas, a repeated or
+column-flowing track list, a vertical writing mode), as on `main`. Three placements that failed with the first version pass. A sweep of
+102 placements left two failing (a table that moves whole to the next page), and both fail on `main` too.
+
+**A clipping table cell.** A cell's declared height is a minimum (CSS 2.1 §17.5.3), so `OverflowClipBandOf` no longer takes it as the
+band's height. The case the review described (a clipping cell three pages tall) kept its pages before this too, so the test guards it
+but did not fail first.
