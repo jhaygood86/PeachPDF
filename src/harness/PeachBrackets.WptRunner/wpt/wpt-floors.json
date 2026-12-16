@@ -3,6 +3,7 @@
   "wptCommit": "33926aca0f4313541f0ac5d67d4a4ab949d50b16",
   "floors": {
     "css-backgrounds": 425,
+    "css-break-table": 20,
     "css-color": 239,
     "css-flexbox": 602,
     "css-grid": 944,
