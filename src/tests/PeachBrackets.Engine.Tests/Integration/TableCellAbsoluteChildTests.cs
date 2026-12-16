@@ -40,6 +40,49 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.Equal(cell.ActualBottom - 10, corner.Location.Y, 1);
         }
 
+        [Theory]
+        [InlineData("text<div id='label' style='position:absolute;{0}'>LABEL</div>")]
+        [InlineData("text <span id='label' style='position:absolute;{0}'>LABEL</span>")]
+        [InlineData("<div>text <span id='label' style='position:absolute;{0}'>LABEL</span></div>")]
+        public async Task AChildPlacedFromTheBottom_KeepsItsStaticHorizontalPosition(string content)
+        {
+            // Only the block axis depends on the stretched cell's height: with left and right auto the box stays at its static x, inside the padding and
+            // after the text before it, as it does with every inset auto.
+            async Task<(CssBox Cell, CssBox Label)> LayOut(string insets)
+            {
+                var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                    "<table><tr><td id='cell' style='position:relative;padding:20pt;width:200pt;height:60pt;font-size:8pt'>" +
+                    string.Format(content, insets) + "</td></tr></table>"));
+                return (LayoutHarness.FindById(root, "cell")!, LayoutHarness.FindById(root, "label")!);
+            }
+
+            var (cell, label) = await LayOut("bottom:0");
+            var (_, staticLabel) = await LayOut("");
+
+            Assert.True(staticLabel.Location.X >= cell.ClientLeft - 0.5, $"static x {staticLabel.Location.X} before the padding edge {cell.ClientLeft}");
+            Assert.Equal(staticLabel.Location.X, label.Location.X, 1);
+            Assert.Equal(cell.ActualBottom - cell.ActualBorderBottomWidth, label.ActualBottom, 1);
+        }
+
+        [Fact]
+        public async Task NestedTablesInPositionedCells_KeepEachLevelsInset()
+        {
+            // Each level of relative cell > absolute box > table used to lay the level below out again, doubling the work per level; every box
+            // still has to end up at its inset from its own cell.
+            var html = "x";
+            for (var i = 7; i >= 0; i--)
+                html = $"<table><tr><td id='c{i}' style='position:relative;height:40pt'><div id='a{i}' style='position:absolute;top:2pt'>{html}</div></td></tr></table>";
+
+            var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(html));
+
+            for (var i = 0; i < 8; i++)
+            {
+                var cell = LayoutHarness.FindById(root, $"c{i}")!;
+                var box = LayoutHarness.FindById(root, $"a{i}")!;
+                Assert.Equal(cell.Location.Y + cell.ActualBorderTopWidth + 2, box.Location.Y, 1);
+            }
+        }
+
         [Fact]
         public async Task AChildPlacedFromTheTop_StaysAtTheTopOfTheCell()
         {

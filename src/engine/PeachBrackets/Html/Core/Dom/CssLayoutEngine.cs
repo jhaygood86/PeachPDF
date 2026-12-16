@@ -2897,14 +2897,15 @@ namespace PeachBrackets.Html.Dom
                     ? baseline + extent.BelowBaseline
                     : line.LineBottom > line.LineTop ? line.LineBottom : double.NegativeInfinity;
 
-                // Under line-height: normal a word is part of the line whatever the strut says: a fallback font's glyphs can reach below it.
-                // Under a declared line-height the line box is what ends the content: its words' rectangles, as tall as the font's own line,
-                // reach below it whenever that line-height is smaller, which moved a middle- or bottom-aligned cell's text up (issue #2558).
-                // A word is measured where it is in the flow: a relative offset moves where it is drawn, not the line (§9.4.3).
-                foreach (var word in line.Words)
+                // Every box on the line is part of it whatever the strut says: an inline-block, table, image or svg reaches as far below the
+                // baseline as its own box, and under line-height: normal a fallback font's glyphs can too. The exception is the text of an inline
+                // under a declared line-height: its rectangle is as tall as the font's own line, and reaches below the line box whenever that
+                // line-height is smaller, which moved a middle- or bottom-aligned cell's text up (issue #2558); the line box ends it there.
+                // A box is measured where it is in the flow: a relative offset moves where it is drawn, not the line (§9.4.3).
+                foreach (var (box, rect) in line.Rectangles)
                 {
-                    if (word.OwnerBox.DerivedStyle.HasDeclaredLineHeight) continue;
-                    lineBottom = Math.Max(lineBottom, word.Bottom - RelativeOffsetWithin(word.OwnerBox, cell));
+                    if (box.DerivedStyle.ActualDisplay == Keywords.Inline && !box.IsImage && box.DerivedStyle.HasDeclaredLineHeight) continue;
+                    lineBottom = Math.Max(lineBottom, rect.Bottom - RelativeOffsetWithin(box, cell));
                 }
 
                 bottom = Math.Max(bottom, lineBottom);

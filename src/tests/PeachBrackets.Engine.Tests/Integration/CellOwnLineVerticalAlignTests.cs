@@ -51,6 +51,50 @@ public class CellOwnLineVerticalAlignTests
         Assert.Equal(reference, actual, 1);
     }
 
+    [Theory]
+    [InlineData("", "inline-table")]
+    [InlineData("line-height:1", "inline-table")]
+    [InlineData("", "inline-flex")]
+    [InlineData("line-height:1", "inline-flex")]
+    public async Task ABoxReachingBelowTheBaseline_EndsABottomAlignedCellsContent(string lineHeight, string display)
+    {
+        // An atomic inline reaches as far below the baseline as its own box, whatever the line-height, so in a bottom-aligned cell it is what
+        // meets the cell's bottom: leaving it out moved the content down by part of that reach, past the cell and over the next row.
+        var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+            "<table cellpadding='0' cellspacing='0'><tr style='height:120pt'>" +
+            $"<td id='cell' style='vertical-align:bottom;width:100pt;font-size:12pt;{lineHeight}'>Ag " +
+            $"<span id='box' style='display:{display};width:40pt;height:60pt;font-size:10pt'>Box</span></td></tr></table>"), pageHeight: 600);
+
+        var cell = LayoutHarness.FindById(root, "cell")!;
+        var box = LayoutHarness.FindById(root, "box")!;
+        Assert.Equal(cell.ClientBottom, box.ActualBottom, 1);
+    }
+
+    [Theory]
+    [InlineData("", "display:inline-block;width:45pt;height:36pt")]
+    [InlineData("line-height:1.2", "display:inline-block;width:45pt;height:36pt")]
+    [InlineData("", "display:inline-table;width:45pt;height:36pt")]
+    public async Task ACellThatSizesItsRow_IsNotMovedByMiddleAlignment(string lineHeight, string boxStyle)
+    {
+        // The row is as tall as this cell's content, so middle alignment has nothing to move: the line sits where vertical-align: top puts it.
+        // Measuring the content short of a tall box below the baseline pushed it down, over the next row.
+        async Task<double> BaselineAsync(string align)
+        {
+            var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                $"<table style='border-collapse:collapse;font-size:10.5pt;{lineHeight}'>" +
+                $"<tr><td id='first' style='border:1px solid;vertical-align:{align}'>Item <span style='{boxStyle}'>Box</span></td></tr>" +
+                "<tr><td style='border:1px solid'>Next row</td></tr></table>"), pageHeight: 600);
+
+            var first = LayoutHarness.FindById(root, "first")!;
+            return first.LineBoxes[0].BaselineY!.Value - first.Location.Y;
+        }
+
+        // Under a declared line-height the text's rectangles reach a fraction of a point above the line box the row was sized by, so the content is
+        // measured that much taller and moves by half of it; the regression this guards against moved it by twelve points.
+        var top = await BaselineAsync("top");
+        Assert.InRange(await BaselineAsync("middle"), top - 0.5, top + 0.5);
+    }
+
     [Fact]
     public async Task UnderNormalLineHeight_TheTextIsAlignedAsInABlockChild()
     {
