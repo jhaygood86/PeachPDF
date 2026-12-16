@@ -357,6 +357,7 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
             // The Universal Shaping Engine takes a mark's advance away before positioning rather than after it.
             if (universal)
                 ZeroMarkAdvancesBeforePositioning(glyphs, text);
+            ZeroJoinerAdvances(glyphs);
             GposPositioner.Apply(this, glyphs, features);
             // HarfBuzz's Khmer shaper, like its Indic one (see PlacedGlyph.KeepsMarkAdvance), zeroes no mark's advance.
             if (!universal && features.KhmerCategories is not { Count: > 0 })
@@ -367,6 +368,19 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
                 ReverseGlyphsForDisplay(glyphs, text);
 
             return glyphs;
+        }
+
+        /// <summary>
+        /// A ZWJ or ZWNJ that no substitution replaced takes no room, whatever advance the font gives it. Done before positioning, so
+        /// that a mark attached across one is not offset by that advance.
+        /// </summary>
+        private void ZeroJoinerAdvances(List<PlacedGlyph> glyphs)
+        {
+            for (var i = 0; i < glyphs.Count; i++)
+            {
+                if (glyphs[i].IsUnsubstitutedJoiner)
+                    glyphs[i] = glyphs[i] with { XAdvanceDelta = -GlyphIndexToWidth(glyphs[i].GlyphIndex) };
+            }
         }
 
         /// <summary>
@@ -422,7 +436,7 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
         }
 
         /// <summary>
-        /// Deletes every glyph <see cref="GsubShaper.MapToGlyphs"/> flagged
+        /// Deletes every ZWJ or ZWNJ that no substitution replaced, and every glyph <see cref="GsubShaper.MapToGlyphs"/> flagged
         /// <see cref="PlacedGlyph.IsHiddenIgnorable"/>: every variation selector, plus the missing-glyph
         /// placeholder (<c>.notdef</c>) standing in for another codepoint Unicode declares
         /// <c>Default_Ignorable_Code_Point</c>, such as ZWJ/ZWNJ, a bidi control, or a language tag
@@ -437,8 +451,9 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
         /// same job.
         ///
         /// Variation selectors are always flagged because they modify the preceding character and never
-        /// contribute an independent advance. For other default ignorables, only glyph index 0 is flagged,
-        /// so a font that ships a real glyph is honored as authored - which is also what keeps a soft hyphen
+        /// contribute an independent advance. A font's own glyph for ZWJ or ZWNJ is often a visible mark, meant for showing the
+        /// character in an editor, so one no lookup substituted is dropped too, as HarfBuzz hides it. For other default
+        /// ignorables, only glyph index 0 is flagged, so a font that ships a real glyph is honored as authored - which is also what keeps a soft hyphen
         /// (U+00AD, itself default-ignorable, and drawn as a visible hyphen by most fonts when
         /// <c>hyphens: none</c> leaves it in the text) behaving exactly as it did before.
         ///
@@ -453,7 +468,7 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
             var anyToDrop = false;
             foreach (PlacedGlyph glyph in glyphs)
             {
-                if (glyph.IsHiddenIgnorable)
+                if (IsDropped(glyph))
                 {
                     anyToDrop = true;
                     break;
@@ -470,7 +485,7 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
 
             for (var i = 0; i < glyphs.Count; i++)
             {
-                if (glyphs[i].IsHiddenIgnorable)
+                if (IsDropped(glyphs[i]))
                 {
                     remap[i] = -1;
                     continue;
@@ -492,6 +507,8 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
             glyphs.Clear();
             glyphs.AddRange(kept);
         }
+
+        private static bool IsDropped(PlacedGlyph glyph) => glyph.IsHiddenIgnorable || glyph.IsUnsubstitutedJoiner;
 
         /// <summary>
         /// Reverses <paramref name="glyphs"/> in place for right-to-left display, and remaps any glyph

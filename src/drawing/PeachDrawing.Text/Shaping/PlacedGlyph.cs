@@ -30,7 +30,7 @@ namespace PeachDrawing.Text.Shaping
     /// <param name="YOffset">How far the glyph is drawn above the pen position, without moving the pen.</param>
     /// <param name="LigatureComponentClusterStarts">For a ligature, the cluster start of each of its components in order, which is what tells a later mark which component it belongs to; otherwise <see langword="null"/>.</param>
     /// <param name="AttachedToIndex">For a mark that positioning attached to another glyph, the index of that glyph in the run; otherwise <see langword="null"/>. It is not kept on a run shaped for display in reverse order, where every glyph's offset already accounts for the reversal.</param>
-    /// <param name="IsHiddenIgnorable">Whether the glyph stands for a character that is invisible by definition and that the font draws nothing for: any variation selector, and another default-ignorable character (a joiner, a bidi control) the font has no glyph of its own for. Such a glyph takes part in substitution and positioning, so a lookup that matches on it still sees it, and is removed from the run at the end. A font that does map such a character keeps its glyph, which is drawn.</param>
+    /// <param name="IsHiddenIgnorable">Whether the glyph stands for a character that is invisible by definition and that the font draws nothing for: any variation selector, and another default-ignorable character (a joiner, a bidi control) the font has no glyph of its own for. Such a glyph takes part in substitution and positioning, so a lookup that matches on it still sees it, and is removed from the run at the end. A font that does map such a character keeps its glyph, which is drawn; the exception is a ZWJ or ZWNJ that no substitution replaced, which is removed from the run without being flagged here.</param>
     public readonly record struct PlacedGlyph(
         int GlyphIndex,
         int ClusterStart,
@@ -49,6 +49,16 @@ namespace PeachDrawing.Text.Shaping
 
         /// <summary>Whether this is such a ZWJ, which the context around a substitution is matched past.</summary>
         internal bool IsContextTransparent { get; init; }
+
+        /// <summary>On a ZWJ or ZWNJ, the glyph the font maps it to. While the glyph is still that one no substitution has
+        /// replaced it, and it is not drawn.</summary>
+        internal int? UnsubstitutedJoinerGlyph { get; init; }
+
+        /// <summary>Whether this is a ZWJ or ZWNJ that still has the font's own glyph for it.</summary>
+        internal bool IsUnsubstitutedJoiner => UnsubstitutedJoinerGlyph == GlyphIndex;
+
+        /// <summary>Whether positioning looks past this glyph: a joiner of a script with its own shaper, or one that is not drawn.</summary>
+        internal bool IsSkippedByPositioning => IsScriptJoiner || IsUnsubstitutedJoiner;
 
         /// <summary>Set on the glyphs of the Indic shaper, whose marks keep the advance the font gives them.</summary>
         internal bool KeepsMarkAdvance { get; init; }

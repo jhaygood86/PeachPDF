@@ -207,9 +207,8 @@ namespace PeachDrawing.Text.Internal.Text
                         {
                             State = null,
                             KeepsMarkAdvance = true,
-                            // Positioning looks past a joiner, and it takes no room, as HarfBuzz hides it.
+                            // Positioning looks past a joiner, as HarfBuzz does.
                             IsScriptJoiner = joiner,
-                            XAdvanceDelta = joiner ? -descriptor.GlyphIndexToWidth(glyphs[i].GlyphIndex) : glyphs[i].XAdvanceDelta,
                         };
                     }
                     return glyphs;
@@ -467,6 +466,7 @@ namespace PeachDrawing.Text.Internal.Text
                 {
                     IsScriptJoiner = joinersBlock && rune.Value is 0x200C or 0x200D,
                     IsContextTransparent = joinersBlock && rune.Value == 0x200D,
+                    UnsubstitutedJoinerGlyph = rune.Value is 0x200C or 0x200D ? glyphIndex : null,
                 });
                 previousCodepoint = rune.Value;
                 clusterStart += utf16Length;
