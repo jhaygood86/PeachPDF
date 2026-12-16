@@ -969,7 +969,7 @@ namespace PeachBrackets.Html.Dom
             {
                 // An empty inline's rectangle is stated after the line is aligned (StateEmptyInlineRectangles), and its padding and border, like any
                 // inline's, do not make the line taller.
-                if (line.EmptyInlineSpans?.Exists(span => ReferenceEquals(span.Box, box)) == true) continue;
+                if (IsEmptyInlineOn(line, box)) continue;
 
                 top = Math.Min(top, rect.Top);
                 bottom = Math.Max(bottom, rect.Bottom);
@@ -1034,24 +1034,14 @@ namespace PeachBrackets.Html.Dom
 
             var words = line.Words;
             var preceding = words.Count > 0 ? words[^1] : null;
-            var spans = line.EmptyInlineSpans ??= [];
-            spans.RemoveAll(span => ReferenceEquals(span.Box, emptyInline));
 
             // The place is the box's margin edge, so a margin-left right after a word is not read as a space before the box (WithItsFinalAnchor).
-            var place = closed.Left - emptyInline.ActualMarginLeft;
-
-            // The word's measure ends with the letter-spacing after its last letter. Between that letter and the next one the spacing belongs to the
-            // inline holding both (CSS Text 3 §8.2), so it goes outside the empty inline, after it: the box starts where the letter ends.
-            if (preceding is { IsImage: false, OwnerBox.ActualLetterSpacing: var letterSpacing and not 0 })
-            {
-                var edgesSince = spans.Where(span => span.Start.WordIndex == words.Count).Sum(span => span.EdgeWidth);
-                if (Math.Abs(place - (preceding.Right + edgesSince)) < 0.001) place -= letterSpacing;
-            }
-
-            var start = new SetAsideBox(emptyInline, coordinates.WordOrdinal, line, place, coordinates.CurrentY,
+            var start = new SetAsideBox(emptyInline, coordinates.WordOrdinal, line, closed.Left - emptyInline.ActualMarginLeft, coordinates.CurrentY,
                 words.Count, preceding, preceding?.Left ?? 0);
 
-            spans.Add(new EmptyInlineSpan(start, closed.Width, edgeWidth));
+            var spans = line.EmptyInlineSpans ??= [];
+            spans.RemoveAll(span => ReferenceEquals(span.Box, emptyInline));
+            spans.Add(new EmptyInlineSpan(start, closed.Width, preceding?.Right ?? double.NaN));
         }
 
         /// <summary>
@@ -1098,66 +1088,179 @@ namespace PeachBrackets.Html.Dom
         {
             if (line.EmptyInlineSpans is not { } spans) return;
 
+            var placed = PlacedEmptyInlineSpans(line, withLetterSpacing: true);
+
             // On a line with no word the empty inlines are the line's content, so they are aligned together, as one run from the first one's margin
-            // edge to the last one's (a span has no anchor only there: WithItsFinalAnchor takes the word after it when no word precedes it).
-            double? runLeft = null;
-            double runStart = 0;
-            if (spans.Exists(span => span.Start.Anchor is null))
+            // edge to the last one's (a span has no anchor only there: WithItsFinalAnchor takes the word after it when no word precedes it). The walk
+            // laid them out left to right in their order, so under rtl the run is mirrored: the first is the rightmost.
+            double runLeft = 0, runStart = double.MaxValue, runEnd = double.MinValue;
+            var mirrored = line.OwnerBox.Direction.Value == DirectionMode.Rtl;
+            EmptyInlineSpan? first = null;
+            for (var i = 0; i < spans.Count; i++)
             {
-                runStart = spans.Min(span => span.Start.X);
-                var runEnd = spans.Max(span => span.Start.X + span.Box.ActualMarginLeft + DrawnWidth(line, span) + span.Box.ActualMarginRight);
-                var first = spans.MinBy(span => span.Start.X)!;
-                runLeft = PlaceOnWordlessLine(first.Start, runEnd - runStart);
+                if (spans[i].Start.Anchor is not null) continue;
+
+                var box = spans[i].Box;
+                if (placed[i].Start < runStart) (runStart, first) = (placed[i].Start, spans[i]);
+                runEnd = Math.Max(runEnd, placed[i].Start + box.ActualMarginLeft + placed[i].Width + box.ActualMarginRight);
             }
 
-            foreach (var span in spans)
+            if (first is not null) runLeft = PlaceOnWordlessLine(first.Start, runEnd - runStart);
+
+            for (var i = 0; i < spans.Count; i++)
             {
+                var span = spans[i];
                 var box = span.Box;
-                var width = DrawnWidth(line, span);
+                var width = placed[i].Width;
 
                 double left;
                 if (span.Start.Anchor is null)
                 {
-                    left = runLeft!.Value + (span.Start.X - runStart) + box.ActualMarginLeft;
+                    var outerStart = mirrored
+                        ? runEnd - (placed[i].Start + box.ActualMarginLeft + width + box.ActualMarginRight)
+                        : placed[i].Start - runStart;
+                    left = runLeft + outerStart + box.ActualMarginLeft;
                 }
                 else
                 {
                     // Under rtl the place is the box's inline start, which is its right edge.
-                    var place = PlaceOnFinalLine(span.Start, out var rtlLevel);
+                    var place = PlaceOnFinalLine(span.Start with { X = placed[i].Start }, out var rtlLevel);
                     left = rtlLevel ? place - box.ActualMarginLeft - width : place + box.ActualMarginLeft;
                 }
 
                 ExtendInlineAncestors(line, box, left - box.ActualMarginLeft, left + width + box.ActualMarginRight);
                 if (!PaintsInlineDecorations(box)) continue;
 
-                var font = box.ActualFont;
-                var contentTop = line.BaselineY is { } baseline
-                    ? baseline - CumulativeRaiseOf(box, line.OwnerBox) - font.Ascent
-                    : span.Start.Y;
-
-                var top = contentTop - box.ActualBorderTopWidth - box.ActualPaddingTop;
-                var bottom = contentTop + font.Height + box.ActualPaddingBottom + box.ActualBorderBottomWidth;
-
+                var (top, bottom) = InlineBoxAcross(line, box, span.Start.Y);
                 line.Rectangles[box] = new Rect(left, top, width, bottom - top);
             }
         }
 
         /// <summary>
-        /// How wide <paramref name="span"/> is drawn: its border box, except that a span ending its line under collapsible white-space keeps only its padding
-        /// and border, since the spaces it holds are removed there (CSS Text 3 §4.1.3), as they are for alignment (<see cref="EmptyInlineSpan.EdgeWidth"/>).
+        /// Where <paramref name="box"/>'s border box lies across <paramref name="line"/>: its content area on the baseline, as a word in its font
+        /// would sit there, with its padding and border around that.
         /// </summary>
-        private static double DrawnWidth(CssLineBox line, EmptyInlineSpan span)
+        /// <param name="line">the aligned line</param>
+        /// <param name="box">an inline box on it</param>
+        /// <param name="fallbackTop">its content area's top when the line has no baseline</param>
+        private static (double Top, double Bottom) InlineBoxAcross(CssLineBox line, CssBox box, double fallbackTop)
         {
-            var box = span.Box;
-            if (span.Start.WordIndex < line.Words.Count || box.PreservesSpaces) return span.Width;
+            var font = box.ActualFont;
+            var contentTop = line.BaselineY is { } baseline
+                ? baseline - CumulativeRaiseOf(box, line.OwnerBox) - font.Ascent
+                : fallbackTop;
 
-            return Math.Min(span.Width, box.ActualBorderLeftWidth + box.ActualPaddingLeft + box.ActualPaddingRight + box.ActualBorderRightWidth);
+            return (contentTop - box.ActualBorderTopWidth - box.ActualPaddingTop, contentTop + font.Height + box.ActualPaddingBottom + box.ActualBorderBottomWidth);
+        }
+
+        /// <summary>
+        /// Where each empty inline on <paramref name="line"/> lies along it, in the walk's coordinates (the margin-edge start and the border-box
+        /// width, indexed as <see cref="CssLineBox.EmptyInlineSpans"/>), once closed up for what the line does not keep:
+        /// <list type="bullet">
+        /// <item>After the line's last word, the collapsible spaces the empty inlines hold are removed (CSS Text 3 §4.1.3): each keeps its edges and
+        /// the empty inlines inside it, and those after it close up. An empty inline holds nothing else, so what the walk passed inside one besides
+        /// its edges and its empty children is that whitespace.</item>
+        /// <item>With <paramref name="withLetterSpacing"/>, the empty inlines straight after a letter-spaced word start where its letter ends: the word's
+        /// measure ends with the spacing after its last letter, which belongs to the box holding both letters (CSS Text 3 §8.2), so it goes after
+        /// them. The line's alignment measures the word with it, so it leaves this out.</item>
+        /// </list>
+        /// </summary>
+        /// <param name="line">the line</param>
+        /// <param name="withLetterSpacing">whether to move the empty inlines after a letter-spaced word back by its spacing</param>
+        private static (double Start, double Width)[] PlacedEmptyInlineSpans(CssLineBox line, bool withLetterSpacing)
+        {
+            var spans = line.EmptyInlineSpans!;
+            var placed = new (double Start, double Width)[spans.Count];
+            for (var i = 0; i < spans.Count; i++) placed[i] = (spans[i].Start.X, spans[i].Width);
+
+            // Each gap between two words is closed up on its own: the empty inlines in it, each under its nearest enclosing one.
+            var grouped = new bool[spans.Count];
+            List<int> group = [];
+            for (var i = 0; i < spans.Count; i++)
+            {
+                if (grouped[i]) continue;
+
+                group.Clear();
+                var wordIndex = spans[i].Start.WordIndex;
+                for (var j = i; j < spans.Count; j++)
+                {
+                    if (grouped[j] || spans[j].Start.WordIndex != wordIndex) continue;
+                    grouped[j] = true;
+                    group.Add(j);
+                }
+
+                group.Sort((a, b) => spans[a].Start.X.CompareTo(spans[b].Start.X));
+
+                if (wordIndex >= line.Words.Count)
+                {
+                    var removed = 0.0;
+                    foreach (var index in group)
+                    {
+                        if (EnclosingSpanIn(spans, group, index) < 0)
+                            removed += CloseUp(spans, group, placed, index, removed);
+                    }
+                }
+
+                if (withLetterSpacing && wordIndex > 0 && line.Words[wordIndex - 1] is { IsImage: false } preceding
+                    && preceding.OwnerBox.ActualLetterSpacing is var letterSpacing and not 0
+                    && Math.Abs(spans[group[0]].Start.X - spans[group[0]].PrecedingEnd) < 0.001)
+                {
+                    foreach (var index in group)
+                    {
+                        placed[index].Start -= letterSpacing;
+                    }
+                }
+            }
+
+            return placed;
+
+            // Places spans[index] moved back by shift, with the whitespace it holds removed, and gives back how much it removed.
+            static double CloseUp(List<EmptyInlineSpan> spans, List<int> group, (double Start, double Width)[] placed, int index, double shift)
+            {
+                var span = spans[index];
+                var box = span.Box;
+                var cursor = span.Start.X + box.ActualMarginLeft + box.ActualBorderLeftWidth + box.ActualPaddingLeft;
+                var removed = 0.0;
+
+                foreach (var child in group)
+                {
+                    if (EnclosingSpanIn(spans, group, child) != index) continue;
+
+                    var childSpan = spans[child];
+                    removed += Math.Max(0, childSpan.Start.X - cursor);
+                    removed += CloseUp(spans, group, placed, child, shift + removed);
+                    cursor = Math.Max(cursor, childSpan.Start.X + childSpan.Box.ActualMarginLeft + childSpan.Width + childSpan.Box.ActualMarginRight);
+                }
+
+                var contentEnd = span.Start.X + box.ActualMarginLeft + span.Width - box.ActualPaddingRight - box.ActualBorderRightWidth;
+                removed += Math.Max(0, contentEnd - cursor);
+
+                placed[index] = (span.Start.X - shift, span.Width - removed);
+                return removed;
+            }
+        }
+
+        /// <summary>The index of the nearest empty inline in <paramref name="group"/> that encloses <c>spans[index]</c>, or -1.</summary>
+        private static int EnclosingSpanIn(List<EmptyInlineSpan> spans, List<int> group, int index)
+        {
+            var owner = spans[index].Start.Line.OwnerBox;
+            for (var ancestor = spans[index].Box.ParentBox; ancestor is not null && !ReferenceEquals(ancestor, owner); ancestor = ancestor.ParentBox)
+            {
+                foreach (var other in group)
+                {
+                    if (ReferenceEquals(spans[other].Box, ancestor)) return other;
+                }
+            }
+
+            return -1;
         }
 
         /// <summary>
         /// Widens the rectangle each inline box around an empty inline has on <paramref name="line"/> to hold it: its rectangle comes from its words
         /// (<see cref="BubbleRectangles"/>), and the empty inline, though its padding was reserved inside it, has none. So
         /// <c>&lt;span style="background:yellow"&gt;abc&lt;span style="padding-left:40px"&gt;&lt;/span&gt;&lt;/span&gt;</c> is yellow across the 40px too.
+        /// An enclosing empty inline is left to its own call. One with no rectangle on the line (it holds no word here: its words are on another
+        /// line) gets one when it draws something, over the empty inline only.
         /// </summary>
         /// <param name="line">the line</param>
         /// <param name="box">the empty inline</param>
@@ -1167,8 +1270,18 @@ namespace PeachBrackets.Html.Dom
         {
             for (var parent = box.ParentBox; parent is not null && !ReferenceEquals(parent, line.OwnerBox); parent = parent.ParentBox)
             {
-                // An ancestor with no rectangle on this line holds no word here, and so draws nothing on it yet.
-                if (!line.Rectangles.TryGetValue(parent, out var rect)) return;
+                if (IsEmptyInlineOn(line, parent)) return;
+
+                if (!line.Rectangles.TryGetValue(parent, out var rect))
+                {
+                    if (PaintsInlineDecorations(parent))
+                    {
+                        var (top, bottom) = InlineBoxAcross(line, parent, line.FlowTop ?? 0);
+                        line.Rectangles[parent] = Rect.FromLTRB(outerLeft, top, outerRight, bottom);
+                    }
+
+                    continue;
+                }
 
                 var clones = parent.BoxDecorationBreak.Value == BoxDecorationBreakMode.Clone;
                 var left = outerLeft - (clones || ReferenceEquals(parent.FirstHostingLineBox, line) ? parent.ActualBorderLeftWidth + parent.ActualPaddingLeft : 0);
@@ -1182,6 +1295,19 @@ namespace PeachBrackets.Html.Dom
                 outerLeft = newLeft - (newLeft < rect.Left ? parent.ActualMarginLeft : 0);
                 outerRight = newRight + (newRight > rect.Right ? parent.ActualMarginRight : 0);
             }
+        }
+
+        /// <summary>Whether <paramref name="box"/> is one of the empty inlines on <paramref name="line"/>.</summary>
+        private static bool IsEmptyInlineOn(CssLineBox line, CssBox box)
+        {
+            if (line.EmptyInlineSpans is not { } spans) return false;
+
+            foreach (var span in spans)
+            {
+                if (ReferenceEquals(span.Box, box)) return true;
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -12609,13 +12735,16 @@ namespace PeachBrackets.Html.Dom
             if (AlignsFlowedInlineBlock(line))
                 end = Math.Max(end, line.FlowedInlineBlockRight);
 
-            // So is an empty inline's border and padding, which the line reserved after its last word. Whitespace inside it is left out:
-            // at the end of the line it hangs, as the last word's trailing space does.
+            // So is an empty inline the line reserved after its last word, without the whitespace it holds, which the line removes there.
             if (line.Words.Count > 0 && line.EmptyInlineSpans is { } spans)
             {
-                foreach (var span in spans)
+                var placed = PlacedEmptyInlineSpans(line, withLetterSpacing: false);
+                for (var i = 0; i < spans.Count; i++)
                 {
-                    end = Math.Max(end, span.Start.X + span.EdgeWidth);
+                    if (spans[i].Start.WordIndex < line.Words.Count) continue;
+
+                    var box = spans[i].Box;
+                    end = Math.Max(end, placed[i].Start + box.ActualMarginLeft + placed[i].Width + box.ActualMarginRight);
                 }
             }
 

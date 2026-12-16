@@ -43,7 +43,16 @@ now records its margin edge as its place. And an inline around the empty one did
   The spacing belongs between the two letters, outside the empty inline, so a span directly after a letter-spaced word now starts where the
   letter ends. On main neither half of that test painted the spans, which is why it passed there.
 
-**Deliberately not done.**
+**Found by a second review and fixed.** The line-end whitespace rule first cut a span to its own edges (`DrawnWidth`), which threw away
+an empty inline nested in it and left a gap after a sibling whose space was removed; the letter-spacing shift was decided span by span as
+each closed, so with nesting (the inner one closes first) only the outer one moved. Both are now worked out once the line is built, per gap
+between two words, over the tree of the empty inlines in it (`PlacedEmptyInlineSpans`): inside an empty inline there is nothing but
+whitespace and other empty inlines, so the whitespace it holds is exactly what its walk width has besides its edges and its children. The
+line's content end reads the same closed-up extents. Also: the wordless run is mirrored under rtl (the walk laid it out left to right, so
+aligning it as one run had reversed its order), and `ExtendInlineAncestors` goes on past an enclosing inline with no rectangle on the line,
+giving one that draws something a rectangle over the empty inline. Each has a test that fails on the commit before.
+
+**Deliberately not done.** Under `::first-line`, the letter-spacing an empty inline is moved back by is the word's own, not the first line's.
 - An empty inline held after a space whose next word wraps is drawn at the end of the earlier line, where its padding was reserved;
   Chrome moves it, padding and all, to the next line. Moving the padding is a flow change, not a painting one.
 - Vertical writing modes: the vertical flow (`CreateVerticalLineBoxes`) records no span, so nothing changes there.

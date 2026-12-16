@@ -161,6 +161,7 @@ public class EmptyInlineDecorationTests
 
         Assert.Empty(LayoutHarness.FindById(root, "e")!.Rectangles);
     }
+
     [Fact]
     public async Task TwoEmptySpansAloneOnARightAlignedLine_SitSideBySide_AgainstTheRightEdge()
     {
@@ -216,6 +217,7 @@ public class EmptyInlineDecorationTests
         Assert.Equal(RectOf(root, "e").Right, RectOf(root, "o").Right, 3);
         Assert.Equal(WordOf(root, "p", "B").Left, RectOf(root, "o").Right, 3);
     }
+
     [Fact]
     public async Task AnEmptySpanEndingItsLine_DropsTheSpacesItHolds()
     {
@@ -250,5 +252,63 @@ public class EmptyInlineDecorationTests
 
         var block = LayoutHarness.FindById(root, "d")!;
         Assert.Equal(block.ParentBox!.Location.Y, block.Location.Y, 3);
+    }
+    [Fact]
+    public async Task AnEmptySpanHoldingAnotherAtTheLineEnd_ReachesOverIt()
+    {
+        var root = await LayoutAsync(
+            "<p id='p' style='margin:0'>A<span id='o' style='border:1pt solid red;padding:0 5pt'><span id='i' style='padding-left:40pt;background:blue'></span></span></p>");
+
+        var outer = RectOf(root, "o");
+        var inner = RectOf(root, "i");
+        Assert.Equal(52, outer.Width, 3);
+        Assert.Equal(outer.Left + 6, inner.Left, 3);
+        Assert.Equal(outer.Right - 6, inner.Right, 3);
+    }
+
+    [Fact]
+    public async Task TwoEmptySpansAloneOnARightToLeftLine_KeepTheirOrderFromTheRight()
+    {
+        var root = await LayoutAsync(
+            $"<p id='p' style='margin:0;direction:rtl'><span id='a' style='{Blank}'></span><span id='b' style='border-bottom:2pt solid black;padding-left:20pt'></span></p>");
+
+        var p = LayoutHarness.FindById(root, "p")!;
+        var a = RectOf(root, "a");
+        var b = RectOf(root, "b");
+        Assert.Equal(p.ClientRight, a.Right, 3);
+        Assert.Equal(a.Left, b.Right, 3);
+    }
+
+    [Fact]
+    public async Task AnInlineWithABackground_ReachesOverAnEmptySpanInsideAnotherInlineWithoutWords()
+    {
+        var root = await LayoutAsync(
+            "<p id='p' style='margin:0'><span id='y' style='background:yellow'>A<b><span style='padding-left:40pt'></span></b></span>B</p>");
+
+        Assert.Equal(WordOf(root, "p", "B").Left, RectOf(root, "y").Right, 3);
+    }
+
+    [Fact]
+    public async Task AnEmptySpanAfterOneWhoseSpaceIsRemovedAtTheLineEnd_ClosesUp()
+    {
+        var root = await LayoutAsync(
+            $"<p id='p' style='margin:0'>A<span id='a' style='{Blank}'> </span><span id='b' style='{Blank}'></span></p>");
+
+        var a = RectOf(root, "a");
+        var b = RectOf(root, "b");
+        Assert.Equal(WordOf(root, "p", "A").Right, a.Left, 3);
+        Assert.Equal(a.Right, b.Left, 3);
+        Assert.Equal(40, b.Width, 3);
+    }
+
+    [Fact]
+    public async Task NestedEmptySpansAfterALetterSpacedWord_AllStartWhereTheLetterEnds()
+    {
+        var root = await LayoutAsync(
+            $"<p id='p' style='margin:0;letter-spacing:10pt'>A<span id='o' style='border-left:2pt solid black'><span id='i' style='{Blank}'></span></span>B</p>");
+
+        var outer = RectOf(root, "o");
+        Assert.Equal(WordOf(root, "p", "A").Right - 10, outer.Left, 3);
+        Assert.Equal(outer.Left + 2, RectOf(root, "i").Left, 3);
     }
 }

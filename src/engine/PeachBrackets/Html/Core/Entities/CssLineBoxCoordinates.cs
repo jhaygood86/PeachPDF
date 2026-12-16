@@ -231,10 +231,9 @@ namespace PeachBrackets.Html.Entities
     /// An empty inline on a line, and where it sits along it.
     /// </summary>
     /// <param name="Start">its left margin edge, as a place on the line that follows the line's alignment and bidi reordering</param>
-    /// <param name="Width">its border-box width</param>
-    /// <param name="EdgeWidth">its own border, padding and margins, which counts toward the
-    /// line's content end; whitespace inside it may hang at the end of the line instead</param>
-    internal sealed record EmptyInlineSpan(SetAsideBox Start, double Width, double EdgeWidth)
+    /// <param name="Width">its border-box width, as the walk passed it (the whitespace it holds included)</param>
+    /// <param name="PrecedingEnd">where the word before it on the line ended as the walk passed it, or NaN when there is none</param>
+    internal sealed record EmptyInlineSpan(SetAsideBox Start, double Width, double PrecedingEnd)
     {
         /// <summary>The empty inline.</summary>
         public CssBox Box => Start.Box;
