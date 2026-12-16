@@ -3690,6 +3690,11 @@ namespace PeachBrackets.Html.Parse
                             break;
                         }
 
+                        // HTML maps a cell's width "ignoring zero": width="0" states nothing.
+                        if ((tag.Name.Equals("td", StringComparison.OrdinalIgnoreCase) || tag.Name.Equals("th", StringComparison.OrdinalIgnoreCase))
+                            && new CssLength(TranslateLength(value)) is { Number: 0, HasError: false })
+                            break;
+
                         box.Width = TranslateLength(value);
                         break;
                 }

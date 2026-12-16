@@ -14,7 +14,6 @@ namespace PeachPDF.Layout
     internal sealed class TableColumnsDescriptorBuilder(DocumentNode colGroupBox) : ITableColumnsDescriptor
     {
         private readonly List<(DocumentNode Box, double Weight)> _relativeColumns = [];
-        private readonly List<PdfLength> _fixedColumnWidths = [];
 
         public ITableColumnsDescriptor RelativeColumn(double weight = 1)
         {
@@ -36,34 +35,20 @@ namespace PeachPDF.Layout
             // PdfLength unit still actually constrains the column, without touching that shared reader
             // (which auto-layout tables also depend on).
             column.SetStyle("width", PdfLength.Pixels(width.ToPoints() / 0.75));
-            _fixedColumnWidths.Add(width);
             return this;
         }
 
         internal void ResolveRelativeColumnWidths()
         {
-            if (_relativeColumns.Count == 0) return;
-
             var totalWeight = _relativeColumns.Sum(c => c.Weight);
+            if (!(totalWeight > 0)) return;
 
-            if (_fixedColumnWidths.Count == 0)
+            // Beside fixed columns these percentages over-fill the table, and fixed table layout shrinks them into the
+            // room the fixed columns leave, keeping their ratio (css-tables-3 §3.9.3.1).
+            foreach (var (column, weight) in _relativeColumns)
             {
-                foreach (var (column, weight) in _relativeColumns)
-                {
-                    column.SetStyle("width", PdfLength.Percent(weight / totalWeight * 100));
-                }
-                return;
+                column.SetStyle("width", PdfLength.Percent(weight / totalWeight * 100));
             }
-
-            // A fixed column claims an absolute share of the table's own width; a relative column is left
-            // at its own initial `width: auto` rather than given a computed percentage here - CSS 2.1
-            // §17.5.2.1's fixed layout algorithm already defines "any remaining columns divide the
-            // remaining horizontal space evenly" for auto columns, so equally-weighted relative columns
-            // alongside a fixed one already come out correct with no extra work. An unequal weight given
-            // alongside a fixed column is a known, narrower limitation (there is no way to express "a
-            // fraction of however much space table-layout:fixed leaves over" as a single static CSS
-            // length up front) - it degrades to an even split rather than silently producing a wrong
-            // proportion.
         }
     }
 }

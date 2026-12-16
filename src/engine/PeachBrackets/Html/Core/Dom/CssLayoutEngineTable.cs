@@ -477,7 +477,7 @@ namespace PeachBrackets.Html.Dom
             _isVertical = writingMode.IsVertical();
             _rowAxisStartIsAtMax = LogicalPropertyResolver.BlockStart(writingMode) is PhysicalSide.Right or PhysicalSide.Bottom;
             _isFixedLayout = tableBox.TableLayout.Value == TableLayoutMode.Fixed
-                && CssValueParser.IsValidLength(_isVertical ? tableBox.Height : tableBox.Width);
+                && (CssValueParser.IsValidLength(_isVertical ? tableBox.Height : tableBox.Width) || (!_isVertical && tableBox.IsMinContentTable));
 
             _blockStartBorder = ToBorder(LogicalPropertyResolver.BlockStart(writingMode));
             _blockEndBorder = ToBorder(LogicalPropertyResolver.BlockEnd(writingMode));
@@ -2444,7 +2444,7 @@ namespace PeachBrackets.Html.Dom
             foreach (var _ in _columns) initialColumnCount++;
 
             var (placements, columnCount) = TableGrid.ComputeColumnPlacements(
-                _allRows, initialColumnCount, GetRowSpan, GetColSpan, GetLastRowInGrid);
+                _allRows, initialColumnCount, GetRowSpan, GetColSpan, GetLastRowInGrid, keepUnstartedColumns: _isFixedLayout);
 
             _columnPlacements = placements;
             _columnPlacementsColumnCount = columnCount;
@@ -2498,13 +2498,16 @@ namespace PeachBrackets.Html.Dom
         /// own box, exactly as a cell's <c>width</c> does, so <c>mm</c>/<c>pt</c>/<c>em</c> behave the same
         /// on a <c>&lt;col&gt;</c> as on a <c>&lt;td&gt;</c>.
         /// </remarks>
-        private bool TryGetColumnElementWidth(int columnIndex, double availCellSpace, out double width)
+        private bool TryGetColumnElementWidth(int columnIndex, double availCellSpace, out double width, bool allowZero = false)
         {
             width = 0;
             if (columnIndex >= _columns.Count) return false;
 
             var columnInlineSize = CellInlineSize(_columns[columnIndex]);
             CssLength len = new(columnInlineSize);
+
+            // Fixed layout takes a zero width as stated; the auto algorithm treats it as no width at all.
+            if (allowZero && len is { Number: 0, HasError: false } && CssValueParser.IsValidLength(columnInlineSize)) return true;
 
             if (!(len.Number > 0)) return false;
 
@@ -2650,11 +2653,17 @@ namespace PeachBrackets.Html.Dom
             if (maxTableWidth < 90999)
                 availCellSpace = Math.Min(availCellSpace, CellSpaceFor(maxTableWidth));
 
+            // Which columns got their width from a percentage; the others that state one got a length.
+            var isPercentColumn = new bool[_columnWidths.Length];
+
             // Step 1: "a column element with a value other than 'auto' for the 'width' property sets
             // the width for that column."
             for (var i = 0; i < _columnWidths.Length; i++)
-                if (TryGetColumnElementWidth(i, availCellSpace, out var columnWidth))
+                if (TryGetColumnElementWidth(i, availCellSpace, out var columnWidth, allowZero: true))
+                {
                     _columnWidths[i] = columnWidth;
+                    isPercentColumn[i] = CssValueParser.DependsOnPercentage(CellInlineSize(_columns[i]));
+                }
 
             // Step 2: "otherwise, a cell in the first row with a value other than 'auto' for the
             // 'width' property determines the width for that column. If the cell spans more than one
@@ -2675,63 +2684,90 @@ namespace PeachBrackets.Html.Dom
                     if (!CssValueParser.IsValidLength(cellInlineSize)) continue;
 
                     var len = CssValueParser.ParseLength(cellInlineSize, availCellSpace, cell);
-                    if (!(len > 0)) continue;
-
-                    // A content-box cell's width is its content: the column is that plus the cell's own padding and border.
-                    len += cell.ActualBoxSizeIncludedWidth;
+                    if (!(len >= 0)) continue; // a zero width is a stated width: the column is as wide as the cell's padding and border
 
                     var colspan = ColSpanOf(cell);
                     var col = GetCellRealColumnIndex(cell);
-                    var share = len / colspan;
+                    var isPercent = CssValueParser.DependsOnPercentage(cellInlineSize);
+
+                    // A content-box cell's width is its content: the column is that plus the cell's own padding and border. A
+                    // spanning percentage is only divided between its columns, without them.
+                    if (!isPercent || colspan == 1) len += CellInlineSizeExcludes(cell);
+
+                    // A spanning length covers the spacing between its columns too.
+                    if (!isPercent)
+                        for (var line = col + 1; line < col + colspan && line < _columnWidths.Length; line++)
+                            len -= HorizontalSpacingAt(line);
+
+                    var share = Math.Max(0, len) / colspan;
 
                     for (var j = col; j < col + colspan && j < _columnWidths.Length; j++)
                         if (double.IsNaN(_columnWidths[j])) // step 1 (<col>) wins outright
+                        {
                             _columnWidths[j] = share;
+                            isPercentColumn[j] = isPercent;
+                        }
                 }
+            }
+
+            // css-tables-3 §3.9.3.1: percentages that would overflow are resolved against what the lengths leave, keeping their
+            // ratio, so the columns meet the table's width exactly. Lengths are never reduced: when they alone exceed the table,
+            // it overflows (§17.5.2.1's "greater of" its own width and the column sum).
+            double lengths = 0, percentages = 0;
+            var unsetColumns = 0;
+            for (var i = 0; i < _columnWidths.Length; i++)
+            {
+                if (double.IsNaN(_columnWidths[i])) { unsetColumns++; continue; }
+
+                if (isPercentColumn[i]) percentages += _columnWidths[i];
+                else lengths += _columnWidths[i];
+            }
+
+            if (percentages > 0 && lengths + percentages > availCellSpace)
+            {
+                var scale = Math.Max(0, availCellSpace - lengths) / percentages;
+                for (var i = 0; i < _columnWidths.Length; i++)
+                {
+                    if (isPercentColumn[i]) _columnWidths[i] *= scale;
+                }
+
+                percentages *= scale;
             }
 
             // Step 3: "any remaining columns equally divide the remaining horizontal table space
             // (minus borders or cell spacing)." No content is measured, in this step or any other.
-            var unsetColumns = 0;
-            double occupiedSpace = 0;
-            foreach (var columnWidth in _columnWidths)
-            {
-                if (double.IsNaN(columnWidth)) unsetColumns++;
-                else occupiedSpace += columnWidth;
-            }
+            var surplus = availCellSpace - lengths - percentages;
 
             if (unsetColumns > 0)
             {
-                // Clamped at zero rather than allowed to go negative when the stated widths already
-                // exceed the table's own space - §17.5.2.1 resolves that over-constraint in the
-                // table's favour ("the greater of" its own width and the column sum, i.e. the table
-                // overflows), which GetWidthSum produces for free by summing _columnWidths; a
-                // negative share would instead under-report the table's width and send later cells'
-                // positions backwards.
-                var share = Math.Max(0, availCellSpace - occupiedSpace) / unsetColumns;
+                // Clamped at zero: a negative share would under-report the table's width and send later cells' positions backwards.
+                var share = Math.Max(0, surplus) / unsetColumns;
 
                 for (var i = 0; i < _columnWidths.Length; i++)
                     if (double.IsNaN(_columnWidths[i]))
                         _columnWidths[i] = share;
             }
-            else if (occupiedSpace > 0 && availCellSpace > occupiedSpace)
+            else if (surplus > 0)
             {
-                // Every column already stated a width and they don't fill the table's own width:
-                // "If the table is wider than the columns, the extra space should be distributed
-                // over the columns." Spread proportionally, mirroring DetermineMissingColumnWidths'
-                // own all-columns-specified clause so the two algorithms agree on what
-                // "distributed" means.
-                SpreadSurplusProportionally(availCellSpace, occupiedSpace);
+                // css-tables-3 §3.9.3.2: with no auto column, the extra width goes to the length columns in proportion to their
+                // widths, and only when there are none to the percentage columns.
+                var toLengths = lengths > 0;
+                var basis = toLengths ? lengths : percentages;
+
+                for (var i = 0; i < _columnWidths.Length; i++)
+                    if (basis <= 0)
+                        _columnWidths[i] += surplus / _columnWidths.Length; // every column is zero wide: share evenly
+                    else if (isPercentColumn[i] != toLengths)
+                        _columnWidths[i] += surplus * (_columnWidths[i] / basis);
             }
         }
 
         /// <summary>
         /// Grows every column in <see cref="_columnWidths"/> by a share of <paramref name="availCellSpace"/>
         /// minus <paramref name="occupiedSpace"/> proportional to its own current width - the "every
-        /// column already has a width, but they don't fill the table" surplus-distribution rule both
-        /// <see cref="DetermineMissingColumnWidths"/> and <see cref="CalculateFixedColumnWidths"/> apply
-        /// once none of their own columns are left unset. Shared so the two algorithms can't drift apart
-        /// on what "distributed proportionally" means. Caller guarantees <paramref name="occupiedSpace"/>
+        /// column already has a width, but they don't fill the table" surplus-distribution rule of the auto
+        /// algorithm (<see cref="DetermineMissingColumnWidths"/>; fixed layout has its own order, see
+        /// <see cref="CalculateFixedColumnWidths"/>). Caller guarantees <paramref name="occupiedSpace"/>
         /// is positive (every column already has a real width to be proportional to).
         /// </summary>
         private void SpreadSurplusProportionally(double availCellSpace, double occupiedSpace)
@@ -8242,6 +8278,12 @@ namespace PeachBrackets.Html.Dom
                 : _tableBox.Position.Value is PositionMode.Absolute
                     ? CssBox.AbsoluteContainingBlockWidth(DomUtils.GetNearestPositionedAncestor(_tableBox))
                     : CssLayoutEngine.PageAwareWidthBasis(_tableBox.ContainingBlock, _tableBox.ClientTop);
+
+            if (!_isVertical && _tableBox.IsMinContentTable)
+            {
+                _widthSpecified = true;
+                return 0;
+            }
 
             if (!CssValueParser.IsValidLength(inlineSizeCss)) return containingBlockInlineSize;
 
