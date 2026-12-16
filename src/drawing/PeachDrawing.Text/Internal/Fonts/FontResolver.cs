@@ -363,20 +363,51 @@ namespace PeachDrawing.Text.Internal.Fonts
 
         internal void AddFont(Stream stream, string fontFamilyName, DeclaredFace declared, IReadOnlyList<RuneInterval>? unicodeRanges)
         {
-            var memoryStream = new MemoryStream();
-            stream.CopyTo(memoryStream);
+            AddFont(ReadToEnd(stream), fontFamilyName, declared, unicodeRanges);
+        }
 
-            var fontBytes = memoryStream.ToArray();
+        /// <summary>
+        /// What is left of <paramref name="stream"/>, in an array made once at its final size when the stream can say what that is. A
+        /// stream that says it wrongly is still read to its end.
+        /// </summary>
+        internal static byte[] ReadToEnd(Stream stream)
+        {
+            if (stream.CanSeek && stream.Length - stream.Position is >= 0 and var left && left <= Array.MaxLength)
+            {
+                var bytes = new byte[left];
+                var read = stream.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
+                if (read < bytes.Length)
+                    return bytes[..read];
 
+                var next = stream.ReadByte();
+                if (next < 0)
+                    return bytes;
+
+                using var longer = new MemoryStream();
+                longer.Write(bytes);
+                longer.WriteByte((byte)next);
+                stream.CopyTo(longer);
+                return longer.ToArray();
+            }
+
+            using var buffer = new MemoryStream();
+            stream.CopyTo(buffer);
+            return buffer.ToArray();
+        }
+
+        /// <summary>
+        /// <see cref="AddFont(Stream, string, DeclaredFace, IReadOnlyList{RuneInterval}?)"/> over bytes already in memory, which the
+        /// resolver keeps rather than copies: nothing else may write to them.
+        /// </summary>
+        internal void AddFont(byte[] fontBytes, string fontFamilyName, DeclaredFace declared, IReadOnlyList<RuneInterval>? unicodeRanges)
+        {
             // A .ttc/.otc collection registers one face, rebuilt as a standalone font because the rest of the pipeline reads one
             // font per registration: the face whose family or full name is the name it is registered under ("Noto Sans CJK KR"
             // from NotoSansCJK-Regular.ttc), or the first face when none is.
             if (SfntCollection.IsCollection(fontBytes))
                 fontBytes = SfntCollection.ExtractFace(fontBytes, CollectionFaceNamed(fontBytes, fontFamilyName));
 
-            memoryStream = new MemoryStream(fontBytes);
-
-            var fontFileInfo = FontFileInfo.From(TtfFontDescription.LoadDescription(memoryStream));
+            var fontFileInfo = FontFileInfo.From(TtfFontDescription.LoadDescription(new MemoryStream(fontBytes, writable: false)));
             var key = fontFamilyName.ToLowerInvariant();
             _customFamilyNames.Add(key);
 
