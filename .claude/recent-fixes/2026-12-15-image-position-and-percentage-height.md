@@ -30,3 +30,30 @@ resolved against a height its own content produced. The flex engine now also rec
 walk stops at the anonymous block when it would land on such an item. Only that walk reads the flag: every other
 percentage keeps resolving against the flexed height, as #1167 wants, and `percentage-heights-020` (the item has its own
 `height`) still resolves. Two test cases, the auto one failing before.
+
+## After the maintainer's review
+
+**Images that vanished.** `MeasureIntrinsicSize` resolved the percentage against `ResolveDefiniteHeightValue(basis) ?? basis.Size.Height`
+whenever `IsHeightDefinite(basis)` was true. A basis that is definite but has no height yet when the image is measured (an
+`aspect-ratio` box, an absolutely positioned wrapper, a cell stretched to its table's `height`) gave 0, so the image was not drawn.
+It now resolves only when one of the two gives a height, and otherwise keeps its natural size, as an indefinite basis leaves it.
+
+**An absolute image resolved against the wrong box.** An absolutely positioned image is static inside an anonymous block that carries
+its position. The walk through anonymous blocks went straight through that wrapper and landed on whatever held it (a flex or grid
+item), so the image took that item's height instead of its nearest positioned ancestor's. The wrapper now stands for the image:
+`ReplacedPercentageHeightBasis` stops at it and resolves against `PercentageBase(wrapper)`. The trap here: returning `ContainingBlock`
+for an absolute box looks equivalent but is not, since the image itself is static and never takes that branch.
+
+**A column flex item growing into a `min-height`.** That path (`growIntoMinHeight`) goes through `ResolveFlexibleLengths`, which records
+`AlgorithmicDefiniteHeight`, but the container's own height is still auto, so the item's flexed height is not definite (css-flexbox-1
+§9.8). `HeightFromContentInIndefiniteFlex` is now set there too, before the lengths are resolved (they lay each item out again), for any
+item without a length `height`: a `flex: 1` item has a `flex-basis` of 0, so "sized by its content" was the wrong test for it.
+
+**Content box.** The height found is the basis's border box; the percentage now refers to its content box, or its padding box for an
+absolutely positioned image (§10.1). On main an inline image already used the border box; block and floated ones were not resolved at all.
+
+**Still wrong, not regressions:** an absolutely positioned `height: 100%` image in a positioned container whose height is auto keeps its
+natural size, because the container's height is only known after the image is measured (main did the same).
+
+**Evidence:** eleven new cases (six vanishing frames, an SVG image, two min-height flex, the absolute image beside a flex item, five
+content-box) fail before these commits; 4,483 image/replaced/flex/SVG/MathML/Acid tests pass after.
