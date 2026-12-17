@@ -7,4 +7,4 @@ preserved space or a no-break space inside the word, so those keep one cell. Hor
 out because it needs the same change in both places along the column and had no report or test behind it. The two places agree, so
 nothing is drawn outside its box.
 
-Tracking issue: not yet filed.
+Tracking issue: #2631.
