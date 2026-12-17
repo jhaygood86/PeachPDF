@@ -11,4 +11,4 @@ Related, and older than #2561: CSS Text 3 §4.2 says a number `tab-size` is meas
 The fix for both: expand a tab into one advance of its own (not filler spaces), so the word's real spaces can be told apart and spaced, and
 measure the tab stop from the spaced space width.
 
-Tracking issue: not yet filed.
+Tracking issue: #2630.
