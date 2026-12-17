@@ -9,4 +9,4 @@ of the earlier line. Chrome draws it at the start of the next line and pushes th
 Moving the padding means re-flowing the inline's inline-axis edges with the next word, a flow change that #2566 (painting empty inlines at
 all) did not need. Drawing it where its space is keeps the painted line consistent with the layout.
 
-Tracking issue: not yet filed.
+Tracking issue: #2627.

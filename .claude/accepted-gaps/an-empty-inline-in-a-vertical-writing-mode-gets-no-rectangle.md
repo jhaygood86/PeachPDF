@@ -6,4 +6,4 @@ separate engine that records no such span, so an empty inline in `writing-mode: 
 own, and its border and background are not drawn on its column. The same approach applies along the other axis; it was left out of #2566
 because no report or test covers it.
 
-Tracking issue: not yet filed.
+Tracking issue: #2628.
