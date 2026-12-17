@@ -170,5 +170,7 @@ public class EmptyInlinePaintTests
         Assert.NotNull(bounds);
         var (left, _, right, _) = bounds.Value;
 
-        Assert.True(right - left + 1 >= padding - 2, $"the background is {right - left + 1}px wide");
-    }}
+        // At least the empty span's padding, and no more than that and the one letter before it.
+        Assert.InRange(right - left + 1, padding - 2, padding + 12);
+    }
+}
