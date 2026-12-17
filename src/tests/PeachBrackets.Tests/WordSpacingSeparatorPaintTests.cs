@@ -10,7 +10,7 @@ namespace PeachBrackets.Tests;
 /// </summary>
 public class WordSpacingSeparatorPaintTests
 {
-    private static async Task<RasterCanvas> RenderAsync(string body)
+    private static async Task<RasterCanvas> RenderAsync(string body, int width = 200, int height = 40)
     {
         var context = await TestDocument.NewContextAsync();
         context.PixelsPerPoint = 96.0 / 72.0;
@@ -18,8 +18,8 @@ public class WordSpacingSeparatorPaintTests
         var options = new HtmlDocumentOptions
         {
             MediaType = MediaType.Screen,
-            PageWidthPoints = 200 * 0.75,
-            ViewportHeightPoints = 40 * 0.75,
+            PageWidthPoints = width * 0.75,
+            ViewportHeightPoints = height * 0.75,
         };
         options.SetMargins(0);
 
@@ -29,8 +29,8 @@ public class WordSpacingSeparatorPaintTests
             await document.LayoutAsync(measuring);
         }
 
-        var canvas = context.CreateCanvas(200, 40);
-        canvas.DrawRectangle(canvas.GetSolidBrush(PaintColor.FromArgb(255, 255, 255, 255)), 0, 0, 200, 40);
+        var canvas = context.CreateCanvas(width, height);
+        canvas.DrawRectangle(canvas.GetSolidBrush(PaintColor.FromArgb(255, 255, 255, 255)), 0, 0, width, height);
         await document.PaintPageAsync(0, canvas);
         return canvas;
     }
@@ -105,5 +105,60 @@ public class WordSpacingSeparatorPaintTests
         var plainEnd = RightmostInk(plain);
         Assert.True(plainEnd > 0, "nothing drawn");
         Assert.InRange(RightmostInk(spaced) - plainEnd, 38, 42);
+    }
+
+    // The first and last rows holding ink in a 60x200 canvas, or (-1, -1) when there is none.
+    private static (int Top, int Bottom) InkRows(RasterCanvas canvas)
+    {
+        int top = -1, bottom = -1;
+        for (var y = 0; y < 200; y++)
+        {
+            if (!Enumerable.Range(0, 60).Any(x => IsInk(canvas, x, y))) continue;
+            if (top < 0) top = y;
+            bottom = y;
+        }
+
+        return (top, bottom);
+    }
+
+    [Theory]
+    [InlineData("writing-mode:vertical-rl;text-orientation:sideways")]
+    // sideways-lr turns the run the other way, here underlined with skip-ink.
+    [InlineData("writing-mode:sideways-lr;text-decoration:underline;text-decoration-skip-ink:auto")]
+    public async Task InSidewaysText_TheRunIsLongerByTheSpacing(string mode)
+    {
+        using var spaced = await RenderAsync($"<p style='margin:0;font-size:16px;{mode};word-spacing:40px'>gy&nbsp;gy</p>", 60, 200);
+        using var plain = await RenderAsync($"<p style='margin:0;font-size:16px;{mode}'>gy&nbsp;gy</p>", 60, 200);
+
+        var (spacedTop, spacedBottom) = InkRows(spaced);
+        var (plainTop, plainBottom) = InkRows(plain);
+        Assert.True(plainTop >= 0, "nothing drawn");
+
+        Assert.InRange((spacedBottom - spacedTop) - (plainBottom - plainTop), 38, 42);
+    }
+
+    [Fact]
+    public async Task WithLetterSpacing_TheSeparatorIsStillWidenedByTheWordSpacing()
+    {
+        using var spaced = await RenderAsync("<p style='margin:0;font-size:16px;letter-spacing:6px;word-spacing:40px'>A&nbsp;B</p>");
+        using var plain = await RenderAsync("<p style='margin:0;font-size:16px;letter-spacing:6px'>A&nbsp;B</p>");
+
+        Assert.InRange(RightmostInk(spaced) - RightmostInk(plain), 38, 42);
+    }
+
+    [Fact]
+    public async Task AWordBrokenByOverflowWrap_IsMeasuredWithItsSpacing()
+    {
+        // Too wide for its 80px box, the word is broken; each piece is measured with the spacing it is drawn with, so none is drawn past the box.
+        using var canvas = await RenderAsync(
+            "<p style='margin:0;width:80px;font-size:16px;overflow-wrap:anywhere;word-spacing:30px'>AA&nbsp;BB&nbsp;CC&nbsp;DD</p>", 200, 120);
+
+        var rightmost = -1;
+        for (var x = 199; x >= 0 && rightmost < 0; x--)
+        {
+            if (Enumerable.Range(0, 120).Any(y => IsInk(canvas, x, y))) rightmost = x;
+        }
+
+        Assert.InRange(rightmost, 20, 82);
     }
 }

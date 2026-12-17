@@ -31,3 +31,7 @@ pre, pre-wrap, `&nbsp;` in three modes, runs of spaces, negative spacing, `::fir
 `WordSpacingSeparatorPaintTests` (2, pixels). With the change disabled 8 of the first 10 layout tests and both pixel tests fail; the 2 that pass are ordinary
 `nowrap` spaces (which already worked) and a word with no separator. The sideways vertical test was added afterwards and not run with the
 change disabled.
+
+**Found by the public-API coverage tests.** `MeasureOverflowWrapWord` set a piece's width with the spacing but returned it without,
+and that return is what the `overflow-wrap` break search compares with the space left, so a spaced word was broken too late and drawn
+past its box (162px in an 80px box). It returns the spaced width now (`AWordBrokenByOverflowWrap_IsMeasuredWithItsSpacing`, failed before).
