@@ -11,4 +11,4 @@ that stopped in this fragmentainer or continues one an earlier pass opened (`sto
 them again means placing them in the fragment where the cell ends, after that pass, and re-opening an emitted slot when the box moves
 across one; the other cells of a split table (the common case of a badge or corner mark in an ordinary row) needed none of that.
 
-**Tracking issue:** not yet filed.
+**Tracking issue:** #2626.
