@@ -9,9 +9,11 @@ why a first test with ten short rows passed with and without the fix.
 
 **The fix.** `LayoutBodyRow` collects the cells it gives their final height (`closedCells`: the rowspan-1 arm after
 `ApplyCellVerticalAlignment`, and both `CloseSpanningCell` arms) and, before the row's geometry is handed on, calls
-`PlaceBoxesAgainstTheCellAgainAsync` for each, which lays out again (from its own parent) each box `IsPlacedAgainstTheCellsHeight`. The
-helpers `AbsolutelyPositionedIn`/`IsPlacedAgainstTheCellsHeight` are shared with the finishing pass, which still runs for a one-pass
-table (placing a box twice is idempotent: the same containing block both times).
+`PlaceBoxesAgainstTheCellsFinalHeight` for each, which moves each box whose containing block is the cell with
+`CssBox.PlaceAgainstFinalContainingBlockHeight`: only its block-axis position changes, and nothing is laid out again. An earlier version laid
+each box out again from its parent, as the #2559 pass first did; the maintainer's review of #2612 showed that loses the box's static x and
+re-lays a nested table once per level (exponential with depth), so this follows #2612's reworked pass. `AbsolutelyPositionedIn` is shared with
+the finishing pass, which still runs for a one-pass table (placing a box twice is idempotent: the same height both times).
 
 **Not done.** A box inside the cell whose own content splits (that cell is skipped by the row loop; see `.claude/accepted-gaps/an-absolute-box-in-a-table-cell-that-splits-is-placed-against-its-content-height.md`). A box whose containing block is a positioned *row* or row group, and `position: relative` offsets of table parts, still need
 the finishing pass, so a split table still does neither (unchanged by this fix).
