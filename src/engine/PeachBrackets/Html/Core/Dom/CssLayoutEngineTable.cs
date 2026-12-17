@@ -4740,24 +4740,8 @@ namespace PeachBrackets.Html.Dom
                 if (WillCrossPageBoundary(container, cursor.CurrentY + firstRowHeight, availableHeight, slot, pageHeight)
                     && estimatedBodyHeight <= availableHeight)
                 {
-                    var pageBreakOffset = CalculatePageBreakOffset(container, cursor.CurrentY, slot);
-                    pageBreakOffset = PullKeepWithNextRun(container, cursor.CurrentY, pageBreakOffset,
-                        slot, availableHeight, estimatedBodyHeight);
-
-                    // Routes through OffsetTop rather than a direct Location assignment (issue #149) so
-                    // RegisteredNamedPageElement re-syncs immediately, before the row loop below
-                    // paginates against this table's named-page geometry - a direct Location write left
-                    // that re-sync to PerformLayoutEpilogue's tail, after rows had already fragmented
-                    // against the pre-relocation bands. Captions are _tableBox's own DOM children
-                    // (AssignBoxKinds's `foreach (var box in _tableBox.Boxes)` walk), so OffsetTop's own
-                    // recursion into Boxes already moves them - no separate per-caption loop needed here.
-                    _tableBox.OffsetTop(pageBreakOffset);
-                    startY = Math.Max(_tableBox.ClientTop + _topCaptionsHeight + StartYSpacing(), 0);
-                    // startY is a fresh restart point at the table's own content-top edge on the new
-                    // page, not an arbitrary interior coordinate - the same "top edge flush on a
-                    // boundary" case HtmlContainerInt.SlotStartingAt exists for (see the identical fix in
-                    // CssLayoutEngineColumns.Layout, #573's investigation).
-                    cursor.RestartAt(startY, Grid(container).SlotStartingAt(startY), PassCursorOwner(container));
+                    startY = MoveTheTableToTheNextPage(
+                        container, cursor, slot, availableHeight, estimatedBodyHeight);
                 }
             }
 
@@ -4787,24 +4771,8 @@ namespace PeachBrackets.Html.Dom
 
                 if (WillCrossPageBoundary(container, afterHeaderY + firstRowHeight, availableHeight, slot, pageHeight))
                 {
-                    var pageBreakOffset = CalculatePageBreakOffset(container, startY, slot);
-                    pageBreakOffset = PullKeepWithNextRun(container, startY, pageBreakOffset,
-                        slot, availableHeight, _headerHeight + firstRowHeight);
-
-                    // Routes through OffsetTop rather than a direct Location assignment (issue #149) -
-                    // see the identical rationale on the headerless pre-check above. _headerBox is
-                    // detached (ParentBox set null before this runs) so _tableBox's own recursion into
-                    // Boxes can't reach it - it keeps its own explicit OffsetTop call; captions, as
-                    // _tableBox's own DOM children, are already covered by that recursion.
-                    _tableBox.OffsetTop(pageBreakOffset);
-                    _headerBox.OffsetTop(pageBreakOffset);
-
-                    startY = Math.Max(_tableBox.ClientTop + _topCaptionsHeight + StartYSpacing(), 0);
-                    // startY is a fresh restart point at the table's own content-top edge on the new
-                    // page, not an arbitrary interior coordinate - the same "top edge flush on a
-                    // boundary" case HtmlContainerInt.SlotStartingAt exists for (see the identical fix in
-                    // CssLayoutEngineColumns.Layout, #573's investigation).
-                    cursor.RestartAt(startY, Grid(container).SlotStartingAt(startY), PassCursorOwner(container));
+                    startY = MoveTheTableToTheNextPage(
+                        container, cursor, slot, availableHeight, _headerHeight + firstRowHeight);
                 }
             }
 
@@ -4827,19 +4795,12 @@ namespace PeachBrackets.Html.Dom
 
             if (HeaderIsDetached && _headerBox != null && (_headerRepeats || !_continuesAPreviousPass))
             {
-                var headerProxy = CreateHeaderProxy(cursor.CurrentY);
-                if (headerProxy != null)
-                {
-                    await headerProxy.PerformLayout(g);
-                    RecordRepeatingGroupFragmentInstance(container, headerProxy, cursor.SlotIndex);
-
-                    var headerRoom = _headerHeight + VerticalSpacingAt(HeaderRowCountInGrid);
-                    if (_continuesAPreviousPass) resumedHeaderRoom = headerRoom;
-
-                    cursor.CurrentY += headerRoom;
-                    cursor.MaxBottom = cursor.CurrentY;
-                }
+                var headerRoom = await PlaceTheTableHeader(g, container, cursor);
+                if (_continuesAPreviousPass) resumedHeaderRoom = headerRoom;
             }
+
+            // Set once the first body row has taken the table to the next page, so it does so only once.
+            var movedForTheFirstRow = false;
 
             // The body rows this table has reached, this pass or an earlier one - which is every body
             // row unless the loop below stops. Steps 5 and 6 close the table over them rather than over
@@ -4964,6 +4925,36 @@ namespace PeachBrackets.Html.Dom
                     headerRoom: i == ResumeRowIndex ? resumedHeaderRoom : 0,
                     footerRoom: repeatedFooterRoom);
 
+                // The first row has no break point before it that leaves the head behind: where it does not fit
+                // under the head, the whole table moves and the head is laid out again.
+                if (!movedForTheFirstRow
+                    && FirstRowMovesTheTable(i, container, cursor, slot, pageHeight))
+                {
+                    movedForTheFirstRow = true;
+                    var extent = cursor.MaxBottom - _tableBox.Location.Y;
+
+                    RetractTheRow(container!, cursor, row, placement);
+
+                    if (HeaderIsDetached && _headerBox != null)
+                    {
+                        // The abandoned header: its proxy, and the instance paint reads.
+                        foreach (var proxy in _tableBox.Boxes.OfType<CssProxyBox>().ToList())
+                            _tableBox.Boxes.Remove(proxy);
+                        container!.ClearCapturedInstances(_tableBox, slot);
+                    }
+
+                    startY = MoveTheTableToTheNextPage(
+                        container!, cursor, slot,
+                        Grid(container!).PageBandHeightOf(slot) - RepeatedFooterHeight, extent);
+                    cursor.MaxBottom = startY;
+
+                    if (HeaderIsDetached && _headerBox != null)
+                        await PlaceTheTableHeader(g, container, cursor);
+
+                    i = -1;
+                    continue;
+                }
+
                 // The question the estimate could only guess at, now that the row has been placed and its
                 // real bottom is readable: did it cross out of the band it began in? Where it did, the
                 // break belongs before it (§4.3), so the placement is taken back and the row is placed
@@ -4971,25 +4962,9 @@ namespace PeachBrackets.Html.Dom
                 if (StraddleCorrectionAppliesTo(i, container, cursor, rowTop, slot, pageHeight)
                     || AvoidedBreakCorrectionAppliesTo(i, container, cursor, slot, pageHeight))
                 {
-                    // A placement that closed a spanning cell also stated the geometry that cell occupies
-                    // in the bands after its own (CloseSpanningCell), and that is keyed by (box, slot) -
-                    // so a re-placement stating fewer slots than the abandoned one would leave the
-                    // difference behind to be painted. Swept before the retraction, which is what still
-                    // knows which cells the row wrote to.
-                    foreach (var spanning in cursor.ForeignCellsWritten)
-                    {
-                        container!.ClearContinuationShells(spanning);
-                    }
-
-                    // And the strips the abandoned placement stated for the row itself: the re-placement
-                    // decides them again from the band the break just opened, and a state left behind
-                    // would displace the row by a gap that placement no longer opens.
-                    container!.ClearFragmentDisplacements(row);
-
                     var measuredHeight = cursor.MaxBottom - rowTop;
 
-                    cursor.Retract(placement);
-                    PassRewind.RollBackTo(null, row.Boxes);
+                    RetractTheRow(container!, cursor, row, placement);
 
                     var pulledHead = BreakBeforeRowIsAvoided(i)
                         ? AvoidRunHead(i, slot, container!, cursor, rowSlots, rowTops, measuredHeight)
@@ -6489,6 +6464,141 @@ namespace PeachBrackets.Html.Dom
             }
 
             row.RegisteredNamedPageElement = container.RegisterNamedPageElement(prospectiveName, container.PageTopOf(targetSlot));
+        }
+
+        /// <summary>
+        /// Takes back the row just placed, so it can be placed again somewhere else.
+        /// </summary>
+        private static void RetractTheRow(
+            HtmlContainerInt container, TableRowCursor cursor, CssBox row, TableRowCursor.RowPlacement placement)
+        {
+            // A placement that closed a spanning cell also stated the geometry that cell occupies in the
+            // bands after its own (CloseSpanningCell), and that is keyed by (box, slot) - so a re-placement
+            // stating fewer slots than the abandoned one would leave the difference behind to be painted.
+            // Swept before the retraction, which is what still knows which cells the row wrote to.
+            foreach (var spanning in cursor.ForeignCellsWritten)
+            {
+                container.ClearContinuationShells(spanning);
+            }
+
+            // And the strips the abandoned placement stated for the row itself: the re-placement decides
+            // them again, and a state left behind would displace the row by a gap it no longer opens.
+            container.ClearFragmentDisplacements(row);
+
+            cursor.Retract(placement);
+            PassRewind.RollBackTo(null, row.Boxes);
+        }
+
+        /// <summary>
+        /// Moves the whole table (with any keep-with-next run above it) to the
+        /// next page and restarts the row cursor at its new content top, which is returned. The distance is
+        /// measured from the table's own top, so a top caption and the top border move with it.
+        /// </summary>
+        /// <param name="container">the container whose page grid the bands come from</param>
+        /// <param name="cursor">this pass's row cursor</param>
+        /// <param name="slot">the band being left</param>
+        /// <param name="availableHeight">the height a band offers the table</param>
+        /// <param name="trailingHeight">the height the table needs after the run that travels with it</param>
+        private double MoveTheTableToTheNextPage(
+            HtmlContainerInt container, TableRowCursor cursor, int slot,
+            double availableHeight, double trailingHeight)
+        {
+            var top = _tableBox.Location.Y;
+            var offset = CalculatePageBreakOffset(container, top, slot);
+            offset = PullKeepWithNextRun(container, top, offset, slot, availableHeight, trailingHeight);
+
+            // Routes through OffsetTop rather than a direct Location assignment (issue #149) so
+            // RegisteredNamedPageElement re-syncs immediately, before the row loop paginates against this
+            // table's named-page geometry. Captions are _tableBox's own DOM children, so OffsetTop's
+            // recursion into Boxes already moves them. A detached header is not (ParentBox is null), so it
+            // keeps its own call.
+            _tableBox.OffsetTop(offset);
+            if (HeaderIsDetached) _headerBox?.OffsetTop(offset);
+
+            var startY = Math.Max(_tableBox.ClientTop + _topCaptionsHeight + StartYSpacing(), 0);
+
+            // startY is a fresh restart point at the table's own content-top edge on the new page, not an
+            // arbitrary interior coordinate - the "top edge flush on a boundary" case
+            // HtmlContainerInt.SlotStartingAt exists for (#573).
+            cursor.RestartAt(startY, Grid(container).SlotStartingAt(startY), PassCursorOwner(container));
+
+            return startY;
+        }
+
+        /// <summary>
+        /// Draws the detached header at the cursor and moves the cursor past it, returning the room it took.
+        /// </summary>
+        private async ValueTask<double> PlaceTheTableHeader(Canvas g, HtmlContainerInt? container, TableRowCursor cursor)
+        {
+            var headerProxy = CreateHeaderProxy(cursor.CurrentY);
+            if (headerProxy == null) return 0;
+
+            await headerProxy.PerformLayout(g);
+            RecordRepeatingGroupFragmentInstance(container, headerProxy, cursor.SlotIndex);
+
+            var headerRoom = _headerHeight + VerticalSpacingAt(HeaderRowCountInGrid);
+            cursor.CurrentY += headerRoom;
+            cursor.MaxBottom = cursor.CurrentY;
+
+            return headerRoom;
+        }
+
+        /// <summary>
+        /// Whether the first body row, just placed, does not fit under the table's head on this page but
+        /// would on the next, so the whole table should move there
+        /// (<see href="https://www.w3.org/TR/css-tables-3/#breaking-rules">css-tables-3 §6.1</see>).
+        /// </summary>
+        /// <remarks>
+        /// The counterpart, for the one row with no row before it, of
+        /// <see cref="StraddleCorrectionAppliesTo"/> and <see cref="AvoidedBreakCorrectionAppliesTo"/>:
+        /// the same two ways of not fitting, asked of the laid-out row because the pre-check's
+        /// <see cref="EstimateRowHeight"/> sees neither a declared height nor wrapped text. It declines where
+        /// nothing but margins, borders and padding is above the table on this page (§4.4: moving it would
+        /// leave an empty fragmentainer) and where a row that did not stop is too tall for the next band with
+        /// its head. A stopped row's full height is not known, so one too tall for any page stops again where
+        /// it lands.
+        /// </remarks>
+        private bool FirstRowMovesTheTable(
+            int rowIndex, HtmlContainerInt? container, TableRowCursor cursor, int slot, double pageHeight)
+        {
+            if (rowIndex != 0 || _continuesAPreviousPass) return false;
+            if (container is null || pageHeight >= double.MaxValue - 1) return false;
+            if (container.CurrentFragmentainer is { HasOwnBand: true }) return false;
+
+            var row = _bodyRows[rowIndex];
+
+            var fits = cursor.Stopped
+                ? !RowAvoidsBreakInside(row)
+                : !HtmlContainerInt.FallsPast(cursor.MaxBottom + RepeatedFooterHeight, Grid(container).BandOfSlot(slot));
+
+            if (fits || RowHoldsAnInternalForcedBreak(row)) return false;
+
+            if (!ContentPrecedesTheTableOnItsPage(Grid(container).PageTopOf(slot))) return false;
+
+            return cursor.MaxBottom - _tableBox.Location.Y + RepeatedFooterHeight <= Grid(container).PageBandHeightOf(slot + 1);
+        }
+
+        /// <summary>
+        /// Whether any in-flow box before the table, or before one of its ancestors, reaches into the page
+        /// that starts at <paramref name="pageTop"/>.
+        /// </summary>
+        private bool ContentPrecedesTheTableOnItsPage(double pageTop)
+        {
+            for (var box = _tableBox; box.ParentBox is not null; box = box.ParentBox)
+            {
+                // The cells before a cell are beside it, not above it.
+                if (box.DerivedStyle.ActualDisplay == Keywords.TableCell) continue;
+
+                for (var sibling = DomUtils.GetPreviousSibling(box); sibling is not null;
+                     sibling = DomUtils.GetPreviousSibling(sibling))
+                {
+                    if (sibling.ActualBottom - sibling.Location.Y > HtmlContainerInt.PageBoundaryEpsilon
+                        && sibling.ActualBottom > pageTop + HtmlContainerInt.PageBoundaryEpsilon)
+                        return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -8937,7 +9047,7 @@ namespace PeachBrackets.Html.Dom
         /// content the table itself still needs room for - the whole body, or just the header plus its
         /// first row, depending on the caller), it fits within <paramref name="availableHeight"/>. An
         /// unsatisfiable avoid is relaxed per spec and the returned offset is unchanged, moving the table
-        /// alone exactly as before. Shared by both whole-table pre-checks in <see cref="LayoutCells"/>.
+        /// alone exactly as before. Used by <see cref="MoveTheTableToTheNextPage"/>.
         /// </summary>
         private double PullKeepWithNextRun(HtmlContainerInt container, double currentY, double pageBreakOffset,
             int currentPageNumber, double availableHeight, double trailingHeight)
