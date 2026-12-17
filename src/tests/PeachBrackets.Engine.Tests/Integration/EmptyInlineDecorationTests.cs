@@ -311,4 +311,19 @@ public class EmptyInlineDecorationTests
         Assert.Equal(WordOf(root, "p", "A").Right - 10, outer.Left, 3);
         Assert.Equal(outer.Left + 2, RectOf(root, "i").Left, 3);
     }
+
+    [Theory]
+    [InlineData("A<br><span id='e' style='{0}'></span>")]
+    [InlineData("<span>A<br><span id='e' style='{0}'></span></span>")]
+    public async Task AnEmptySpanAfterABreakAtTheEndOfABlock_KeepsItsLine(string body)
+    {
+        // A line holding an inline with padding is not zero-height (CSS 2.1 §9.4.2), so the break's line stays and the span is drawn on it.
+        var root = await LayoutAsync($"<p id='p' style='margin:0'>{string.Format(body, Blank)}</p>");
+
+        var p = LayoutHarness.FindById(root, "p")!;
+        Assert.Equal(2, p.LineBoxes.Count);
+        var empty = RectOf(root, "e");
+        Assert.Equal(40, empty.Width, 3);
+        Assert.True(empty.Top >= p.LineBoxes[1].LineTop - 0.01, $"the span is on the second line: {empty.Top}");
+    }
 }

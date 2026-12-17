@@ -2798,6 +2798,10 @@ namespace PeachBrackets.Html.Dom
                 if (!word.IsLineBreak) return;
             }
 
+            // An empty inline with a margin, padding or border keeps its line (CSS 2.1 §9.4.2: such a line is not treated as zero-height), so
+            // <c>a&lt;br&gt;&lt;span style="padding-left:40px"&gt;&lt;/span&gt;</c> is two lines, and the span is drawn on the second.
+            if (last.EmptyInlines?.Exists(HasMarginPaddingOrBorder) == true) return;
+
             // A box of its own on the line (an inline-block, an image) is in-flow content: the line is not a break's leftover.
             foreach (var hosted in last.Rectangles.Keys)
             {

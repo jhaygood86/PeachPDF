@@ -59,3 +59,8 @@ giving one that draws something a rectangle over the empty inline. Each has a te
 
 **Evidence.** `EmptyInlineDecorationTests` (12, engine) and `EmptyInlinePaintTests` (2, public API, pixels); 9 of the layout tests and
 both pixel tests fail with `StateEmptyInlineRectangles` disabled. Engine suite 21,011 passed before the §9.4.2 part.
+
+**Found by the public-API coverage tests.** An empty inline right after a `<br>` at the end of a block was lost:
+`DropATrailingForcedBreaksOwnLine` removed the last line because it held only the break, and the span recorded on it went with it. A line
+holding an inline with a margin, padding or border is not zero-height (CSS 2.1 §9.4.2), so that line now stays when one of its empty
+inlines has one (`AnEmptySpanAfterABreakAtTheEndOfABlock_KeepsItsLine`, 2 cases, both failed before).
