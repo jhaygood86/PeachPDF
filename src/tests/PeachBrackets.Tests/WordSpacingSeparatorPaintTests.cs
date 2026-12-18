@@ -161,4 +161,16 @@ public class WordSpacingSeparatorPaintTests
 
         Assert.InRange(rightmost, 20, 82);
     }
+
+    [Theory]
+    // Negative spacing pulls the letters after each separator back over the ones before (CSS Text 3 §7.1 allows it): the word is still drawn,
+    // its letters overlapping, as on main and in browsers, not dropped because its measured width went below zero.
+    [InlineData("a&nbsp;&nbsp;&nbsp;b")]
+    [InlineData("<span style='white-space:pre'>a   b</span>")]
+    public async Task UnderNegativeSpacing_TheWordIsStillDrawn(string text)
+    {
+        using var canvas = await RenderAsync($"<p style='margin:0;padding-left:60px;font-size:16px;word-spacing:-30px'>{text}</p>");
+
+        Assert.True(RightmostInk(canvas) > 0, "nothing drawn");
+    }
 }

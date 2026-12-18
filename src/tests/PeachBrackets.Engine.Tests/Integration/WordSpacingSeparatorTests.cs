@@ -45,6 +45,9 @@ public class WordSpacingSeparatorTests
     [InlineData("white-space:nowrap", "A&nbsp;B&nbsp;C")]
     [InlineData("white-space:normal", "A&nbsp;B&nbsp;C")]
     [InlineData("white-space:pre", "A&nbsp;B&nbsp;C")]
+    // The other word separators §7.1 lists, two of them outside the BMP: U+1361 ETHIOPIC WORDSPACE and U+10101 AEGEAN WORD SEPARATOR DOT.
+    [InlineData("white-space:nowrap", "A&#x1361;B&#x1361;C")]
+    [InlineData("white-space:nowrap", "A&#x10101;B&#x10101;C")]
     public async Task EachSeparatorBetweenTheLetters_GetsTheSpacing(string style, string text)
     {
         Assert.Equal(20, await WidthDifferenceAsync(style, text), 3);

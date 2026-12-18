@@ -90,7 +90,10 @@ namespace PeachBrackets.Html.Paint
                 // epsilon does. Without this, a fully-clipped (invisible on screen, but present in the
                 // content stream and text-extraction layer) duplicate of the word painted on the page it
                 // just left. See GitHub issue #113.
-                var invisible = clip.Width <= VisibilityClipEpsilon || clip.Height <= VisibilityClipEpsilon;
+                // A word a negative word-spacing pulled to zero width is still drawn (its letters overlap), so only its height says whether it is on the page:
+                // a word wholly outside the clip has an empty intersection, zero high.
+                var invisible = (clip.Width <= VisibilityClipEpsilon && !IsCollapsedByNegativeWordSpacing(word, box))
+                    || clip.Height <= VisibilityClipEpsilon;
 #if DEBUG
                 TraceWord(wordFragment, clip, drawn: !invisible);
 #endif
@@ -489,6 +492,17 @@ namespace PeachBrackets.Html.Paint
         }
 
         /// <summary>
+        /// Whether <paramref name="word"/> measures no width only because a negative <c>word-spacing</c> on its separators took its width to zero
+        /// (<see cref="CssBox.WithWordSeparatorSpacing"/>): its letters are drawn overlapping, so it is not culled as an empty word.
+        /// </summary>
+        private static bool IsCollapsedByNegativeWordSpacing(CssRect word, CssBox box)
+        {
+            var styleSource = word.FirstLineStyle ?? box;
+            return word.Width <= VisibilityClipEpsilon && styleSource.ActualAddedWordSpacing < 0
+                && (word.FirstLineText ?? word.Text) is { Length: > 0 } text && IsDrawnSpaced(word, text, styleSource);
+        }
+
+        /// <summary>
         /// Whether <paramref name="word"/>, drawn as <paramref name="text"/> in <paramref name="styleSource"/>, is drawn in pieces by
         /// <see cref="DrawSpacedRun"/>: it holds a word separator, <c>word-spacing</c> adds to it, and it holds no tab.
         /// </summary>
@@ -499,6 +513,11 @@ namespace PeachBrackets.Html.Paint
         /// Splits <paramref name="text"/> into the pieces <see cref="DrawSpacedRun"/> draws: each ends in a word separator (but the last), and starts
         /// <c>Offset</c> along from the word's start, which is the pieces before it plus the <c>word-spacing</c> each of their separators adds.
         /// </summary>
+        /// <remarks>
+        /// Each piece is shaped on its own, so a kerning pair across a separator is lost, and a contextual form (Arabic joining) does not see past it.
+        /// A separator is a space or a word divider, across which fonts seldom kern or join; drawing the run whole would need a canvas call with a
+        /// separate word spacing, which the <c>Canvas</c> does not have.
+        /// </remarks>
         /// <param name="g">the canvas measuring the pieces</param>
         /// <param name="styleSource">the style the word was measured with</param>
         /// <param name="font">the word's font</param>
@@ -514,8 +533,8 @@ namespace PeachBrackets.Html.Paint
             var start = 0;
             while (start < text.Length)
             {
-                var separator = text.AsSpan(start).IndexOfAny(' ', '\u00A0');
-                var end = separator < 0 ? text.Length : start + separator + 1;
+                var separator = WordSeparators.IndexOf(text.AsSpan(start), out var separatorLength);
+                var end = separator < 0 ? text.Length : start + separator + separatorLength;
                 var piece = text[start..end];
                 var pieceLogical = logicalText is { Length: var n } && n == text.Length ? logicalText[start..end] : null;
                 var width = g.MeasureString(piece, font, features).Width;
