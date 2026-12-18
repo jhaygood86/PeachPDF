@@ -121,4 +121,16 @@ public sealed class ResultsAndSourceTests : IDisposable
 
         Assert.Equal(["css/m/a.html", "css/m/b.html"], found);
     }
+
+    [Fact]
+    public void Discover_TakesAFileEntry_AsThatOneTest()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "css", "m"));
+        File.WriteAllText(Path.Combine(_root, "css", "m", "a.html"), "<link rel=match href=r.html>");
+        File.WriteAllText(Path.Combine(_root, "css", "m", "b.html"), "<link rel=match href=r.html>");
+
+        var found = Modules.Discover(_root, new WptModule("m", ["css/m/b.html", "css/m/missing.html"]));
+
+        Assert.Equal(["css/m/b.html"], found);
+    }
 }

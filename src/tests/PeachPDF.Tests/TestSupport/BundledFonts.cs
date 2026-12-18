@@ -83,6 +83,13 @@ namespace PeachPDF.Tests.TestSupport
         internal static string Devanagari => Path.Combine(AppContext.BaseDirectory, "NotoSansDevanagariSubset.ttf");
 
         /// <summary>
+        /// A subset of "Noto Serif Tibetan" (see NotoSerifTibetanSubset.LICENSE.txt): KA/GA/DA/BA/RA/SA,
+        /// subjoined KA/GA, vowel signs I/U/E/O and TSHEG - a real font whose abvs/blws data stacks a
+        /// subjoined consonant with the letter above it (སྐ into one glyph).
+        /// </summary>
+        internal static string Tibetan => Path.Combine(AppContext.BaseDirectory, "NotoSerifTibetanSubset.ttf");
+
+        /// <summary>
         /// A subset of "Noto Sans Bengali" (see NotoSansBengaliSubset.LICENSE.txt): the same
         /// consonant/matra/nukta/vowel-modifier set as <see cref="Devanagari"/>, plus Bengali's own two
         /// USE categories Devanagari never reaches: BENGALI ANJI (U+0980, Consonant Placeholder -
