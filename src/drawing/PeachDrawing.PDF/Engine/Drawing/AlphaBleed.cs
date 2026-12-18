@@ -64,4 +64,65 @@ internal static class AlphaBleed
 
         return changed;
     }
+
+    /// <summary>
+    /// <see cref="Apply"/> for one row, reading its neighbors from the rows above and below instead of a whole plane, so a
+    /// caller that streams rows needs a window of three. Only alpha-0 samples are written and only alpha &gt; 0 ones read,
+    /// so the rows can all be the originals and the result matches <see cref="Apply"/> exactly.
+    /// </summary>
+    /// <param name="alphaAbove">Alpha of the row above, or empty for the first row.</param>
+    /// <param name="alphaRow">Alpha of the row itself.</param>
+    /// <param name="alphaBelow">Alpha of the row below, or empty for the last row.</param>
+    /// <param name="colorAbove">Color of the row above (read only where its alpha is above 0).</param>
+    /// <param name="colorRow">Color of the row itself.</param>
+    /// <param name="colorBelow">Color of the row below.</param>
+    /// <param name="output">Receives the row's color; it must already hold a copy of <paramref name="colorRow"/>.</param>
+    /// <param name="width">Width in pixels.</param>
+    /// <param name="channels">1 (gray) or 3 (RGB).</param>
+    /// <returns>Whether any sample changed.</returns>
+    public static bool ApplyRow(ReadOnlySpan<byte> alphaAbove, ReadOnlySpan<byte> alphaRow, ReadOnlySpan<byte> alphaBelow,
+        ReadOnlySpan<byte> colorAbove, ReadOnlySpan<byte> colorRow, ReadOnlySpan<byte> colorBelow,
+        Span<byte> output, int width, int channels)
+    {
+        // Nothing to give a color to: the common case for a surface with soft edges only inside.
+        if (!alphaRow.Contains((byte)0))
+            return false;
+
+        bool changed = false;
+        Span<int> sums = stackalloc int[3];
+
+        for (int x = 0; x < width; x++)
+        {
+            if (alphaRow[x] != 0) continue;
+
+            sums.Clear();
+            int count = 0;
+            int x0 = Math.Max(x - 1, 0), x1 = Math.Min(x + 1, width - 1);
+
+            for (int nx = x0; nx <= x1; nx++)
+            {
+                if (!alphaAbove.IsEmpty && alphaAbove[nx] != 0) { Add(sums, colorAbove, nx, channels); count++; }
+                if (alphaRow[nx] != 0) { Add(sums, colorRow, nx, channels); count++; }
+                if (!alphaBelow.IsEmpty && alphaBelow[nx] != 0) { Add(sums, colorBelow, nx, channels); count++; }
+            }
+
+            if (count == 0) continue;
+
+            int offset = x * channels;
+            for (int c = 0; c < channels; c++)
+            {
+                var value = (byte)((sums[c] + count / 2) / count);
+                changed |= output[offset + c] != value;
+                output[offset + c] = value;
+            }
+        }
+
+        return changed;
+    }
+
+    private static void Add(Span<int> sums, ReadOnlySpan<byte> color, int pixel, int channels)
+    {
+        for (int c = 0; c < channels; c++)
+            sums[c] += color[pixel * channels + c];
+    }
 }
