@@ -4328,6 +4328,10 @@ namespace PeachBrackets.Html.Fragmentation
             return instance with { Region = region with { Right = double.PositiveInfinity } };
         }
 
+        /// <summary>Whether <paramref name="cell"/>'s row is in a <c>thead</c> or <c>tfoot</c> group.</summary>
+        private static bool IsInHeaderOrFooterGroup(CssBox cell) =>
+            cell.ParentBox?.ParentBox?.DerivedStyle.ActualDisplay is Keywords.TableHeaderGroup or Keywords.TableFooterGroup;
+
         /// <summary>
         /// A box's children for fragment-building purposes. This is <see cref="CssBox.Boxes"/> for an
         /// ordinary box, filtered to skip any <see cref="CssBox.IsFragmentWalkPlaceholder"/> entry - a
@@ -4364,8 +4368,11 @@ namespace PeachBrackets.Html.Fragmentation
         {
             // A rowspan placeholder shows the cell that spans into it, which lives in an earlier row.
             // That cell therefore appears in the tree once per row it spans - the fragments are
-            // distinct objects, so each is painted in its own place.
-            if (box is CssSpacingBox spacing)
+            // distinct objects, so each is painted in its own place. A header or footer cell whose
+            // rowspan reaches into the body is the exception: its fragment under its own row, in the
+            // group laid out apart from the body, already holds the whole cell, so showing it again
+            // here drew its content twice in the same place.
+            if (box is CssSpacingBox spacing && !IsInHeaderOrFooterGroup(spacing.ExtendedBox))
                 yield return (spacing.ExtendedBox, snapshot, capture, instance);
 
             if (_capturedInstances.TryGetValue((box, slot.Index), out var allCaptures) && allCaptures.Count > 0)
