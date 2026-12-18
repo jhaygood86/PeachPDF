@@ -86,7 +86,7 @@ namespace PeachDrawing.Text.Export
                     return new ExportedFont(subsetCff, hasCffOutlines: true, isSubset: true, ExportedFontFormat.CompactFontFormat);
                 }
 
-                return new ExportedFont(face.FontSource.Bytes, hasCffOutlines: true, isSubset: false, ExportedFontFormat.OpenType);
+                return new ExportedFont(face.FontSource.StandaloneBytes, hasCffOutlines: true, isSubset: false, ExportedFontFormat.OpenType);
             }
 
             OpenTypeFontface subset = face.CreateFontSubSet(wanted, cidFont: !keepCharacterMap, typeface.Face.Variation);

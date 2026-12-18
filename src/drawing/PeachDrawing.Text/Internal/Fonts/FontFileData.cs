@@ -101,6 +101,29 @@ namespace PeachDrawing.Text.Internal.Fonts
             }
             return fontSource;
         }
+
+        /// <summary>
+        /// The font source of face <paramref name="faceIndex"/> of <paramref name="collection"/>, read where it is in the collection
+        /// so that the faces of one file share its bytes. A new one is cached in the font factory.
+        /// </summary>
+        /// <remarks>
+        /// Its key is the hash of the face as a font of its own, so it is the same font as that one wherever it comes from (a
+        /// <c>local()</c> source is added as a standalone font). Computing it also checks that all the face's tables are inside the file.
+        /// </remarks>
+        public static FontFileData GetOrCreateFromCollection(byte[] collection, int faceIndex)
+        {
+            var key = SfntCollection.HashFace(collection, faceIndex);
+            if (FontFactory.TryGetFontSourceByKey(key, out var fontSource))
+                return fontSource;
+
+            using var stream = new System.IO.MemoryStream(collection, writable: false);
+            return FontFactory.CacheFontSource(new FontFileData(collection, key)
+            {
+                _faceIndex = faceIndex,
+                FaceOffset = checked((int)SfntCollection.FaceOffset(stream, faceIndex)),
+            });
+        }
+
         public static FontFileData CreateCompiledFont(byte[] bytes)
         {
             FontFileData fontSource = new(bytes, default);
@@ -151,13 +174,23 @@ namespace PeachDrawing.Text.Internal.Fonts
         string _fontName = null!;
 
         /// <summary>
-        /// Gets the bytes of the font.
+        /// Gets the bytes the font is read from: the font file, or the whole collection when the font is a face of one that shares
+        /// its bytes. The offsets of the font's table directory are offsets into these either way.
         /// </summary>
         public byte[] Bytes
         {
             get { return _bytes; }
         }
         readonly byte[] _bytes;
+
+        /// <summary>Where the font's table directory starts in <see cref="Bytes"/>: 0, except for a face that shares a collection's bytes.</summary>
+        internal int FaceOffset { get; private init; }
+
+        // The face's index in the collection whose bytes it shares, or -1 for a font that has its bytes to itself.
+        int _faceIndex = -1;
+
+        /// <summary>The bytes of the font as a font file of its own, made each time for a face that shares a collection's.</summary>
+        internal byte[] StandaloneBytes => _faceIndex < 0 ? _bytes : SfntCollection.ExtractFace(_bytes, _faceIndex);
 
         public override int GetHashCode()
         {
