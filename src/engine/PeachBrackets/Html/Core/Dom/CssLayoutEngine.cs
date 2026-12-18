@@ -5585,7 +5585,7 @@ namespace PeachBrackets.Html.Dom
         /// FlowBox's per-exit bookkeeping, once box's content (if any, this pass) has actually been
         /// placed and coordinates reflects where it landed.
         /// </summary>
-        private static void FinalizeFlowBoxExit(CssBox box, CssBox blockBox, CssLineBoxCoordinates coordinates, bool opensHere, int startOrdinal, double startX, double startY)
+        private static void FinalizeFlowBoxExit(Canvas g, CssBox box, CssBox blockBox, CssLineBoxCoordinates coordinates, bool opensHere, int startOrdinal, double startX, double startY)
         {
             // FlowBox's per-child loop pre-shifts CurrentY by box's own border-top+padding-top before
             // recursing into an atomic inline-level (display:inline-block) box's content (issue #333),
@@ -5701,7 +5701,7 @@ namespace PeachBrackets.Html.Dom
 
             if (opensHere && box.DerivedStyle.ActualDisplay is Keywords.InlineBlock)
             {
-                ReserveAtomicInlineUsedWidth(box, coordinates, startOrdinal, startX, trueStartY, usedContentWidth);
+                ReserveAtomicInlineUsedWidth(g, box, coordinates, startOrdinal, startX, trueStartY, usedContentWidth);
             }
             else if (opensHere && box.IsInline && 0 <= usedContentWidth && usedContentWidth < box.Size.Width)
             {
@@ -5813,13 +5813,14 @@ namespace PeachBrackets.Html.Dom
         /// something that took room on the line, another empty inline-block's padding say.
         /// </para>
         /// </remarks>
+        /// <param name="g">the canvas, for a right float's <c>shape-outside</c> edge</param>
         /// <param name="box">the atomic inline-level box whose flow has just finished</param>
         /// <param name="coordinates">the line being flowed</param>
         /// <param name="startOrdinal">the word ordinal when this box was entered</param>
         /// <param name="startX">this box's content-box left edge on the line</param>
         /// <param name="trueStartY">this box's border-box top</param>
         /// <param name="usedContentWidth">how far this box's own content advanced the cursor</param>
-        private static void ReserveAtomicInlineUsedWidth(CssBox box, CssLineBoxCoordinates coordinates,
+        private static void ReserveAtomicInlineUsedWidth(Canvas g, CssBox box, CssLineBoxCoordinates coordinates,
             int startOrdinal, double startX, double trueStartY, double usedContentWidth)
         {
             // Only on the line this box opened on, which for an atomic inline is the one it closes on
@@ -5847,7 +5848,17 @@ namespace PeachBrackets.Html.Dom
             var marginRight = startX + Math.Max(usedContentWidth, contentWidth) + trailingSpacing + box.ActualMarginRight;
             coordinates.Line.AtomicInlineRight = Math.Max(coordinates.Line.AtomicInlineRight, marginRight);
             if (!ReferenceEquals(box, coordinates.Line.OwnerBox))
+            {
                 coordinates.Line.FlowedInlineBlockRight = Math.Max(coordinates.Line.FlowedInlineBlockRight, marginRight);
+
+                // A right float beside the line pulls in the edge the line is aligned to, as it does for a word (FlowBox): without it a box aligned
+                // to the end of the line was drawn under the float.
+                if (RightFloatAt(coordinates, box) is { } rightFloat)
+                {
+                    var floatEdge = FloatRightEdge(g, rightFloat, coordinates, box);
+                    coordinates.Line.FloatLimitRight = Math.Min(coordinates.Line.FloatLimitRight ?? floatEdge, floatEdge);
+                }
+            }
 
             if (coordinates.WordOrdinal != startOrdinal) return;
 
@@ -9158,7 +9169,7 @@ namespace PeachBrackets.Html.Dom
                 }
             }
 
-            FinalizeFlowBoxExit(box, blockBox, coordinates, opensHere, startOrdinal, startX, startY);
+            FinalizeFlowBoxExit(g, box, blockBox, coordinates, opensHere, startOrdinal, startX, startY);
         }
 
         /// <summary>
@@ -12777,13 +12788,15 @@ namespace PeachBrackets.Html.Dom
         private static bool HasFlowedInlineBlock(CssLineBox line) => !double.IsNegativeInfinity(line.FlowedInlineBlockRight);
 
         /// <summary>
-        /// Whether alignment counts the inline-blocks flowed into <paramref name="line"/>: only on a left-to-right line. Bidi reordering
-        /// moves words but not an inline-block flowed into the line, so on a right-to-left line a trailing one stays at the right end,
-        /// where a browser draws it at the left end of the text. Counting it there pushed the text away from the right edge by the box
-        /// and the space before it, so such a line is aligned by its text alone, as it was before issue #2565.
+        /// Whether alignment counts the inline-blocks flowed into <paramref name="line"/>: on a left-to-right line, and on a right-to-left
+        /// line that holds no text. Bidi reordering moves words but not an inline-block flowed into the line, so on a right-to-left line
+        /// a trailing one stays at the right end, where a browser draws it at the left end of the text. Counting it there pushed the text
+        /// away from the right edge by the box and the space before it, so such a line is aligned by its text alone, as it was before
+        /// issue #2565. With no text there is nothing to reorder it against, and leaving it out left the line at the left edge.
         /// </summary>
         private static bool AlignsFlowedInlineBlock(CssLineBox line) =>
-            HasFlowedInlineBlock(line) && line.OwnerBox.Direction.Value != DirectionMode.Rtl;
+            HasFlowedInlineBlock(line)
+            && (line.OwnerBox.Direction.Value != DirectionMode.Rtl || line.Words.TrueForAll(static w => w.IsLineBreak || w.IsSpaces));
 
         /// <summary>
         /// Whether <paramref name="line"/> holds anything text-align can move: a word, an atomic unit, or an

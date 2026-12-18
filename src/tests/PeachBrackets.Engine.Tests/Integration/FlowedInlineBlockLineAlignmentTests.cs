@@ -44,6 +44,53 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.Equal(d.ClientRight, line.Words.Where(w => !w.IsSpaces).Max(w => w.Right), 1);
         }
 
+        [Theory]
+        [InlineData("", "")]
+        [InlineData("", "AB<br>")]
+        [InlineData("text-align:center", "")]
+        public async Task Rtl_AnInlineBlockAloneOnItsLine_IsAligned(string alignStyle, string before)
+        {
+            // With no text on the line there is nothing for bidi to reorder the box against, so it is aligned like
+            // any content: at the right edge by default (start), centered under text-align: center.
+            var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                $"<div id='d' style='width:300pt;direction:rtl;font-size:12pt;{alignStyle}'>{before}" +
+                "<span id='ib' style='display:inline-block;width:40pt;height:12pt'></span></div>"));
+
+            var d = LayoutHarness.FindById(root, "d")!;
+            var ib = LayoutHarness.FindById(root, "ib")!;
+            var rect = d.LineBoxes.Single(l => l.Rectangles.ContainsKey(ib)).Rectangles[ib];
+            Assert.Equal(40, rect.Width, 1);
+            if (alignStyle.Length == 0)
+                Assert.Equal(d.ClientRight, rect.Right, 1);
+            else
+                Assert.Equal(rect.Left - d.ClientLeft, d.ClientRight - rect.Right, 1);
+        }
+
+        [Theory]
+        [InlineData("direction:rtl", 1)]
+        [InlineData("direction:rtl", 2)]
+        [InlineData("text-align:right", 1)]
+        [InlineData("text-align:right", 2)]
+        public async Task InlineBlocksAlignedToTheEnd_StopAtARightFloat(string alignStyle, int boxes)
+        {
+            // A right float beside the line pulls in the edge the line is aligned to (css-text-3 §6.1), as it does for text: the boxes end at the
+            // float's left edge instead of being drawn under it.
+            var (root, _) = await LayoutHarness.LayoutAsync(LayoutHarness.Wrap(
+                $"<div id='d' style='width:300pt;height:60pt;font-size:12pt;{alignStyle}'>" +
+                "<div style='float:right;width:50pt;height:40pt'></div>" +
+                string.Concat(Enumerable.Range(0, boxes).Select(i => $"<span id='b{i}' style='display:inline-block;width:40pt;height:20pt'></span>")) +
+                "</div>"));
+
+            var d = LayoutHarness.FindById(root, "d")!;
+            var rects = Enumerable.Range(0, boxes)
+                .Select(i => LayoutHarness.FindById(root, $"b{i}")!)
+                .Select(b => d.LineBoxes.Single(l => l.Rectangles.ContainsKey(b)).Rectangles[b])
+                .ToList();
+
+            Assert.Equal(d.ClientRight - 50, rects.Max(r => r.Right), 1);
+            Assert.Equal(d.ClientRight - 50 - 40 * boxes, rects.Min(r => r.Left), 1);
+        }
+
         [Fact]
         public async Task RightAligned_TrailingEmptyInlineBlock_EndsAtTheContentEdge()
         {

@@ -114,4 +114,16 @@ public class HardStopAndLineAlignmentPixelTests
 
         return -1;
     }
+
+    [Fact]
+    public async Task AnInlineBlockAlignedToTheEnd_StopsAtARightFloat()
+    {
+        // The float takes the right 50pt of the 200pt line, so the 20pt box ends at 150pt, not under the float.
+        var page = await PaintAsync(
+            "<div style='text-align:right'><div style='float:right;width:50pt;height:20pt;background:#f00'></div>" +
+            "<span style='display:inline-block;width:20pt;height:10pt;background:#000'></span></div>");
+
+        Assert.True(IsBlack(page, 140, 5), "the box should end at the float's left edge");
+        Assert.True(IsRed(page, 175, 5), "and leave the float uncovered");
+    }
 }
