@@ -62,6 +62,75 @@ namespace PeachDrawing.Text.Tests.PublicApi
         }
 
         [Fact]
+        public void AddStream_HoldsTheFontInMemoryOnce()
+        {
+            byte[] font = File.ReadAllBytes(BundledFonts.Ttf);
+            var options = new AddOptions { FamilyName = UniqueName("Once") };
+
+            long allocated = AllocationProbe.Bytes(() => new FontSet().AddStream(new MemoryStream(font, writable: false), options), iterations: 1);
+
+            Assert.True(allocated < font.Length * 3 / 2, $"Adding a font of {font.Length:N0} bytes allocated {allocated:N0}.");
+        }
+
+        [Fact]
+        public void AddStream_ReadsFromWhereTheStreamIs_AndOneThatCannotSeek()
+        {
+            byte[] font = File.ReadAllBytes(BundledFonts.Ttf);
+            var set = new FontSet();
+            using var offset = new MemoryStream([.. new byte[7], .. font]) { Position = 7 };
+            using var zip = new System.IO.Compression.BrotliStream(Compressed(font), System.IO.Compression.CompressionMode.Decompress);
+
+            Assert.NotNull(set.AddStream(offset, new AddOptions { FamilyName = UniqueName("Offset") }));
+            Assert.NotNull(set.AddStream(zip, new AddOptions { FamilyName = UniqueName("Unseekable") }));
+
+            static MemoryStream Compressed(byte[] data)
+            {
+                var result = new MemoryStream();
+                using (var compress = new System.IO.Compression.BrotliStream(result, System.IO.Compression.CompressionLevel.Fastest, leaveOpen: true))
+                    compress.Write(data);
+                result.Position = 0;
+                return result;
+            }
+        }
+
+        [Theory]
+        [InlineData(1000)]
+        [InlineData(-1000)]
+        public void AddStream_ReadsToTheEnd_OfAStreamThatMisstatesItsLength(int error)
+        {
+            byte[] font = File.ReadAllBytes(BundledFonts.Ttf);
+            var set = new FontSet();
+            string name = UniqueName("Misstated");
+
+            set.AddStream(new MisstatedStream(font, error), new AddOptions { FamilyName = name });
+
+            Assert.True(set.TryFindFamily(name, out var family));
+            Assert.True(family.TryMatch(new TypefaceQuery(), out var match));
+            var expected = set.AddData(font, new AddOptions { FamilyName = UniqueName("Exact") });
+            Assert.True(expected.TryMatch(new TypefaceQuery(), out var exact));
+            Assert.Equal(exact.Typeface.ContentHash, match.Typeface.ContentHash);
+        }
+
+        private sealed class MisstatedStream(byte[] data, int error) : MemoryStream(data, writable: false)
+        {
+            public override long Length => base.Length + error;
+        }
+
+        [Fact]
+        public void AddData_KeepsItsOwnCopy_SoTheCallerMayReuseTheBuffer()
+        {
+            byte[] font = File.ReadAllBytes(BundledFonts.Ttf);
+            var set = new FontSet();
+            string name = UniqueName("Reused");
+            set.AddData(font, new AddOptions { FamilyName = name });
+            Array.Clear(font);
+
+            Assert.True(set.TryFindFamily(name, out var family));
+            Assert.True(family.TryMatch(new TypefaceQuery(), out var match));
+            Assert.True(match.Typeface.TryMapRune(new System.Text.Rune('A'), out _));
+        }
+
+        [Fact]
         public void AddData_RecognisesWoff2ByItsContent()
         {
             var set = new FontSet();

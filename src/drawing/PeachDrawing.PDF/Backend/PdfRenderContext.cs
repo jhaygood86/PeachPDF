@@ -98,30 +98,35 @@ public class PdfRenderContext : RenderContext
     /// <returns>a task that completes when the font has been added</returns>
     public async ValueTask AddFont(Stream stream, string? fontFamilyName, FontFaceDescriptors descriptors, IReadOnlyList<RuneInterval>? unicodeRanges = null)
     {
-        using var memoryStream = new MemoryStream();
-        // In memory or on a local disk the copy does not need to wait, which lets a document that must not wait (SynchronousOnly) register the font.
-        if (stream is MemoryStream or FileStream)
-            stream.CopyTo(memoryStream);
-        else
-            await stream.CopyToAsync(memoryStream);
+        var options = OptionsFor(fontFamilyName, descriptors, unicodeRanges);
 
-        AddFont(memoryStream.ToArray(), fontFamilyName, descriptors, unicodeRanges);
+        // In memory or on a local disk the read does not need to wait, which lets a document that must not wait (SynchronousOnly) register the font.
+        if (stream is MemoryStream or UnmanagedMemoryStream or FileStream)
+        {
+            OnFontAdded(_fontSet.AddStream(stream, options));
+            return;
+        }
+
+        using var memoryStream = new MemoryStream();
+        await stream.CopyToAsync(memoryStream);
+        memoryStream.Position = 0;
+        OnFontAdded(_fontSet.AddStream(memoryStream, options));
     }
 
-    private void AddFont(ReadOnlyMemory<byte> data, string? fontFamilyName, FontFaceDescriptors descriptors, IReadOnlyList<RuneInterval>? unicodeRanges)
+    // The font set recognizes WOFF/WOFF2/TrueType/OpenType by content and reads the family name from the
+    // file when the caller gave none.
+    private static AddOptions OptionsFor(string? fontFamilyName, FontFaceDescriptors descriptors, IReadOnlyList<RuneInterval>? unicodeRanges) => new()
     {
-        // The font set recognizes WOFF/WOFF2/TrueType/OpenType by content and reads the family name from the
-        // file when the caller gave none.
-        var family = _fontSet.AddData(data, new AddOptions
-        {
-            FamilyName = fontFamilyName,
-            WeightRange = descriptors.Weight,
-            IsItalic = descriptors.IsItalic,
-            WidthRange = descriptors.Width,
-            ObliqueRange = descriptors.Oblique,
-            UnicodeRanges = unicodeRanges
-        });
+        FamilyName = fontFamilyName,
+        WeightRange = descriptors.Weight,
+        IsItalic = descriptors.IsItalic,
+        WidthRange = descriptors.Width,
+        ObliqueRange = descriptors.Oblique,
+        UnicodeRanges = unicodeRanges
+    };
 
+    private void OnFontAdded(TypefaceFamily family)
+    {
         AddFontFamily(new PdfCanvasFontFamily(family.Name));
 
         OnFontFamilyAdded(family.Name);
@@ -293,7 +298,7 @@ public class PdfRenderContext : RenderContext
     {
         if (!_fontSet.TryGetFontData(localFontFaceName, out var data)) return new ValueTask<bool>(false);
 
-        AddFont(data, fontFamilyName, descriptors, unicodeRanges);
+        OnFontAdded(_fontSet.AddData(data, OptionsFor(fontFamilyName, descriptors, unicodeRanges)));
 
         return new ValueTask<bool>(true);
     }

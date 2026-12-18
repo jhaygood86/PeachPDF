@@ -99,12 +99,13 @@ namespace PeachDrawing.Text
         /// when the set already had one of that name.
         /// </returns>
         /// <exception cref="TypefaceFormatException">The data is not a font this library can read.</exception>
-        public TypefaceFamily AddData(ReadOnlyMemory<byte> data, AddOptions? options = null)
+        public TypefaceFamily AddData(ReadOnlyMemory<byte> data, AddOptions? options = null) => AddOwned(data.ToArray(), options);
+
+        /// <summary>Adds the font in <paramref name="input"/>, which the set keeps: nothing else may write to it.</summary>
+        private TypefaceFamily AddOwned(byte[] input, AddOptions? options)
         {
             try
             {
-                byte[] input = data.ToArray();
-
                 // The same font added again - as every document that declares the same @font-face does - is already parsed and registered: this
                 // answers with its family and does not read it a second time.
                 var identity = IdentityOf(input, options);
@@ -119,10 +120,9 @@ namespace PeachDrawing.Text
                 using var stream = new MemoryStream(fontBytes);
                 var familyName = options?.FamilyName ?? TtfFontDescription.LoadDescription(stream).FontFamilyInvariantCulture;
 
-                stream.Seek(0, SeekOrigin.Begin);
                 lock (_gate)
                 {
-                    Resolver.AddFont(stream, familyName, DeclaredFaceOf(options), options?.UnicodeRanges);
+                    Resolver.AddFont(fontBytes, familyName, DeclaredFaceOf(options), options?.UnicodeRanges);
 
                     Resolver.TryGetFamilyName(familyName, out var registered);
                     _added[identity] = registered;
@@ -148,9 +148,7 @@ namespace PeachDrawing.Text
         {
             ArgumentNullException.ThrowIfNull(stream);
 
-            using var buffer = new MemoryStream();
-            stream.CopyTo(buffer);
-            return AddData(buffer.ToArray(), options);
+            return AddOwned(FontResolver.ReadToEnd(stream), options);
         }
 
         /// <summary>Adds a font that is read from a file.</summary>
@@ -161,7 +159,7 @@ namespace PeachDrawing.Text
         public TypefaceFamily AddFile(string path, AddOptions? options = null)
         {
             ArgumentNullException.ThrowIfNull(path);
-            return AddData(File.ReadAllBytes(path), options);
+            return AddOwned(File.ReadAllBytes(path), options);
         }
 
         /// <summary>Looks a family up by name, ignoring case.</summary>
