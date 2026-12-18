@@ -82,6 +82,53 @@ public class TextRenderingTests
         });
     }
 
+    // Paints a frame recorded before something changed, as the render thread does with one that was still waiting.
+    private static void PaintLate(Action<SKCanvas, double, double> late)
+    {
+        using var bitmap = new SKBitmap(400, 300);
+        using var canvas = new SKCanvas(bitmap);
+        late(canvas, 400, 300);
+    }
+
+    [Fact]
+    public async Task AFrameRecordedBeforeTheModeChanged_DoesNotFillTheTilesOfTheNewMode()
+    {
+        await HeadlessSession.Run(async () =>
+        {
+            var (window, view) = await HeadlessSession.ShowAsync(Page, 400, 300, v => v.TextRendering = SkiaTextRendering.Lcd);
+            view.TilesOnCpuForTests = true;
+            var late = view.CapturePaintForTests();
+
+            view.TextRendering = SkiaTextRendering.Grayscale;
+            PaintLate(late);
+
+            using var plain = await PaintAsync(view, tiles: true);
+            Assert.True(Ink(plain) > 200, "the page's text should be drawn");
+            Assert.True(Fringe(plain) <= 1, $"Grayscale text is neutral, strongest {Fringe(plain)}");
+
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public async Task AFrameRecordedBeforeThePageBackgroundChanged_DoesNotFillTheTilesWithTheOldOne()
+    {
+        await HeadlessSession.Run(async () =>
+        {
+            var (window, view) = await HeadlessSession.ShowAsync("<html><body style='margin:0'><p>Text</p></body></html>", 400, 300, v => v.PageBackground = Colors.White);
+            view.TilesOnCpuForTests = true;
+            var late = view.CapturePaintForTests();
+
+            view.PageBackground = Colors.Yellow;
+            PaintLate(late);
+
+            using var bitmap = await PaintAsync(view, tiles: true);
+            Assert.Equal(SKColors.Yellow, bitmap.GetPixel(390, 5));
+
+            window.Close();
+        });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
