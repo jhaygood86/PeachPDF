@@ -86,7 +86,7 @@ namespace PeachDrawing.Text.Export
                     return new ExportedFont(subsetCff, hasCffOutlines: true, isSubset: true, ExportedFontFormat.CompactFontFormat);
                 }
 
-                return new ExportedFont(face.FontSource.Bytes, hasCffOutlines: true, isSubset: false, ExportedFontFormat.OpenType);
+                return new ExportedFont(face.FontSource.StandaloneBytes, hasCffOutlines: true, isSubset: false, ExportedFontFormat.OpenType);
             }
 
             OpenTypeFontface subset = face.CreateFontSubSet(wanted, cidFont: !keepCharacterMap, typeface.Face.Variation);
@@ -113,10 +113,7 @@ namespace PeachDrawing.Text.Export
                 return null;
             }
 
-            var cff = new byte[entry.Length];
-            Array.Copy(source, entry.Offset, cff, 0, entry.Length);
-
-            return CffSubsetter.Subset(cff, [.. usedGlyphs]);
+            return CffSubsetter.Subset(source.AsMemory(entry.Offset, entry.Length), [.. usedGlyphs]);
         }
     }
 }

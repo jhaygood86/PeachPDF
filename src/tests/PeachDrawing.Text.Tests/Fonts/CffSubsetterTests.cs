@@ -87,7 +87,7 @@ namespace PeachDrawing.Text.Tests.Fonts
         [Fact]
         public void Subset_NotAFont_ReturnsNull()
         {
-            Assert.Null(CffSubsetter.Subset([1, 2, 3], [0]));
+            Assert.Null(CffSubsetter.Subset(new byte[] { 1, 2, 3 }, [0]));
         }
     }
 }

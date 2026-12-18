@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.IO;
+using System.Security.Cryptography;
 
 namespace PeachDrawing.Text.Internal.Fonts
 {
@@ -83,6 +84,22 @@ namespace PeachDrawing.Text.Internal.Fonts
         }
 
         /// <summary>
+        /// Whether holding the whole collection costs little more than holding face <paramref name="faceIndex"/> alone, because its faces
+        /// have their big tables in common, as those of a CJK collection that differ only in locale do. False for an ordinary font.
+        /// </summary>
+        internal static bool FacesShareMostOf(Stream stream, int faceIndex)
+        {
+            if (ReadFaceOffsets(stream) is not { Length: > 1 } || stream.Length > Array.MaxLength - 3)
+                return false;
+
+            var own = 0L;
+            foreach (var table in ReadDirectory(stream, faceIndex, out _))
+                own += table.Length;
+
+            return stream.Length <= own + own / 2;
+        }
+
+        /// <summary>
         /// Rebuilds face <paramref name="faceIndex"/> as a standalone sfnt font: its tables copied, in the
         /// face's own directory order, behind a fresh directory. Only that face's tables are read, so a
         /// collection of many large faces costs one face's worth of bytes.
@@ -90,21 +107,110 @@ namespace PeachDrawing.Text.Internal.Fonts
         /// <exception cref="InvalidDataException">the directory or a table lies outside the file</exception>
         internal static byte[] ExtractFace(Stream stream, int faceIndex)
         {
-            var faceOffset = FaceOffset(stream, faceIndex);
+            var records = ReadDirectory(stream, faceIndex, out var sfntVersion);
+            var directory = StandaloneDirectory(records, sfntVersion, out var fontSize);
+            var result = new byte[fontSize];
+            directory.CopyTo(result, 0);
 
-            stream.Seek(faceOffset, SeekOrigin.Begin);
+            var next = directory.Length;
+            foreach (var table in records)
+            {
+                stream.Seek(table.Offset, SeekOrigin.Begin);
+                stream.ReadExactly(result.AsSpan(next, table.Length));
+
+                next += (table.Length + 3) & ~3;
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// The content hash of the font <see cref="ExtractFace(byte[], int)"/> would make, without making it: the font of a face of a CJK
+        /// collection is as big as the collection is.
+        /// </summary>
+        /// <param name="collection">the bytes of the collection</param>
+        /// <param name="faceIndex">the face</param>
+        /// <param name="createSha256">makes the platform's SHA-256, or throws where there is none</param>
+        /// <exception cref="InvalidDataException">the directory or a table lies outside the file</exception>
+        internal static FontContentHash HashFace(byte[] collection, int faceIndex, Func<IncrementalHash>? createSha256 = null)
+        {
+            using var stream = new MemoryStream(collection, writable: false);
+            var records = ReadDirectory(stream, faceIndex, out var sfntVersion);
+            var directory = StandaloneDirectory(records, sfntVersion, out _);
+
+            Span<byte> digest = stackalloc byte[32];
+            ReadOnlySpan<byte> padding = [0, 0, 0];
+            try
+            {
+                using var sha256 = createSha256 is null ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : createSha256();
+                sha256.AppendData(directory);
+                foreach (var table in records)
+                {
+                    sha256.AppendData(collection.AsSpan((int)table.Offset, table.Length));
+                    sha256.AppendData(padding[..(-table.Length & 3)]);
+                }
+
+                sha256.GetHashAndReset(digest);
+            }
+            catch (Exception exception) when (exception is PlatformNotSupportedException or CryptographicException)
+            {
+                return FontContentHash.Compute(ExtractFace(collection, faceIndex));
+            }
+
+            return FontContentHash.FromDigest(digest);
+        }
+
+        /// <summary>The header and table directory of a standalone font that holds the given tables one after the other, each padded to four bytes.</summary>
+        private static byte[] StandaloneDirectory((uint Tag, uint Checksum, long Offset, int Length)[] records, uint sfntVersion, out int fontSize)
+        {
+            var numTables = records.Length;
+            var result = new byte[12 + 16 * numTables];
+            long dataSize = result.Length;
+            foreach (var table in records)
+                dataSize += (table.Length + 3L) & ~3L;
+
+            if (dataSize > int.MaxValue)
+                throw new InvalidDataException("Font face is too large.");
+
+            fontSize = (int)dataSize;
+            var entrySelector = (int)Math.Floor(Math.Log2(numTables));
+            var searchRange = (1 << entrySelector) * 16;
+
+            BinaryPrimitives.WriteUInt32BigEndian(result, sfntVersion);
+            BinaryPrimitives.WriteUInt16BigEndian(result.AsSpan(4), (ushort)numTables);
+            BinaryPrimitives.WriteUInt16BigEndian(result.AsSpan(6), (ushort)searchRange);
+            BinaryPrimitives.WriteUInt16BigEndian(result.AsSpan(8), (ushort)entrySelector);
+            BinaryPrimitives.WriteUInt16BigEndian(result.AsSpan(10), (ushort)(numTables * 16 - searchRange));
+
+            var next = result.Length;
+            for (var i = 0; i < numTables; i++)
+            {
+                var entry = result.AsSpan(12 + 16 * i, 16);
+                BinaryPrimitives.WriteUInt32BigEndian(entry, records[i].Tag);
+                BinaryPrimitives.WriteUInt32BigEndian(entry[4..], records[i].Checksum);
+                BinaryPrimitives.WriteUInt32BigEndian(entry[8..], (uint)next);
+                BinaryPrimitives.WriteUInt32BigEndian(entry[12..], (uint)records[i].Length);
+
+                next += (records[i].Length + 3) & ~3;
+            }
+
+            return result;
+        }
+
+        /// <summary>The table directory of face <paramref name="faceIndex"/>, with every table checked to lie inside the file.</summary>
+        private static (uint Tag, uint Checksum, long Offset, int Length)[] ReadDirectory(Stream stream, int faceIndex, out uint sfntVersion)
+        {
+            stream.Seek(FaceOffset(stream, faceIndex), SeekOrigin.Begin);
             Span<byte> header = stackalloc byte[12];
             stream.ReadExactly(header);
 
-            var sfntVersion = BinaryPrimitives.ReadUInt32BigEndian(header);
+            sfntVersion = BinaryPrimitives.ReadUInt32BigEndian(header);
             int numTables = BinaryPrimitives.ReadUInt16BigEndian(header[4..]);
             if (numTables is 0 or > MaxTablesPerFace)
                 throw new InvalidDataException("Font face has an invalid table count.");
 
             var records = new (uint Tag, uint Checksum, long Offset, int Length)[numTables];
             Span<byte> record = stackalloc byte[16];
-            var directoryEnd = 12 + 16 * numTables;
-            long dataSize = directoryEnd;
 
             for (var i = 0; i < numTables; i++)
             {
@@ -115,38 +221,9 @@ namespace PeachDrawing.Text.Internal.Fonts
                     throw new InvalidDataException("Font table lies outside the file.");
 
                 records[i] = (BinaryPrimitives.ReadUInt32BigEndian(record), BinaryPrimitives.ReadUInt32BigEndian(record[4..]), offset, (int)length);
-                dataSize += (length + 3) & ~3u;
             }
 
-            if (dataSize > int.MaxValue)
-                throw new InvalidDataException("Font face is too large.");
-
-            var result = new byte[dataSize];
-            var entrySelector = (int)Math.Floor(Math.Log2(numTables));
-            var searchRange = (1 << entrySelector) * 16;
-
-            BinaryPrimitives.WriteUInt32BigEndian(result, sfntVersion);
-            BinaryPrimitives.WriteUInt16BigEndian(result.AsSpan(4), (ushort)numTables);
-            BinaryPrimitives.WriteUInt16BigEndian(result.AsSpan(6), (ushort)searchRange);
-            BinaryPrimitives.WriteUInt16BigEndian(result.AsSpan(8), (ushort)entrySelector);
-            BinaryPrimitives.WriteUInt16BigEndian(result.AsSpan(10), (ushort)(numTables * 16 - searchRange));
-
-            var next = directoryEnd;
-            for (var i = 0; i < numTables; i++)
-            {
-                var entry = result.AsSpan(12 + 16 * i, 16);
-                BinaryPrimitives.WriteUInt32BigEndian(entry, records[i].Tag);
-                BinaryPrimitives.WriteUInt32BigEndian(entry[4..], records[i].Checksum);
-                BinaryPrimitives.WriteUInt32BigEndian(entry[8..], (uint)next);
-                BinaryPrimitives.WriteUInt32BigEndian(entry[12..], (uint)records[i].Length);
-
-                stream.Seek(records[i].Offset, SeekOrigin.Begin);
-                stream.ReadExactly(result.AsSpan(next, records[i].Length));
-
-                next += (records[i].Length + 3) & ~3;
-            }
-
-            return result;
+            return records;
         }
 
         /// <summary>

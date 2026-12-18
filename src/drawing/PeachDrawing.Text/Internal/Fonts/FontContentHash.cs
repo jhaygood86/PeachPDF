@@ -67,10 +67,14 @@ namespace PeachDrawing.Text.Internal.Fonts
             if (!hashed)
                 PortableSha256.Hash(bytes, digest);
 
-            return new FontContentHash(
-                BinaryPrimitives.ReadUInt64BigEndian(digest),
-                BinaryPrimitives.ReadUInt64BigEndian(digest[8..Length]));
+            return FromDigest(digest);
         }
+
+        /// <summary>The hash of the bytes whose SHA-256 is <paramref name="digest"/>.</summary>
+        internal static FontContentHash FromDigest(ReadOnlySpan<byte> digest) => new(
+            BinaryPrimitives.ReadUInt64BigEndian(digest),
+            BinaryPrimitives.ReadUInt64BigEndian(digest[8..Length]));
+
         /// <inheritdoc />
         public bool Equals(FontContentHash other) => _high == other._high && _low == other._low;
 

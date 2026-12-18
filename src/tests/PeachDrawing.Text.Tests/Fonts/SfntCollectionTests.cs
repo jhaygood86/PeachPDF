@@ -1,3 +1,4 @@
+using PeachDrawing.Text.Export;
 using PeachDrawing.Text.Internal.Fonts;
 using PeachDrawing.Text.Internal.Fonts.OpenType;
 using PeachPDF.Tests.TestSupport;
@@ -191,6 +192,150 @@ namespace PeachDrawing.Text.Tests.Fonts
             bytes[faceZero + 4] = 0; bytes[faceZero + 5] = 0;
 
             Assert.Throws<InvalidDataException>(() => SfntCollection.ExtractFace(bytes, 0));
+        }
+
+        // ---- reading a face where it is ------------------------------------------------------------
+
+        [Fact]
+        public void FacesOfASharedCollection_AreReadFromOneCopyOfIt_EachAsItself()
+        {
+            // The Latin face in two versions, as a CJK collection holds its locales, and another font small enough to come with it.
+            // A font the process has already read keeps the bytes it was read from, so no other test may use these three.
+            byte[] sans = OtherVersion(_sans, 11), variant = OtherVersion(_sans, 12), codePro = OtherVersion(_code, 13);
+            var path = Write("shared.ttc", SyntheticFontCollection.Build(sans, variant, codePro));
+
+            Assert.True(FontResolver.TryGetSharedFontSource(path, 0, out var first));
+            Assert.True(FontResolver.TryGetSharedFontSource(path, 1, out var second));
+            Assert.True(FontResolver.TryGetSharedFontSource(path, 2, out var code));
+
+            Assert.Same(first.Bytes, second.Bytes);
+            Assert.Same(first.Bytes, code.Bytes);
+
+            Assert.NotEqual(first.Key, second.Key);
+            Assert.NotSame(first, second);
+            Assert.NotSame(first.Fontface, second.Fontface);
+            Assert.True(FontResolver.TryGetSharedFontSource(path, 1, out var again));
+            Assert.Same(second, again);
+
+            Assert.Equal(FaceName(_sans), first.Fontface.FullFaceName);
+            Assert.Equal(FaceName(_code), code.Fontface.FullFaceName);
+
+            OpenTypeDescriptor Descriptor(FontFileData source) => new("t", "t", source.Fontface);
+            foreach (var (shared, original) in new[] { (first, sans), (second, variant), (code, codePro) })
+            {
+                var expected = Descriptor(FontFileData.GetOrCreateFrom(original));
+                foreach (var c in "Aagz09")
+                {
+                    var glyph = expected.CharCodeToGlyphIndex(new Rune(c));
+                    Assert.Equal(glyph, Descriptor(shared).CharCodeToGlyphIndex(new Rune(c)));
+                    Assert.Equal(expected.GlyphIndexToWidth(glyph), Descriptor(shared).GlyphIndexToWidth(glyph));
+                }
+            }
+        }
+
+        /// <summary>The same font but for the revision its head table declares.</summary>
+        private static byte[] OtherVersion(byte[] font, byte revision)
+        {
+            var tables = SyntheticUvsFont.ReadTables(font, out var version);
+            tables["head"] = [.. tables["head"]];
+            tables["head"][7] = revision;
+            return SyntheticUvsFont.WriteTables(tables, version);
+        }
+
+        [Fact]
+        public void AFaceReadFromItsCollection_IsTheSameFontAsItsStandaloneForm()
+        {
+            // What src: local() adds is the standalone form, and a document may use both: they have to be one font in it.
+            var collection = SyntheticFontCollection.Build(OtherVersion(_sans, 14), _code);
+            Assert.True(FontResolver.TryGetSharedFontSource(Write("identity.ttc", collection), 0, out var shared));
+
+            var standalone = SfntCollection.ExtractFace(collection, 0);
+            Assert.Same(shared, FontFileData.GetOrCreateFrom(standalone));
+
+            // As when two threads load the two forms at the same time, and the second finds the first when it comes to cache its own.
+            Assert.Same(shared, FontFactory.CacheFontSource(FontFileData.CreateCompiledFont(standalone)));
+        }
+
+        [Fact]
+        public void TheHashOfAFace_IsThatOfItsStandaloneForm_WithAndWithoutThePlatformsSha256()
+        {
+            // A table of each length modulo four, so that every amount of padding is hashed.
+            var tables = SyntheticUvsFont.ReadTables(_sans, out var version);
+            for (var i = 0; i < 4; i++)
+                tables[$"pad{i}"] = [.. Enumerable.Repeat((byte)0xFF, 8 + i)];
+            var collection = SyntheticFontCollection.Build(_code, SyntheticUvsFont.WriteTables(tables, version));
+
+            var expected = FontContentHash.Compute(SfntCollection.ExtractFace(collection, 1));
+
+            Assert.Equal(expected, SfntCollection.HashFace(collection, 1));
+            Assert.Equal(expected, SfntCollection.HashFace(collection, 1, () => throw new PlatformNotSupportedException()));
+        }
+
+        [Fact]
+        public void EveryFaceOfASharedCollection_HasItsTablesChecked()
+        {
+            var bytes = SyntheticFontCollection.Build(_sans, OtherVersion(_sans, 15));
+            var faceOne = (int)BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(16));
+            bytes[faceOne + 12 + 12] = 0x7F; // its first table runs past the end of the file
+            var path = Write("second-face-damaged.ttc", bytes);
+
+            Assert.True(FontResolver.TryGetSharedFontSource(path, 0, out _));
+            Assert.Throws<InvalidDataException>(() => FontResolver.TryGetSharedFontSource(path, 1, out _));
+        }
+
+        [Fact]
+        public void AFaceWhoseLastTableHasNoPadding_IsSubset()
+        {
+            // prep is copied into a subset with its padding, and here the file ends where the table does.
+            var tables = SyntheticUvsFont.ReadTables(_sans, out var version);
+            tables["prep"] = [0xB0, 0x01, 0x21, 0xB0, 0x01];
+            var bytes = SyntheticFontCollection.Build(SyntheticUvsFont.WriteTables(tables, version), _sans);
+            var faceZero = (int)BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(12));
+            for (var record = faceZero + 12; ; record += 16)
+            {
+                if (Encoding.ASCII.GetString(bytes, record, 4) != "prep")
+                    continue;
+
+                BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(record + 8), (uint)bytes.Length);
+                break;
+            }
+
+            var path = Write("unpadded.ttc", [.. bytes, .. tables["prep"]]);
+            Assert.True(FontResolver.TryGetSharedFontSource(path, 0, out var source));
+            var typeface = new Typeface(new LoadedTypeface("collection-unpadded", source));
+
+            Assert.True(TypefaceExporter.ExportSubset(typeface, [1, 2], keepCharacterMap: false).IsSubset);
+        }
+
+        [Fact]
+        public void AFaceReadFromItsCollection_IsStillExportedAsAFontOfItsOwn()
+        {
+            // Source Code Pro is a name-keyed CFF font, which is embedded whole rather than subset.
+            // The revision keeps it from being a font another test has loaded on its own.
+            var collection = SyntheticFontCollection.Build(_sans, OtherVersion(_code, 16));
+            var source = FontFileData.GetOrCreateFromCollection(collection, 1);
+            var typeface = new Typeface(new LoadedTypeface("collection-export", source));
+
+            var exported = TypefaceExporter.ExportSubset(typeface, [1, 2], keepCharacterMap: false).Data.ToArray();
+
+            Assert.Equal(SfntCollection.ExtractFace(collection, 1), exported);
+        }
+
+        [Fact]
+        public void ACollectionIsNotShared_WhenAFaceIsASmallPartOfIt()
+        {
+            var bytes = SyntheticFontCollection.Build(_code, _sans);
+
+            Assert.False(SfntCollection.FacesShareMostOf(new MemoryStream(bytes), 0));
+            Assert.True(SfntCollection.FacesShareMostOf(new MemoryStream(bytes), 1));
+            Assert.False(FontResolver.TryGetSharedFontSource(Write("unshared.ttc", bytes), 0, out _));
+        }
+
+        [Fact]
+        public void AnOrdinaryFontAndACollectionOfOne_HaveNothingToShare()
+        {
+            Assert.False(FontResolver.TryGetSharedFontSource(Write("alone.ttf", _sans), 0, out _));
+            Assert.False(FontResolver.TryGetSharedFontSource(Write("one.ttc", SyntheticFontCollection.Build(_sans)), 0, out _));
         }
 
         // ---- registering and discovering -----------------------------------------------------------

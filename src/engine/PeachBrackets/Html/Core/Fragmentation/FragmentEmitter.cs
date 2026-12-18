@@ -4749,20 +4749,75 @@ namespace PeachBrackets.Html.Fragmentation
             // rather than off the container's live bounds, which a box still continuing has not settled.
             var cappedClip = CappedScrollContainer.ContainerOf(box) is { } capped && DomUtils.ClipsItsOverflow(capped);
 
+            // Ink an ancestor's overflow clip cuts away is not printed either: content past the bottom of an `overflow: hidden` sheet used to
+            // add a blank page after it (issue #2567). A captured instance's geometry is its own, so only a live box is clipped here.
+            var (clipTop, clipBottom) = snapshot is null ? OverflowClipBandOf(box) : (double.NegativeInfinity, double.PositiveInfinity);
+
+            bool InSlot(double top, double bottom)
+            {
+                var visibleTop = Math.Max(top, clipTop);
+                var visibleBottom = Math.Min(bottom, clipBottom);
+                if (visibleBottom < visibleTop) return false;
+
+                // A clipped rectangle has to reach into the band: one cut off exactly at the band's top (a sheet that ends where its page
+                // does) has nothing on the next page.
+                var reaches = visibleBottom < bottom ? visibleBottom > slot.BandTop : visibleBottom >= slot.BandTop;
+                return reaches && visibleTop < slot.BandBottom && !(cappedClip && CappedScrollContainer.IsPastCap(box, top));
+            }
+
             if (rectangles.Count > 0)
             {
                 foreach (var rect in rectangles.Values)
                 {
-                    if (rect.Bottom >= slot.BandTop && rect.Top < slot.BandBottom
-                        && !(cappedClip && CappedScrollContainer.IsPastCap(box, rect.Top))) return true;
+                    if (InSlot(rect.Top, rect.Bottom)) return true;
                 }
 
                 return false;
             }
 
             var bounds = BoundsOf(box, snapshot);
-            return bounds.Bottom >= slot.BandTop && bounds.Top < slot.BandBottom
-                   && !(cappedClip && CappedScrollContainer.IsPastCap(box, bounds.Top));
+            return InSlot(bounds.Top, bounds.Bottom);
+        }
+
+        /// <summary>
+        /// The document-space band the overflow clips of <paramref name="box"/>'s ancestors leave its content in the block axis. The ancestors
+        /// are those of its clipping containing-block chain (<see cref="DomUtils.ClippingContainingBlockOf"/>, the chain paint clips by: an
+        /// absolutely positioned box escapes the clips below its containing block, CSS 2.1 §11.1.1, and a fixed one every clip but a transformed
+        /// ancestor's), and each clip is the one paint draws (<see cref="RenderUtils.OverflowClipGeometryOf"/>: its <c>overflow-clip-margin</c>,
+        /// and no edge in an axis it does not clip). An ancestor with an automatic height is left out: its bottom can still be provisional while it
+        /// continues onto later pages, and content does not overflow it in the block direction anyway.<br/>
+        /// An ancestor that continues onto a later page has no height applied yet while its earlier pages are frozen: its live bounds run from
+        /// its top to its top, which cut away every page it is on. Its height is taken as the larger of the live one and its resolved definite
+        /// height (fragmentation can only add to the live one), and an ancestor whose height resolves to nothing yet is left out, which keeps
+        /// its content rather than cutting it.
+        /// </summary>
+        private static (double Top, double Bottom) OverflowClipBandOf(CssBox box)
+        {
+            double top = double.NegativeInfinity, bottom = double.PositiveInfinity;
+
+            for (var containingBlock = DomUtils.ClippingContainingBlockOf(box); containingBlock is not null;)
+            {
+                if (DomUtils.ClipsItsOverflow(containingBlock) && containingBlock.ClipsOverflowVertically && CssLayoutEngine.IsHeightDefinite(containingBlock))
+                {
+                    var bounds = ClipSourceBoundsOf(containingBlock, snapshot: null);
+                    // A table cell's height is only a minimum (CSS 2.1 §17.5.3): its row decides the used one, so its declared height says
+                    // nothing about where the clip ends.
+                    var declared = containingBlock.IsTableCell ? null : CssLayoutEngine.ResolveDefiniteHeightValue(containingBlock);
+                    var height = Math.Max(bounds.Height, declared ?? 0);
+                    if (height > 0)
+                    {
+                        var (clip, _, _) = RenderUtils.OverflowClipGeometryOf(containingBlock, bounds with { Height = height });
+                        top = Math.Max(top, clip.Top);
+                        bottom = Math.Min(bottom, clip.Bottom);
+                    }
+                }
+
+                var next = DomUtils.ClippingContainingBlockOf(containingBlock);
+                if (ReferenceEquals(next, containingBlock)) break;
+                containingBlock = next;
+            }
+
+            return (top, bottom);
         }
 
 
