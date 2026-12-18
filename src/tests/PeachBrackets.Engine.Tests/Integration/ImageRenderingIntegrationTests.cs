@@ -7,8 +7,10 @@ using PeachBrackets.Html.Dom;
 using PeachBrackets.Html.Utils;
 using PeachDrawing.PDF.Engine.Drawing;
 using PeachPDF.Tests.TestSupport;
+using PeachBrackets.Svg;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 
 namespace PeachBrackets.Engine.Tests.Integration
 {
@@ -69,6 +71,8 @@ namespace PeachBrackets.Engine.Tests.Integration
         [InlineData("image-rendering:crisp-edges", ImageSampling.Nearest)]
         [InlineData("image-rendering:pixelated", ImageSampling.Pixelated)]
         [InlineData("image-rendering:bogus", ImageSampling.Automatic)]
+        [InlineData("image-rendering:optimizeSpeed", ImageSampling.Nearest)]
+        [InlineData("image-rendering:optimizeQuality", ImageSampling.Bilinear)]
         public async Task Img_RequestsTheSamplingItsImageRenderingNames(string style, ImageSampling expected)
         {
             var g = await PaintAsync(Img(style));
@@ -130,6 +134,74 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.NotEmpty(plain.Samplings);
             Assert.All(plain.Samplings, s => Assert.Equal(ImageSampling.Pixelated, s));
             Assert.All(smooth.Samplings, s => Assert.Equal(ImageSampling.Bilinear, s));
+        }
+
+        private static string SvgImage(string imageAttrs, string svgAttrs = "", string groupAttrs = "") =>
+            $"<svg xmlns='http://www.w3.org/2000/svg' width='40pt' height='40pt' viewBox='0 0 40 40' {svgAttrs}><g {groupAttrs}><image width='40' height='40' href='{Png}' {imageAttrs}/></g></svg>";
+
+        /// <summary>Builds and paints <paramref name="markup"/> as a standalone SVG document (not inline in HTML).</summary>
+        private static SamplingRecorder PaintStandaloneSvg(string markup)
+        {
+            var renderContext = new HtmlRenderContext { PixelsPerPoint = 1.0 };
+            var document = SvgTreeBuilder.Build(new XElementSvgSourceNode(XDocument.Parse(markup).Root!), renderContext);
+            var recorder = new SamplingRecorder();
+            SvgRenderer.RenderInto(recorder, document, new Rect(0, 0, 40, 40));
+            return recorder;
+        }
+
+        [Theory]
+        [InlineData("", ImageSampling.Automatic)]
+        [InlineData("image-rendering='pixelated'", ImageSampling.Pixelated)]
+        [InlineData("image-rendering='crisp-edges'", ImageSampling.Nearest)]
+        [InlineData("style='image-rendering:pixelated'", ImageSampling.Pixelated)]
+        [InlineData("image-rendering='optimizeSpeed'", ImageSampling.Nearest)]
+        [InlineData("image-rendering='optimizeQuality'", ImageSampling.Bilinear)]
+        [InlineData("image-rendering='bogus'", ImageSampling.Automatic)]
+        public async Task SvgImage_RequestsTheSamplingItsImageRenderingNames(string imageAttrs, ImageSampling expected)
+        {
+            var g = await PaintAsync(SvgImage(imageAttrs));
+
+            Assert.Equal(expected, Assert.Single(g.Samplings));
+        }
+
+        [Fact]
+        public async Task SvgImage_InheritsImageRenderingFromTheSvgAndAGroup()
+        {
+            var fromSvg = await PaintAsync(SvgImage("", svgAttrs: "image-rendering='pixelated'"));
+            var fromGroup = await PaintAsync(SvgImage("", groupAttrs: "style='image-rendering:crisp-edges'"));
+            var overridden = await PaintAsync(SvgImage("image-rendering='smooth'", svgAttrs: "image-rendering='pixelated'"));
+
+            Assert.Equal(ImageSampling.Pixelated, Assert.Single(fromSvg.Samplings));
+            Assert.Equal(ImageSampling.Nearest, Assert.Single(fromGroup.Samplings));
+            Assert.Equal(ImageSampling.Bilinear, Assert.Single(overridden.Samplings));
+        }
+
+        [Fact]
+        public async Task SvgImage_InheritsImageRenderingFromAnHtmlAncestor()
+        {
+            var g = await PaintAsync($"<div style='image-rendering:pixelated'>{SvgImage("")}</div>");
+
+            Assert.Equal(ImageSampling.Pixelated, Assert.Single(g.Samplings));
+        }
+
+        [Fact]
+        public async Task SvgImage_InitialResetsAnInheritedImageRendering()
+        {
+            var g = await PaintAsync(SvgImage("image-rendering='initial'", svgAttrs: "image-rendering='pixelated'"));
+
+            Assert.Equal(ImageSampling.Automatic, Assert.Single(g.Samplings));
+        }
+
+        [Fact]
+        public void StandaloneSvgImage_HonoursAndInheritsImageRendering()
+        {
+            var own = PaintStandaloneSvg(SvgImage("image-rendering='pixelated'"));
+            var inherited = PaintStandaloneSvg(SvgImage("", groupAttrs: "image-rendering='pixelated'"));
+            var plain = PaintStandaloneSvg(SvgImage(""));
+
+            Assert.Equal(ImageSampling.Pixelated, Assert.Single(own.Samplings));
+            Assert.Equal(ImageSampling.Pixelated, Assert.Single(inherited.Samplings));
+            Assert.Equal(ImageSampling.Automatic, Assert.Single(plain.Samplings));
         }
 
         [Fact]
