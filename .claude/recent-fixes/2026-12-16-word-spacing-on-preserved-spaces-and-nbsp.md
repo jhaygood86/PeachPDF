@@ -35,3 +35,9 @@ change disabled.
 **Found by the public-API coverage tests.** `MeasureOverflowWrapWord` set a piece's width with the spacing but returned it without,
 and that return is what the `overflow-wrap` break search compares with the space left, so a spaced word was broken too late and drawn
 past its box (162px in an 80px box). It returns the spaced width now (`AWordBrokenByOverflowWrap_IsMeasuredWithItsSpacing`, failed before).
+
+**From the #2634 review.** A negative `word-spacing` made a word holding separators measure below zero (`a&nbsp;&nbsp;&nbsp;b` at -30px: -44pt), and
+a box with a negative width is never painted, so the word vanished where main drew it. `CssBox.WithWordSeparatorSpacing` adds the spacing and clamps
+at zero; the pieces are still drawn at their negative offsets, so the letters overlap as in browsers. All seven §7.1 separators are handled now
+(`WordSeparators`: one `SearchValues<char>` over the BMP ones and the two high surrogates the supplementary ones start with, the low surrogate
+checked after), where only U+0020 and U+00A0 were.
