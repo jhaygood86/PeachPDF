@@ -1400,6 +1400,15 @@ namespace PeachBrackets.Html.Dom
         public double? AlgorithmicDefiniteHeight { get => _rare is null ? default(double?) : _rare.AlgorithmicDefiniteHeight; set { if (_rare is null) { if (EqualityComparer<double?>.Default.Equals(value, default(double?))) return; _rare = new BoxRareState(); } _rare.AlgorithmicDefiniteHeight = value; } }
 
         /// <summary>
+        /// Whether <see cref="AlgorithmicDefiniteHeight"/> is the height of a column flex item in a container whose height is auto (a
+        /// <c>min-height</c> it grows into included), with no length <c>flex-basis</c> or <c>height</c> of its own. Such a height is not definite
+        /// (css-flexbox-1 §9.8 needs a definite container), and when it came from the item's content a percentage of it inside that content is
+        /// cyclic too. Only a replaced element seen through an anonymous block asks (<c>CssLayoutEngine.ReplacedPercentageHeightBasis</c>);
+        /// every other percentage keeps resolving against the flexed height (issue #1167).
+        /// </summary>
+        public bool HeightFromContentInIndefiniteFlex { get => _rare is not null && _rare.HeightFromContentInIndefiniteFlex; set { if (_rare is null) { if (!value) return; _rare = new BoxRareState(); } _rare.HeightFromContentInIndefiniteFlex = value; } }
+
+        /// <summary>
         /// Whether <c>margin</c> applies to this box: to every element except the internal table display types, which are all of the table-* ones
         /// other than <c>table</c>, <c>inline-table</c> and <c>table-caption</c> (CSS 2.1 section 8.3).
         /// </summary>

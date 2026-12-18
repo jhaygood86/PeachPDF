@@ -71,6 +71,54 @@ namespace PeachBrackets.Html.Dom
         }
 
         /// <summary>
+        /// The box a replaced element's percentage <c>height</c> resolves against. Anonymous block boxes are ignored when resolving a
+        /// percentage that would refer to them (CSS 2.1 §9.2.1.1): a block or floated image is wrapped in one, with an auto height, so its
+        /// percentage was never definite and it kept its natural size (issue #2563). Only anonymous <i>block</i> boxes: an anonymous table cell
+        /// or row is a box of its own that the percentage refers to. An absolutely positioned image is wrapped in an anonymous block that
+        /// carries its position, so the image itself is static: that wrapper stands for the image, and the percentage resolves against what
+        /// the wrapper's would (its nearest positioned ancestor, §10.1), not the box the wrapper sits in.<br/>
+        /// A column flex item with no height of its own in a container whose height is auto is not looked through to: its height is the one
+        /// its content gave it, the image included, so a percentage of it is cyclic and behaves as <c>auto</c> (CSS 2.1 §10.5, css-flexbox-1
+        /// §9.8). The anonymous block is returned instead, as before, whose height is not definite either.<br/>
+        /// <paramref name="againstPaddingBox"/> is whether the image is absolutely positioned, so the percentage refers to the basis's padding
+        /// box rather than its content box (§10.1).
+        /// </summary>
+        private static CssBox ReplacedPercentageHeightBasis(CssBox box, out bool againstPaddingBox)
+        {
+            againstPaddingBox = box.Position.Value is PositionMode.Absolute or PositionMode.Fixed;
+            if (againstPaddingBox) return PositionedBasis(box);
+
+            var basis = PercentageBase(box);
+
+            var start = basis;
+            while (basis is { IsAnonymousBox: true, ParentBox: not null } && basis.DerivedStyle.ActualDisplay == Keywords.Block
+                   && basis.Position.Value is not (PositionMode.Absolute or PositionMode.Fixed)
+                   && !ReferenceEquals(basis, basis.ContainingBlock))
+                basis = basis.ContainingBlock;
+
+            if (basis is { IsAnonymousBox: true } && basis.Position.Value is PositionMode.Absolute or PositionMode.Fixed)
+            {
+                againstPaddingBox = true;
+                return PositionedBasis(basis);
+            }
+
+            return !ReferenceEquals(basis, start) && basis.HeightFromContentInIndefiniteFlex ? start : basis;
+        }
+
+        /// <summary>
+        /// The box an absolutely positioned or fixed box's percentages refer to: its nearest positioned ancestor, or for a fixed box the
+        /// page area, which the root box stands for (CSS 2.1 §10.1).
+        /// </summary>
+        private static CssBox PositionedBasis(CssBox box)
+        {
+            if (box.Position.Value is not PositionMode.Fixed) return PercentageBase(box);
+
+            var root = box;
+            while (!ReferenceEquals(root, root.ContainingBlock)) root = root.ContainingBlock;
+            return root;
+        }
+
+        /// <summary>
         /// Measure a replaced-element word's box size by the width/height set on the box and a given
         /// intrinsic size (null components mean "unknown", e.g. an image that failed to load, or an
         /// SVG with no viewBox/width/height). Shared by <see cref="MeasureImageSize"/> (backed by an
@@ -124,10 +172,28 @@ namespace PeachBrackets.Html.Dom
 
             // A percentage height refers to the containing block's height, and only where that is definite (CSS 2.1 section 10.5; otherwise it computes to auto).
             // A flex item sized by its container is definite once the algorithm has run, so a photo set to `height: 100%` fills its figure.
-            if (!hasImageTagHeight && height is { IsPercentage: true, Number: > 0 } && IsHeightDefinite(word.OwnerBox.ContainingBlock))
+            // A basis that is definite but has no height yet (one sized by an aspect-ratio, an absolutely positioned box or a stretched cell, whose
+            // height is resolved after the image is measured) leaves the image at its natural size, as an indefinite one does: resolving the
+            // percentage against the zero it has so far drew nothing.
+            // The height found is the basis's border box; the percentage refers to its content box, or its padding box for an absolutely
+            // positioned image (CSS 2.1 §10.1), as it does for a block child. An image with no natural height whose basis has no height yet
+            // keeps the zero it always had: left unresolved it would take the placeholder's height from its width, and grow a table cell whose
+            // own height is a percentage (WPT css-tables/percent-height-replaced-in-percent-cell).
+            if (!hasImageTagHeight && height is { IsPercentage: true, Number: > 0 }
+                && ReplacedPercentageHeightBasis(word.OwnerBox, out var againstPaddingBox) is var heightBasis && IsHeightDefinite(heightBasis))
             {
-                heightUnits = height.Number * (ResolveDefiniteHeightValue(word.OwnerBox.ContainingBlock) ?? word.OwnerBox.ContainingBlock.Size.Height);
-                hasImageTagHeight = true;
+                if ((ResolveDefiniteHeightValue(heightBasis) ?? (heightBasis.Size.Height > 0 ? heightBasis.Size.Height : null)) is { } basisHeight)
+                {
+                    var edges = heightBasis.ActualBorderTopWidth + heightBasis.ActualBorderBottomWidth
+                        + (againstPaddingBox ? 0 : heightBasis.ActualPaddingTop + heightBasis.ActualPaddingBottom);
+                    heightUnits = height.Number * Math.Max(0, basisHeight - edges);
+                    hasImageTagHeight = true;
+                }
+                else if (intrinsicHeight is not > 0)
+                {
+                    heightUnits = 0;
+                    hasImageTagHeight = true;
+                }
             }
 
             // The element's natural (intrinsic) width/height ratio, if it has one, combined with any CSS
