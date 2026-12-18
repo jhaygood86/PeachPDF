@@ -2896,6 +2896,7 @@ PeachBrackets.Tagging.StructureNode : struct
   method virtual Boolean Equals(Object obj)
   method virtual Boolean Equals(StructureNode other)
   method virtual Int32 GetHashCode()
+  property Int32 DocumentOrder { get; }
 PeachBrackets.Text.TextPosition : struct
   ctor(Int32 RunIndex, Int32 CharIndex)
   method Void Deconstruct(out Int32 RunIndex, out Int32 CharIndex)

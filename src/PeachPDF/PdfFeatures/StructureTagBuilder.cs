@@ -14,8 +14,18 @@ namespace PeachPDF.PdfFeatures
     /// everything about how the structure is stored and written is the recorder's.
     /// Only ever constructed when <see cref="PdfGenerateConfig.EnableTaggedPdf"/> is set (or an accessible PDF/A level asks for it).
     /// </summary>
-    internal sealed class StructureTagBuilder(PdfTagRecorder recorder) : IStructureTagSink
+    internal sealed class StructureTagBuilder : IStructureTagSink
     {
+        private readonly PdfTagRecorder recorder;
+
+        public StructureTagBuilder(PdfTagRecorder recorder)
+        {
+            this.recorder = recorder;
+
+            // Content is painted in stacking order, not source order; the recorder puts each element's children back in the order of the source.
+            recorder.KeyOrder = key => key is StructureNode node ? node.DocumentOrder : -1;
+        }
+
         /// <summary>The recorder this builder writes to.</summary>
         public PdfTagRecorder Recorder => recorder;
 
