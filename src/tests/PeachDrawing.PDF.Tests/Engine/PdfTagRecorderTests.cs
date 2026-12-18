@@ -39,6 +39,33 @@ namespace PeachPDF.Tests.PdfEngineTests
         }
 
         [Fact]
+        public void Finish_WithKeyOrder_PutsChildElementsInDocumentOrder_AndUnknownOrderTravelsWithThePreviousSibling()
+        {
+            var composer = new PdfComposer(new PdfRenderContext());
+            var page = composer.AddPage(595, 842);
+            var recorder = composer.CreateTagRecorder();
+            var order = new Dictionary<object, int>();
+            recorder.KeyOrder = key => order.TryGetValue(key, out var value) ? value : -1;
+            recorder.BeginPage(page);
+
+            object list = new(), heading = new(), unknown = new();
+            order[list] = 2;
+            order[heading] = 1;
+
+            var g = new RecordingGraphics(isOffscreenTile: true);
+            using (recorder.OpenGroupingElement(list, "L")) { }
+            using (recorder.OpenContentElement(g, heading, "H1")) { }
+            using (recorder.OpenContentElement(g, unknown, "P")) { }
+            recorder.Finish();
+
+            var document = recorder.TryGetStructureElement(heading)!.Parent!;
+            var types = PdfStructureElement.GetKids(document.Elements).Select(k => k.Elements.GetName("/S")).ToList();
+
+            // The heading was drawn after the list but comes before it; the element of unknown order travels with the one drawn before it.
+            Assert.Equal(new[] { "/H1", "/P", "/L" }, types);
+        }
+
+        [Fact]
         public void OpenArtifact_OffscreenTile_DoesNotEmitBeginArtifact()
         {
             var composer = new PdfComposer(new PdfRenderContext());

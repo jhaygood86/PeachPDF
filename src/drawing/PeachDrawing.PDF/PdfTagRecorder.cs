@@ -5,6 +5,7 @@ using PeachDrawing.PDF.Engine.Annotations;
 using PeachDrawing.PDF.Engine.Structure;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using EngineEmbeddedFile = PeachDrawing.PDF.Engine.Advanced.PdfEmbeddedFile;
 
@@ -39,6 +40,16 @@ public sealed class PdfTagRecorder
     readonly Dictionary<object, PdfStructureElement> _lbodyElementsByBox = [];
 
     readonly Stack<PdfStructureElement> _parentStack = new();
+
+    // Where each element comes in the document, as KeyOrder reports it when the element is created.
+    readonly Dictionary<PdfStructureElement, int> _documentOrder = [];
+
+    /// <summary>
+    /// Tells where the element a key identifies comes in the document (any increasing number; a negative one means unknown). Content is
+    /// drawn in the order of the painting, which is not always the order of the source, and elements are added to their parent as they are
+    /// first drawn; when this is set, <see cref="Finish"/> puts each element's child elements in this order. Set it before drawing.
+    /// </summary>
+    public Func<object, int>? KeyOrder { get; set; }
 
     // Guards AttachMathMlSource against attaching the same <math> element's source more than once -
     // OpenContentElement's own element cache already returns the same PdfStructureElement for a
@@ -573,6 +584,8 @@ public sealed class PdfTagRecorder
     /// </summary>
     public void Finish()
     {
+        SortKidsByDocumentOrder();
+
         var parentTree = _root.ParentTree;
         foreach (var (key, entries) in _parentTreeEntriesByKey)
         {
@@ -613,8 +626,62 @@ public sealed class PdfTagRecorder
         element.Parent = parent;
         parent.AppendKid(element);
 
+        // A list item's body shares its item's key, so only the main cache has an order of its own.
+        if (ReferenceEquals(cache, _elementsByBox) && KeyOrder is { } keyOrder)
+        {
+            var order = keyOrder(key);
+            if (order >= 0)
+                _documentOrder[element] = order;
+        }
+
         cache[key] = element;
         return element;
+    }
+
+    // Puts the child elements of each element in document order. Only the slots child elements already hold are rearranged (marked
+    // content stays where it is), the sort is stable, and an element of unknown order keeps its place after the one before it.
+    void SortKidsByDocumentOrder()
+    {
+        if (_documentOrder.Count == 0)
+            return;
+
+        SortKids(_documentElement);
+        foreach (var element in _documentOrder.Keys.ToList())
+            SortKids(element);
+
+        static PdfStructureElement? AsElement(PdfItem item) => (item is PdfReference r ? r.Value : item) as PdfStructureElement;
+
+        void SortKids(PdfStructureElement parent)
+        {
+            if (parent.Elements.GetArray("/K") is not { } kids || kids.Elements.Count < 2)
+                return;
+
+            var slots = new List<int>();
+            var elements = new List<(PdfStructureElement Element, int Order, int Index)>();
+            var previous = 0;
+            for (var i = 0; i < kids.Elements.Count; i++)
+            {
+                if (AsElement(kids.Elements[i]) is not { } kid)
+                    continue;
+
+                if (_documentOrder.TryGetValue(kid, out var order))
+                    previous = order;
+
+                slots.Add(i);
+                elements.Add((kid, previous, elements.Count));
+            }
+
+            if (elements.Count < 2)
+                return;
+
+            var sorted = elements.OrderBy(e => e.Order).ThenBy(e => e.Index).ToList();
+            if (sorted.Select(e => e.Index).SequenceEqual(Enumerable.Range(0, sorted.Count)))
+                return;
+
+            var items = slots.Select(s => kids.Elements[s]).ToList();
+            for (var i = 0; i < slots.Count; i++)
+                kids.Elements[slots[i]] = items[sorted[i].Index];
+        }
     }
 
     // THead, TBody and TFoot are additions of PDF 1.5. In an older file (PDF/A-1) they are non-standard structure types, which ISO 19005-1 6.8.3.4

@@ -611,6 +611,7 @@ PeachDrawing.PDF.PdfTagRecorder : sealed class
   method Void LinkAnnotation(Object key, PdfLink link, String contents, Object target)
   method Void TagAnnotation(Object key, PdfAnnotationHandle annotation, String contents)
   property Boolean IsInMarkedContent { get; }
+  property Func<Object, Int32> KeyOrder { get; set; }
 PeachDrawing.PDF.PdfTagSession : sealed class
 PeachDrawing.PDF.PdfTextRange : struct
   ctor(Int32 Start, Int32 Length)

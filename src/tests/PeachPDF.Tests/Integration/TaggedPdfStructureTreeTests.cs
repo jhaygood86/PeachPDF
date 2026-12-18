@@ -1,6 +1,7 @@
 using PeachPDF.Tests.TestSupport;
 using PeachDrawing.PDF.Engine;
 using PeachDrawing.PDF.Engine.Structure;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -42,6 +43,31 @@ namespace PeachPDF.Tests.Integration
 
             var topLevel = Kids(documentElement).ToList();
             Assert.Equal(new[] { "/H1", "/P" }, topLevel.Select(e => e.StructureType));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task StructureTree_FollowsSourceOrder_ForListsAndTables(bool pdfA)
+        {
+            var config = new PdfGenerateConfig { PageSize = PageSize.A4, EnableTaggedPdf = true };
+            if (pdfA)
+                {
+                config.PdfAConformance = PdfAConformance.PdfA3B;
+                config.Metadata = new PdfDocumentMetadata { CreationDate = DateTimeOffset.UtcNow };
+            }
+
+            var html = "<html><body><h1>Reading Order Test</h1><p>Intro.</p><h2>First</h2><p>Para one.</p>" +
+                       "<ul><li>First</li><li>Second</li><li>Third</li></ul>" +
+                       "<h2>Second</h2><p>Para two.</p>" +
+                       "<table><caption>Q3 Sales</caption><thead><tr><th>Region</th><th>Sales</th></tr></thead>" +
+                       "<tbody><tr><td>East</td><td>1</td></tr></tbody></table></body></html>";
+            var result = await new PdfGenerator().GeneratePdf(html, config);
+
+            var documentElement = RootKids(result.Inspect()).Single();
+            var topLevel = Kids(documentElement).ToList();
+            Assert.Equal(new[] { "/H1", "/P", "/H2", "/P", "/L", "/H2", "/P", "/Table" }, topLevel.Select(e => e.StructureType));
+            Assert.Equal(new[] { "/Caption", "/THead", "/TBody" }, Kids(topLevel[^1]).Select(e => e.StructureType));
         }
 
         [Fact]

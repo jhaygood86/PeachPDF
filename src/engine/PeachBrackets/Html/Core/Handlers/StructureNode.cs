@@ -26,6 +26,12 @@ namespace PeachBrackets.Tagging
         /// <summary>Wraps a box as the node that identifies it.</summary>
         internal static StructureNode Of(CssBox box) => new(box);
 
+        /// <summary>
+        /// Where the element comes in the document (a depth-first walk of its tree), or -1 when that is not known. Two nodes compare in
+        /// reading order by this, whatever order their content was painted in.
+        /// </summary>
+        public int DocumentOrder => _box.HtmlContainer?.DocumentOrderOf(_box) ?? -1;
+
         /// <summary>Whether <paramref name="other"/> identifies the same element.</summary>
         public bool Equals(StructureNode other) => ReferenceEquals(_box, other._box);
 
