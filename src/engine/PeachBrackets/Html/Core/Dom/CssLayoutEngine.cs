@@ -2126,6 +2126,7 @@ namespace PeachBrackets.Html.Dom
                     var width = word.Text != "\n" ? g.MeasureString(word.Text!, font, wordFeatures).Width : 0;
                     if (word.Text != "\n" && styleSource.ActualLetterSpacing != 0)
                         width += g.CountShapedGlyphs(word.Text!, font, wordFeatures) * styleSource.ActualLetterSpacing;
+                    width = CssBox.WithWordSeparatorSpacing(width, word, word.Text, styleSource);
 
                     natural = (width, styleSource.ActualFont.Height);
                 }
@@ -9433,9 +9434,10 @@ namespace PeachBrackets.Html.Dom
             if (styleSource.ActualLetterSpacing != 0)
                 width += g.CountShapedGlyphs(text, font, features) * styleSource.ActualLetterSpacing;
 
-            word.Width = width;
+            // The width the piece is drawn at, word-spacing included: the break search compares it with the space left on the line.
+            word.Width = CssBox.WithWordSeparatorSpacing(width, word, text, styleSource);
             word.Height = styleSource.ActualFont.Height;
-            return width;
+            return word.Width;
         }
 
         /// <summary>Measures <c>overflow-wrap:anywhere</c>'s min-content contribution for one word.</summary>
