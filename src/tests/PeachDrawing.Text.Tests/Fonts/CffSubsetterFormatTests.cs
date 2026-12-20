@@ -71,7 +71,7 @@ namespace PeachDrawing.Text.Tests.Fonts
             Assert.Null(CffSubsetter.Subset(BuildOrdinaryCff(charStrings: []), [0]));
 
             // Past the quick length check, malformed INDEX bytes go through the fail-soft catch.
-            Assert.Null(CffSubsetter.Subset([1, 0, 4, 4, 0, 1], [0]));
+            Assert.Null(CffSubsetter.Subset(new byte[] { 1, 0, 4, 4, 0, 1 }, [0]));
         }
 
         [Fact]

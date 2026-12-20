@@ -56,17 +56,21 @@ internal static class Modules
         return found;
     }
 
-    /// <summary>Every reftest (a file that links a reference) or testharness test under the module's directories, as WPT-relative paths in ordinal order.</summary>
+    /// <summary>
+    /// Every reftest (a file that links a reference) or testharness test under the module's entries (a directory, searched recursively, or
+    /// one file), as WPT-relative paths in ordinal order.
+    /// </summary>
     public static List<string> Discover(string wptRoot, WptModule module)
     {
         var found = new List<string>();
-        foreach (var dir in module.Dirs)
+        foreach (var entry in module.Dirs)
         {
-            var root = Path.Combine(wptRoot, dir.Replace('/', Path.DirectorySeparatorChar));
-            if (!Directory.Exists(root))
-                continue;
+            var root = Path.Combine(wptRoot, entry.Replace('/', Path.DirectorySeparatorChar));
+            IEnumerable<string> files = File.Exists(root)
+                ? [root]
+                : Directory.Exists(root) ? Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories) : [];
 
-            foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+            foreach (var file in files)
             {
                 if (!TestExtensions.Contains(Path.GetExtension(file).ToLowerInvariant()))
                     continue;

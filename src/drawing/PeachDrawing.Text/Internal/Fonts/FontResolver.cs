@@ -363,20 +363,51 @@ namespace PeachDrawing.Text.Internal.Fonts
 
         internal void AddFont(Stream stream, string fontFamilyName, DeclaredFace declared, IReadOnlyList<RuneInterval>? unicodeRanges)
         {
-            var memoryStream = new MemoryStream();
-            stream.CopyTo(memoryStream);
+            AddFont(ReadToEnd(stream), fontFamilyName, declared, unicodeRanges);
+        }
 
-            var fontBytes = memoryStream.ToArray();
+        /// <summary>
+        /// What is left of <paramref name="stream"/>, in an array made once at its final size when the stream can say what that is. A
+        /// stream that says it wrongly is still read to its end.
+        /// </summary>
+        internal static byte[] ReadToEnd(Stream stream)
+        {
+            if (stream.CanSeek && stream.Length - stream.Position is >= 0 and var left && left <= Array.MaxLength)
+            {
+                var bytes = new byte[left];
+                var read = stream.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
+                if (read < bytes.Length)
+                    return bytes[..read];
 
+                var next = stream.ReadByte();
+                if (next < 0)
+                    return bytes;
+
+                using var longer = new MemoryStream();
+                longer.Write(bytes);
+                longer.WriteByte((byte)next);
+                stream.CopyTo(longer);
+                return longer.ToArray();
+            }
+
+            using var buffer = new MemoryStream();
+            stream.CopyTo(buffer);
+            return buffer.ToArray();
+        }
+
+        /// <summary>
+        /// <see cref="AddFont(Stream, string, DeclaredFace, IReadOnlyList{RuneInterval}?)"/> over bytes already in memory, which the
+        /// resolver keeps rather than copies: nothing else may write to them.
+        /// </summary>
+        internal void AddFont(byte[] fontBytes, string fontFamilyName, DeclaredFace declared, IReadOnlyList<RuneInterval>? unicodeRanges)
+        {
             // A .ttc/.otc collection registers one face, rebuilt as a standalone font because the rest of the pipeline reads one
             // font per registration: the face whose family or full name is the name it is registered under ("Noto Sans CJK KR"
             // from NotoSansCJK-Regular.ttc), or the first face when none is.
             if (SfntCollection.IsCollection(fontBytes))
                 fontBytes = SfntCollection.ExtractFace(fontBytes, CollectionFaceNamed(fontBytes, fontFamilyName));
 
-            memoryStream = new MemoryStream(fontBytes);
-
-            var fontFileInfo = FontFileInfo.From(TtfFontDescription.LoadDescription(memoryStream));
+            var fontFileInfo = FontFileInfo.From(TtfFontDescription.LoadDescription(new MemoryStream(fontBytes, writable: false)));
             var key = fontFamilyName.ToLowerInvariant();
             _customFamilyNames.Add(key);
 
@@ -660,6 +691,55 @@ namespace PeachDrawing.Text.Internal.Fonts
 
             throw new ArgumentOutOfRangeException(nameof(fontFaceName), "Unknown Font Face Name");
         }
+
+        /// <summary>
+        /// The parsed source of a font. The faces of an installed collection that share most of their tables are read out of one copy
+        /// of the file; every other font has the bytes <see cref="GetFont"/> gives.
+        /// </summary>
+        internal FontFileData GetFontSource(string fontFaceName)
+        {
+            return !_CustomFonts.ContainsKey(fontFaceName)
+                && _systemFontPaths.TryGetValue(fontFaceName, out var systemFont)
+                && TryGetSharedFontSource(systemFont.Path, systemFont.FaceIndex, out var shared)
+                ? shared
+                : FontFileData.GetOrCreateFrom(GetFont(fontFaceName));
+        }
+
+        /// <summary>The source of a face that is read out of its whole collection, when the collection is one to share (<see cref="LoadCollectionToShare"/>).</summary>
+        internal static bool TryGetSharedFontSource(string path, int faceIndex, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out FontFileData? source)
+        {
+            source = _sharedFontSources.GetOrAdd((path, faceIndex), static face =>
+                _sharedCollections.GetOrAdd(face.Path, LoadCollectionToShare, face.FaceIndex) is { } collection
+                    ? FontFileData.GetOrCreateFromCollection(collection, face.FaceIndex)
+                    : null);
+            return source is not null;
+        }
+
+        /// <summary>
+        /// The bytes of the collection at <paramref name="path"/> when its faces are to share them, or null when each is to have a copy
+        /// of its own tables, as the face of an ordinary font file always does.
+        /// </summary>
+        private static byte[]? LoadCollectionToShare(string path, int faceIndex)
+        {
+            if (SystemFontStorage.IsVirtual(path))
+                return null;
+
+            using var stream = File.OpenRead(path);
+            if (!SfntCollection.FacesShareMostOf(stream, faceIndex))
+                return null;
+
+            // Padded as a table is, because a table is copied with its padding and the last one in the file may have none
+            var bytes = new byte[(stream.Length + 3) & ~3L];
+            stream.Seek(0, SeekOrigin.Begin);
+            stream.ReadExactly(bytes.AsSpan(0, (int)stream.Length));
+            return bytes;
+        }
+
+        // Per collection file, the one copy of it its faces are read out of; null for a file that is not shared
+        private static readonly ConcurrentDictionary<string, byte[]?> _sharedCollections = new();
+
+        // The source of each face asked for; null for a face of a file that is not shared
+        private static readonly ConcurrentDictionary<(string Path, int FaceIndex), FontFileData?> _sharedFontSources = new();
 
         /// <summary>
         /// The bytes of one font face as the rest of the pipeline expects them: the file itself for an
@@ -996,7 +1076,7 @@ namespace PeachDrawing.Text.Internal.Fonts
             var faceName = entry.Description.FontNameInvariantCulture;
             try
             {
-                var fontFace = FontFileData.GetOrCreateFrom(GetFont(faceName)).Fontface;
+                var fontFace = GetFontSource(faceName).Fontface;
                 return fontFace is null || EmojiProperties.FaceMatches(fontFace, rune.Value, presentation);
             }
             catch
@@ -1021,7 +1101,7 @@ namespace PeachDrawing.Text.Internal.Fonts
                 }
                 else
                 {
-                    var fontSource = FontFileData.GetOrCreateFrom(GetFont(faceName));
+                    var fontSource = GetFontSource(faceName);
                     coverage = CMapCoverage.Extract(fontSource.Fontface?.cmap);
                 }
             }

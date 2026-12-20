@@ -113,8 +113,9 @@ namespace PeachDrawing.Text.Internal.Fonts
                             else
                             {
                                 // Case: Get font from custom font resolver and create font source.
-                                byte[] bytes = customFontResolver.GetFont(fontResolverInfo.FaceName);
-                                FontFileData fontSource = FontFileData.GetOrCreateFrom(bytes);
+                                FontFileData fontSource = customFontResolver is FontResolver resolver
+                                    ? resolver.GetFontSource(fontResolverInfo.FaceName)
+                                    : FontFileData.GetOrCreateFrom(customFontResolver.GetFont(fontResolverInfo.FaceName));
 
                                 // Add font source's font resolver name if it is different to the face name.
                                 if (string.Compare(fontResolverInfo.FaceName, fontSource.FontName, StringComparison.OrdinalIgnoreCase) != 0)
@@ -149,7 +150,16 @@ namespace PeachDrawing.Text.Internal.Fonts
         public static FontFileData GetFontSourceByFontName(string fontName)
         {
             FontFileData fontSource;
-            if (FontSourcesByName.TryGetValue(fontName, out fontSource))
+            bool found;
+            try
+            {
+                // A Dictionary read while another thread adds to it can miss an entry that is there
+                FontLock.Enter();
+                found = FontSourcesByName.TryGetValue(fontName, out fontSource);
+            }
+            finally { FontLock.Exit(); }
+
+            if (found)
                 return fontSource;
 
             Debug.Assert(false, string.Format("A font file with the name '{0}' does not exist.", fontName));
@@ -233,8 +243,9 @@ namespace PeachDrawing.Text.Internal.Fonts
                 FontFileData existingFontSource;
                 if (FontSourcesByKey.TryGetValue(fontSource.Key, out existingFontSource))
                 {
-                    // The key is a collision-resistant hash of the bytes (see FontContentHash), so the same key is the same font.
-                    Debug.Assert(existingFontSource.Bytes.AsSpan().SequenceEqual(fontSource.Bytes), "Two different fonts have the same content hash.");
+                    // The key is a collision-resistant hash of the font file (see FontContentHash), so the same key is the same font, even
+                    // where one of the two reads it out of a collection.
+                    Debug.Assert(existingFontSource.StandaloneBytes.AsSpan().SequenceEqual(fontSource.StandaloneBytes), "Two different fonts have the same content hash.");
                     Debug.Assert(existingFontSource.Fontface != null);
                     return existingFontSource;
                 }

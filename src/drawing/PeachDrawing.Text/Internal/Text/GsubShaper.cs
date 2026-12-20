@@ -537,11 +537,21 @@ namespace PeachDrawing.Text.Internal.Text
                 // applied AFTER reordering (see ApplyUseShaping's own staging), so it belongs in this
                 // general, font-LookupList-ordered pass rather than ApplyUseShaping's own dedicated
                 // pre-reorder stages.
-                if (key.UseCategories is { Count: > 0 })
+                //
+                // Tibetan gets the same group although it has no reordering stage here: its fonts keep
+                // subjoined-consonant stacking in abvs/blws (HarfBuzz shapes it through the Universal
+                // Shaping Engine, which applies this group to every Tibetan run), and without them སྐ is a
+                // base plus a floating mark. Only this group: the engine's basic features (pref, blwf,
+                // abvf, half and the rest) are not requested for Tibetan.
+                var useShaped = key.UseCategories is { Count: > 0 };
+                if (useShaped || key.ScriptTag == "tibt")
                 {
-                    defaultTags.Add("abvs"); defaultTags.Add("blws"); defaultTags.Add("haln");
+                    defaultTags.Add("abvs"); defaultTags.Add("blws");
                     defaultTags.Add("pres"); defaultTags.Add("psts");
                 }
+
+                if (useShaped)
+                    defaultTags.Add("haln");
 
                 // Khmer's own "other features" group (khmer_features' _KHMER_PRES.._KHMER_PSTS run,
                 // HarfBuzz's own collect_features_khmer) - applied globally after clearing per-syllable

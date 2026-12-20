@@ -21,8 +21,9 @@ public sealed partial class HtmlView
     private GRContext? _tilesContext;
     private double _tilesScale;
 
-    // Counts what has changed in the tiles' content. A paint that rebuilds the tiles remembers the count it read before it began, so a change that comes in while
-    // it paints is still seen by the next one (a flag the render thread cleared after painting would lose it).
+    // Counts what has changed in the tiles' content. A frame is recorded with the count of that moment, and a paint that rebuilds the tiles remembers its frame's
+    // count: a change that comes in between the recording and the end of the paint is still seen by the next frame (a flag the render thread cleared after
+    // painting would lose it, and so would a count read when the paint began, as the tiles are then painted with what the frame recorded before the change).
     private int _tilesGeneration;
     private int _tilesBuiltGeneration = -1;
     private double _tilesLastOriginY;
@@ -38,7 +39,7 @@ public sealed partial class HtmlView
 
     // What a frame is painted from, read once on the UI thread when the frame is recorded: the render thread then uses these and never the properties that move
     // under it (a scroll or a zoom between the recording and the painting would otherwise mix two frames).
-    private readonly record struct PaintState(double ScrollX, double ScrollY, double Scale, SKColor Background, SkiaTextRendering TextRendering);
+    private readonly record struct PaintState(double ScrollX, double ScrollY, double Scale, SKColor Background, SkiaTextRendering TextRendering, int TilesGeneration);
 
     private bool _paintFailureReported;
 
@@ -64,9 +65,14 @@ public sealed partial class HtmlView
     /// </summary>
     internal Action<SKCanvas, double, double> CapturePaintForTests()
     {
-        var background = PageBackground;
-        var state = new PaintState(_scrollX, _scrollY, Scale, new SKColor(background.R, background.G, background.B, background.A), TextRendering);
+        var state = RecordPaintState();
         return (canvas, widthPx, heightPx) => PaintFrame(canvas, state, widthPx, heightPx, null);
+    }
+
+    private PaintState RecordPaintState()
+    {
+        var background = PageBackground;
+        return new PaintState(_scrollX, _scrollY, Scale, new SKColor(background.R, background.G, background.B, background.A), TextRendering, TilesGeneration);
     }
 
     /// <summary>Holds tiles the way a paint on the graphics hardware does, so a test can see which ones a change drops without a graphics context.</summary>
@@ -90,8 +96,7 @@ public sealed partial class HtmlView
         if (bounds.Width <= 0 || bounds.Height <= 0)
             return;
 
-        var background = PageBackground;
-        var state = new PaintState(_scrollX, _scrollY, Scale, new SKColor(background.R, background.G, background.B, background.A), TextRendering);
+        var state = RecordPaintState();
         context.Custom(new HtmlDrawOperation(this, bounds, state));
         PaintScrollbarIndicator(context);
     }
@@ -221,15 +226,14 @@ public sealed partial class HtmlView
     private bool TryPaintTiles(SKCanvas canvas, GRContext? gpu, HtmlDocument document, PaintState state, double originX, double originY, double widthPx, double heightPx)
     {
         var scale = state.Scale;
-        var generation = Volatile.Read(ref _tilesGeneration);
-        if (_tiles is null || generation != _tilesBuiltGeneration || !ReferenceEquals(_tilesDocument, document) || !ReferenceEquals(_tilesContext, gpu) || _tilesScale != scale)
+        if (_tiles is null || state.TilesGeneration != _tilesBuiltGeneration || !ReferenceEquals(_tilesDocument, document) || !ReferenceEquals(_tilesContext, gpu) || _tilesScale != scale)
         {
             ResetTiles();
             _tiles = new TileCache<SKImage>(MaxCachedTiles, static image => image.Dispose());
             _tilesDocument = document;
             _tilesContext = gpu;
             _tilesScale = scale;
-            _tilesBuiltGeneration = generation;
+            _tilesBuiltGeneration = state.TilesGeneration;
         }
 
         var contentWidth = _contentWidth * scale;

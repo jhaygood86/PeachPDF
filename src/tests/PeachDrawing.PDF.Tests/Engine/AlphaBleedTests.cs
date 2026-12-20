@@ -216,6 +216,39 @@ public class AlphaBleedTests
         return png.ToArray();
     }
 
+    [Theory]
+    [InlineData(1, 1, 3)]
+    [InlineData(5, 1, 3)]
+    [InlineData(1, 5, 1)]
+    [InlineData(7, 6, 3)]
+    [InlineData(16, 9, 1)]
+    public void ApplyRowOverARowWindowMatchesApplyOverTheWholePlane(int width, int height, int channels)
+    {
+        var random = new Random(width * 31 + height);
+        var alpha = new byte[width * height];
+        var color = new byte[width * height * channels];
+        random.NextBytes(color);
+        for (var i = 0; i < alpha.Length; i++)
+            alpha[i] = random.Next(3) == 0 ? (byte)random.Next(1, 256) : (byte)0;
+
+        var expected = (byte[])color.Clone();
+        AlphaBleed.Apply(expected, alpha, width, height, channels);
+
+        var actual = (byte[])color.Clone();
+        var rowBytes = width * channels;
+        for (var y = 0; y < height; y++)
+        {
+            ReadOnlySpan<byte> Alpha(int r) => alpha.AsSpan(r * width, width);
+            ReadOnlySpan<byte> Color(int r) => color.AsSpan(r * rowBytes, rowBytes);
+            AlphaBleed.ApplyRow(
+                y > 0 ? Alpha(y - 1) : default, Alpha(y), y + 1 < height ? Alpha(y + 1) : default,
+                y > 0 ? Color(y - 1) : default, Color(y), y + 1 < height ? Color(y + 1) : default,
+                actual.AsSpan(y * rowBytes, rowBytes), width, channels);
+        }
+
+        Assert.Equal(expected, actual);
+    }
+
     private static void WriteChunk(Stream stream, string type, byte[] data)
     {
         byte[] body = [.. Encoding.ASCII.GetBytes(type), .. data];

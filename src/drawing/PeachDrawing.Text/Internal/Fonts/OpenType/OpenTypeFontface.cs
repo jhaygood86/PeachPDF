@@ -233,6 +233,8 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
                     Debug-Break.Break();
 #endif
 
+                _pos = FontSource.FaceOffset;
+
                 // Check if data is a TrueType collection font.
                 uint startTag = ReadULong();
                 if (startTag == TTCF)
@@ -248,8 +250,8 @@ namespace PeachDrawing.Text.Internal.Fonts.OpenType
                 _offsetTable.EntrySelector = ReadUShort();
                 _offsetTable.RangeShift = ReadUShort();
 
-                // Move to table dictionary at position 12
-                Debug.Assert(_pos == 12);
+                // Move to table dictionary, 12 bytes on
+                Debug.Assert(_pos == FontSource.FaceOffset + 12);
                 //tableDictionary = (offsetTable.TableCount);
 
                 if (_offsetTable.Version == OTTO)

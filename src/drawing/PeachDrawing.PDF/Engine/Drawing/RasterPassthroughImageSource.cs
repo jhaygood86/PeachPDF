@@ -98,31 +98,9 @@ internal static class RasterPlaneCodec
         var previous = new byte[rgbRow];
         var previousAlpha = opaque ? [] : new byte[width];
 
-        // Straight color, as every PNG carries it. With alpha the whole plane is made first, because giving the transparent
-        // pixels their neighbors' color (see AlphaBleed) reads the rows above and below.
-        var color = opaque ? [] : new byte[rgbRow * height];
-        var alpha = opaque ? [] : new byte[width * height];
-        if (!opaque)
+        if (opaque)
         {
-            var straight = new byte[width * 4];
             for (var y = 0; y < height; y++)
-            {
-                PixelMath.Unpremultiply(premultipliedRgba.Slice(y * width * 4, width * 4), straight);
-                for (int x = 0, o = y * rgbRow; x < width; x++, o += 3)
-                {
-                    color[o] = straight[x * 4];
-                    color[o + 1] = straight[x * 4 + 1];
-                    color[o + 2] = straight[x * 4 + 2];
-                    alpha[y * width + x] = straight[x * 4 + 3];
-                }
-            }
-
-            AlphaBleed.Apply(color, alpha, width, height, 3);
-        }
-
-        for (var y = 0; y < height; y++)
-        {
-            if (opaque)
             {
                 // No alpha to divide out: the color is what it is.
                 var row = premultipliedRgba.Slice(y * width * 4, width * 4);
@@ -132,17 +110,64 @@ internal static class RasterPlaneCodec
                     current[o + 1] = row[x * 4 + 1];
                     current[o + 2] = row[x * 4 + 2];
                 }
-            }
-            else
-            {
-                color.AsSpan(y * rgbRow, rgbRow).CopyTo(current);
-                var currentAlpha = alpha.AsSpan(y * width, width);
-                FilterRow(currentAlpha, previousAlpha, 1, alphaFiltered.AsSpan(y * (1 + width), 1 + width));
-                currentAlpha.CopyTo(previousAlpha);
-            }
 
-            FilterRow(current, previous, 3, rgbFiltered.AsSpan(y * (1 + rgbRow), 1 + rgbRow));
-            (current, previous) = (previous, current);
+                FilterRow(current, previous, 3, rgbFiltered.AsSpan(y * (1 + rgbRow), 1 + rgbRow));
+                (current, previous) = (previous, current);
+            }
+        }
+        else
+        {
+            // Straight color, as every PNG carries it. Giving the transparent pixels their neighbors' color (see AlphaBleed)
+            // reads the rows above and below, so rows are made into a window of three and a row is finished once the one
+            // below it is in; no whole plane is ever held.
+            var pool = System.Buffers.ArrayPool<byte>.Shared;
+            var colorWindow = pool.Rent(3 * rgbRow);
+            var alphaWindow = pool.Rent(3 * width);
+            var straight = pool.Rent(width * 4);
+            try
+            {
+                Span<byte> Color(int row) => colorWindow.AsSpan(row % 3 * rgbRow, rgbRow);
+                Span<byte> Alpha(int row) => alphaWindow.AsSpan(row % 3 * width, width);
+
+                for (var y = 0; y <= height; y++)
+                {
+                    if (y < height)
+                    {
+                        PixelMath.Unpremultiply(premultipliedRgba.Slice(y * width * 4, width * 4), straight);
+                        var color = Color(y);
+                        var alpha = Alpha(y);
+                        for (int x = 0, o = 0; x < width; x++, o += 3)
+                        {
+                            color[o] = straight[x * 4];
+                            color[o + 1] = straight[x * 4 + 1];
+                            color[o + 2] = straight[x * 4 + 2];
+                            alpha[x] = straight[x * 4 + 3];
+                        }
+                    }
+
+                    var r = y - 1;
+                    if (r < 0)
+                        continue;
+
+                    var currentAlpha = Alpha(r);
+                    Color(r).CopyTo(current);
+                    AlphaBleed.ApplyRow(
+                        r > 0 ? Alpha(r - 1) : default, currentAlpha, r + 1 < height ? Alpha(r + 1) : default,
+                        r > 0 ? Color(r - 1) : default, Color(r), r + 1 < height ? Color(r + 1) : default,
+                        current, width, 3);
+
+                    FilterRow(currentAlpha, previousAlpha, 1, alphaFiltered!.AsSpan(r * (1 + width), 1 + width));
+                    currentAlpha.CopyTo(previousAlpha);
+                    FilterRow(current, previous, 3, rgbFiltered.AsSpan(r * (1 + rgbRow), 1 + rgbRow));
+                    (current, previous) = (previous, current);
+                }
+            }
+            finally
+            {
+                pool.Return(colorWindow);
+                pool.Return(alphaWindow);
+                pool.Return(straight);
+            }
         }
 
         return new PngPassthroughData

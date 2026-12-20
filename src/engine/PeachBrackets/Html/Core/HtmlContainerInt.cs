@@ -1163,6 +1163,64 @@ namespace PeachBrackets.Html
         /// </summary>
         internal CssBox? Root { get; private set; }
 
+        private Dictionary<CssBox, int>? _documentOrder;
+        private CssBox? _documentOrderRoot;
+
+        /// <summary>
+        /// Where <paramref name="box"/> comes in a depth-first walk of the box tree (the order its element has in the source), or -1 for a box that
+        /// is not in the tree. A structure (tagged-document) recorder uses it to put elements in reading order whatever order they were painted in.
+        /// </summary>
+        internal int DocumentOrderOf(CssBox box)
+        {
+            if (Root is not { } root)
+                return -1;
+
+            if (_documentOrder is null || !ReferenceEquals(_documentOrderRoot, root))
+            {
+                var order = new Dictionary<CssBox, int>(ReferenceEqualityComparer.Instance as IEqualityComparer<CssBox>);
+                var stack = new Stack<CssBox>();
+                stack.Push(root);
+                while (stack.Count > 0)
+                {
+                    var next = stack.Pop();
+                    if (order.ContainsKey(next))
+                        continue;
+
+                    order[next] = order.Count;
+
+                    // A table's header and footer groups are detached from its children and stood in for by proxies; the source went back
+                    // where it sat among them.
+                    var children = new List<CssBox>(next.Boxes.Count);
+                    List<CssProxyBox>? standIns = null;
+                    foreach (var child in next.Boxes)
+                    {
+                        if (child is CssProxyBox standIn)
+                            (standIns ??= []).Add(standIn);
+                        else
+                            children.Add(child);
+                    }
+
+                    if (standIns is not null)
+                    {
+                        foreach (var standIn in standIns.DistinctBy(p => p.SourceBox).OrderBy(p => p.SourceIndex))
+                            children.Insert(Math.Min(standIn.SourceIndex, children.Count), standIn.SourceBox);
+                    }
+
+                    for (var i = children.Count - 1; i >= 0; i--)
+                        stack.Push(children[i]);
+                }
+
+                _documentOrder = order;
+                _documentOrderRoot = root;
+            }
+
+            if (_documentOrder.TryGetValue(box, out var index))
+                return index;
+
+            // A repeated table header or footer stands in for the row group it repeats, which is where the source has it.
+            return box is CssProxyBox proxy ? DocumentOrderOf(proxy.SourceBox) : -1;
+        }
+
         private SvgClipPathRegistry? _svgClipPathRegistry;
 
         /// <summary>
