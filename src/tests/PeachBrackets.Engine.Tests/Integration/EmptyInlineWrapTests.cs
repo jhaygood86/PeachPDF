@@ -202,6 +202,15 @@ public class EmptyInlineWrapTests
         Assert.InRange(RectOf(root, "e").Right, first.Left - 10, first.Left - (margin.Length > 0 ? 3 : 0) + 0.01);
     }
 
+    [Fact]
+    public async Task BeforeALeftFloatOnARightToLeftLine_ItStaysInsideTheBlock()
+    {
+        var root = await LayoutAsync(
+            "<span id='e' style='background:yellow'></span><span style='float:left;width:20pt;height:10pt'></span>\u05D0\u05D0\u05D0", "direction:rtl");
+
+        Assert.Equal(Paragraph(root).ClientRight, RectOf(root, "e").Right, 3);
+    }
+
     [Theory]
     [InlineData("<b><span id='e' style='{0}'></span>{1}</b>", 1)]
     [InlineData("<span id='e' style='{0}'></span>{1}", 0)]

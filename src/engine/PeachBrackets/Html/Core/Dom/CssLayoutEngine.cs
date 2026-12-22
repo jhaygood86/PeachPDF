@@ -1218,6 +1218,10 @@ namespace PeachBrackets.Html.Dom
                 {
                     // Under rtl the place is the box's inline start, which is its right edge.
                     var place = PlaceOnFinalLine(span.Start with { X = placed[i].Start }, out var rtlLevel, keepsItsDistance: true);
+
+                    // A float passed after it pushed the first word away from it, on the left; at the right the line starts where it did.
+                    if (rtlLevel && span.Start.WordIndex == 0) place = Math.Min(place, line.ContentRight);
+
                     left = rtlLevel ? place - box.ActualMarginRight - width : place + box.ActualMarginLeft;
                 }
 

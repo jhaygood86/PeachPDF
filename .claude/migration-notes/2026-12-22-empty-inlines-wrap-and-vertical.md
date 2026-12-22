@@ -14,7 +14,10 @@ at the foot of a page indented the first line of the next page by its padding.
   says which column it is on. A paragraph holding only such an element has a column of its own.
 - In vertical text a column that starts or ends with a padded or bordered inline element keeps that room when it is aligned, whether or not the
   element holds text, so such a column can move by that amount.
-- On a right-to-left line that starts with such an element, the element is at the right edge and the text to its left.
+- On a right-to-left line that starts with such an element, the element is at the right edge and the text to its left; on one that ends with it, the text
+  is at the right edge and the element to its left.
+- White space at the end of a line counts there, not on the next line, for the height of the inline element it is in: a line can get taller, or the one
+  after it shorter, where an inline element with a larger font starts or ends at the break.
 - The next page's first line starts at the edge.
 
 **Why:** an empty inline element generates one inline box, in every writing mode (CSS 2.1 §9.4.2, CSS Writing Modes 4 §4). CSS Text 3 §5.1 does not

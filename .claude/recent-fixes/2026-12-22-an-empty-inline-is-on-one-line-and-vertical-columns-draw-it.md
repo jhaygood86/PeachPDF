@@ -23,9 +23,23 @@ breaks. At the wrap, of a word or of an atomic inline:
   cursor, which already includes cloned decorations (`box-decoration-break`).
 - An empty inline on the last line of a page is passed again by the resumed flow. Its height was already guarded (`EmptyInlinesBeforeResume`), its padding was not.
 
+**White space between two elements is held like an empty inline**, so all of this runs in documents that have none. What that broke first, each found
+by WPT (`margin-collapse-014`) or by comparing random documents with main:
+
+- An inline-block's top margin, border and padding are already on the cursor when it is found not to fit, so the closing line has to be grown from
+  its own top (`HeldEmptyInline.LineTop`), or the inset is added a second time as a gap above the inline-block.
+- An atomic inline places no word, so nothing counts the inlines around it or the block's strut on the line it wraps to. The held white space used to
+  carry them there by accident; `ContinuingInlinesExtent` does it on purpose.
+- In a vertical column, white space with no room of its own must not turn the space before it into room that alignment keeps.
+
+A line can now be taller than before in a document with no empty inline: `AAAA<b style="font-size:60pt"> <i style="font-size:10pt">long</i></b>` where
+`long` wraps has the `<b>`'s space, and so its height, on the first line, as in Chrome. The reverse too: an inline that ends on the first line in a space
+no longer makes the next one taller.
+
 Left as they were: an absolutely positioned box after or inside an empty inline that stays is placed on the first line with it (Chrome puts it on the second);
 the space before an empty inline at a line's end keeps its width (Chrome removes it); a wrapper's own start padding stays on the
-closed line when what wraps is an atomic inline, with or without an empty inline before it.
+closed line when what wraps is an atomic inline, with or without an empty inline before it. The wrapper case is not handled where the line breaks without a
+collapsible space: after a preserved one (`pre-wrap`) and between CJK characters, where the empty inline stays on the first line.
 
 **Found by running it, not by reading:** a right-to-left line that *starts* with an empty inline was already wrong on main. The walk goes
 left to right whatever the direction, so the room was to the left of the first word and stayed there after alignment, while the inline was
