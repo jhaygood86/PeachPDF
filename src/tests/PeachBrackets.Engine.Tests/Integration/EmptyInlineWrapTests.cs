@@ -152,6 +152,17 @@ public class EmptyInlineWrapTests
     }
 
     [Fact]
+    public async Task EndingTheLastLineOfAPage_ItIsNotRepeatedOnTheNextPage()
+    {
+        // No space before it, so it stays with the word the page ends in, and the flow resumed on the next page passes it by.
+        var root = await LayoutAsync($"AAAAAAA<span id='e' style='{Blank}'></span> {Long}", "orphans:1;widows:1", pageHeight: 40);
+
+        var rect = RectOf(root, "e");
+        Assert.Equal(Paragraph(root).LineBoxes[0].Words[0].Right, rect.Left, 3);
+        Assert.Equal(Paragraph(root).ClientLeft, Paragraph(root).LineBoxes[^1].Words[0].Left, 3);
+    }
+
+    [Fact]
     public async Task WhenTheWordsLineGoesToTheNextPage_ItIsThereOnce()
     {
         // The page holds one line: the wrapped word starts the next page, and the flow resumed there passes the empty inline again.
