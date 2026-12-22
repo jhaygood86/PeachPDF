@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using PeachBrackets.Engine.Tests.TestSupport;
 using PeachBrackets.Html.Dom;
 using PeachPDF;
 using PeachPDF.Tests.TestSupport;
@@ -89,6 +90,53 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Dom
 
             var vertical = table.CollapsedBorderSegments!.Where(s => !s.IsHorizontal).ToList();
             Assert.All(vertical, s => Assert.False(s.Rect.Y < end - Tolerance && s.Rect.Y + s.Rect.Height > start + Tolerance));
+        }
+
+        [Fact]
+        public async Task ARepeatedHeader_LeavesTheBodyRowsBeforeTheBreakTheirVerticalLines()
+        {
+            // The body's vertical runs used to start at the header's bottom edge, which a repeated header takes
+            // from the last page it is drawn on, so every body row before that page had none, and a stray piece
+            // was drawn in the page gap (issue #2554).
+            var (table, rows, pages) = await LayoutAsync(
+                "<thead><tr><th>Head</th><th>Head</th></tr></thead>", 30, "<tr id='r{0}'><td>Row {0}</td><td>Value</td></tr>");
+
+            Assert.True(pages >= 2);
+            var (end, start) = Gaps(rows).First();
+            var vertical = table.CollapsedBorderSegments!.Where(s => !s.IsHorizontal).ToList();
+
+            foreach (var row in rows.Where(r => r.ActualBottom <= end + Tolerance))
+            {
+                var lines = vertical.Where(s => s.Rect.Y <= row.Location.Y + Tolerance && s.Rect.Bottom >= row.ActualBottom - Tolerance)
+                    .Select(s => System.Math.Round(s.Rect.X + s.Rect.Width / 2)).Distinct().Count();
+                Assert.True(lines == 3, $"the row at {row.Location.Y}..{row.ActualBottom} has {lines} vertical lines, not 3");
+            }
+
+            Assert.DoesNotContain(vertical, s => s.Rect.Y < start - Tolerance && s.Rect.Bottom > end + Tolerance);
+        }
+
+        [Fact]
+        public async Task ARepeatedHeader_DrawsOnlyItsOwnPagesLines()
+        {
+            // The header holds the segments of every page it repeats on, and each page's copy is drawn from the same list, so a page
+            // drew the next page's header lines in its bottom margin (issue #2554).
+            var body = string.Concat(Enumerable.Range(1, 8).Select(i => $"<tr><td>{i}</td><td>Row {i}</td></tr>"));
+            var (_, container) = await PdfGeneratorLayoutHarness.LayoutAsync(
+                "<!DOCTYPE html><html><head><meta charset='utf-8'><style>@page { size: A4; margin: 10mm; } body { margin: 0; font: 10pt Arial; }" +
+                "table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid #000; padding: 1mm; }</style></head><body>" +
+                $"<div style='height: 250mm'></div><table><thead><tr><th>No.</th><th>Description</th></tr></thead><tbody>{body}</tbody></table></body></html>",
+                new PdfGenerateConfig(), BundledFonts.PinSansSerifAsync);
+
+            Assert.Equal(2, container.FragmentTree!.Fragmentainers.Count);
+
+            using var graphics = new RecordingGraphics(new PeachPDF.Rendering.HtmlRenderContext());
+            FragmentPaintHarness.PaintPage(container, graphics, 0);
+
+            // The page's content ends 287mm down the page.
+            var contentBottom = 287 * 72 / 25.4;
+            var lines = graphics.Log.Where(op => op.Kind == PaintOpKind.Polygon && System.Math.Min(op.Bounds.Width, op.Bounds.Height) <= 2).ToList();
+            Assert.NotEmpty(lines);
+            Assert.DoesNotContain(lines, op => op.Bounds.Bottom > contentBottom + 1);
         }
 
         [Fact]

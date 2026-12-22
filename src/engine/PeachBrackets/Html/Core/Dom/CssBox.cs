@@ -7908,6 +7908,22 @@ namespace PeachBrackets.Html.Dom
             }
         }
 
+        /// <summary>
+        /// Moves an absolutely positioned box whose <c>top</c> or <c>bottom</c> refers to its containing block's height to where that height, now final
+        /// (<paramref name="finalizedBorderBoxHeight"/>, the containing block's border box), puts it: a set <c>bottom</c> with <c>top: auto</c>, or a
+        /// percentage <c>top</c> or <c>bottom</c>. A length <c>top</c> does not depend on the height and leaves the box where it is. Only the block axis
+        /// moves, so the box keeps its horizontal position, static or not, and nothing is laid out again.
+        /// </summary>
+        internal void PlaceAgainstFinalContainingBlockHeight(double finalizedBorderBoxHeight)
+        {
+            if (Position.Value is not PositionMode.Absolute) return;
+
+            if (Top.Value.IsValue)
+                RevisePercentageInsets(finalizedBorderBoxHeight);
+            else if (Bottom.Value.IsValue)
+                PlaceAbsoluteBottomEdge(finalizedBorderBoxHeight);
+        }
+
         private static bool DependsOnPercentage(LengthOrCalc value) =>
             value.IsCalc ? value.CalcText!.Contains('%') : value.Length!.Value.Type == Length.Unit.Percent;
 

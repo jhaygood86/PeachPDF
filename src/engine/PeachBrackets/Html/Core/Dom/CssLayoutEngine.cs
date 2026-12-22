@@ -3210,13 +3210,30 @@ namespace PeachBrackets.Html.Dom
                     ? baseline + extent.BelowBaseline
                     : line.LineBottom > line.LineTop ? line.LineBottom : double.NegativeInfinity;
 
-                // The lowest word of the line is part of the line whatever the strut says: a fallback font's glyphs can reach below it.
-                if (line.LineBottom > line.LineTop) lineBottom = Math.Max(lineBottom, line.LineBottom);
+                // Every box on the line is part of it whatever the strut says: an inline-block, table, image or svg reaches as far below the
+                // baseline as its own box, and under line-height: normal a fallback font's glyphs can too. The exception is the text of an inline
+                // under a declared line-height: its rectangle is as tall as the font's own line, and reaches below the line box whenever that
+                // line-height is smaller, which moved a middle- or bottom-aligned cell's text up (issue #2558); the line box ends it there.
+                // A box is measured where it is in the flow: a relative offset moves where it is drawn, not the line (§9.4.3).
+                foreach (var (box, rect) in line.Rectangles)
+                {
+                    if (box.DerivedStyle.ActualDisplay == Keywords.Inline && !box.IsImage && box.DerivedStyle.HasDeclaredLineHeight) continue;
+                    lineBottom = Math.Max(lineBottom, rect.Bottom - RelativeOffsetWithin(box, cell));
+                }
 
                 bottom = Math.Max(bottom, lineBottom);
             }
 
             return bottom;
+        }
+
+        /// <summary>How far the relative offsets of <paramref name="box"/> and its ancestors below <paramref name="container"/> have moved it down.</summary>
+        private static double RelativeOffsetWithin(CssBox box, CssBox container)
+        {
+            var offset = 0d;
+            for (var current = box; current is not null && !ReferenceEquals(current, container); current = current.ParentBox)
+                offset += current.RelativeOffsetY;
+            return offset;
         }
 
         /// <summary>
