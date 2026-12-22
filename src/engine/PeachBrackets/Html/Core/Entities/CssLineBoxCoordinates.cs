@@ -195,7 +195,22 @@ namespace PeachBrackets.Html.Entities
         /// the end of the flow into the last line, unless that line holds no content, which §9.4.2 keeps at
         /// zero height.
         /// </summary>
-        public LineBoxExtent? PendingEmptyInlineExtent => PendingEmptyInlines is { } held ? HeldEmptyInline.ExtentOf(held) : null;
+        public LineBoxExtent? PendingEmptyInlineExtent
+        {
+            get
+            {
+                if (PendingEmptyInlines is not { } held) return ContinuingInlinesExtent;
+
+                var extent = HeldEmptyInline.ExtentOf(held);
+                return ContinuingInlinesExtent is { } continuing ? extent.Union(continuing) : extent;
+            }
+        }
+
+        /// <summary>
+        /// What the inline boxes that go on from the line an empty inline was left on ask of the next line. A word asks for them itself, but an atomic inline
+        /// places none; until it does, or a word does, this is held with <see cref="PendingEmptyInlineExtent"/>.
+        /// </summary>
+        public LineBoxExtent? ContinuingInlinesExtent { get; set; }
 
         /// <summary>
         /// The empty inlines whose extent <see cref="PendingEmptyInlineExtent"/> holds, recorded on the line

@@ -151,6 +151,26 @@ public class VerticalEmptyInlineDecorationTests
     }
 
     [Fact]
+    public async Task WhiteSpaceEndingAnEndAlignedColumn_KeepsNoRoom()
+    {
+        var root = await LayoutAsync("AAAA<b> </b>BBBBBBBB", "writing-mode:vertical-rl;height:100pt;text-align:right");
+        var plain = await LayoutAsync("AAAA BBBBBBBB", "writing-mode:vertical-rl;height:100pt;text-align:right");
+
+        Assert.Equal(WordOf(plain, "AAAA").Bottom, WordOf(root, "AAAA").Bottom, 3);
+    }
+
+    [Fact]
+    public async Task ADecoratedInlineHoldingOnlyTheSpace_IsWhereTheColumnBreaks()
+    {
+        var root = await LayoutAsync(
+            $"AAAA<i style='background:red'> </i><b><span id='e' style='{Blank}'></span>BBBB</b>", "writing-mode:vertical-rl;height:100pt");
+
+        Assert.Equal(2, Box(root).LineBoxes.Count);
+        Assert.Equal(Box(root).ClientTop, RectOf(root, "e").Top, 3);
+        Assert.Equal(WordOf(root, "BBBB").Top, RectOf(root, "e").Bottom, 3);
+    }
+
+    [Fact]
     public async Task WhenTheNextWordWraps_ItsThicknessIsOnItsOwnColumn()
     {
         var root = await LayoutAsync("AAAA <span style='font-size:60pt'></span><b><span style='font-size:30pt'></span>BBBBBBBB</b>", "writing-mode:vertical-rl;height:100pt");

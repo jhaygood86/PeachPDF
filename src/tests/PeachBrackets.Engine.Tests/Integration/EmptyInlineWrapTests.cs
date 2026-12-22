@@ -189,6 +189,20 @@ public class EmptyInlineWrapTests
     }
 
     [Theory]
+    [InlineData("")]
+    [InlineData("margin-left:10pt;margin-right:3pt")]
+    public async Task EndingARightToLeftLine_ItIsAtTheLeftOfTheText(string margin)
+    {
+        var root = await LayoutAsync(
+            $"\u05D0\u05D0\u05D0\u05D0\u05D0\u05D0 <span id='e' style='{Blank};{margin}'></span>\u05D1\u05D1\u05D1\u05D1\u05D1\u05D1\u05D1\u05D1\u05D1\u05D1\u05D1\u05D1", "direction:rtl;width:150pt");
+
+        var first = Paragraph(root).LineBoxes[0].Words[0];
+        Assert.Equal(2, Paragraph(root).LineBoxes.Count);
+        Assert.Equal(Paragraph(root).ClientRight, first.Right, 3);
+        Assert.InRange(RectOf(root, "e").Right, first.Left - 10, first.Left - (margin.Length > 0 ? 3 : 0) + 0.01);
+    }
+
+    [Theory]
     [InlineData("<b><span id='e' style='{0}'></span>{1}</b>", 1)]
     [InlineData("<span id='e' style='{0}'></span>{1}", 0)]
     public async Task BeforeAnInlineBlockThatWraps_TheSameRuleApplies(string body, int line)
@@ -235,6 +249,75 @@ public class EmptyInlineWrapTests
         Assert.Equal(Paragraph(root).ClientLeft + 5, RectOf(root, "e").Left, 3);
         Assert.Equal(RectOf(root, "e").Right, Wrapped(root).Left, 3);
         AssertOnLine(root, 1, RectOf(root, "e"));
+    }
+
+    [Theory]
+    [InlineData("<b style='font-size:30pt'><i>AAAAAA</i> <span style='display:inline-block;width:150pt;height:10pt'></span></b>")]
+    [InlineData("<b style='font-size:30pt'>AAAAAA <i style='font-size:5pt'></i><span style='display:inline-block;width:150pt;height:10pt'></span></b>")]
+    public async Task AnInlineThatGoesOnToTheNextLine_SizesThatLineToo(string body)
+    {
+        // An inline-block places no word to count the inline around it.
+        var root = await LayoutAsync(body);
+
+        var lines = Paragraph(root).LineBoxes;
+        Assert.Equal(2, lines.Count);
+        Assert.Equal(lines[0].BaselineExtent!.Value.Height, lines[1].BaselineExtent!.Value.Height, 3);
+    }
+
+    [Fact]
+    public async Task WithNoRoomBesideAFloatForItAndTheInlineBlock_BothGoBelowTheFloat()
+    {
+        var root = await LayoutAsync(
+            $"<span style='float:left;width:60pt;height:60pt'></span>AAAAA <b><span id='e' style='{Blank}'></span><span id='b' style='display:inline-block;width:150pt;height:10pt'></span></b>");
+
+        Assert.Equal(Paragraph(root).ClientLeft, RectOf(root, "e").Left, 3);
+        Assert.Equal(RectOf(root, "e").Right, RectOf(root, "b").Left, 3);
+        Assert.True(RectOf(root, "b").Top >= Paragraph(root).ClientTop + 60 - 0.01, $"{RectOf(root, "b").Top}");
+    }
+
+    [Theory]
+    [InlineData("<span style='float:right;width:10pt;height:10pt'></span>")]
+    [InlineData("<span style='display:none'>x</span>")]
+    public async Task ABoxOutOfTheLineAfterIt_DoesNotKeepItBack(string between)
+    {
+        var root = await LayoutAsync($"AAAAAAAA <b style='padding-left:5pt'><span id='e' style='{Blank}'></span>{between}{Long}</b>");
+
+        Assert.Equal(Paragraph(root).ClientLeft + 5, RectOf(root, "e").Left, 3);
+        Assert.Equal(RectOf(root, "e").Right, Wrapped(root).Left, 3);
+    }
+
+    [Theory]
+    [InlineData("<u><span id='e' style='{0}'></span></u>")]
+    [InlineData("<a name='q'></a><span id='e' style='{0}'></span>")]
+    public async Task InQuirksMode_AnEmptyInlineThatCountsForNothingDoesNotKeepItBack(string start)
+    {
+        var (root, _) = await LayoutHarness.LayoutAsync(
+            $"<html><head><style>body{{margin:0;font-family:Arial;font-size:20pt}}</style></head><body><p id='p' style='margin:0;width:200pt'>AAAAAAAA <b style='padding-left:5pt'>{string.Format(start, Blank)}{Long}</b></p></body></html>");
+
+        Assert.Equal(Paragraph(root).ClientLeft + 5, RectOf(root, "e").Left, 3);
+        Assert.Equal(RectOf(root, "e").Right, Wrapped(root).Left, 3);
+    }
+
+    [Fact]
+    public async Task WhenLineClampHidesTheWord_ItIsHiddenToo()
+    {
+        var root = await LayoutAsync(
+            $"AAAAAAAA <b><span id='e' style='{Blank}'></span>{Long}</b>", "display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden");
+
+        Assert.Empty(LayoutHarness.FindById(root, "e")!.Rectangles);
+    }
+
+    [Fact]
+    public async Task OnTheNextPage_ItStartsAfterClonedPadding()
+    {
+        var root = await LayoutAsync(
+            $"<b id='o' style='background:yellow;padding-left:5pt;box-decoration-break:clone'>AAAAAAA <u><span id='e' style='{Blank}'></span>{Long}</u></b>",
+            "orphans:1;widows:1", pageHeight: 40);
+
+        var o = LayoutHarness.FindById(root, "o")!;
+        Assert.Equal(Paragraph(root).ClientLeft, o.Rectangles[Paragraph(root).LineBoxes[1]].Left, 3);
+        Assert.Equal(Paragraph(root).ClientLeft + 5, RectOf(root, "e").Left, 3);
+        Assert.Equal(RectOf(root, "e").Right, Wrapped(root).Left, 3);
     }
 
     [Theory]
