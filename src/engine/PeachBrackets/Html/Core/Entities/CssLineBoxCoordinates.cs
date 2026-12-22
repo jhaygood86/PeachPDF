@@ -239,7 +239,8 @@ namespace PeachBrackets.Html.Entities
     /// <param name="Box">the empty inline</param>
     /// <param name="Extent">what it and the inlines around it ask of their line</param>
     /// <param name="Separator">the box whose white space it comes after, or null at a line's start</param>
-    internal readonly record struct HeldEmptyInline(CssBox Box, LineBoxExtent Extent, CssBox? Separator)
+    /// <param name="LineTop">the top of the line it was passed on</param>
+    internal readonly record struct HeldEmptyInline(CssBox Box, LineBoxExtent Extent, CssBox? Separator, double LineTop)
     {
         /// <summary>What <paramref name="held"/>, which has at least one, ask of their line together.</summary>
         public static LineBoxExtent ExtentOf(List<HeldEmptyInline> held)

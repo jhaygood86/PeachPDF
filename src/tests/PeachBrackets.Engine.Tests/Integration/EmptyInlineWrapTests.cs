@@ -202,6 +202,42 @@ public class EmptyInlineWrapTests
     }
 
     [Theory]
+    [InlineData("<span id='b' style='display:inline-block;width:150pt;height:10pt;margin-top:20pt'></span>")]
+    [InlineData("<span id='b' style='display:inline-block;margin-top:20pt'>" + Long + "</span>")]
+    [InlineData("<span id='b' style='display:inline-block;padding-top:20pt;width:150pt'>B</span>")]
+    public async Task BeforeAnInlineBlockWithATopInset_TheFirstLineIsNoTaller(string inlineBlock)
+    {
+        // The inline-block's top margin and padding are on the line it wraps to, not on the one it leaves.
+        var with = await LayoutAsync($"AAAAAAAA <span id='e' style='{Blank}'></span>{inlineBlock}");
+        var without = await LayoutAsync($"AAAAAAAA {inlineBlock}");
+
+        Assert.Equal(2, Paragraph(with).LineBoxes.Count);
+        Assert.Equal(RectOf(without, "b").Top, RectOf(with, "b").Top, 3);
+        Assert.Equal(Paragraph(without).ActualBottom, Paragraph(with).ActualBottom, 3);
+    }
+
+    [Fact]
+    public async Task WhiteSpaceBetweenTwoInlineBlocks_AddsNothingBetweenTheirLines()
+    {
+        // WPT css/CSS2/margin-padding-clear/margin-collapse-014.
+        const string box = "display:inline-block;width:200pt;height:20pt";
+        var root = await LayoutAsync($"<span id='a' style='{box};margin-bottom:20pt'></span> <span id='b' style='{box};margin-top:20pt'></span>", "line-height:0");
+
+        Assert.Equal(60, RectOf(root, "b").Top - RectOf(root, "a").Top, 3);
+    }
+
+    [Fact]
+    public async Task InsideAnInlineBlockThatWraps_ItGoesWithTheInlineBlock()
+    {
+        var root = await LayoutAsync(
+            $"AAAAAAAA <span id='b' style='display:inline-block;background:yellow;padding-left:5pt'><span id='e' style='{Blank}'></span>{Long}</span>");
+
+        Assert.Equal(Paragraph(root).ClientLeft + 5, RectOf(root, "e").Left, 3);
+        Assert.Equal(RectOf(root, "e").Right, Wrapped(root).Left, 3);
+        AssertOnLine(root, 1, RectOf(root, "e"));
+    }
+
+    [Theory]
     [InlineData("AAAAAAA<span id='e' style='{0}'></span> " + Long)]
     [InlineData("AAAAAAA <span id='e' style='{0}'></span>" + Long)]
     public async Task EndingTheLastLineOfAPage_ItTakesNoRoomOnTheNextPage(string body)

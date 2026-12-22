@@ -8201,7 +8201,7 @@ namespace PeachBrackets.Html.Dom
             var heldBoxes = held.ConvertAll(static h => h.Box);
             for (var box = wordBox; IsFirstChildOfItsParent(box, heldBoxes); box = box.ParentBox!)
             {
-                if (box.ParentBox is not { IsInline: true } parent || ReferenceEquals(parent, blockBox) || DomUtils.IsAtomicInline(parent)) break;
+                if (box.ParentBox is not { IsInline: true } parent || ReferenceEquals(parent, blockBox)) break;
 
                 opening.Add(parent);
             }
@@ -8213,7 +8213,12 @@ namespace PeachBrackets.Html.Dom
             if (staying.Count == 0) return false;
 
             (coordinates.Line.EmptyInlines ??= []).AddRange(staying.Select(static h => h.Box));
+
+            // The cursor is already down by the top inset of the inline-block that wraps, which is no part of this line.
+            var cursorY = coordinates.CurrentY;
+            coordinates.CurrentY = staying.Min(static h => h.LineTop);
             GrowLineForEmptyInlines(blockBox, coordinates, HeldEmptyInline.ExtentOf(staying));
+            coordinates.CurrentY = cursorY;
 
             return coordinates.Break is not null;
 
@@ -8508,7 +8513,7 @@ namespace PeachBrackets.Html.Dom
                 if (coordinates.PendingWordSeparator || IsAtLineStart(coordinates))
                 {
                     (coordinates.PendingEmptyInlines ??= []).Add(new HeldEmptyInline(
-                        emptyInline, extent, coordinates.PendingWordSeparator ? coordinates.PendingWordSeparatorStyle : null));
+                        emptyInline, extent, coordinates.PendingWordSeparator ? coordinates.PendingWordSeparatorStyle : null, coordinates.CurrentY));
 
                     // Its room is reserved here; if the next word wraps in a box holding them both, it is moved to that word's line.
                     RecordEmptyInlineSpan(coordinates, coordinates.Line, emptyInline);
