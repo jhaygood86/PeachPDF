@@ -8242,7 +8242,10 @@ namespace PeachBrackets.Html.Dom
             GrowLineForEmptyInlines(blockBox, coordinates, HeldEmptyInline.ExtentOf(staying));
             coordinates.CurrentY = cursorY;
 
-            // The inline boxes around both the ones left behind and the word go on to the next line, and size it too (CSS 2.1 §10.8.1).
+            // The inline boxes around both the ones left behind and the word go on to the next line, and size it too, with the block's strut (CSS 2.1 §10.8.1).
+            if (!SizesLinesTheQuirkyWay(blockBox))
+                coordinates.ContinuingInlinesExtent = HalfLeadingExtentOf(blockBox.ActualFont, blockBox.ActualLineHeight);
+
             for (var inline = wordBox.ParentBox; inline is not null && !ReferenceEquals(inline, blockBox); inline = inline.ParentBox)
             {
                 if (IsQuirkyEmptyInline(inline) || !staying.Exists(h => IsInside(h.Box, inline))) continue;

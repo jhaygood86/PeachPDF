@@ -254,9 +254,10 @@ public class EmptyInlineWrapTests
     [Theory]
     [InlineData("<b style='font-size:30pt'><i>AAAAAA</i> <span style='display:inline-block;width:150pt;height:10pt'></span></b>")]
     [InlineData("<b style='font-size:30pt'>AAAAAA <i style='font-size:5pt'></i><span style='display:inline-block;width:150pt;height:10pt'></span></b>")]
-    public async Task AnInlineThatGoesOnToTheNextLine_SizesThatLineToo(string body)
+    [InlineData("<b>AAAAAA</b> <span style='display:inline-block;width:150pt;height:10pt'></span>")]
+    public async Task WhatGoesOnToTheNextLine_SizesThatLineToo(string body)
     {
-        // An inline-block places no word to count the inline around it.
+        // An inline-block places no word to count the inline around it, or the block's strut.
         var root = await LayoutAsync(body);
 
         var lines = Paragraph(root).LineBoxes;

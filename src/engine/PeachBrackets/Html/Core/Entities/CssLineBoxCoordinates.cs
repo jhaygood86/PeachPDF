@@ -207,7 +207,7 @@ namespace PeachBrackets.Html.Entities
         }
 
         /// <summary>
-        /// What the inline boxes that go on from the line an empty inline was left on ask of the next line. A word asks for them itself, but an atomic inline
+        /// What the block and the inline boxes that go on from the line an empty inline was left on ask of the next line. A word asks for them itself, but an atomic inline
         /// places none; until it does, or a word does, this is held with <see cref="PendingEmptyInlineExtent"/>.
         /// </summary>
         public LineBoxExtent? ContinuingInlinesExtent { get; set; }
