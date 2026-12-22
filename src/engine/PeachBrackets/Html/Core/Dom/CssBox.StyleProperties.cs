@@ -174,6 +174,44 @@ namespace PeachBrackets.Html.Dom
         /// <summary>Gets the actual width of whitespace between words.</summary>
         public double ActualWordSpacing => DerivedStyle.ActualWordSpacing;
 
+        /// <summary>Gets the space the declared <c>word-spacing</c> adds to each space and no-break space (see <see cref="Dom.DerivedStyle.ActualAddedWordSpacing"/>).</summary>
+        public double ActualAddedWordSpacing => DerivedStyle.ActualAddedWordSpacing;
+
+        /// <summary>
+        /// The space <c>word-spacing</c> adds inside <paramref name="text"/>, a word's own text styled by <paramref name="styleSource"/>: the declared amount for
+        /// each word separator in it (CSS Text 3 §7.1, <see cref="WordSeparators"/>). Spaces <c>white-space: pre</c> or <c>pre-wrap</c> keep and
+        /// <c>&amp;nbsp;</c> are part of a word's text, so they do not get the gap a collapsed space between two words does.
+        /// </summary>
+        /// <remarks>
+        /// A word holding a tab gets none: a preserved tab is expanded into filler spaces up to its tab stop (<see cref="ExpandTabs"/>), which are not word
+        /// separators (a tab is not one either), and spacing them would push the text off its stops. The real spaces in such a word keep their natural
+        /// width.
+        /// </remarks>
+        internal static double WordSeparatorSpacing(CssRect word, string? text, CssBox styleSource)
+        {
+            var added = styleSource.ActualAddedWordSpacing;
+            if (added == 0 || string.IsNullOrEmpty(text) || HoldsTab(word)) return 0;
+
+            return WordSeparators.Count(text) * added;
+        }
+
+        /// <summary>
+        /// <paramref name="width"/>, a word's measured width without its separators' <c>word-spacing</c>, with it: never below zero. A negative
+        /// <c>word-spacing</c> can pull a word's letters back over each other (they are drawn overlapping, as browsers do), but a word whose box had a
+        /// negative width would not be painted at all.
+        /// </summary>
+        internal static double WithWordSeparatorSpacing(double width, CssRect word, string? text, CssBox styleSource)
+        {
+            var spacing = WordSeparatorSpacing(word, text, styleSource);
+            return spacing == 0 ? width : Math.Max(0, width + spacing);
+        }
+
+        /// <summary>Whether <paramref name="text"/> holds a word separator <see cref="WordSeparatorSpacing"/> adds space to.</summary>
+        internal static bool HasWordSeparator(string? text) => text is not null && WordSeparators.Contains(text);
+
+        /// <summary>Whether <paramref name="word"/> holds a preserved tab, in its source text or its own.</summary>
+        internal static bool HoldsTab(CssRect word) => word.OriginalText?.Contains('\t') == true || word.Text?.Contains('\t') == true;
+
         /// <summary>Gets the actual extra space added between each pair of adjacent characters.</summary>
         public double ActualLetterSpacing => DerivedStyle.ActualLetterSpacing;
 
