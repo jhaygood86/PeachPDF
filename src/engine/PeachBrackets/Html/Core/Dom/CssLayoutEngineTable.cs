@@ -764,21 +764,6 @@ namespace PeachBrackets.Html.Dom
                 }
             }
 
-            // The absolutely positioned boxes whose containing block is outside the cell's content: those that no box between them and the cell is one for.
-            static IEnumerable<CssBox> AbsolutelyPositionedIn(CssBox box)
-            {
-                foreach (var child in box.Boxes)
-                {
-                    if (child.DerivedStyle.ActualDisplay == Keywords.None) continue;
-
-                    if (child.IsAbsolutelyPositioned)
-                        yield return child;
-                    else if (!DomUtils.FormsAbsoluteContainingBlock(child))
-                        foreach (var nested in AbsolutelyPositionedIn(child))
-                            yield return nested;
-                }
-            }
-
             foreach (var part in _tableBox.Boxes)
                 ApplyRelativeOffsetsTo(part);
 
@@ -802,6 +787,42 @@ namespace PeachBrackets.Html.Dom
 
                 foreach (var child in part.Boxes)
                     ApplyRelativeOffsetsTo(child);
+            }
+        }
+
+        /// <summary>
+        /// Moves each absolutely positioned box whose containing block is <paramref name="cell"/> to where the cell's final height puts it, now that its
+        /// row has given the cell that height (<see cref="CssBox.PlaceAgainstFinalContainingBlockHeight"/>: only the block axis moves, and nothing is laid
+        /// out again).
+        /// </summary>
+        /// <param name="cell">a cell its row has just given its final height</param>
+        private static void PlaceBoxesAgainstTheCellsFinalHeight(CssBox cell)
+        {
+            // Only a cell that is a containing block (positioned, or with layout or paint containment) has boxes placed against it.
+            if (!DomUtils.FormsAbsoluteContainingBlock(cell)) return;
+
+            foreach (var positioned in AbsolutelyPositionedIn(cell).ToList())
+            {
+                if (ReferenceEquals(DomUtils.GetNearestPositionedAncestor(positioned), cell))
+                    positioned.PlaceAgainstFinalContainingBlockHeight(cell.ActualHeight);
+            }
+        }
+
+        /// <summary>
+        /// The absolutely positioned boxes in <paramref name="box"/> whose containing block is outside its content: those that no box between them and
+        /// <paramref name="box"/> is one for.
+        /// </summary>
+        private static IEnumerable<CssBox> AbsolutelyPositionedIn(CssBox box)
+        {
+            foreach (var child in box.Boxes)
+            {
+                if (child.DerivedStyle.ActualDisplay == Keywords.None) continue;
+
+                if (child.IsAbsolutelyPositioned)
+                    yield return child;
+                else if (!DomUtils.FormsAbsoluteContainingBlock(child))
+                    foreach (var nested in AbsolutelyPositionedIn(child))
+                        yield return nested;
             }
         }
 
@@ -7725,6 +7746,9 @@ namespace PeachBrackets.Html.Dom
                 }
             }
 
+            // The cells this row gives their final height, whose absolutely positioned boxes are placed again below.
+            List<CssBox>? closedCells = null;
+
             foreach (var cell in boxesToVerticallyAlign)
             {
                 // Nothing of this cell belongs to this fragmentainer, so neither does its geometry: giving
@@ -7743,6 +7767,7 @@ namespace PeachBrackets.Html.Dom
                     if (spacer.EndRow == rowIndex)
                     {
                         CloseSpanningCell(g, spacer.ExtendedBox, cursor, rowMaxBottom);
+                        (closedCells ??= []).Add(spacer.ExtendedBox);
                     }
                 }
                 else if (boxesThatEndOnRow?.Contains(cell) ?? false)
@@ -7762,6 +7787,7 @@ namespace PeachBrackets.Html.Dom
                     // again inside CloseSpanningCell would just re-apply the stale answer and silently
                     // no-op the close instead of skipping it, which is worse.
                     CloseSpanningCell(g, cell, cursor, rowMaxBottom, skipFinishedGuard: true);
+                    (closedCells ??= []).Add(cell);
                 }
                 else if (stoppedCells.Contains(cell) || cursor.ResumedFromAnEarlierPass(cell))
                 {
@@ -7784,7 +7810,18 @@ namespace PeachBrackets.Html.Dom
                     if (_isVertical) cell.ActualRight = rowMaxBottom;
                     else cell.ActualBottom = AlignmentBottomFor(cell, rowMaxBottom, cursor);
                     CssLayoutEngine.ApplyCellVerticalAlignment(g, cell, _isVertical, rowBaselineAscent);
+                    (closedCells ??= []).Add(cell);
                 }
+            }
+
+            // A box placed by its top or bottom against a cell was placed when the cell had only its content height. The row has given the cell its
+            // height now, so the box is placed again against it (css-tables-3 §4.2). A table that finishes where it starts does this again once it is
+            // done (ApplyRelativePartOffsetsAsync); a split one never reaches that pass, and its rows are emitted page by page, so it is done here,
+            // before this row is emitted (issue #2598).
+            if (closedCells is not null)
+            {
+                foreach (var cell in closedCells)
+                    PlaceBoxesAgainstTheCellsFinalHeight(cell);
             }
 
             cursor.MaxRight = rowMaxRight;
