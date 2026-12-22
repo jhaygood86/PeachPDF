@@ -203,6 +203,9 @@ namespace PeachBrackets.Svg
         /// like any other element's, against this.</summary>
         public double? InheritedFontSizePx => HasFonts && _box.ParentBox is { } parent ? parent.GetEmHeight() / Length.PointsPerPx : null;
 
+        /// <summary>The computed <c>image-rendering</c> of the HTML parent, which the inline <c>&lt;svg&gt;</c> inherits.</summary>
+        public ImageRenderingMode? InheritedImageRendering => _box.ParentBox?.ImageRendering.Value;
+
         /// <summary>The plain-length CSS <c>width</c> of the inline <c>&lt;svg&gt;</c>, in CSS px.</summary>
         public double? CssWidthPx => HasFonts ? CssLengthPx(_box.Width) : null;
 
