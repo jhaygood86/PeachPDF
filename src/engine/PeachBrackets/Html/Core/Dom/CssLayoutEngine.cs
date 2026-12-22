@@ -2473,6 +2473,9 @@ namespace PeachBrackets.Html.Dom
                         width = runeCount * (font.Height + styleSource.ActualLetterSpacing);
                     }
 
+                    // word-spacing opens the column after each separator inside the word, as paint steps by it (FragmentPainter.EnumerateUprightGlyphPlacements).
+                    width = CssBox.WithWordSeparatorSpacing(width, word, text, styleSource);
+
                     // The cross-axis (column-thickness) reservation has to come from this same resolved
                     // font, not styleSource.ActualFont: PaintUprightVerticalRun centers each character
                     // using widths measured through this exact font (FragmentPainter.Text.cs resolves the
@@ -2481,6 +2484,11 @@ namespace PeachBrackets.Html.Dom
                     // line height than the box's own default font. vmtx/VORG govern only the down-the-
                     // column advance above, not this cell-width sizing.
                     natural = (width, font.Height);
+                }
+                else if (word is CssRectWord { TabAdvance: { } tabAdvance })
+                {
+                    // White space holding a tab is as long as its spaces and tabs reach, not as the filler spaces standing in for them.
+                    natural = (tabAdvance, (word.FirstLineStyle ?? word.OwnerBox).ActualFont.Height);
                 }
                 else
                 {
@@ -8821,20 +8829,15 @@ namespace PeachBrackets.Html.Dom
                             var tabStyleSource = word.FirstLineStyle ?? word.OwnerBox;
                             var tabFont = CssBox.ResolveWordFont(word, tabStyleSource);
                             var trueLineX = coordinates.CurrentX - coordinates.Line.ContentLeft;
-                            var expandedTabText = CssBox.ExpandTabs(rawTabText, g, tabFont,
-                                tabStyleSource.ActualTextShapingFeatures, tabStyleSource.ResolvedTabSize, ref trueLineX);
+                            var (expandedTabText, expandedWidth) = CssBox.ExpandTabs(rawTabText, g, tabFont,
+                                tabStyleSource.ActualTextShapingFeatures, tabStyleSource, ref trueLineX);
 
                             if (word.FirstLineStyle != null)
                                 word.FirstLineText = expandedTabText;
                             else
                                 tabRectWord.ReplaceText(expandedTabText);
 
-                            var expandedWidth = g.MeasureString(expandedTabText, tabFont, tabStyleSource.ActualTextShapingFeatures).Width;
-                            if (tabStyleSource.ActualLetterSpacing != 0)
-                            {
-                                expandedWidth += g.CountShapedGlyphs(expandedTabText, tabFont, tabStyleSource.ActualTextShapingFeatures) *
-                                                 tabStyleSource.ActualLetterSpacing;
-                            }
+                            tabRectWord.TabAdvance = expandedWidth;
                             word.Width = expandedWidth;
                         }
 

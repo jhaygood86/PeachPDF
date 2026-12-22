@@ -437,14 +437,38 @@ namespace PeachBrackets.Html.Paint
                     // (top-left of the word's own box) - shift down by the font's own ascent, the same
                     // correction SvgRenderer.PaintTextGlyphs already makes for the identical mismatch.
                     var baselineOrigin = new PaintPoint(wordPoint.X, wordPoint.Y + font.Ascent);
-                    var outline = g.GetTextOutline(text, font, baselineOrigin, styleSource.ActualLetterSpacing, features);
-                    if (outline is null)
-                    {
-                        anyUnsupportedRun = true;
-                        continue;
-                    }
+                    foreach (var outline in WordOutlines(word, text, styleSource, font, baselineOrigin, features))
+                        AddOutline(outline);
+                }
+            }
 
-                    AddOutline(outline);
+            // No outline means the font has none to give, unless there was nothing to outline: a run of white space (a preserved space or a no-break space,
+            // alone in its word, piece or upright cell) has no ink, and leaves the rest of the text to clip to.
+            void NoteMissingOutline(string run)
+            {
+                if (!string.IsNullOrWhiteSpace(run)) anyUnsupportedRun = true;
+            }
+
+            // The outlines of a word drawn as one natural horizontal run from `origin` (its baseline): one for the whole run, or, for a word drawn in
+            // pieces moved apart by word-spacing (DrawSpacedRun), one per piece from where that piece is drawn, so the clip has the shapes that are painted.
+            IEnumerable<GraphicsPath> WordOutlines(CssRect word, string text, CssBox styleSource, Font font, PaintPoint origin, ShapeSettings features)
+            {
+                if (!IsDrawnSpaced(word, text, styleSource))
+                {
+                    if (g.GetTextOutline(text, font, origin, styleSource.ActualLetterSpacing, features) is { } whole)
+                        yield return whole;
+                    else
+                        NoteMissingOutline(text);
+
+                    yield break;
+                }
+
+                foreach (var (piece, _, offset, _) in SpacedPieces(g, styleSource, font, text, null, features))
+                {
+                    if (g.GetTextOutline(piece, font, new PaintPoint(origin.X + offset, origin.Y), styleSource.ActualLetterSpacing, features) is { } outline)
+                        yield return outline;
+                    else
+                        NoteMissingOutline(piece);
                 }
             }
 
@@ -466,13 +490,13 @@ namespace PeachBrackets.Html.Paint
             {
                 var needsCellClip = font.HasVerticalMetrics || font.HasVerticalOrigin;
 
-                foreach (var placement in EnumerateUprightGlyphPlacements(g, text, font, rect, baselineAdjust, styleSource.ActualLetterSpacing, features))
+                foreach (var placement in EnumerateUprightGlyphPlacements(g, text, font, rect, baselineAdjust, styleSource.ActualLetterSpacing, UprightSeparatorSpacing(word, text, styleSource), features))
                 {
                     var baselineOrigin = new PaintPoint(placement.X, placement.Y + font.Ascent);
                     var outline = g.GetTextOutline(placement.CharText, font, baselineOrigin, styleSource.ActualLetterSpacing, features);
                     if (outline is null)
                     {
-                        anyUnsupportedRun = true;
+                        NoteMissingOutline(placement.CharText);
                         continue;
                     }
 
@@ -492,18 +516,14 @@ namespace PeachBrackets.Html.Paint
             // DrawWordGlyphs's own sideways branch) - so its outline is built once, in that same natural
             // (pre-rotation) frame, then carried into the word's actual physical footprint by the exact
             // rotation matrix paint uses, rather than rebuilt per character.
-            void CollectRotatedWord(Rect rect, string text, CssBox styleSource, Font font, double baselineAdjust, ShapeSettings features)
+            void CollectRotatedWord(CssRect word, Rect rect, string text, CssBox styleSource, Font font, double baselineAdjust, ShapeSettings features)
             {
                 var naturalBaselineOrigin = new PaintPoint(0, baselineAdjust + font.Ascent);
-                var outline = g.GetTextOutline(text, font, naturalBaselineOrigin, styleSource.ActualLetterSpacing, features);
-                if (outline is null)
+                foreach (var outline in WordOutlines(word, text, styleSource, font, naturalBaselineOrigin, features))
                 {
-                    anyUnsupportedRun = true;
-                    return;
+                    outline.Transform(SidewaysRotationFor(rect, styleSource));
+                    AddOutline(outline);
                 }
-
-                outline.Transform(SidewaysRotationFor(rect, styleSource));
-                AddOutline(outline);
             }
 
             void CollectVerticalWords(BoxFragment f)
@@ -521,7 +541,7 @@ namespace PeachBrackets.Html.Paint
                     if (IsUprightWordOrientation(f.Box, word))
                         CollectUprightWord(f, word, wordFragment.Rect, text, ctx.StyleSource, ctx.Font, ctx.BaselineAdjust, ctx.Features);
                     else
-                        CollectRotatedWord(wordFragment.Rect, text, ctx.StyleSource, ctx.Font, ctx.BaselineAdjust, ctx.Features);
+                        CollectRotatedWord(word, wordFragment.Rect, text, ctx.StyleSource, ctx.Font, ctx.BaselineAdjust, ctx.Features);
                 }
             }
 

@@ -183,9 +183,8 @@ namespace PeachBrackets.Html.Dom
         /// <c>&amp;nbsp;</c> are part of a word's text, so they do not get the gap a collapsed space between two words does.
         /// </summary>
         /// <remarks>
-        /// A word holding a tab gets none: a preserved tab is expanded into filler spaces up to its tab stop (<see cref="ExpandTabs"/>), which are not word
-        /// separators (a tab is not one either), and spacing them would push the text off its stops. The real spaces in such a word keep their natural
-        /// width.
+        /// A word holding a tab gets none here: it is white space only, and its text has filler spaces up to the tab's stop, which are not word separators (a
+        /// tab is not one either). <see cref="ExpandTabs"/> measures it from its source text, with the spacing of its real spaces.
         /// </remarks>
         internal static double WordSeparatorSpacing(CssRect word, string? text, CssBox styleSource)
         {
