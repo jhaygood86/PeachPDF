@@ -138,6 +138,83 @@ public class WordSpacingSeparatorPaintTests
     }
 
     [Fact]
+    public async Task InUprightText_TheRunIsLongerByTheSpacing()
+    {
+        const string Style = "margin:0;font-size:16px;writing-mode:vertical-rl;text-orientation:upright";
+        using var spaced = await RenderAsync($"<p style='{Style};word-spacing:40px'>A&nbsp;B</p>", 60, 200);
+        using var plain = await RenderAsync($"<p style='{Style}'>A&nbsp;B</p>", 60, 200);
+
+        var (spacedTop, spacedBottom) = InkRows(spaced);
+        var (plainTop, plainBottom) = InkRows(plain);
+        Assert.True(plainTop >= 0, "nothing drawn");
+
+        Assert.Equal(plainTop, spacedTop);
+        Assert.InRange(spacedBottom - plainBottom, 38, 42);
+    }
+
+    [Theory]
+    // background-clip: text shows the background through the glyphs, so it draws what the text in that color would, spaced word and all.
+    [InlineData("", "L&nbsp;H&nbsp;T")]
+    [InlineData("writing-mode:vertical-rl;text-orientation:sideways", "L&nbsp;H&nbsp;T")]
+    [InlineData("writing-mode:sideways-lr", "L&nbsp;H&nbsp;T")]
+    [InlineData("writing-mode:vertical-rl;text-orientation:upright", "L&nbsp;H&nbsp;T")]
+    // Runs with no ink of their own (a piece that is only a no-break space, preserved white space) clip to nothing, they do not turn the clip off.
+    [InlineData("", "L&nbsp;&nbsp;H")]
+    [InlineData("white-space:pre", "L H T")]
+    [InlineData("white-space:pre;word-spacing:0", "L  H T")]
+    public async Task ABackgroundClippedToText_ShowsThroughTheGlyphsWhereTheyAreDrawn(string mode, string text)
+    {
+        var style = $"margin:0;font-size:24px;word-spacing:30px;{mode}";
+        using var clipped = await RenderAsync($"<p style='{style};color:transparent;background:#000;background-clip:text'>{text}</p>", 200, 200);
+        using var drawn = await RenderAsync($"<p style='{style};color:#000'>{text}</p>", 200, 200);
+
+        int ink = 0, differs = 0;
+        for (var y = 0; y < 200; y++)
+        {
+            for (var x = 0; x < 200; x++)
+            {
+                if (IsInk(drawn, x, y)) ink++;
+                if (IsInk(drawn, x, y) != IsInk(clipped, x, y)) differs++;
+            }
+        }
+
+        Assert.True(ink > 60, $"only {ink} pixels drawn");
+        Assert.True(differs <= ink / 5, $"{differs} of {ink} pixels differ");
+    }
+
+    [Theory]
+    [InlineData("width:110px", "white-space:nowrap")]
+    [InlineData("height:150px;writing-mode:vertical-rl;text-orientation:upright", "white-space:nowrap")]
+    public async Task ATruncatedSpacedWord_StaysInsideItsBoxWithItsEllipsis(string size, string style)
+    {
+        // The part of the word that is kept is measured with the spacing it is drawn with, so the ellipsis after it still fits.
+        using var canvas = await RenderAsync(
+            $"<p style='margin:0;font-size:16px;word-spacing:30px;overflow:hidden;text-overflow:ellipsis;{size};{style}'>A&nbsp;B&nbsp;C&nbsp;D&nbsp;E&nbsp;F</p>", 200, 200);
+        using var unspaced = await RenderAsync(
+            $"<p style='margin:0;font-size:16px;overflow:hidden;text-overflow:ellipsis;{size};{style}'>MMMMMMMMMMMMMMMM</p>", 200, 200);
+
+        // The ellipsis is three dots: small separate marks of ink at the end of the line. Count them as the last pieces drawn along it.
+        Assert.Equal(EndMarks(unspaced), EndMarks(canvas));
+
+        int EndMarks(RasterCanvas drawn)
+        {
+            var vertical = size.Contains("writing-mode", StringComparison.Ordinal);
+            var runs = new List<int>();
+            var length = 0;
+            for (var along = 0; along < 200; along++)
+            {
+                var inked = Enumerable.Range(0, 200).Count(across => vertical ? IsInk(drawn, across, along) : IsInk(drawn, along, across));
+                if (inked > 0) { length++; continue; }
+                if (length > 0) runs.Add(length);
+                length = 0;
+            }
+
+            // Trailing marks no longer than a dot is.
+            return runs.AsEnumerable().Reverse().TakeWhile(run => run <= 3).Count();
+        }
+    }
+
+    [Fact]
     public async Task WithLetterSpacing_TheSeparatorIsStillWidenedByTheWordSpacing()
     {
         using var spaced = await RenderAsync("<p style='margin:0;font-size:16px;letter-spacing:6px;word-spacing:40px'>A&nbsp;B</p>");

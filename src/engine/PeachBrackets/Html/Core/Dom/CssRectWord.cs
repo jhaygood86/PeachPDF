@@ -208,6 +208,12 @@ namespace PeachBrackets.Html.Dom
         internal void ReplaceText(string text) => _text = text;
 
         /// <summary>
+        /// How far along the line this word reaches when it is preserved white space holding a tab, or null for any other word: its spaces, and each
+        /// tab up to its stop (<see cref="CssBox.ExpandTabs"/>). Its text then has filler spaces in the tab's place, which only approximate that.
+        /// </summary>
+        internal double? TabAdvance { get; set; }
+
+        /// <summary>
         /// Set only on a hyphenation-created prefix (<c>CssLayoutEngine.TryHyphenateWord</c>): the
         /// single word it was split from, still carrying that word's own
         /// <see cref="CssRect.HyphenationCandidates"/>. Lets a discarded fragmentainer line's split be

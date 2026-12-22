@@ -428,7 +428,7 @@ namespace PeachBrackets.Html.Paint
             var font = CssBox.ResolveWordFont(word, styleSource);
             var isUpright = isVertical && ResolveIsUpright(box, word);
             var ellipsisFont = ResolveEllipsisFont(styleSource, word.FontSizeScale);
-            var ellipsisExtent = MeasureRunExtent(g, "…", ellipsisFont, styleSource, isUpright);
+            var ellipsisExtent = MeasureRunExtent(g, word, "…", ellipsisFont, styleSource, isUpright);
 
             // The word's own natural anchor - where the kept run's growth starts from - never moves when
             // it's shortened; only how much of it is drawn does.
@@ -463,7 +463,7 @@ namespace PeachBrackets.Html.Paint
                 var mid = lo + (hi - lo) / 2;
                 var n = cumulative[mid];
                 var candidate = isRtl ? text[^n..] : text[..n];
-                var extent = MeasureRunExtent(g, candidate, font, styleSource, isUpright);
+                var extent = MeasureRunExtent(g, word, candidate, font, styleSource, isUpright);
                 if (anchorF + extent + ellipsisExtent <= boundaryF)
                 {
                     kept = n;
@@ -524,7 +524,7 @@ namespace PeachBrackets.Html.Paint
             var styleSource = referenceWord.FirstLineStyle ?? box;
             var isUpright = isVertical && ResolveIsUpright(box, referenceWord);
             var ellipsisFont = ResolveEllipsisFont(styleSource, referenceWord.FontSizeScale);
-            var extent = MeasureRunExtent(g, "…", ellipsisFont, styleSource, isUpright);
+            var extent = MeasureRunExtent(g, referenceWord, "…", ellipsisFont, styleSource, isUpright);
 
             Rect rect;
             if (!isVertical)
@@ -566,9 +566,9 @@ namespace PeachBrackets.Html.Paint
         /// along-column extent, exactly as <see cref="FragmentPainter.DrawWordGlyphs"/>'s own rotated
         /// branch already relies on), or the summed vertical advance for an upright vertical run -
         /// mirroring <see cref="FragmentPainter.PaintUprightVerticalRun"/>'s own per-character metric
-        /// choice.
+        /// choice. Part of <paramref name="word"/>'s own text is drawn with the <c>word-spacing</c> its separators get, so it is measured with it.
         /// </summary>
-        private static double MeasureRunExtent(Canvas g, string text, Font font, CssBox styleSource, bool isVerticalUpright)
+        private static double MeasureRunExtent(Canvas g, CssRect word, string text, Font font, CssBox styleSource, bool isVerticalUpright)
         {
             if (!isVerticalUpright)
             {
@@ -580,7 +580,7 @@ namespace PeachBrackets.Html.Paint
                 // run spill past the clip edge text-overflow is supposed to stay inside.
                 if (styleSource.ActualLetterSpacing != 0)
                     width += g.CountShapedGlyphs(text, font, styleSource.ActualTextShapingFeatures) * styleSource.ActualLetterSpacing;
-                return width;
+                return CssBox.WithWordSeparatorSpacing(width, word, text, styleSource);
             }
 
             double total = 0;
@@ -589,7 +589,7 @@ namespace PeachBrackets.Html.Paint
                 total += font.HasVerticalMetrics ? font.GetVerticalAdvance(rune) : font.Height;
                 total += styleSource.ActualLetterSpacing;
             }
-            return total;
+            return CssBox.WithWordSeparatorSpacing(total, word, text, styleSource);
         }
 
         /// <summary>
