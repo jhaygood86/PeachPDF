@@ -6518,11 +6518,14 @@ namespace PeachBrackets.Html.Dom
             {
                 coordinates.CurrentX = FloatLeftEdge(g, leftFloat, coordinates, box);
 
-                // As for a word that wraps: with no room beside the float for the box and what moves here with it, the line goes below the float.
-                var lineWidth = b.ActualMarginLeft + outerContentWidth + b.ActualMarginRight
-                    + (clonesDecorations ? DomUtils.ClonedInlineStart(b.ParentBox, blockBox) : 0)
-                    + (coordinates.PendingEmptyInlines?.Sum(static moving => InlineStartEdge(moving.Box) + InlineEndEdge(moving.Box)) ?? 0);
-                ShiftEmptyLineBelowCrowdingFloats(blockBox, box, coordinates, lineWidth, 0, 0, clonedTrailing, isRtl, static () => { });
+                // As for a word that wraps: with no room beside the float for the box and the empty inlines that move here with it, the line goes below the float.
+                if (coordinates.PendingEmptyInlines is { } moving)
+                {
+                    var lineWidth = b.ActualMarginLeft + outerContentWidth + b.ActualMarginRight
+                        + (clonesDecorations ? DomUtils.ClonedInlineStart(b.ParentBox, blockBox) : 0)
+                        + moving.Sum(static held => InlineStartEdge(held.Box) + InlineEndEdge(held.Box));
+                    ShiftEmptyLineBelowCrowdingFloats(blockBox, box, coordinates, lineWidth, 0, 0, clonedTrailing, isRtl, static () => { });
+                }
             }
 
             if (clonesDecorations) coordinates.CurrentX += DomUtils.ClonedInlineStart(b.ParentBox, blockBox);
