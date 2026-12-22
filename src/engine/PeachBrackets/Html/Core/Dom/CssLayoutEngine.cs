@@ -706,7 +706,7 @@ namespace PeachBrackets.Html.Dom
             // line this pass keeps.
             if (coordinates is { Break: null, ClampedStop: false, PendingEmptyInlineExtent: { } trailing })
             {
-                var keepsALine = coordinates.PendingEmptyInlines?.Exists(HasMarginPaddingOrBorder) == true;
+                var keepsALine = coordinates.PendingEmptyInlines?.Exists(static held => HasMarginPaddingOrBorder(held.Box)) == true;
                 HandHeldEmptyInlinesToTheLine(coordinates);
                 GrowLineForEmptyInlines(blockBox, coordinates, trailing, keepsALine);
             }
@@ -1616,12 +1616,9 @@ namespace PeachBrackets.Html.Dom
 
             var words = new List<CssRect>();
             var outOfFlowDescendants = new List<(CssBox Box, int WordIndex)>();
-            // The thickness an empty inline element obliges the column it sits in, keyed by the index of the word that follows it
-            // (the word count for one after the last word).
-            var emptyInlineThickness = new Dictionary<int, double>();
             var inlineEvents = new VerticalInlineBoxEvents(
                 LogicalPropertyResolver.InlineStart(blockBox.WritingMode.Value, blockBox.Direction.Value) == PhysicalSide.Bottom);
-            await MeasureAndCollectWordsInDocumentOrder(g, blockBox, words, outOfFlowDescendants, emptyInlineThickness, inlineEvents);
+            await MeasureAndCollectWordsInDocumentOrder(g, blockBox, words, outOfFlowDescendants, inlineEvents);
 
             var clientTop = blockBox.ClientTop;
             var clientLeft = blockBox.ClientLeft;
@@ -1707,7 +1704,6 @@ namespace PeachBrackets.Html.Dom
 
                 // Everything else keyed by word index follows the stream the same way.
                 inlineEvents.Split(splitIndex);
-                ShiftEmptyInlineThickness(emptyInlineThickness, splitIndex);
             }
 
             // The room along the column the inline boxes opening and closing at the word at <paramref name="wordIndex"/> take: the
@@ -1778,9 +1774,8 @@ namespace PeachBrackets.Html.Dom
             // Notes on the column the empty inlines passed just before the word at <paramref name="wordIndex"/>, whose room starts at the cursor. What an inline
             // box holding one reserves at that same boundary is on its other side: the end of one closing after the word before comes after it, and the
             // start of one opening at the word after comes before it.
-            void NoteEmptyInlinesBefore(int wordIndex, CssRect? after)
+            void NoteEmptyInlinesBefore(int wordIndex, IReadOnlyList<EmptyInlineRoom> empties, CssRect? after)
             {
-                var empties = inlineEvents.EmptyInlinesBefore(wordIndex);
                 if (empties.Count == 0) return;
 
                 var before = line.Words.Count > 0 ? line.Words[^1] : null;
@@ -1801,21 +1796,18 @@ namespace PeachBrackets.Html.Dom
                 }
             }
 
-            // The same for the ones no word follows on the column: at its end, or before a forced break.
-            void EndColumnWithEmptyInlinesBefore(int wordIndex)
+            // The same for the ones no word follows on the column: at its end, or before a break.
+            void EndColumnWithEmptyInlines(int wordIndex, IReadOnlyList<EmptyInlineRoom> empties)
             {
-                NoteEmptyInlinesBefore(wordIndex, after: null);
+                if (empties.Count == 0) return;
 
-                var room = inlineEvents.EmptySpacingBefore(wordIndex);
-                if (room != 0)
-                {
-                    inlineOffset += room;
-                    if (line.Words.Count > 0) line.VerticalTrailingRoom = inlineOffset - lastWordEnd;
-                    else line.VerticalLeadingRoom = inlineOffset - columnStartInset;
-                }
+                NoteEmptyInlinesBefore(wordIndex, empties, after: null);
 
-                if (emptyInlineThickness.TryGetValue(wordIndex, out var thickness))
-                    lineThickness = Math.Max(lineThickness, thickness);
+                inlineOffset += empties.Max(static e => e.Offset + e.Size);
+                if (line.Words.Count > 0) line.VerticalTrailingRoom = inlineOffset - lastWordEnd;
+                else line.VerticalLeadingRoom = inlineOffset - columnStartInset;
+
+                lineThickness = Math.Max(lineThickness, empties.Max(static e => e.Thickness));
             }
 
             // Whether blockBox's own white-space permits a column break anywhere in its content at all -
@@ -1884,7 +1876,7 @@ namespace PeachBrackets.Html.Dom
                     foreach (var opening in inlineEvents.OpeningAt(i)) opening.FirstHostingLineBox = line;
                     foreach (var closing in inlineEvents.ClosingAt(i)) closing.LastHostingLineBox = line;
 
-                    EndColumnWithEmptyInlinesBefore(i);
+                    EndColumnWithEmptyInlines(i, inlineEvents.EmptyInlinesBefore(i));
 
                     // See CssLineBox.PrecedesForcedBreak: the column this break closes is the last one of
                     // its paragraph, so text-align-last governs it (css-text-3 §6.1/§6.3).
@@ -2030,7 +2022,12 @@ namespace PeachBrackets.Html.Dom
                             && isGraphemeBoundary && AllowsOverflowWrapAtBoundary(previousWord, word))
                         || (!word.SuppressWrapBefore && wrapsWholeNoWrapRun));
                 if (startedNewLine)
+                {
+                    // As in FlowBox: the column breaks after the empty inlines in front of the word, or before the inline that holds some of them and it.
+                    EndColumnWithEmptyInlines(i, inlineEvents.TakeThoseLeftBefore(i));
                     await StartNewLine();
+                    (openSpacing, closeSpacing) = InlineSpacingAt(i);
+                }
 
                 if (startedNewLine && naturalWidth > effectiveWrapLimit - columnStartInset - openSpacing &&
                     TryOverflowWrapWord(g, word, effectiveWrapLimit - columnStartInset - openSpacing, out overflowPrefix,
@@ -2046,7 +2043,8 @@ namespace PeachBrackets.Html.Dom
                     (openSpacing, closeSpacing) = InlineSpacingAt(i);
                 }
 
-                NoteEmptyInlinesBefore(i, word);
+                var emptyInlines = inlineEvents.EmptyInlinesBefore(i);
+                NoteEmptyInlinesBefore(i, emptyInlines, word);
                 if (line.Words.Count == 0) line.VerticalLeadingRoom = openSpacing;
 
                 // The boxes opening here begin on this column, after the room their inline-start side takes.
@@ -2095,13 +2093,12 @@ namespace PeachBrackets.Html.Dom
                     word.IsImage ? wordBlock : LineBoxExtentOf(word, blockBox));
 
                 // An empty inline before the word still has a line box of its own (CSS 2.1 section 9.4.2), sized from its own font
-                // (section 10.8.1); it goes with the word that follows it, as FlowBox's PlaceEmptyInline does.
-                if (emptyInlineThickness.TryGetValue(i, out var emptyThickness))
-                    lineThickness = Math.Max(lineThickness, emptyThickness);
+                // (section 10.8.1).
+                if (emptyInlines.Count > 0) lineThickness = Math.Max(lineThickness, emptyInlines.Max(static e => e.Thickness));
             }
 
             if (holdsOnlyEmptyInlines) lineThickness = blockBox.ActualLineHeight;
-            EndColumnWithEmptyInlinesBefore(words.Count);
+            EndColumnWithEmptyInlines(words.Count, inlineEvents.EmptyInlinesBefore(words.Count));
 
             maxInlineExtentUsed = Math.Max(maxInlineExtentUsed, inlineOffset);
 
@@ -2798,7 +2795,7 @@ namespace PeachBrackets.Html.Dom
         /// </summary>
         private static async ValueTask MeasureAndCollectWordsInDocumentOrder(Canvas g, CssBox box,
             List<CssRect> words, List<(CssBox Box, int WordIndex)> outOfFlowDescendants,
-            Dictionary<int, double>? emptyInlineThickness = null, VerticalInlineBoxEvents? inlineEvents = null)
+            VerticalInlineBoxEvents inlineEvents)
         {
             if (box.Words.Count > 0)
             {
@@ -2832,7 +2829,7 @@ namespace PeachBrackets.Html.Dom
                 // An empty inline element puts no word in the stream, but it generates an inline box all the same: its thickness is noted
                 // against the word that follows it.
                 // The same goes for one holding only collapsible white space, once it has edges of its own to take room or be drawn.
-                if (emptyInlineThickness is not null && child.DerivedStyle.ActualDisplay == Keywords.Inline
+                if (child.DerivedStyle.ActualDisplay == Keywords.Inline
                     && (ContributesNothing(child) || HoldsOnlyWhitespace(child) && (HasMarginPaddingOrBorder(child) || PaintsInlineDecorations(child))))
                 {
                     var extent = HalfLeadingExtentWithDecoration(child, g.PixelsPerPoint);
@@ -2843,34 +2840,30 @@ namespace PeachBrackets.Html.Dom
                         extent = extent.Union(HalfLeadingExtentWithDecoration(inline, g.PixelsPerPoint));
                     }
 
-                    var thickness = extent.AboveBaseline + extent.BelowBaseline;
-                    emptyInlineThickness[words.Count] = emptyInlineThickness.TryGetValue(words.Count, out var held) ? Math.Max(held, thickness) : thickness;
-
                     // An empty inline box's inline-axis margin, border and padding still occupy room (CSS 2.1 section 8.1): both its sides.
-                    inlineEvents?.AddEmpty(words.Count, child);
+                    var separator = words.Count > 0 && words[^1].HasSpaceAfter ? words[^1].OwnerBox : inlineEvents.SpaceBefore(words.Count);
+                    inlineEvents.AddEmpty(words.Count, child, extent.Height, separator);
                     continue;
                 }
 
                 // An atomic inline-level box is one unbreakable item of the column, laid out on its own - not a run of
                 // words to flow along with the text around it (css-display-3 section 2.3).
-                if (inlineEvents is not null && IsAtomicInlineLevel(child))
+                if (IsAtomicInlineLevel(child))
                 {
                     words.Add(await LayOutVerticalAtomicInline(g, child));
                     continue;
                 }
 
                 var firstWordOfChild = words.Count;
-                await MeasureAndCollectWordsInDocumentOrder(g, child, words, outOfFlowDescendants, emptyInlineThickness, inlineEvents);
+                if (HoldsOnlyWhitespace(child)) inlineEvents.NoteSpace(words.Count, child);
+                await MeasureAndCollectWordsInDocumentOrder(g, child, words, outOfFlowDescendants, inlineEvents);
 
                 // The inline box opens at its first word and closes at its last: CreateVerticalLineBoxes reserves its inline-start
                 // and inline-end margin, border and padding there and records which columns host its ends.
-                if (inlineEvents is not null && child.DerivedStyle.ActualDisplay == Keywords.Inline)
+                if (child.DerivedStyle.ActualDisplay == Keywords.Inline && words.Count > firstWordOfChild)
                 {
-                    if (words.Count > firstWordOfChild)
-                    {
-                        inlineEvents.Open(firstWordOfChild, child);
-                        inlineEvents.Close(words.Count - 1, child);
-                    }
+                    inlineEvents.Open(firstWordOfChild, child);
+                    inlineEvents.Close(words.Count - 1, child);
                 }
             }
         }
@@ -2894,12 +2887,19 @@ namespace PeachBrackets.Html.Dom
             /// <summary>Those empty inline boxes, and the ones nested in them, in document order.</summary>
             private readonly Dictionary<int, List<EmptyInlineRoom>> _emptyBoxes = [];
 
+            /// <summary>The first box of nothing but collapsible white space before a word. Only read while the stream is collected, so a split does not move it.</summary>
+            private readonly Dictionary<int, CssBox> _spaces = [];
+
             public void Open(int wordIndex, CssBox box) => Add(_opens, wordIndex, box);
 
             public void Close(int wordIndex, CssBox box) => Add(_closes, wordIndex, box);
 
             /// <summary>Takes the room of the empty inline <paramref name="box"/>, and of the empty inlines in it, before the word at <paramref name="beforeWordIndex"/>.</summary>
-            public void AddEmpty(int beforeWordIndex, CssBox box)
+            /// <param name="beforeWordIndex">the index of the word that follows it</param>
+            /// <param name="box">the empty inline</param>
+            /// <param name="thickness">how thick it obliges its column to be</param>
+            /// <param name="separator">the box whose white space comes before it, after the last word; null when there is none</param>
+            public void AddEmpty(int beforeWordIndex, CssBox box, double thickness, CssBox? separator)
             {
                 if (!_emptyBoxes.TryGetValue(beforeWordIndex, out var boxes)) _emptyBoxes[beforeWordIndex] = boxes = [];
 
@@ -2920,9 +2920,35 @@ namespace PeachBrackets.Html.Dom
                     }
 
                     size += InlineAxisSpacing(empty, top: inlineStartIsBottom);
-                    boxes[index] = new EmptyInlineRoom(empty, offset, size);
+                    boxes[index] = new EmptyInlineRoom(empty, offset, size, thickness, separator);
                     return size;
                 }
+            }
+
+            /// <summary>Notes that <paramref name="box"/>, holding only collapsible white space, comes before the word at <paramref name="beforeWordIndex"/>.</summary>
+            public void NoteSpace(int beforeWordIndex, CssBox box) => _spaces.TryAdd(beforeWordIndex, box);
+
+            public CssBox? SpaceBefore(int wordIndex) => _spaces.GetValueOrDefault(wordIndex);
+
+            /// <summary>
+            /// Takes away, and gives back, the empty inlines before the word at <paramref name="wordIndex"/> that stay on the column when the word starts a new
+            /// one: all but the ones in an inline box that opens after the space before them and goes on to hold the word.
+            /// </summary>
+            public IReadOnlyList<EmptyInlineRoom> TakeThoseLeftBefore(int wordIndex)
+            {
+                if (!_emptyBoxes.Remove(wordIndex, out var boxes)) return [];
+
+                _empty.Remove(wordIndex, out var room);
+
+                var opening = OpeningAt(wordIndex);
+                var firstMoved = boxes.FindIndex(e => e.Separator is { } space
+                    && opening.Any(o => IsInside(e.Box, o) && !ReferenceEquals(space, o) && !IsInside(space, o)));
+                if (firstMoved < 0) return boxes;
+
+                var left = boxes[firstMoved].Offset;
+                _emptyBoxes[wordIndex] = boxes[firstMoved..].ConvertAll(e => e with { Offset = e.Offset - left });
+                _empty[wordIndex] = room - left;
+                return boxes[..firstMoved];
             }
 
             /// <summary>The empty inlines before the word at <paramref name="wordIndex"/>, in document order.</summary>
@@ -2966,7 +2992,9 @@ namespace PeachBrackets.Html.Dom
         /// <param name="Box">the empty inline</param>
         /// <param name="Offset">its inline-start margin edge, from where the empty inlines before the same word start</param>
         /// <param name="Size">its margin box's extent along the inline axis</param>
-        private readonly record struct EmptyInlineRoom(CssBox Box, double Offset, double Size);
+        /// <param name="Thickness">how thick it obliges its column to be</param>
+        /// <param name="Separator">the box whose white space comes before it, after the last word; null when there is none</param>
+        private readonly record struct EmptyInlineRoom(CssBox Box, double Offset, double Size, double Thickness, CssBox? Separator);
 
         /// <summary>Whether <paramref name="box"/> is an atomic inline-level box: one that lays out as a unit of its own on its parent's line.</summary>
         private static bool IsAtomicInlineLevel(CssBox box) =>
@@ -3069,14 +3097,6 @@ namespace PeachBrackets.Html.Dom
                     lineBox.UpdateRectangle(parent, border.Left, border.Top, border.Right, border.Bottom);
                 }
             }
-        }
-
-        /// <summary>Moves every entry keyed after <paramref name="splitIndex"/> up one, as the word stream gained a word there.</summary>
-        private static void ShiftEmptyInlineThickness(Dictionary<int, double> thickness, int splitIndex)
-        {
-            var moved = thickness.Where(p => p.Key > splitIndex).OrderByDescending(p => p.Key).ToList();
-            foreach (var (key, _) in moved) thickness.Remove(key);
-            foreach (var (key, value) in moved) thickness[key + 1] = value;
         }
 
         /// <summary>
@@ -6358,9 +6378,10 @@ namespace PeachBrackets.Html.Dom
             /// inline-table/-grid/-flex's does not, since their own layout settles it independently).</summary>
             Wrapped,
 
-            /// <summary>line-clamp stopped the layout instead of wrapping the box onto a new line. The
-            /// caller must return immediately without laying the box out at all.</summary>
-            ClampedStop
+            /// <summary>line-clamp stopped the layout instead of wrapping the box onto a new line, or the line it would
+            /// wrap from has to start the next fragmentainer. The caller must return immediately without laying the box
+            /// out at all.</summary>
+            Stopped
         }
 
         /// <summary>
@@ -6460,11 +6481,13 @@ namespace PeachBrackets.Html.Dom
                 return AtomicInlineLineFit.Fits;
             }
 
+            if (LeaveHeldEmptyInlinesOnTheClosingLine(blockBox, coordinates, b)) return AtomicInlineLineFit.Stopped;
+
             if (TryApplyLineClamp(g, blockBox, coordinates, actualLimitRight, 0, clonedTrailing))
             {
                 b.SuppressFragmentEmissionForCurrentLayout();
                 coordinates.ClampedStop = true;
-                return AtomicInlineLineFit.ClampedStop;
+                return AtomicInlineLineFit.Stopped;
             }
 
             var closedLine = coordinates.Line;
@@ -6477,11 +6500,9 @@ namespace PeachBrackets.Html.Dom
                 coordinates.CurrentX = FloatLeftEdge(g, leftFloat, coordinates, box);
             }
 
-            MoveHeldEmptyInlinesToTheNewLine(blockBox, coordinates, closedLine, b, [], coordinates.CurrentX);
-
-            coordinates.CurrentX += leftSpacing + (clonesDecorations
-                ? DomUtils.ClonedInlineStart(b.ParentBox, blockBox)
-                : 0);
+            if (clonesDecorations) coordinates.CurrentX += DomUtils.ClonedInlineStart(b.ParentBox, blockBox);
+            MoveHeldEmptyInlinesToTheNewLine(blockBox, coordinates, closedLine, []);
+            coordinates.CurrentX += leftSpacing;
 
             return AtomicInlineLineFit.Wrapped;
         }
@@ -8162,69 +8183,97 @@ namespace PeachBrackets.Html.Dom
         }
 
         /// <summary>
-        /// Moves the empty inlines held for a word that has just wrapped (<see cref="CssLineBoxCoordinates.PendingEmptyInlines"/>) to the line opened for
-        /// it, with the room they take along it: they come after the space the line was broken at, so what follows the break is them and the word
-        /// (CSS Text 3 §5.1). An inline that closed among them ends on the new line for the same reason, its end edge after them.
+        /// Leaves on the line being closed the empty inlines held for a word, or an atomic inline, that is about to wrap from it: the line breaks after them, so
+        /// they keep the room they took there and make that line as tall as they need. The ones in an inline box that opens after the space and goes on
+        /// to hold the word are left pending: the line breaks before that box, so they go to the next line with it
+        /// (<see cref="MoveHeldEmptyInlinesToTheNewLine"/>). CSS Text 3 §5.1 does not say which side of an empty inline the break falls; this is what Chrome does.
         /// </summary>
         /// <param name="blockBox">the block whose inline content is being flowed</param>
-        /// <param name="coordinates">the flow, on the new line; its cursor is moved past them</param>
+        /// <param name="coordinates">the flow, still on the line being closed</param>
+        /// <param name="wordBox">the box of the word, or the atomic inline, that wraps</param>
+        /// <returns>true when growing the line took a break, so the flow has to stop</returns>
+        private static bool LeaveHeldEmptyInlinesOnTheClosingLine(CssBox blockBox, CssLineBoxCoordinates coordinates, CssBox wordBox)
+        {
+            if (coordinates.PendingEmptyInlines is not { } held) return false;
+
+            // The inline boxes that open at the word but for the held empty inlines.
+            List<CssBox> opening = [];
+            var heldBoxes = held.ConvertAll(static h => h.Box);
+            for (var box = wordBox; IsFirstChildOfItsParent(box, heldBoxes); box = box.ParentBox!)
+            {
+                if (box.ParentBox is not { IsInline: true } parent || ReferenceEquals(parent, blockBox) || DomUtils.IsAtomicInline(parent)) break;
+
+                opening.Add(parent);
+            }
+
+            var moving = held.FindAll(h => opening.Exists(o => IsInside(h.Box, o) && !IsInOrIs(h.Separator, o)));
+            var staying = held.FindAll(h => !moving.Contains(h));
+
+            coordinates.PendingEmptyInlines = moving.Count > 0 ? moving : null;
+            if (staying.Count == 0) return false;
+
+            (coordinates.Line.EmptyInlines ??= []).AddRange(staying.Select(static h => h.Box));
+            GrowLineForEmptyInlines(blockBox, coordinates, HeldEmptyInline.ExtentOf(staying));
+
+            return coordinates.Break is not null;
+
+            static bool IsInOrIs(CssBox? box, CssBox ancestor) => box is not null && (ReferenceEquals(box, ancestor) || IsInside(box, ancestor));
+        }
+
+        /// <summary>
+        /// Moves the empty inlines still held for a word that has just wrapped (<see cref="LeaveHeldEmptyInlinesOnTheClosingLine"/>) to the line opened for it,
+        /// with the room they take along it and the absolutely positioned boxes passed among them.
+        /// </summary>
+        /// <param name="blockBox">the block whose inline content is being flowed</param>
+        /// <param name="coordinates">the flow, on the new line, where the word would go without them; its cursor is moved past them</param>
         /// <param name="closedLine">the line the word wrapped from, on which their room was reserved</param>
-        /// <param name="wordBox">the box of the word, or the atomic inline, that wrapped</param>
         /// <param name="reopened">the inlines starting on the new line whose start edges the cursor is already past</param>
-        /// <param name="lineStart">where the new line's content starts, before those edges</param>
-        private static void MoveHeldEmptyInlinesToTheNewLine(CssBox blockBox, CssLineBoxCoordinates coordinates, CssLineBox closedLine,
-            CssBox wordBox, List<CssBox> reopened, double lineStart)
+        private static void MoveHeldEmptyInlinesToTheNewLine(CssBox blockBox, CssLineBoxCoordinates coordinates, CssLineBox closedLine, List<CssBox> reopened)
         {
             // In the order they closed, so siblings are in document order.
-            var held = HeldEmptyInlinesOn(closedLine, coordinates);
+            if (coordinates.PendingEmptyInlines is not { } pending || closedLine.EmptyInlineSpans is not { } closedSpans) return;
+
+            var held = closedSpans.FindAll(span => pending.Exists(h => ReferenceEquals(h.Box, span.Box)));
             if (held.Count == 0) return;
 
-            closedLine.EmptyInlineSpans!.RemoveAll(span => held.Contains(span.Box));
+            closedSpans.RemoveAll(held.Contains);
 
             var line = coordinates.Line;
             var spans = line.EmptyInlineSpans ??= [];
-            List<CssBox> closing = [];
-            var moved = 0d;
-
-            foreach (var box in held)
+            foreach (var span in held)
             {
-                if (EnclosingHeld(box) is not null) continue;
+                if (EnclosingHeld(span.Box) is not null) continue;
 
-                // What closed before this one ends before it.
-                Close(outer => !IsInside(box, outer));
-
-                for (var outer = box.ParentBox; outer is not null && !ReferenceEquals(outer, blockBox); outer = outer.ParentBox)
-                {
-                    if (!ReferenceEquals(outer, wordBox) && !IsInside(wordBox, outer) && !closing.Contains(outer)) closing.Add(outer);
-                }
-
-                moved += Place(box, lineStart + reopened.Where(outer => IsInside(box, outer)).Sum(InlineStartEdge) + moved);
+                // The edges of an inline that opens after it, around the word, come after it.
+                var before = coordinates.CurrentX - reopened.Where(inline => !IsInside(span.Box, inline)).Sum(InlineStartEdge);
+                coordinates.CurrentX += Place(span.Box, before);
             }
 
-            Close(static _ => true);
-            coordinates.CurrentX += moved;
+            // They all move by as much as the first one does: they are in the one inline box that opens on the new line.
+            var first = held.OrderBy(static span => span.Start.X).First();
+            var shift = spans.First(span => ReferenceEquals(span.Box, first.Box)).Start.X - first.Start.X;
+            if (coordinates.AbsolutelyPositioned is { } setAside)
+            {
+                for (var i = 0; i < setAside.Count; i++)
+                {
+                    if (!ReferenceEquals(setAside[i].Line, closedLine) || setAside[i].X < first.Start.X
+                        || !held.Exists(span => IsInside(setAside[i].Box, span.Box) || IsInside(setAside[i].Box, span.Box.ParentBox!)))
+                    {
+                        continue;
+                    }
+
+                    setAside[i] = setAside[i] with { Line = line, X = setAside[i].X + shift, Y = coordinates.CurrentY, WordIndex = 0, Anchor = null, AnchorLeft = 0 };
+                }
+            }
 
             CssBox? EnclosingHeld(CssBox box)
             {
                 for (var outer = box.ParentBox; outer is not null && !ReferenceEquals(outer, blockBox); outer = outer.ParentBox)
                 {
-                    if (held.Contains(outer)) return outer;
+                    if (held.Exists(span => ReferenceEquals(span.Box, outer))) return outer;
                 }
 
                 return null;
-            }
-
-            void Close(Predicate<CssBox> ends)
-            {
-                foreach (var outer in closing)
-                {
-                    if (!ends(outer)) continue;
-
-                    moved += InlineEndEdge(outer);
-                    outer.LastHostingLineBox = line;
-                }
-
-                closing.RemoveAll(ends);
             }
 
             // Records box on the new line with its margin edge at left, and gives back its margin box's width. The space it may hold is gone at a line's start.
@@ -8233,7 +8282,7 @@ namespace PeachBrackets.Html.Dom
                 var cursor = left + InlineStartEdge(box);
                 foreach (var inner in held)
                 {
-                    if (ReferenceEquals(EnclosingHeld(inner), box)) cursor += Place(inner, cursor);
+                    if (ReferenceEquals(EnclosingHeld(inner.Box), box)) cursor += Place(inner.Box, cursor);
                 }
 
                 cursor += InlineEndEdge(box);
@@ -8248,12 +8297,6 @@ namespace PeachBrackets.Html.Dom
             }
         }
 
-        /// <summary>The held empty inlines that take room on <paramref name="line"/> or are drawn there.</summary>
-        private static List<CssBox> HeldEmptyInlinesOn(CssLineBox line, CssLineBoxCoordinates coordinates) =>
-            coordinates.PendingEmptyInlines is { } pending && line.EmptyInlineSpans is { } spans
-                ? spans.Select(span => span.Box).Where(pending.Contains).ToList()
-                : [];
-
         /// <summary>The left margin, border and padding of an inline box, where the walk along a line enters it.</summary>
         private static double InlineStartEdge(CssBox box) => box.ActualMarginLeft + box.ActualBorderLeftWidth + box.ActualPaddingLeft;
 
@@ -8267,11 +8310,10 @@ namespace PeachBrackets.Html.Dom
         /// <param name="coordinates">the flow, on the line taking them</param>
         private static void HandHeldEmptyInlinesToTheLine(CssLineBoxCoordinates coordinates)
         {
-            if (coordinates.PendingEmptyInlines is { } boxes)
-                (coordinates.Line.EmptyInlines ??= []).AddRange(boxes);
+            if (coordinates.PendingEmptyInlines is { } held)
+                (coordinates.Line.EmptyInlines ??= []).AddRange(held.Select(static h => h.Box));
 
             coordinates.PendingEmptyInlines = null;
-            coordinates.PendingEmptyInlineExtent = null;
         }
 
         /// <summary>
@@ -8435,8 +8477,8 @@ namespace PeachBrackets.Html.Dom
             //
             // Which line it is on depends on the break opportunity nearest it. With none since the line's
             // last word it goes with that word, onto the current line. After a space, or at the start of a
-            // line, it comes after the opportunity and goes with the next word, which may wrap, so it is
-            // held for that word (GrowLineToItsExtent).
+            // line, it is held for the next word (GrowLineToItsExtent), which says where the line breaks if
+            // it wraps (LeaveHeldEmptyInlinesOnTheClosingLine).
             void PlaceEmptyInline(CssBox emptyInline)
             {
                 // The pass that broke here gave it to the line before the break, and kept that line.
@@ -8465,12 +8507,10 @@ namespace PeachBrackets.Html.Dom
 
                 if (coordinates.PendingWordSeparator || IsAtLineStart(coordinates))
                 {
-                    coordinates.PendingEmptyInlineExtent = coordinates.PendingEmptyInlineExtent is { } held
-                        ? held.Union(extent)
-                        : extent;
-                    (coordinates.PendingEmptyInlines ??= []).Add(emptyInline);
+                    (coordinates.PendingEmptyInlines ??= []).Add(new HeldEmptyInline(
+                        emptyInline, extent, coordinates.PendingWordSeparator ? coordinates.PendingWordSeparatorStyle : null));
 
-                    // Its room is reserved here; if the next word wraps, the inline is moved to that word's line (MoveHeldEmptyInlinesToTheNewLine).
+                    // Its room is reserved here; if the next word wraps in a box holding them both, it is moved to that word's line.
                     RecordEmptyInlineSpan(coordinates, coordinates.Line, emptyInline);
                     return;
                 }
@@ -8631,7 +8671,9 @@ namespace PeachBrackets.Html.Dom
                 // Centering an overflowing line happened to take that back; once such a line was
                 // start-aligned (CSS Text 3 §6.1), the formula of a padded block <math> sat one padding
                 // off (WPT mathml/relations/css-styling/display-with-overflow.html).
-                var spacingIsOutsideTheLine = excludedFromLineSpacing || ReferenceEquals(b, blockBox);
+                // An empty inline the line before a page break took has had its room there (it is at the resume point, so the walk passes it again).
+                var spacingIsOutsideTheLine = excludedFromLineSpacing || ReferenceEquals(b, blockBox)
+                    || coordinates.EmptyInlinesBeforeResume?.Contains(b) == true;
                 var leftSpacing = spacingIsOutsideTheLine ? 0 : b.ActualMarginLeft + b.ActualBorderLeftWidth + b.ActualPaddingLeft;
                 var rightSpacing = spacingIsOutsideTheLine ? 0 : b.ActualMarginRight + b.ActualBorderRightWidth + b.ActualPaddingRight;
 
@@ -8717,7 +8759,7 @@ namespace PeachBrackets.Html.Dom
                     var preflight = await FitAtomicInlineOnLine(g, blockBox, box, b, preflightWidth, coordinates, lineSpacing, lineStartX,
                         leftSpacing, clonedTrailing, clonesDecorations, isRtl);
 
-                    if (preflight == AtomicInlineLineFit.ClampedStop) return;
+                    if (preflight == AtomicInlineLineFit.Stopped) return;
 
                     if (preflight == AtomicInlineLineFit.Wrapped)
                     {
@@ -9008,6 +9050,8 @@ namespace PeachBrackets.Html.Dom
                                 HandHeldEmptyInlinesToTheLine(coordinates);
                             }
 
+                            if (LeaveHeldEmptyInlinesOnTheClosingLine(blockBox, coordinates, b)) return;
+
                             // line-clamp (CSS Overflow 4 §block-ellipsis / §max-lines): once the block has
                             // already produced as many lines as its declared limit, this new line must never
                             // open - the content stops here, permanently (not "paused for a later
@@ -9038,7 +9082,7 @@ namespace PeachBrackets.Html.Dom
 
                             wrapNoWrapBox = false;
                             var closedLine = coordinates.Line;
-                            var heldEmptyInlines = HeldEmptyInlinesOn(closedLine, coordinates);
+                            var movingEmptyInlines = coordinates.PendingEmptyInlines?.ConvertAll(static held => held.Box) ?? [];
                             OpenNextLine(blockBox, coordinates, lineSpacing, lineStartX, wordOrdinal,
                                 word.IsLineBreak, isRtl);
 
@@ -9052,7 +9096,6 @@ namespace PeachBrackets.Html.Dom
 
                             lastLeftIntersectingFloatBox = LeftFloatAt(coordinates, b, g);
 
-                            var newLineStart = coordinates.CurrentX;
                             if (lastLeftIntersectingFloatBox is not null)
                             {
                                 coordinates.CurrentX = FloatLeftEdge(g, lastLeftIntersectingFloatBox, coordinates, b) + leftSpacing;
@@ -9062,11 +9105,9 @@ namespace PeachBrackets.Html.Dom
                                 if (blockBoxPermitsWrap && !word.IsLineBreak && (b.WhiteSpacePermitsWrapping || shiftsWordsThatCannotWrap))
                                 {
                                     ShiftEmptyLineBelowCrowdingFloats(blockBox, box, coordinates,
-                                        WidthThatCannotBeBrokenFrom(b, wordIndex, word) + heldEmptyInlines.Sum(static held => InlineStartEdge(held) + InlineEndEdge(held)),
+                                        WidthThatCannotBeBrokenFrom(b, wordIndex, word) + movingEmptyInlines.Sum(static moving => InlineStartEdge(moving) + InlineEndEdge(moving)),
                                         word.Height, rightSpacing, clonedTrailing, isRtl, GrowLineAfter(word));
                                 }
-
-                                newLineStart = coordinates.CurrentX - leftSpacing;
                             }
 
                             // The inlines that start on the new line, whose start edges are added to the cursor below.
@@ -9107,7 +9148,7 @@ namespace PeachBrackets.Html.Dom
                             // corrected FirstHostingLineBox.
                             //
                             // Empty inlines moving to this line with the word do not come between: what they and the word begin starts here.
-                            if (word.Equals(b.FirstWord) && (ReferenceEquals(b, box) || IsFirstChildOfItsParent(b, heldEmptyInlines)))
+                            if (word.Equals(b.FirstWord) && (ReferenceEquals(b, box) || IsFirstChildOfItsParent(b, movingEmptyInlines)))
                             {
                                 for (var ancestor = box; ancestor is { IsInline: true }; ancestor = ancestor.ParentBox)
                                 {
@@ -9130,7 +9171,7 @@ namespace PeachBrackets.Html.Dom
                                         namedString.Y = coordinates.CurrentY;
                                     }
 
-                                    if (!IsFirstChildOfItsParent(ancestor, heldEmptyInlines)) break;
+                                    if (!IsFirstChildOfItsParent(ancestor, movingEmptyInlines)) break;
                                 }
                             }
                             else if (clonesDecorations)
@@ -9140,7 +9181,7 @@ namespace PeachBrackets.Html.Dom
                                 coordinates.CurrentX += DomUtils.ClonedInlineStart(b, blockBox);
                             }
 
-                            MoveHeldEmptyInlinesToTheNewLine(blockBox, coordinates, closedLine, b, reopened, newLineStart);
+                            MoveHeldEmptyInlinesToTheNewLine(blockBox, coordinates, closedLine, reopened);
                         }
                         else if (coordinates.Line.Words.Count == 0)
                         {
@@ -9484,7 +9525,7 @@ namespace PeachBrackets.Html.Dom
                             resolvedInlineBlockWidth.Value, coordinates, lineSpacing, lineStartX,
                             leftSpacing, clonedTrailing, clonesDecorations, isRtl);
 
-                        if (fitResult == AtomicInlineLineFit.ClampedStop) return;
+                        if (fitResult == AtomicInlineLineFit.Stopped) return;
 
                         if (fitResult == AtomicInlineLineFit.Wrapped)
                         {
@@ -9511,7 +9552,7 @@ namespace PeachBrackets.Html.Dom
                             coordinates, lineSpacing, lineStartX, leftSpacing, clonedTrailing,
                             clonesDecorations, isRtl);
 
-                        if (fitResult == AtomicInlineLineFit.ClampedStop) return;
+                        if (fitResult == AtomicInlineLineFit.Stopped) return;
 
                         // No re-resolution after a Wrapped result, unlike inline-block below (whose
                         // resolvedInlineBlockWidth IS the value actually applied, so a stale pre-wrap
@@ -9581,7 +9622,7 @@ namespace PeachBrackets.Html.Dom
                         coordinates, lineSpacing, lineStartX, leftSpacing, clonedTrailing, clonesDecorations,
                         isRtl);
 
-                    if (flexFitResult == AtomicInlineLineFit.ClampedStop) return;
+                    if (flexFitResult == AtomicInlineLineFit.Stopped) return;
 
                     await FlowInlineFlexChild(g, b, coordinates);
                     coordinates.WordOrdinal++;
@@ -10684,7 +10725,8 @@ namespace PeachBrackets.Html.Dom
         /// and, historically, <see cref="BubbleRectangles"/>'s own compensation for the same case.
         /// </summary>
         /// <param name="box">the box</param>
-        /// <param name="emptyInlines">empty inlines that go to the same line as the box, so do not stop the parent from beginning there</param>
+        /// <param name="emptyInlines">empty inlines that go to the same line as the box, so do not stop the parent from beginning there, and neither do the
+        /// out-of-flow boxes among them</param>
         private static bool IsFirstChildOfItsParent(CssBox box, List<CssBox>? emptyInlines = null)
         {
             if (box.ParentBox is not { } parent) return false;
@@ -10694,7 +10736,7 @@ namespace PeachBrackets.Html.Dom
             foreach (var sibling in parent.Boxes)
             {
                 if (ReferenceEquals(sibling, box)) return true;
-                if (emptyInlines?.Contains(sibling) == true) continue;
+                if (emptyInlines is { Count: > 0 } && (sibling.IsAbsolutelyPositioned || emptyInlines.Contains(sibling))) continue;
                 if (sibling.HtmlTag is not null || sibling.Words.Count > 0 || sibling.Boxes.Count > 0) return false;
             }
 

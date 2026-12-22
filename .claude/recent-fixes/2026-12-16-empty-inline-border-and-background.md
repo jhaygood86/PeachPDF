@@ -54,7 +54,7 @@ giving one that draws something a rectangle over the empty inline. Each has a te
 
 **Deliberately not done.** Under `::first-line`, the letter-spacing an empty inline is moved back by is the word's own, not the first line's.
 - An empty inline held after a space whose next word wraps is drawn at the end of the earlier line, where its padding was reserved;
-  Chrome moves it, padding and all, to the next line. Moving the padding is a flow change, not a painting one.
+  so does Chrome, contrary to what this note first said (see [which line it is on](2026-12-22-an-empty-inline-is-on-one-line-and-vertical-columns-draw-it.md)).
 - Vertical writing modes: the vertical flow (`CreateVerticalLineBoxes`) records no span, so nothing changes there.
 
 **Evidence.** `EmptyInlineDecorationTests` (12, engine) and `EmptyInlinePaintTests` (2, public API, pixels); 9 of the layout tests and

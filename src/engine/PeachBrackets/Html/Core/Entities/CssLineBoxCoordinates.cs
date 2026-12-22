@@ -190,19 +190,19 @@ namespace PeachBrackets.Html.Entities
         /// The union of the extents of the empty inline boxes - an empty <c>&lt;span&gt;</c>, or one holding
         /// only out-of-flow content - the walk has passed after a wrap opportunity or at a line's start,
         /// which still take part in a line's height (CSS 2.1 §9.4.2, §10.8.1). Held for the next word, and
-        /// folded into whichever line that word lands on, since an empty inline after a wrap opportunity
-        /// goes to the next line with it. <see cref="CssLayoutEngine.CreateLineBoxes"/> folds what is left at
+        /// folded into the line that word lands on; when it wraps, the ones the line breaks after stay on the
+        /// line it wrapped from (<c>CssLayoutEngine.LeaveHeldEmptyInlinesOnTheClosingLine</c>). <see cref="CssLayoutEngine.CreateLineBoxes"/> folds what is left at
         /// the end of the flow into the last line, unless that line holds no content, which §9.4.2 keeps at
         /// zero height.
         /// </summary>
-        public LineBoxExtent? PendingEmptyInlineExtent { get; set; }
+        public LineBoxExtent? PendingEmptyInlineExtent => PendingEmptyInlines is { } held ? HeldEmptyInline.ExtentOf(held) : null;
 
         /// <summary>
         /// The empty inlines whose extent <see cref="PendingEmptyInlineExtent"/> holds, recorded on the line
         /// that takes them (<see cref="CssLineBox.EmptyInlines"/>) so a pass resuming after that line does not
         /// place them again.
         /// </summary>
-        public List<CssBox>? PendingEmptyInlines { get; set; }
+        public List<HeldEmptyInline>? PendingEmptyInlines { get; set; }
 
         /// <summary>
         /// The empty inlines the line before this flow's resume point already holds
@@ -233,6 +233,22 @@ namespace PeachBrackets.Html.Entities
 
         /// <summary><see cref="Start"/>, once given the word after it as its anchor where it needs one.</summary>
         public SetAsideBox Start { get; set; } = Start;
+    }
+
+    /// <summary>An empty inline held for the word after it (<see cref="CssLineBoxCoordinates.PendingEmptyInlines"/>).</summary>
+    /// <param name="Box">the empty inline</param>
+    /// <param name="Extent">what it and the inlines around it ask of their line</param>
+    /// <param name="Separator">the box whose white space it comes after, or null at a line's start</param>
+    internal readonly record struct HeldEmptyInline(CssBox Box, LineBoxExtent Extent, CssBox? Separator)
+    {
+        /// <summary>What <paramref name="held"/>, which has at least one, ask of their line together.</summary>
+        public static LineBoxExtent ExtentOf(List<HeldEmptyInline> held)
+        {
+            var extent = held[0].Extent;
+            foreach (var other in held) extent = extent.Union(other.Extent);
+
+            return extent;
+        }
     }
 
     /// <summary>

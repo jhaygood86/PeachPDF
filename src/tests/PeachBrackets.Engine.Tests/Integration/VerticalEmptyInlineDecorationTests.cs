@@ -132,13 +132,44 @@ public class VerticalEmptyInlineDecorationTests
         Assert.Equal(RectOf(root, "e").Bottom, Box(root).ClientBottom, 3);
     }
 
-    [Fact]
-    public async Task WhenTheNextWordWraps_ItGoesToTheNextColumnWithIt()
+    // As on a horizontal line (EmptyInlineWrapTests), and as in Chrome.
+    [Theory]
+    [InlineData("AAAA <span id='e' style='{0}'></span>BBBB")]
+    [InlineData("AAAA<span id='e' style='{0}'></span> BBBB")]
+    [InlineData("AAAA<b><span id='e' style='{0}'></span> BBBB</b>")]
+    [InlineData("AAAA<b> <span id='e' style='{0}'></span>BBBB</b>")]
+    [InlineData("AAAA <b><span id='e' style='{0}'></span></b>BBBB")]
+    public async Task WhenTheNextWordWraps_ItEndsTheColumn(string body)
     {
-        var root = await LayoutAsync($"AAAA <span id='e' style='{Blank}'></span>BBBB", "writing-mode:vertical-rl;height:100pt");
+        var root = await LayoutAsync(string.Format(body, Blank), "writing-mode:vertical-rl;height:100pt");
+
+        var (rect, first) = (RectOf(root, "e"), WordOf(root, "AAAA"));
+        Assert.Equal(2, Box(root).LineBoxes.Count);
+        Assert.InRange(rect.Top, first.Bottom - 0.01, first.Bottom + 10);
+        Assert.True(rect.Right > first.Left, $"right {rect.Right}");
+        Assert.Equal(Box(root).ClientTop, WordOf(root, "BBBB").Top, 3);
+    }
+
+    [Fact]
+    public async Task WhenTheNextWordWraps_ItsThicknessIsOnItsOwnColumn()
+    {
+        var root = await LayoutAsync("AAAA <span style='font-size:60pt'></span><b><span style='font-size:30pt'></span>BBBBBBBB</b>", "writing-mode:vertical-rl;height:100pt");
+        var plain = await LayoutAsync("AAAA<br>BBBBBBBB", "writing-mode:vertical-rl;height:100pt");
+
+        // The second column starts further left by the first one's extra thickness.
+        Assert.Equal(2, Box(root).LineBoxes.Count);
+        var gap = WordOf(root, "AAAA").Left - WordOf(root, "BBBBBBBB").Left;
+        Assert.True(gap > WordOf(plain, "AAAA").Left - WordOf(plain, "BBBBBBBB").Left + 20, $"{gap}");
+    }
+
+    [Fact]
+    public async Task WhenTheWordAndItAreInOneInlineThatWraps_ItGoesToTheNextColumnWithIt()
+    {
+        var root = await LayoutAsync($"AAAA <span id='a' style='{Blank}'></span><b><span id='e' style='{Blank}'></span>BBBB</b>", "writing-mode:vertical-rl;height:100pt");
 
         var rect = RectOf(root, "e");
         Assert.Equal(2, Box(root).LineBoxes.Count);
+        Assert.True(RectOf(root, "a").Top >= WordOf(root, "AAAA").Bottom);
         Assert.Equal(Box(root).ClientTop, rect.Top, 3);
         Assert.Equal(WordOf(root, "BBBB").Top, rect.Bottom, 3);
         Assert.True(rect.Right <= WordOf(root, "AAAA").Left + 0.01, $"right {rect.Right}");
