@@ -313,6 +313,43 @@ public class EmptyInlineDecorationTests
     }
 
     [Theory]
+    [InlineData("\u05D0", "")]
+    [InlineData("A", "")]
+    [InlineData("\u05D0", "text-align:left")]
+    [InlineData("\u05D0", "text-align:center")]
+    [InlineData("\u05D0 \u05D1", "text-align-last:justify")]
+    public async Task EmptySpansStartingARightToLeftLine_AreAtTheRightOfItsFirstWord(string text, string style)
+    {
+        var root = await LayoutAsync(
+            $"<p id='p' style='margin:0;direction:rtl;{style}'><span id='a' style='{Blank}'></span><span id='b' style='{Blank}'></span>{text}</p>");
+
+        var p = LayoutHarness.FindById(root, "p")!;
+        var words = p.LineBoxes[0].Words;
+        var left = words.Min(word => word.Left);
+        Assert.Equal(RectOf(root, "b").Right, RectOf(root, "a").Left, 3);
+        Assert.Equal(words[0].Right, RectOf(root, "b").Left, 3);
+
+        // The line, the spans' room included, is aligned as a whole.
+        var (before, after) = (left - p.ClientLeft, p.ClientRight - RectOf(root, "a").Right);
+        if (style == "text-align:left") Assert.Equal(0, before, 3);
+        else if (style == "text-align:center") Assert.Equal(before, after, 3);
+        else Assert.Equal(0, after, 3);
+        if (style.Contains("justify")) Assert.Equal(0, before, 3);
+    }
+
+    [Fact]
+    public async Task EmptySpansAfterALatinWordInARightToLeftLine_FollowItLeftwards()
+    {
+        var root = await LayoutAsync(
+            $"<p id='p' style='margin:0;direction:rtl'>A<span id='a' style='{Blank}'></span><span id='b' style='{Blank}'></span>\u05D0</p>");
+
+        var words = LayoutHarness.FindById(root, "p")!.LineBoxes[0].Words;
+        Assert.Equal(words[0].Left, RectOf(root, "a").Right, 3);
+        Assert.Equal(RectOf(root, "a").Left, RectOf(root, "b").Right, 3);
+        Assert.Equal(words[1].Right, RectOf(root, "b").Left, 3);
+    }
+
+    [Theory]
     [InlineData("A<br><span id='e' style='{0}'></span>")]
     [InlineData("<span>A<br><span id='e' style='{0}'></span></span>")]
     public async Task AnEmptySpanAfterABreakAtTheEndOfABlock_KeepsItsLine(string body)

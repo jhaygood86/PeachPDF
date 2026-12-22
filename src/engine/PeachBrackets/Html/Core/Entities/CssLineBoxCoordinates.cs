@@ -214,13 +214,6 @@ namespace PeachBrackets.Html.Entities
         public IReadOnlyList<CssBox>? EmptyInlinesBeforeResume { get; init; }
 
         /// <summary>
-        /// The empty inlines whose span the line before this flow's resume point already holds (<see cref="CssLineBox.EmptyInlineSpans"/>),
-        /// or null on a flow that is not resuming. One passed after a space is held for the next word, but its span stays on the line its
-        /// padding was reserved on; if that word starts the next fragmentainer, the resumed flow reaches the inline again.
-        /// </summary>
-        public IReadOnlyList<CssBox>? EmptyInlineSpansBeforeResume { get; init; }
-
-        /// <summary>
         /// The border box, along the line, of the plain inline <see cref="CssLayoutEngine.FlowBox"/> most recently finished: its left
         /// border edge and its width, whitespace it advanced over included. Read straight after, when that inline turns out to be empty.
         /// </summary>
@@ -241,6 +234,20 @@ namespace PeachBrackets.Html.Entities
         /// <summary><see cref="Start"/>, once given the word after it as its anchor where it needs one.</summary>
         public SetAsideBox Start { get; set; } = Start;
     }
+
+    /// <summary>
+    /// An empty inline on a column of a vertical writing-mode box, and where it sits between the words beside it: distances along the inline axis, before
+    /// the column is aligned and reordered.
+    /// </summary>
+    /// <param name="Box">the empty inline</param>
+    /// <param name="Start">its inline-start margin edge, from the column's inline-start edge</param>
+    /// <param name="Size">its margin box's extent along the column</param>
+    /// <param name="Before">the word before it on the column, or null</param>
+    /// <param name="GapBefore">from that word's end to <paramref name="Start"/></param>
+    /// <param name="After">the word after it on the column, or null</param>
+    /// <param name="GapAfter">from its inline-end margin edge to that word's start</param>
+    internal readonly record struct VerticalEmptyInlineSpan(
+        CssBox Box, double Start, double Size, CssRect? Before, double GapBefore, CssRect? After, double GapAfter);
 
     /// <summary>
     /// An absolutely positioned box <see cref="CssLayoutEngine.FlowBox"/> set aside, and the place on the
