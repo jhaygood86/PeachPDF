@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "wptCommit": "33926aca0f4313541f0ac5d67d4a4ab949d50b16",
   "floors": {
+    "css-fonts": 3300,
     "css-tables": 499,
     "dom-events": 451,
     "dom-nodes": 14294,

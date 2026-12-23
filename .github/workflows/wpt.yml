@@ -46,29 +46,8 @@ jobs:
     - name: Setup .NET
       uses: ./.github/actions/setup-dotnet
 
-    # The font set the test workflow installs, plus Noto for the scripts the css-text tests set in system fonts (CJK, Greek, Georgian,
-    # Armenian, Cyrillic extensions, ...): without them those tests fall back to whatever the runner image ships, or to nothing, and the
-    # floors would say more about the image than about the engine. The floors in wpt/wpt-floors.json are measured with exactly this set.
-    - name: Install fonts
-      run: sudo apt-get update && sudo apt-get install -y fontconfig fonts-liberation fonts-dejavu-core fonts-noto-core fonts-noto-cjk
-
-    # Noto outranks DejaVu for the generic families in fontconfig's defaults, which moves the metrics of every test that says `serif`, `sans-serif`
-    # or `monospace` (the CSS2 fixed-table-layout tests lost 50 passes to it). Pin the three generics to DejaVu, as they were before Noto was
-    # installed, so Noto only supplies the scripts DejaVu and Liberation lack.
-    - name: Pin the generic font families
-      run: |
-        New-Item -ItemType Directory -Force "$HOME/.config/fontconfig" | Out-Null
-        @'
-        <?xml version="1.0"?>
-        <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
-        <fontconfig>
-          <alias binding="same"><family>serif</family><prefer><family>DejaVu Serif</family></prefer></alias>
-          <alias binding="same"><family>sans-serif</family><prefer><family>DejaVu Sans</family></prefer></alias>
-          <alias binding="same"><family>monospace</family><prefer><family>DejaVu Sans Mono</family></prefer></alias>
-        </fontconfig>
-        '@ | Set-Content "$HOME/.config/fontconfig/fonts.conf"
-        fc-cache -f
-        fc-match serif; fc-match sans-serif; fc-match monospace
+    # No system fonts are installed on purpose: the runner draws with the fonts it bundles (Liberation, Ahem, STIX Two Math and the Noto script
+    # subsets under assets/fonts) and cannot see the machine's, so the floors in wpt/wpt-floors*.json mean the same on every machine.
 
     # The audio and video tests play through GStreamer (PeachBrackets.Media.Platform picks it on Linux). plugins-good has the Matroska/WebM and
     # MP4 demuxers and the libvpx VP8/VP9 decoders, libav the H.264/H.265/AAC decoders, plugins-base videoconvert, appsink and Opus. The check

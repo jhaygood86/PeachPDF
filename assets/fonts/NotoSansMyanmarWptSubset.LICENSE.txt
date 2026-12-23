@@ -1,0 +1,12 @@
+NotoSansMyanmarWptSubset.ttf is a subset of the "Noto Sans Myanmar" font:
+
+  Noto Sans Myanmar  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/myanmar)
+
+licensed under the SIL Open Font License, Version 1.1 (OFL-1.1). It was cut down to the Myanmar block, with every GSUB/GPOS layout feature kept
+intact; the glyph outlines themselves are unmodified (generate_wpt_fallback_subsets.py, in this directory, makes it).
+
+It is bundled solely as a fallback font of the web-platform-tests runner (src/harness/PeachBrackets.WptRunner), so that the pass counts it
+gates on do not depend on the fonts installed on the machine. Nothing here ships in the PeachPDF library or its NuGet packages.
+
+Full license text: https://openfontlicense.org/open-font-license-official-text/
+Source: https://github.com/notofonts/myanmar

@@ -119,6 +119,9 @@ Other things a `FontSet` does:
 - `HasExplicitRanges` says whether any face of a family declares a `unicode-range`, which is when text has to be
   resolved character by character.
 - `FontSet.InstalledFamilyNames` lists the installed families.
+- `new FontSet(includeInstalledFonts: false)` does not look at the machine's fonts at all (`IncludesInstalledFonts` says which a set
+  is): only the fonts you add are there, so text is set the same on every machine. `RasterRenderContext` takes such a set in its
+  constructor.
 - Data that is not a font is reported with a `TypefaceFormatException`. Of a TrueType or OpenType collection, only the
   first face is added.
 

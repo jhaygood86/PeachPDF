@@ -25,17 +25,35 @@ namespace PeachDrawing;
 /// </remarks>
 public sealed class RasterRenderContext : RenderContext
 {
-    private readonly FontSet _fontSet = new();
+    private readonly FontSet _fontSet;
 
     /// <summary>Creates a render context with every font installed on the machine already registered by name.</summary>
     public RasterRenderContext()
+        : this(new FontSet())
     {
+    }
+
+    /// <summary>
+    /// Creates a render context that draws with the fonts of <paramref name="fontSet"/> alone: those installed on the machine if it sees them (<c>new FontSet()</c>), only
+    /// the ones added to it if it does not (<c>new FontSet(includeInstalledFonts: false)</c>, which draws the same on every machine).
+    /// </summary>
+    /// <param name="fontSet">the fonts to draw with; fonts added to the context later are added to it</param>
+    public RasterRenderContext(FontSet fontSet)
+    {
+        ArgumentNullException.ThrowIfNull(fontSet);
+        _fontSet = fontSet;
+        foreach (var familyName in fontSet.AddedFamilyNames)
+            AddFontFamily(new NamedFontFamily(familyName));
+
         // Unlike PdfRenderContext's constructor, this deliberately skips CSS generic-family aliasing
         // (Helvetica->Arial, system-ui, math, etc.) - a standalone canvas author names a real family
         // directly, not a CSS generic keyword, so there is no CSS cascade here to resolve one against.
-        foreach (var familyName in FontSet.InstalledFamilyNames)
+        if (fontSet.IncludesInstalledFonts)
         {
-            AddFontFamily(new NamedFontFamily(familyName));
+            foreach (var familyName in FontSet.InstalledFamilyNames)
+            {
+                AddFontFamily(new NamedFontFamily(familyName));
+            }
         }
     }
 

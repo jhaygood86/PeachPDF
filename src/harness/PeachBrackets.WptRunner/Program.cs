@@ -110,6 +110,8 @@ namespace PeachBrackets.WptRunner
             Directory.CreateDirectory(partial);
 
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(15) };
+            // codeload.github.com answers a request with no User-Agent with 429.
+            http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", PeachBrackets.HostResourceLoader.UserAgent);
             await using var download = await http.GetStreamAsync($"https://codeload.github.com/web-platform-tests/wpt/tar.gz/{commit}");
             await using var gzip = new GZipStream(download, CompressionMode.Decompress);
             using var tar = new TarReader(gzip);

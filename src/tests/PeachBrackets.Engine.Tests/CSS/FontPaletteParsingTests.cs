@@ -18,7 +18,6 @@ namespace PeachBrackets.Engine.Tests.CSS
         [InlineData("light")]
         [InlineData("dark")]
         [InlineData("--my-palette")]
-        [InlineData("palette-mix(in oklab, --a, --b)")]
         [InlineData("palette-mix(in lch longer hue, normal 30%, --b 70%)")]
         public void FontPalette_AcceptsValidValues(string value)
         {
@@ -26,12 +25,20 @@ namespace PeachBrackets.Engine.Tests.CSS
         }
 
         [Theory]
+        [InlineData("palette-mix(in oklab, --a, --b)", "palette-mix(--a, --b)")]   // in oklab is the default
+        [InlineData("palette-mix(--a, --b)", "palette-mix(--a, --b)")]             // the method may be left out
+        [InlineData("palette-mix(in oklab, --a)", "palette-mix(--a)")]             // one operand is enough
+        public void FontPalette_ReadsBackInCanonicalForm(string value, string expected)
+        {
+            Assert.Equal(expected, FontPalette(value));
+        }
+
+        [Theory]
         [InlineData("5px")]
         [InlineData("#fff")]
         [InlineData("rgb(0,0,0)")]
-        [InlineData("palette-mix(in oklab, --a)")]              // needs two operands
         [InlineData("palette-mix(in bogusspace, --a, --b)")]   // unknown color space
-        [InlineData("palette-mix(--a, --b)")]                  // missing color-interpolation-method
+        [InlineData("palette-mix()")]                          // no operand
         public void FontPalette_DropsInvalidValues(string value)
         {
             Assert.Equal(string.Empty, FontPalette(value));
