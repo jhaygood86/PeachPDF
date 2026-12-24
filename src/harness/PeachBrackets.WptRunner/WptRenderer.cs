@@ -58,12 +58,13 @@ internal sealed partial class WptRenderer(string wptRoot) : IReftestRenderer
 
     internal static async Task InstallFontsAsync(RasterRenderContext context, string wptRoot)
     {
-        var fontSet = new FontSet();
-        foreach (var (keyword, generic) in FontDefaults.GenericFamilies)
-            if (fontSet.ResolveGeneric(generic, context.IsFontExists) is { } family)
-                context.AddFontFamilyMapping(keyword, family);
-
         await PinGenericFontsAsync(context);
+        await AddFallbackFontsAsync(context);
+
+        // Every other generic keyword (cursive, fantasy, system-ui, ...) is drawn in the sans-serif face too: the machine's fonts are not visible to the runner.
+        foreach (var (keyword, _) in FontDefaults.GenericFamilies)
+            if (!PinnedGenerics.Contains(keyword))
+                context.AddFontFamilyMapping(keyword, "Liberation Sans");
 
         var ahem = Path.Combine(wptRoot, "fonts", "Ahem.ttf");
         if (File.Exists(ahem))
@@ -71,6 +72,33 @@ internal sealed partial class WptRenderer(string wptRoot) : IReftestRenderer
             await using var stream = File.OpenRead(ahem);
             await context.AddFont(stream, "Ahem");
         }
+    }
+
+    /// <summary>Adds the bundled script and emoji faces, each under the family it declares, so a character the Liberation faces lack finds a face on every machine.</summary>
+    private static async Task AddFallbackFontsAsync(RasterRenderContext context)
+    {
+        var directory = Path.Combine(AppContext.BaseDirectory, "fonts", "fallback");
+        if (!Directory.Exists(directory))
+            return;
+
+        foreach (var path in Directory.EnumerateFiles(directory, "*.ttf").Order(StringComparer.Ordinal))
+        {
+            await using var stream = File.OpenRead(path);
+            await context.AddFont(stream, null);
+        }
+    }
+
+    private static readonly HashSet<string> PinnedGenerics = ["sans-serif", "serif", "monospace", "ui-sans-serif", "ui-serif", "ui-monospace", "math"];
+
+    /// <summary>
+    /// A render context that sees none of the machine's fonts, only the ones the runner adds (the bundled Liberation faces, Ahem, the math font): what a test is
+    /// drawn in is then the same on every machine, which is what makes a floor measured on one machine hold on another.
+    /// </summary>
+    internal static RasterRenderContext CreateContext()
+    {
+        // The default family is picked once from the machine's own fonts; it is the bundled face on every machine.
+        FontDefaults.DefaultFamily = "Liberation Sans";
+        return new(new FontSet(includeInstalledFonts: false));
     }
 
     private static readonly string[] LiberationFaces =
@@ -92,6 +120,7 @@ internal sealed partial class WptRenderer(string wptRoot) : IReftestRenderer
 
         await using var stream = File.OpenRead(path);
         await context.AddFont(stream, "Latin Modern Math");
+        context.AddFontFamilyMapping("math", "Latin Modern Math");
     }
 
     private static async Task PinGenericFontsAsync(RasterRenderContext context)
@@ -149,7 +178,9 @@ internal sealed partial class WptRenderer(string wptRoot) : IReftestRenderer
         var text = wptPath == BlankPage ? "<!DOCTYPE html>" : served.Status == 200 ? served.Text : await File.ReadAllTextAsync(FullPath(wptPath));
         var source = Prepare(wptPath, text);
 
-        var context = new RasterRenderContext { ResourceLoader = uri => LoadAsync(server, uri), PixelsPerPoint = 96.0 / 72.0 };
+        var context = CreateContext();
+        context.ResourceLoader = uri => LoadAsync(server, uri);
+        context.PixelsPerPoint = 96.0 / 72.0;
         await PinMathFontAsync(context);
 
         // A browser resolves each generic family (`monospace`...) to its platform's real family; without this the raster context falls back to

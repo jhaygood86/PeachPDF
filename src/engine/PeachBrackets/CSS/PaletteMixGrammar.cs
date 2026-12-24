@@ -1,23 +1,27 @@
 #nullable enable
 
 using System.Collections.Generic;
+using System.Linq;
 
 namespace PeachBrackets.Css
 {
-    /// <summary>One operand of a <c>palette-mix()</c>: a palette reference and an optional mixing percentage.</summary>
-    internal sealed record PaletteMixOperand(string Palette, double? Percentage);
+    /// <summary>
+    /// One operand of a <c>palette-mix()</c>: a palette reference (<see cref="Palette"/>) or a nested <c>palette-mix()</c> (<see cref="Nested"/>), and an
+    /// optional mixing percentage.
+    /// </summary>
+    internal sealed record PaletteMixOperand(string Palette, double? Percentage, ParsedPaletteMix? Nested = null);
 
     /// <summary>
-    /// A parsed <c>palette-mix()</c> value (CSS Fonts Module Level 4). The two operands are blended per CPAL
+    /// A parsed <c>palette-mix()</c> value (CSS Fonts Module Level 4). The operands (one or more) are blended per CPAL
     /// entry in <see cref="ColorSpace"/> (with an optional polar <see cref="HueMethod"/>), weighted by the
-    /// operand percentages.
+    /// operand percentages. An omitted interpolation method is <c>in oklab</c>.
     /// </summary>
-    internal sealed record ParsedPaletteMix(string ColorSpace, string? HueMethod, PaletteMixOperand First, PaletteMixOperand Second);
+    internal sealed record ParsedPaletteMix(string ColorSpace, string? HueMethod, IReadOnlyList<PaletteMixOperand> Operands);
 
     /// <summary>
     /// The single, shared grammar for the CSS <c>palette-mix()</c> function
     /// (<a href="https://www.w3.org/TR/css-fonts-4/#font-palette-values">CSS Fonts 4</a>):
-    /// <code>palette-mix( &lt;color-interpolation-method&gt; , [ [ normal | light | dark | &lt;palette-identifier&gt; ] &lt;percentage&gt;? ]#{2} )</code>.
+    /// <code>palette-mix( &lt;color-interpolation-method&gt;? , [ [ normal | light | dark | &lt;palette-identifier&gt; | &lt;palette-mix()&gt; ] &amp;&amp; &lt;percentage [0,100]&gt;? ]# )</code>.
     /// Used by both Layer A (the <c>font-palette</c> value converter, which drops a malformed value at parse
     /// time) and Layer B (<c>ActualFontPalette</c> resolution), so the two layers cannot disagree. Color-space
     /// membership is owned by <see cref="ColorInterpolationMethodGrammar"/> (its predicates classify the space
@@ -35,20 +39,75 @@ namespace PeachBrackets.Css
                 return null;
 
             var groups = SplitTopLevelComma([with(fn.ArgumentTokens)]);
-            if (groups.Count != 3)
-                return null;
 
-            if (!TryParseMethod(groups[0], out var space, out var hue) ||
-                !TryParseOperand(groups[1], out var first) ||
-                !TryParseOperand(groups[2], out var second))
-                return null;
+            var space = DefaultColorSpace;
+            string? hue = null;
+            var first = 0;
+            if (groups[0].Count > 0 && IsIdent(groups[0][0], out var lead) && lead.Isi(In))
+            {
+                if (!TryParseMethod(groups[0], out var parsedSpace, out hue))
+                    return null;
+                space = parsedSpace!;
+                first = 1;
+            }
 
-            // Both percentages explicitly zero has no valid interpretation (mirrors color-mix()).
-            if (first!.Percentage is 0 && second!.Percentage is 0)
-                return null;
+            var operands = new List<PaletteMixOperand>(groups.Count - first);
+            for (var i = first; i < groups.Count; i++)
+            {
+                if (!TryParseOperand(groups[i], out var operand))
+                    return null;
+                operands.Add(operand!);
+            }
 
-            return new ParsedPaletteMix(space!, hue, first, second!);
+            return operands.Count == 0 ? null : new ParsedPaletteMix(space, hue, operands);
         }
+
+        private const string DefaultColorSpace = "oklab";
+
+        /// <summary>
+        /// The canonical serialization (CSS Fonts 4 §font-palette, as the web-platform-tests check it): the default <c>in oklab</c> and the default
+        /// <c>shorter hue</c> are left out, <c>xyz</c> is spelled <c>xyz-d65</c>, an omitted percentage is filled in from what the others leave, and
+        /// percentages that are all equal shares of the whole (two 50%, one 100%) are left out again.
+        /// </summary>
+        public static string Serialize(ParsedPaletteMix mix)
+        {
+            var parts = new List<string>();
+            var space = mix.ColorSpace.ToLowerInvariant();
+            if (space == "xyz") space = "xyz-d65";
+            var hue = mix.HueMethod?.ToLowerInvariant();
+            if (hue == "shorter") hue = null;
+            if (space != DefaultColorSpace || hue is not null)
+                parts.Add(hue is null ? "in " + space : "in " + space + " " + hue + " hue");
+
+            var percentages = NormalizedPercentages(mix.Operands);
+            var omitAll = mix.Operands.All(o => o.Percentage is null) || IsEvenShare(percentages);
+            for (var i = 0; i < mix.Operands.Count; i++)
+            {
+                var operand = mix.Operands[i];
+                var text = operand.Nested is { } nested ? Serialize(nested) : operand.Palette.StartsWith("--", System.StringComparison.Ordinal) ? operand.Palette : operand.Palette.ToLowerInvariant();
+                parts.Add(omitAll ? text : text + " " + percentages[i].ToString("0.######", System.Globalization.CultureInfo.InvariantCulture) + "%");
+            }
+
+            return "palette-mix(" + string.Join(", ", parts) + ")";
+        }
+
+        /// <summary>
+        /// The share of each operand: the percentages given, with each omitted one taking an equal part of what is left of 100% (nothing less than zero),
+        /// or an equal share of the whole when none is given.
+        /// </summary>
+        public static double[] NormalizedPercentages(IReadOnlyList<PaletteMixOperand> operands)
+        {
+            var result = new double[operands.Count];
+            var given = operands.Where(o => o.Percentage is not null).Sum(o => o.Percentage!.Value);
+            var omitted = operands.Count(o => o.Percentage is null);
+            var share = omitted == 0 ? 0 : operands.Any(o => o.Percentage is not null) ? System.Math.Max(0, 100 - given) / omitted : 100.0 / operands.Count;
+            for (var i = 0; i < result.Length; i++)
+                result[i] = operands[i].Percentage ?? share;
+            return result;
+        }
+
+        private static bool IsEvenShare(double[] percentages) =>
+            percentages.Length <= 2 && percentages.All(p => System.Math.Abs(p - 100.0 / percentages.Length) < 1e-9);
 
         private static Token? SinglePaletteMixFunction(IReadOnlyList<Token> value)
         {
@@ -100,7 +159,7 @@ namespace PeachBrackets.Css
             return i == tokens.Count;
         }
 
-        // [ normal | light | dark | <dashed-ident> ] <percentage>?
+        // [ normal | light | dark | <dashed-ident> | <palette-mix()> ] with a <percentage [0,100]> before or after it, or neither
         private static bool TryParseOperand(List<Token> tokens, out PaletteMixOperand? operand)
         {
             operand = null;
@@ -108,18 +167,36 @@ namespace PeachBrackets.Css
             if (tokens.Count is 0 or > 2)
                 return false;
 
-            if (!IsIdent(tokens[0], out var palette) || !IsPaletteIdentifier(palette))
-                return false;
-
             double? percentage = null;
+            var palette = tokens[0];
             if (tokens.Count == 2)
             {
-                if (tokens[1] is not { Type: TokenType.Percentage } pct)
+                if (tokens[1] is { Type: TokenType.Percentage } after)
+                    percentage = after.Value;
+                else if (tokens[0] is { Type: TokenType.Percentage } before)
+                {
+                    percentage = before.Value;
+                    palette = tokens[1];
+                }
+                else
                     return false;
-                percentage = pct.Value;
+
+                if (percentage is < 0 or > 100)
+                    return false;
             }
 
-            operand = new PaletteMixOperand(palette, percentage);
+            if (palette.Type == TokenType.Function)
+            {
+                if (TryParse([palette]) is not { } nested)
+                    return false;
+                operand = new PaletteMixOperand(string.Empty, percentage, nested);
+                return true;
+            }
+
+            if (!IsIdent(palette, out var name) || !IsPaletteIdentifier(name))
+                return false;
+
+            operand = new PaletteMixOperand(name, percentage);
             return true;
         }
 

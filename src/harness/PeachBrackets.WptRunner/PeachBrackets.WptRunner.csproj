@@ -34,6 +34,10 @@
     <None Include="..\..\..\assets\fonts\StixTwoMath-Regular.ttf" Link="fonts\StixTwoMath-Regular.ttf">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- The faces a character the generic families lack is drawn in (the script subsets and the emoji fonts the repository bundles): with the machine's fonts out of sight they are all there is. -->
+    <None Include="..\..\..\assets\fonts\Noto*.ttf" Link="fonts\fallback\%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Include="wpt\WPT_COMMIT" Link="WPT_COMMIT">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>

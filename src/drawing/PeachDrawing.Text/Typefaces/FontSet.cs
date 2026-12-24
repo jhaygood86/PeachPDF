@@ -45,9 +45,20 @@ namespace PeachDrawing.Text
 
         /// <summary>Creates a set that sees the installed fonts and nothing else yet.</summary>
         public FontSet()
+            : this(includeInstalledFonts: true)
         {
-            Resolver = new FontResolver();
         }
+
+        /// <summary>Creates a set, optionally one that does not see the fonts installed on the machine, so that what it draws with is only what is added to it.</summary>
+        /// <param name="includeInstalledFonts"><see langword="true"/> for the fonts of the operating system as well as the added ones; <see langword="false"/> for the added ones alone, which draws the same on every machine.</param>
+        public FontSet(bool includeInstalledFonts)
+        {
+            IncludesInstalledFonts = includeInstalledFonts;
+            Resolver = new FontResolver(includeInstalledFonts);
+        }
+
+        /// <summary>Whether the set sees the fonts installed on the machine (<see langword="false"/> for one made with <c>includeInstalledFonts: false</c>).</summary>
+        public bool IncludesInstalledFonts { get; }
 
         /// <summary>The lock every use of <see cref="Resolver"/> is made under.</summary>
         internal Lock Gate => _gate;

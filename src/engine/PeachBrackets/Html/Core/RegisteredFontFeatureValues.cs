@@ -87,7 +87,7 @@ namespace PeachBrackets.Html
         // A declaration's name is a <custom-ident> (CSS Syntax), which excludes the five CSS-wide
         // keywords and the "default" keyword some grammars additionally reserve - "@styleset { unset:
         // 1; }" followed by "styleset(unset)" must not resolve, the same way it wouldn't in a real UA.
-        private static bool IsValidFeatureValueName(string name) =>
+        internal static bool IsValidFeatureValueName(string name) =>
             !name.Isi(Keywords.Initial) && !name.Isi(Keywords.Inherit) && !name.Isi(Keywords.Unset) &&
             !name.Isi(Keywords.Revert) && !name.Isi(Keywords.RevertLayer) && !name.Isi("default");
 
@@ -130,12 +130,12 @@ namespace PeachBrackets.Html
         // declaration whose value doesn't match its own block kind's arity is invalid in its entirety
         // (CSS Syntax's "an invalid declaration is dropped, not truncated" rule), not silently truncated
         // to however many integers a caller happens to read.
-        private static List<int> ParseIntegerList(string raw, FontFeatureValueBlockKind kind)
+        internal static List<int> ParseIntegerList(string raw, FontFeatureValueBlockKind kind)
         {
             var result = new List<int>();
             foreach (var token in raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
             {
-                if (!int.TryParse(token, out var value)) return [];
+                if (!int.TryParse(token, out var value) || value < 0) return [];
                 result.Add(value);
             }
 

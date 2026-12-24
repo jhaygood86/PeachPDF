@@ -1,4 +1,4 @@
-namespace PeachBrackets.Engine.Tests.CSS
+﻿namespace PeachBrackets.Engine.Tests.CSS
 {
     using PeachBrackets.Css;
     using System.IO;
@@ -128,6 +128,20 @@ h1 {
             var stylesheet = ParseStyleSheet(cssSrc);
             var text = stylesheet.ToCss();
             Assert.Equal(expected, text);
+        }
+
+        [Fact]
+        public void CssSheetSerializeFontOmitsTheUnsetLineHeight()
+        {
+            var stylesheet = ParseStyleSheet(".T2 { font: xx-large simple, serif }");
+            Assert.Equal(".T2 { font: xx-large simple, serif }", stylesheet.ToCss());
+        }
+
+        [Fact]
+        public void CssSheetSerializeFontKeepsTheDeclaredLineHeight()
+        {
+            var stylesheet = ParseStyleSheet(".T2 { font: 12px/1.5 simple }");
+            Assert.Equal(".T2 { font: 12px / 1.5 simple }", stylesheet.ToCss());
         }
 
         [Fact]

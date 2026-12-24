@@ -77,22 +77,64 @@ namespace PeachBrackets.Html
             if (entryCount == 0)
                 return null;
 
-            var (index1, over1) = ResolveSimple(mix.First.Palette, font, family, registry);
-            var (index2, over2) = ResolveSimple(mix.Second.Palette, font, family, registry);
-            var dict1 = ToDictionary(over1);
-            var dict2 = ToDictionary(over2);
+            var colors = MixedColors(mix, font, family, registry, entryCount);
+            if (colors is null)
+                return null;
 
             var overrides = new List<KeyValuePair<int, PaintColor>>(entryCount);
             for (int entry = 0; entry < entryCount; entry++)
-            {
-                var c1 = EntryColor(font, index1, entry, dict1);
-                var c2 = EntryColor(font, index2, entry, dict2);
-                var mixed = ColorFunctionExtensions.MixPaletteColors(ToColor(c1), ToColor(c2),
-                    mix.ColorSpace, mix.HueMethod ?? string.Empty, mix.First.Percentage, mix.Second.Percentage);
-                overrides.Add(new KeyValuePair<int, PaintColor>(entry, ToRColor(mixed)));
-            }
+                overrides.Add(new KeyValuePair<int, PaintColor>(entry, colors[entry]));
 
             return new FontPalette(0, overrides);
+        }
+
+        // The colors of every CPAL entry of a mix: its operands taken one after the other, each blended into what the ones before it came to,
+        // weighted by the share it has against theirs. An operand is a palette or a mix of its own. Null when the shares add up to nothing.
+        private static PaintColor[]? MixedColors(ParsedPaletteMix mix, Font font, string family,
+            IReadOnlyDictionary<(string, string), RegisteredFontPalette>? registry, int entryCount)
+        {
+            var shares = PaletteMixGrammar.NormalizedPercentages(mix.Operands);
+            if (System.Linq.Enumerable.Sum(shares) <= 0)
+                return null;
+
+            PaintColor[]? accumulated = null;
+            double accumulatedShare = 0;
+            for (var i = 0; i < mix.Operands.Count; i++)
+            {
+                var operand = mix.Operands[i];
+                PaintColor[]? colors;
+                if (operand.Nested is { } nested)
+                    colors = MixedColors(nested, font, family, registry, entryCount);
+                else
+                {
+                    var (index, over) = ResolveSimple(operand.Palette, font, family, registry);
+                    var dict = ToDictionary(over);
+                    colors = new PaintColor[entryCount];
+                    for (int entry = 0; entry < entryCount; entry++)
+                        colors[entry] = EntryColor(font, index, entry, dict);
+                }
+
+                if (colors is null)
+                    return null;
+
+                if (accumulated is null)
+                {
+                    accumulated = colors;
+                    accumulatedShare = shares[i];
+                    continue;
+                }
+
+                for (int entry = 0; entry < entryCount; entry++)
+                {
+                    var mixed = ColorFunctionExtensions.MixPaletteColors(ToColor(accumulated[entry]), ToColor(colors[entry]),
+                        mix.ColorSpace, mix.HueMethod ?? string.Empty, accumulatedShare, shares[i]);
+                    accumulated[entry] = ToRColor(mixed);
+                }
+
+                accumulatedShare += shares[i];
+            }
+
+            return accumulated;
         }
 
         private static PaintColor EntryColor(Font font, int paletteIndex, int entry, Dictionary<int, PaintColor> overrides)
