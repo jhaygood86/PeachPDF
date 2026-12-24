@@ -140,6 +140,62 @@ namespace PeachPDF.Tests.Integration
             Assert.All(lower, c => Assert.True(Has(upper, c), $"upper-case space produced a different blend for {c}"));
         }
 
+        private const string BluePalette = "@font-palette-values --blue { font-family: 'Nabla'; base-palette: 2; }";
+
+        [Fact]
+        public async Task PaletteMix_PercentageAfterOrBeforeAnOperand_WeightsIt()
+        {
+            // 25% of palette 0 and the rest palette 2 lands a quarter of the way from blue to yellow, whichever side the percentage is written on.
+            var after = Colors(await Render("A", "font-palette: palette-mix(in srgb, normal 25%, --blue);", BluePalette));
+            var before = Colors(await Render("A", "font-palette: palette-mix(in srgb, 25% normal, --blue);", BluePalette));
+
+            var expected = (Palette0Yellow.Item1 * 0.25 + Palette2Blue.Item1 * 0.75, Palette0Yellow.Item2 * 0.25 + Palette2Blue.Item2 * 0.75,
+                Palette0Yellow.Item3 * 0.25 + Palette2Blue.Item3 * 0.75);
+            Assert.True(Has(after, expected, tol: 0.03), "a trailing percentage weights its operand");
+            Assert.True(Has(before, expected, tol: 0.03), "a leading percentage weights its operand");
+        }
+
+        [Fact]
+        public async Task PaletteMix_WithoutAColorSpaceAndThreeOperands_BlendsAllOfThem()
+        {
+            // No "in <space>": the default space applies. Three operands share equally, so the pure palettes do not survive.
+            var colors = Colors(await Render("A", "font-palette: palette-mix(normal, --blue, --blue);", BluePalette));
+            Assert.False(Has(colors, Palette0Yellow), "a third of palette 0 is not palette 0");
+            Assert.False(Has(colors, Palette2Blue), "two thirds of palette 2 is not palette 2");
+        }
+
+        [Fact]
+        public async Task PaletteMix_NestedMix_IsAnOperandOfTheOuterOne()
+        {
+            var nested = Colors(await Render("A", "font-palette: palette-mix(in srgb, palette-mix(in srgb, normal, --blue), --blue);", BluePalette));
+            var flat = Colors(await Render("A", "font-palette: palette-mix(in srgb, normal 25%, --blue 75%);", BluePalette));
+            Assert.All(flat, c => Assert.True(Has(nested, c, tol: 0.03), $"the nested mix should equal the flat one for {c}"));
+        }
+
+        [Theory]
+        [InlineData("palette-mix(in nonsense, normal, --blue)")]
+        [InlineData("palette-mix(in srgb, normal 120%, --blue)")]
+        [InlineData("palette-mix(in srgb, normal 10% 20%, --blue)")]
+        [InlineData("palette-mix(in srgb, 5, --blue)")]
+        [InlineData("palette-mix(in srgb, foo(), --blue)")]
+        [InlineData("palette-mix(in srgb)")]
+        public async Task PaletteMix_Invalid_IsIgnoredAndTheNormalPaletteStays(string value)
+        {
+            var colors = Colors(await Render("A", "font-palette: " + value + ";", BluePalette));
+            Assert.True(Has(colors, Palette0Yellow), "an invalid font-palette declaration is dropped");
+            Assert.False(Has(colors, Palette2Blue));
+        }
+
+        [Theory]
+        [InlineData("palette-mix(in srgb, normal 0%, --blue 0%)")]
+        [InlineData("palette-mix(in srgb, palette-mix(in srgb, normal 0%, --blue 0%), normal)")]
+        public async Task PaletteMix_WhoseSharesAddUpToNothing_PaintsNoMixAndTheTextStillRenders(string value)
+        {
+            var pdf = await Render("A", "font-palette: " + value + ";", BluePalette);
+            Assert.False(Has(Colors(pdf), Palette2Blue), "a mix with nothing to blend paints no blue");
+            Assert.Contains("Tj", pdf.Replace("TJ", "Tj"));
+        }
+
         [Fact]
         public async Task UnmatchedFamily_FallsBackToNormal()
         {
