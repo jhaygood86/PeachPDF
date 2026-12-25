@@ -5862,7 +5862,8 @@ namespace PeachBrackets.Html.Dom
             // and earlier lines are not re-finalized - but that is a property of two other methods, not
             // an invariant of this pair, and #336's whole difficulty was that one half of it could not
             // be trusted.
-            if (coordinates.PlacedSince(startOrdinal)) box.LastHostingLineBox = coordinates.Line;
+            if (coordinates.PlacedSince(startOrdinal))
+                box.LastHostingLineBox = EndedOnTheLineBefore(box, coordinates) ? blockBox.LineBoxes[^2] : coordinates.Line;
         }
 
         /// <summary>
@@ -7529,7 +7530,7 @@ namespace PeachBrackets.Html.Dom
         /// </para>
         /// </remarks>
         private static LineBoxExtent LineBoxContributionOf(CssRect word, CssBox blockBox, double pixelsPerPoint,
-            bool reserveDoubleOverlineReach)
+            bool reserveDoubleOverlineReach, bool onTheLineItOpened = false)
         {
             // The first-line pseudo wraps the root inline box, so its inherited font and line-height
             // replace the block's ordinary strut on that line and can reduce as well as increase the
@@ -7569,7 +7570,10 @@ namespace PeachBrackets.Html.Dom
             // A replaced element's own line-height does not contribute; its margin box is added by
             // GrowLineToItsExtent instead. A non-replaced inline ancestor around it still owns an
             // ordinary inline box, so the loop below deliberately continues to include those.
-            if (!word.IsImage)
+            //
+            // Nor does an inline box contribute to the line a forced break opened when that break is its
+            // last content: it ended on the line before, where the break was counted already.
+            if (!word.IsImage && !(onTheLineItOpened && EndsWithForcedBreak(ownerBox, word)))
                 extent = extent.Union(RaisedBy(ExtentOf(word.FirstLineStyle ?? ownerBox), raise));
 
             if (!ReferenceEquals(ownerBox, blockBox)) raise -= OwnRaiseOf(ownerBox);
@@ -7582,7 +7586,7 @@ namespace PeachBrackets.Html.Dom
                  inlineAncestor = inlineAncestor.ParentBox)
             {
                 // An ancestor with no text of its own to put on the line does not size it in quirks mode (Quirks Mode Standard 3.3).
-                if (IsQuirkyEmptyInline(inlineAncestor))
+                if (IsQuirkyEmptyInline(inlineAncestor) || (onTheLineItOpened && EndsWithForcedBreak(inlineAncestor, word)))
                 {
                     raise -= OwnRaiseOf(inlineAncestor);
                     continue;
@@ -7963,7 +7967,9 @@ namespace PeachBrackets.Html.Dom
             void GrowLineToItsExtent(CssRect word)
             {
                 var line = coordinates.Line;
-                var baselineExtent = LineBoxContributionOf(word, blockBox, g.PixelsPerPoint, reserveDoubleOverlineReach: true);
+                // A forced break's word is asked twice: before it wraps, for the line it closes, and once it is on the line it opens.
+                var onTheLineItOpened = word.IsLineBreak && line.Words.Count > 0 && ReferenceEquals(line.Words[0], word);
+                var baselineExtent = LineBoxContributionOf(word, blockBox, g.PixelsPerPoint, reserveDoubleOverlineReach: true, onTheLineItOpened);
 
                 // An outside marker is not in this flow (IsOutsideMarker), but it does sit on this
                 // line's baseline, so the line has to be tall enough to hold it - otherwise a marker
@@ -9208,7 +9214,9 @@ namespace PeachBrackets.Html.Dom
                     // An inline whose subtree took no word ordinal and holds no atomic inline is empty on its
                     // line, and still sizes it.
                     if (childOpensHere && coordinates.WordOrdinal == childStartOrdinal
-                        && b.DerivedStyle.ActualDisplay == Keywords.Inline && !HoldsAtomicInlineContent(b))
+                        && b.DerivedStyle.ActualDisplay == Keywords.Inline && !HoldsAtomicInlineContent(b)
+                        // White space collapsed away after a break that ends its box is on no line at all.
+                        && !(b.HtmlTag is null && EndedOnTheLineBefore(box, coordinates)))
                     {
                         PlaceEmptyInline(b);
 
@@ -9247,7 +9255,10 @@ namespace PeachBrackets.Html.Dom
                 // either: its trailing spacing was spent on the page it ended on, and charging it again
                 // shifts everything after it to the right. A box straddling the break does end here,
                 // and does get it.
-                if (coordinates.PlacedSince(childStartOrdinal))
+                //
+                // Nor is a box that ends in a forced break closed here: it ended on the line the break
+                // closed, and only the break's own word is on this one.
+                if (coordinates.PlacedSince(childStartOrdinal) && !EndedOnTheLineBefore(b, coordinates))
                 {
                     coordinates.CurrentX += rightSpacing;
                 }
@@ -9541,6 +9552,45 @@ namespace PeachBrackets.Html.Dom
 
             return true;
         }
+
+        /// <summary>
+        /// Whether the forced break <paramref name="marker"/> belongs to is the last content of the inline box
+        /// <paramref name="box"/>, as in <c>&lt;span&gt;text&lt;br&gt;&lt;/span&gt;</c>. White space that collapsed
+        /// away after the break is no content.
+        /// </summary>
+        private static bool EndsWithForcedBreak(CssBox box, CssRect marker)
+        {
+            while (box.DerivedStyle.ActualDisplay == Keywords.Inline)
+            {
+                if (box.Words.Count > 0) return ReferenceEquals(box.Words[^1], marker);
+
+                CssBox? last = null;
+                for (var i = box.Boxes.Count - 1; i >= 0 && last is null; i--)
+                {
+                    var child = box.Boxes[i];
+                    if (child.HtmlTag is null && child.Words.Count == 0 && child.Boxes.Count == 0) continue;
+                    last = child;
+                }
+
+                if (last is null) return false;
+                box = last;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="box"/>, whose content has just been placed, ended on the line before the
+        /// current one because a forced break is the last thing in it. The break's word sits on the line it
+        /// <i>opens</i> (see <see cref="IsAtLineStart"/>), but the box's end edge, font and line-height belong
+        /// to the line it <i>closed</i> (<see href="https://www.w3.org/TR/css-text-3/#forced-line-break">css-text-3 §5.5</see>).
+        /// </summary>
+        private static bool EndedOnTheLineBefore(CssBox box, CssLineBoxCoordinates coordinates) =>
+            coordinates.Line.Words is [{ IsLineBreak: true } marker, ..]
+            && !ReferenceEquals(box.FirstHostingLineBox, coordinates.Line)
+            && coordinates.Line.OwnerBox.LineBoxes.Count > 1
+            && IsAtLineStart(coordinates)
+            && EndsWithForcedBreak(box, marker);
 
         private static bool AllowsOverflowWrap(CssRect word) =>
             word is CssRectWord { IsLineBreak: false }
@@ -12074,7 +12124,8 @@ namespace PeachBrackets.Html.Dom
         {
             foreach (var word in lineBox.Words)
             {
-                if (word.IsImage) continue;
+                // A forced break's word is on the line it opens, where a box it ends has nothing to align.
+                if (word.IsImage || (word.IsLineBreak && EndsWithForcedBreak(box, word))) continue;
 
                 for (var owner = word.OwnerBox; owner is not null; owner = owner.ParentBox)
                 {
