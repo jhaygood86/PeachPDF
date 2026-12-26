@@ -20,6 +20,8 @@ did this (its `<br>` branch stamps `LastHostingLineBox` before it opens the next
   second must leave the box out, or `<span style="line-height:40pt">Name<br></span>` loses its height on its own line.
 - **White space after the break** (`Name<br> </span>`) is an anonymous box with no word, which `PlaceEmptyInline` took for
   an empty inline of the span and grew the new line with. It is collapsed away at a line's beginning, so it is skipped.
+- **An empty `::before`/`::after`** (`content: ''`) has no tag and no word either, but it is content with its own padding and
+  background on the new line. `IsCollapsedWhiteSpace` leaves pseudo-elements out.
 - **A real empty inline after the break** (`<br><b style="padding:0 9pt"></b></span>`) is content: the box goes on.
 
 **Not done, the same before and after:** a box that *begins* with a break (`before<span><br>text</span>`) is still opened on

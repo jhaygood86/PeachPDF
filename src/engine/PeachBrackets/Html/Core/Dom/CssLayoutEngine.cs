@@ -9216,7 +9216,7 @@ namespace PeachBrackets.Html.Dom
                     if (childOpensHere && coordinates.WordOrdinal == childStartOrdinal
                         && b.DerivedStyle.ActualDisplay == Keywords.Inline && !HoldsAtomicInlineContent(b)
                         // White space collapsed away after a break that ends its box is on no line at all.
-                        && !(b.HtmlTag is null && EndedOnTheLineBefore(box, coordinates)))
+                        && !(IsCollapsedWhiteSpace(b) && EndedOnTheLineBefore(box, coordinates)))
                     {
                         PlaceEmptyInline(b);
 
@@ -9556,7 +9556,7 @@ namespace PeachBrackets.Html.Dom
         /// <summary>
         /// Whether the forced break <paramref name="marker"/> belongs to is the last content of the inline box
         /// <paramref name="box"/>, as in <c>&lt;span&gt;text&lt;br&gt;&lt;/span&gt;</c>. White space that collapsed
-        /// away after the break is no content.
+        /// away after the break is no content, and neither is an element that is not displayed.
         /// </summary>
         private static bool EndsWithForcedBreak(CssBox box, CssRect marker)
         {
@@ -9568,7 +9568,7 @@ namespace PeachBrackets.Html.Dom
                 for (var i = box.Boxes.Count - 1; i >= 0 && last is null; i--)
                 {
                     var child = box.Boxes[i];
-                    if (child.HtmlTag is null && child.Words.Count == 0 && child.Boxes.Count == 0) continue;
+                    if (child.DerivedStyle.ActualDisplay == Keywords.None || IsCollapsedWhiteSpace(child)) continue;
                     last = child;
                 }
 
@@ -9578,6 +9578,15 @@ namespace PeachBrackets.Html.Dom
 
             return false;
         }
+
+        /// <summary>
+        /// Whether <paramref name="box"/> is the anonymous box of white space that collapsed away. An empty
+        /// <c>::before</c> or <c>::after</c> has no tag and no word either, but it is content: its padding,
+        /// border and background are on the line.
+        /// </summary>
+        private static bool IsCollapsedWhiteSpace(CssBox box) =>
+            box.HtmlTag is null && !box.IsBeforePseudoElement && !box.IsAfterPseudoElement
+            && box.Words.Count == 0 && box.Boxes.Count == 0;
 
         /// <summary>
         /// Whether <paramref name="box"/>, whose content has just been placed, ended on the line before the

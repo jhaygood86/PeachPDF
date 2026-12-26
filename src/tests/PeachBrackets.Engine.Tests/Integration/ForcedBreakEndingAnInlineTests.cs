@@ -25,6 +25,8 @@ namespace PeachBrackets.Engine.Tests.Integration
         [InlineData($"<span id='X' style='{Label}'>Name<br></span>next line<br>third", $"<span id='X' style='{Label}'>Name</span><br>next line<br>third")]
         // Text before the box, and white space after the break, as in markup formatted across lines.
         [InlineData($"aa <span id='X' style='{Label}'>Name<br> </span>next line<br>third", $"aa <span id='X' style='{Label}'>Name</span><br>next line<br>third")]
+        // An element that is not displayed is no content either.
+        [InlineData($"<span id='X' style='{Label}'>Name<br><i style='display:none'>x</i></span>next line<br>third", $"<span id='X' style='{Label}'>Name</span><br>next line<br>third")]
         // The box's ancestors end with it.
         [InlineData($"<b style='border:2pt solid'><span id='X' style='{Label}'>Name<br></span></b>next line<br>third", $"<b style='border:2pt solid'><span id='X' style='{Label}'>Name</span></b><br>next line<br>third")]
         [InlineData($"<span id='X' style='{Label};margin-right:9pt'>Name<br></span>next line<br>third", $"<span id='X' style='{Label};margin-right:9pt'>Name</span><br>next line<br>third")]
@@ -61,6 +63,30 @@ namespace PeachBrackets.Engine.Tests.Integration
 
             Assert.Same(probe.LineBoxes[1], LayoutHarness.FindById(probe, "X")!.LastHostingLineBox);
             Assert.True(probe.LineBoxes[1].Words.Single(w => w.Text == "next").Left > probe.ClientLeft + 7);
+        }
+
+        /// <summary>An empty <c>::after</c> has no tag and no word, like collapsed white space, but it is drawn after the break.</summary>
+        [Theory]
+        [InlineData("padding:0 9pt", 18)]
+        [InlineData("display:inline-block;width:20pt;height:20pt", 20)]
+        public async Task AnEmptyPseudoElementAfterTheBreakIsOnTheNextLine(string style, double width)
+        {
+            var pseudo = $"<style>#X::after {{ content: ''; background: red; {style} }}</style><span id='X' style='{Label}'>Name<br></span>next line";
+            var probe = await LayoutProbe(pseudo);
+            var label = LayoutHarness.FindById(probe, "X")!;
+            var after = label.Boxes.Single(b => b.IsAfterPseudoElement);
+            var secondLine = probe.LineBoxes[1];
+
+            Assert.False(probe.LineBoxes[0].Rectangles.ContainsKey(after));
+            Assert.Equal(probe.ClientLeft, secondLine.Rectangles[after].Left, 3);
+            Assert.Equal(width, secondLine.Rectangles[after].Width, 3);
+
+            // The label goes on around it, and its end padding follows it.
+            Assert.Same(secondLine, label.LastHostingLineBox);
+            Assert.Equal(probe.ClientLeft + width + 7, secondLine.Words.Single(w => w.Text == "next").Left, 3);
+
+            // The line is as tall as with a real empty element there, so the label's font and line-height count for it.
+            Assert.Equal(await WordsOf($"<span id='X' style='{Label}'>Name<br><b style='background:red;{style}'></b></span>next line"), await WordsOf(pseudo));
         }
 
         private static async Task<(string?, double, double)[]> WordsOf(string content)
