@@ -22,6 +22,8 @@ did this (its `<br>` branch stamps `LastHostingLineBox` before it opens the next
   an empty inline of the span and grew the new line with. It is collapsed away at a line's beginning, so it is skipped.
 - **An empty `::before`/`::after`** (`content: ''`) has no tag and no word either, but it is content with its own padding and
   background on the new line. `IsCollapsedWhiteSpace` leaves pseudo-elements out.
+- **The `<br>`'s own box** also "ends with" its break, but its word is on the new line and has to be aligned there:
+  `FirstNonReplacedWordOf` leaves out only the boxes around it. Skipping it too left the word off the baseline and broke widows.
 - **A real empty inline after the break** (`<br><b style="padding:0 9pt"></b></span>`) is content: the box goes on.
 
 **Not done, the same before and after:** a box that *begins* with a break (`before<span><br>text</span>`) is still opened on

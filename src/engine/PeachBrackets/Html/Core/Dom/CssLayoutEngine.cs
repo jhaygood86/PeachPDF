@@ -12134,7 +12134,9 @@ namespace PeachBrackets.Html.Dom
             foreach (var word in lineBox.Words)
             {
                 // A forced break's word is on the line it opens, where a box it ends has nothing to align.
-                if (word.IsImage || (word.IsLineBreak && EndsWithForcedBreak(box, word))) continue;
+                // The break's own box is aligned there, like the text beside its word.
+                if (word.IsImage
+                    || (word.IsLineBreak && !ReferenceEquals(box, word.OwnerBox) && EndsWithForcedBreak(box, word))) continue;
 
                 for (var owner = word.OwnerBox; owner is not null; owner = owner.ParentBox)
                 {

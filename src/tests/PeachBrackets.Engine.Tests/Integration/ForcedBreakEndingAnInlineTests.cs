@@ -53,6 +53,23 @@ namespace PeachBrackets.Engine.Tests.Integration
                 Assert.Equal(0, onTheNextLine.Width, 3);
         }
 
+        /// <summary>The break's own word is aligned on the baseline of the line it opens, like the text beside it.</summary>
+        [Theory]
+        [InlineData("Line1<br>Line2<br>Line3")]
+        [InlineData("<span style='padding:0 7pt'>Name<br></span>next line<br>third")]
+        // A taller word after the break moves the line's baseline down, and the break's word goes with it.
+        [InlineData("Line1<br>Line2 <b style='font-size:20pt'>tall</b><br>Line3")]
+        public async Task TheBreaksWordIsLevelWithTheTextOfItsLine(string content)
+        {
+            var probe = await LayoutProbe(content);
+
+            foreach (var line in probe.LineBoxes.Skip(1))
+            {
+                Assert.True(line.Words[0].IsLineBreak);
+                Assert.Equal(line.Words[1].Top, line.Words[0].Top, 3);
+            }
+        }
+
         /// <summary>Content after the break, even an empty box with padding, keeps the box open on the next line.</summary>
         [Theory]
         [InlineData("more")]
