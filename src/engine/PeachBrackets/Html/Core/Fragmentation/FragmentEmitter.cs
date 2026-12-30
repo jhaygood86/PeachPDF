@@ -3848,6 +3848,15 @@ namespace PeachBrackets.Html.Fragmentation
                 // per-line rectangles for it to be a set of.
                 usesOwnBounds = true;
             }
+            // An absolutely positioned box placed against the bottom of a cell that finished on an earlier page lands on the page the cell's row
+            // ends on. It is not the cell's content (CSS 2.1 §10.6.3), so the cell's fragment there is still the one layout stated, not the
+            // positioned box's own extent.
+            else if (lines.Count == 0 && words.Count == 0 && !ownBoundsCoverRegion && _frozen.Contains(box)
+                     && ShellIn(box, region) is { } statedAroundPositionedBoxes)
+            {
+                shellRect = statedAroundPositionedBoxes;
+                usesOwnBounds = true;
+            }
 
             // A box that genuinely holds content here - real children, not the pure-shell case just above -
             // whose own declared bounds may not reach far enough to cover it: not a captured instance

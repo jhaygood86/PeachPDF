@@ -759,7 +759,8 @@ namespace PeachBrackets.Html.Dom
                     }
                     else if (ReferenceEquals(containingBlock, cell))
                     {
-                        positioned.PlaceAgainstFinalContainingBlockHeight(cell.ActualHeight);
+                        positioned.PlaceAgainstFinalContainingBlockHeight(
+                            _heightsPastTheirFragment?.TryGetValue(cell, out var height) is true ? height : cell.ActualHeight);
                     }
                 }
             }
@@ -791,20 +792,50 @@ namespace PeachBrackets.Html.Dom
         }
 
         /// <summary>
+        /// The height of each cell that ends in a later fragmentainer than its own box: one that finished before the row it is in did, or one whose
+        /// <c>rowspan</c> crosses a break. Its box closes at the foot of the fragmentainer its content ends in and the rest is stated apart from it
+        /// (<see cref="HtmlContainerInt.RecordContinuationShell"/>), so <see cref="CssBox.ActualHeight"/> is only its first part. Null until there is one.
+        /// </summary>
+        private Dictionary<CssBox, double>? _heightsPastTheirFragment;
+
+        /// <summary>
         /// Moves each absolutely positioned box whose containing block is <paramref name="cell"/> to where the cell's final height puts it, now that its
         /// row has given the cell that height (<see cref="CssBox.PlaceAgainstFinalContainingBlockHeight"/>: only the block axis moves, and nothing is laid
         /// out again).
         /// </summary>
         /// <param name="cell">a cell its row has just given its final height</param>
-        private static void PlaceBoxesAgainstTheCellsFinalHeight(CssBox cell)
+        /// <param name="rowBottom">
+        /// the bottom of the row that ends the cell, in document coordinates, or null to read the cell's own box. The cell's containing block is every
+        /// fragment of the cell together, and only the row knows where the last one ends (<see cref="_heightsPastTheirFragment"/>).
+        /// </param>
+        private void PlaceBoxesAgainstTheCellsFinalHeight(CssBox cell, double? rowBottom)
         {
             // Only a cell that is a containing block (positioned, or with layout or paint containment) has boxes placed against it.
             if (!DomUtils.FormsAbsoluteContainingBlock(cell)) return;
 
+            var height = cell.ActualHeight;
+            if (rowBottom - cell.Location.Y is { } wholeHeight && wholeHeight > height)
+            {
+                height = wholeHeight;
+                (_heightsPastTheirFragment ??= new(ReferenceEqualityComparer.Instance))[cell] = height;
+            }
+            else
+            {
+                // The row can be laid out again, somewhere the cell is whole.
+                _heightsPastTheirFragment?.Remove(cell);
+            }
+
             foreach (var positioned in AbsolutelyPositionedIn(cell).ToList())
             {
-                if (ReferenceEquals(DomUtils.GetNearestPositionedAncestor(positioned), cell))
-                    positioned.PlaceAgainstFinalContainingBlockHeight(cell.ActualHeight);
+                if (!ReferenceEquals(DomUtils.GetNearestPositionedAncestor(positioned), cell)) continue;
+
+                var top = positioned.OwnGeometryTop();
+                positioned.PlaceAgainstFinalContainingBlockHeight(height);
+
+                // The move re-opens the pages that already held the box. One that held none, because it was first placed outside every page, can land
+                // on a page that is already emitted too.
+                if (Math.Abs(positioned.OwnGeometryTop() - top) > 0.001)
+                    _tableBox.HtmlContainer?.InvalidateEmittedFragmentainersReceiving(positioned);
             }
         }
 
@@ -7380,6 +7411,10 @@ namespace PeachBrackets.Html.Dom
             var rowMaxBottom = cursor.MaxBottom;
             var rowMaxRight = cursor.MaxRight;
 
+            // Whether a cell can have a part in more than one fragmentainer that one coordinate space describes: not a vertical table, whose row loop
+            // never fragments, nor one in a multi-column column, where the next part of a cell is beside the first rather than below it.
+            var onThePageGrid = !_isVertical && _tableBox.HtmlContainer is { HasRealPageGrid: true, CurrentFragmentainer: { HasOwnBand: false } };
+
             // The next grid column this row's own Boxes list is expected to reach, absent any gap - see
             // the skip-forward below for why this can fall behind columnIndex.
             var expectedColumn = 0;
@@ -7448,6 +7483,11 @@ namespace PeachBrackets.Html.Dom
                     // Still finished, and this pass's own record has to say so - see CarryForwardFinished
                     // for what a record that forgets costs.
                     cursor.CarryForwardFinished(cell);
+
+                    // Its content is done, but its own height can run on past the page it was placed on (a cell with a `height` beside one whose
+                    // text splits), and then the row is still that tall (CSS 2.1 §17.5.3), or the rows after it are drawn over the cell.
+                    if (onThePageGrid && GetRowSpan(cell) == 1 && cell is not CssSpacingBox && cell.ActualBottom > currentY)
+                        rowMaxBottom = Math.Max(rowMaxBottom, cell.ActualBottom);
 
                     // A rowspan placeholder reaches this arm too - LayoutBodyRow records every cell it
                     // enters as finished or not, spacers included - and states nothing here. It is
@@ -7800,6 +7840,15 @@ namespace PeachBrackets.Html.Dom
                     // arms rather than beside the FinishedCells guard above, because a spacer that stopped
                     // still has to align the cell it stands in for, and a spanning cell ending this row must
                     // reach CloseSpanningCell even where it also - falsely, for this row - answers resumed.
+                    //
+                    // One that ends here still runs to the bottom of the row's fragment, as every other cell of the row does (css-tables-3 §6.1), so its
+                    // background and borders do not stop at its last line.
+                    if (onThePageGrid && !stoppedCells.Contains(cell) && GetRowSpan(cell) == 1)
+                    {
+                        cell.ActualBottom = Math.Max(cell.ActualBottom, rowMaxBottom);
+                        (closedCells ??= []).Add(cell);
+                    }
+
                     continue;
                 }
                 else if (GetRowSpan(cell) == 1)
@@ -7818,10 +7867,23 @@ namespace PeachBrackets.Html.Dom
             // height now, so the box is placed again against it (css-tables-3 §4.2). A table that finishes where it starts does this again once it is
             // done (ApplyRelativePartOffsetsAsync); a split one never reaches that pass, and its rows are emitted page by page, so it is done here,
             // before this row is emitted (issue #2598).
-            if (closedCells is not null)
+            //
+            // A row that stops in this fragmentainer has not ended, and neither has any cell of it: the containing block is all of a cell's fragments
+            // together (issue #2626). The pass that ends the row places the boxes of every cell in it, those an earlier pass finished among them.
+            if (!onThePageGrid)
             {
-                foreach (var cell in closedCells)
-                    PlaceBoxesAgainstTheCellsFinalHeight(cell);
+                foreach (var cell in closedCells ?? [])
+                    PlaceBoxesAgainstTheCellsFinalHeight(cell, rowBottom: null);
+            }
+            else if (stoppedCells.Count == 0)
+            {
+                foreach (var cell in closedCells ?? [])
+                    PlaceBoxesAgainstTheCellsFinalHeight(cell, rowMaxBottom);
+
+                foreach (var (cell, _, _) in finishedCells)
+                {
+                    if (GetRowSpan(cell) == 1) PlaceBoxesAgainstTheCellsFinalHeight(cell, rowMaxBottom);
+                }
             }
 
             cursor.MaxRight = rowMaxRight;
@@ -7843,11 +7905,20 @@ namespace PeachBrackets.Html.Dom
             // here has to be undone when a placement is retracted, either - a shell is stated only for a
             // cell an *earlier pass* finished, those cells are named by the carried record, and a record
             // names only the row a continuation re-enters, which is the one row never retracted.
+            //
+            // A cell whose own height already brings its box into this fragmentainer needs no statement: the box itself is
+            // here, and it runs to the bottom of the row's fragment.
             if (finishedCells.Count > 0 && rowMaxBottom > currentY
                 && _tableBox.HtmlContainer is { } htmlContainer)
             {
                 foreach (var (cell, left, cellWidth) in finishedCells)
                 {
+                    if (onThePageGrid && GetRowSpan(cell) == 1 && cell.ActualBottom > currentY)
+                    {
+                        cell.ActualBottom = Math.Max(cell.ActualBottom, rowMaxBottom);
+                        continue;
+                    }
+
                     htmlContainer.RecordContinuationShell(
                         cell, cursor.SlotIndex, new Rect(left, currentY, cellWidth, rowMaxBottom - currentY));
                 }

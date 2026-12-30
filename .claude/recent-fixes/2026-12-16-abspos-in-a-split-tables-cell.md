@@ -15,7 +15,7 @@ each box out again from its parent, as the #2559 pass first did; the maintainer'
 re-lays a nested table once per level (exponential with depth), so this follows #2612's reworked pass. `AbsolutelyPositionedIn` is shared with
 the finishing pass, which still runs for a one-pass table (placing a box twice is idempotent: the same height both times).
 
-**Not done.** A box inside the cell whose own content splits (that cell is skipped by the row loop; see `.claude/accepted-gaps/an-absolute-box-in-a-table-cell-that-splits-is-placed-against-its-content-height.md`). A box whose containing block is a positioned *row* or row group, and `position: relative` offsets of table parts, still need
+**Not done.** A box inside the cell whose own content splits: done since, in [2026-12-30-abspos-in-a-cell-that-ends-on-a-later-page.md](2026-12-30-abspos-in-a-cell-that-ends-on-a-later-page.md). A box whose containing block is a positioned *row* or row group, and `position: relative` offsets of table parts, still need
 the finishing pass, so a split table still does neither (unchanged by this fix).
 
 **Evidence.** `TableCellAbsoluteChildTests.InATableSplitAcrossPages_...` (3: `bottom:0`, `top:calc(100% - 10pt)`, and a `position:static;contain:paint` cell), a 40-line first cell

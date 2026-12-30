@@ -1,4 +1,6 @@
+using PeachBrackets.Html;
 using PeachBrackets.Html.Dom;
+using PeachBrackets.Html.Fragments;
 using PeachPDF.Tests.TestSupport;
 using System.Threading.Tasks;
 using Xunit;
@@ -103,6 +105,106 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.True(cell.Location.Y > 200, $"the row is on the first page: {cell.Location.Y}");
             Assert.Equal(60, cell.Size.Height, 1);
             Assert.Equal(cell.ActualBottom - 10, corner.Location.Y, 1);
+        }
+
+        private const string Placed = "<div id='corner' class='c' style='bottom:0'></div><div id='middle' class='c' style='top:50%'></div>";
+
+        private static string Lines(int count) => string.Join("<br>", Enumerable.Repeat("line", count));
+
+        /// <summary>Lays out rows on 200pt pages without margins, followed by a row whose cell (<c>next</c>) starts where the rows before it end.</summary>
+        private static async Task<(CssBox Root, HtmlContainerInt Container)> LayOutOnShortPagesAsync(string rows, string group = "") =>
+            await LayoutHarness.LayoutAsync(
+                LayoutHarness.Wrap($"<style>body{{margin:0}}td,th{{line-height:10pt}}th{{padding:0;font-size:8pt}}</style>{Style}<table>{group}{rows}<tr><td id='next'>next</td><td>next</td></tr></table>"),
+                pageHeight: 200, margin: 0);
+
+        private static List<(int Page, BoxFragment Fragment)> FragmentsOf(HtmlContainerInt container, CssBox box)
+        {
+            List<(int, BoxFragment)> found = [];
+            for (var page = 0; page < container.FragmentTree!.Fragmentainers.Count; page++)
+                Collect(container.FragmentTree.Fragmentainers[page].Root, page);
+
+            return found;
+
+            void Collect(BoxFragment fragment, int page)
+            {
+                if (ReferenceEquals(fragment.Box, box)) found.Add((page, fragment));
+                foreach (var child in fragment.Children) Collect(child, page);
+            }
+        }
+
+        public static TheoryData<string, string> CellsThatEndOnALaterPage() => new()
+        {
+            { "its own text splits", $"<tr><td id='cell'>{Lines(30)}{Placed}</td><td>short</td></tr>" },
+            { "its own text splits, the boxes come first", $"<tr><td id='cell'>{Placed}{Lines(30)}</td><td>short</td></tr>" },
+            { "its own text splits over three pages", $"<tr><td id='cell'>{Lines(50)}{Placed}</td><td>short</td></tr>" },
+            { "its text splits and a sibling's is longer", $"<tr><td id='cell'>{Lines(30)}{Placed}</td><td>{Lines(37)}</td></tr>" },
+            { "its text splits and a sibling is taller", $"<tr><td id='cell'>{Lines(30)}{Placed}</td><td style='height:380pt'>short</td></tr>" },
+            { "it ends a page before its row", $"<tr><td id='cell'>{Lines(30)}{Placed}</td><td>{Lines(50)}</td></tr>" },
+            { "only a sibling splits", $"<tr><td id='cell'>short{Placed}</td><td>{Lines(30)}</td></tr>" },
+            { "only the sibling before it splits", $"<tr><td>{Lines(30)}</td><td id='cell'>short{Placed}</td></tr>" },
+            { "only a sibling splits, over three pages", $"<tr><td id='cell'>short{Placed}</td><td>{Lines(50)}</td></tr>" },
+            { "it is middle-aligned", $"<tr><td id='cell' style='vertical-align:middle'>short{Placed}</td><td>{Lines(30)}</td></tr>" },
+            { "it spans two rows and the first splits", $"<tr><td id='cell' rowspan='2'>short{Placed}</td><td>{Lines(30)}</td></tr><tr style='height:60pt'><td>second</td></tr>" },
+            { "it spans two rows and the second splits", $"<tr><td id='cell' rowspan='2'>short{Placed}</td><td>first</td></tr><tr><td>{Lines(30)}</td></tr>" },
+            { "it spans two rows and its own text splits", $"<tr><td id='cell' rowspan='2'>{Lines(30)}{Placed}</td><td>{Lines(25)}</td></tr><tr style='height:60pt'><td>second</td></tr>" },
+            { "it spans two rows and the second moves to the next page", $"<tr><td id='cell' rowspan='2'>short{Placed}</td><td style='height:150pt'>first</td></tr><tr style='height:80pt'><td>second</td></tr>" },
+            { "its row is taller than the page", $"<tr style='height:380pt'><td id='cell'>short{Placed}</td><td>short</td></tr>" },
+        };
+
+        [Theory]
+        [MemberData(nameof(CellsThatEndOnALaterPage))]
+        public async Task InACellThatEndsOnALaterPage_BoxesArePlacedAgainstTheWholeCell(string shape, string rows)
+        {
+            // The containing block is the whole cell, every page of it together (css-tables-3 §4.2; css-break-3 §5.1), and the row after it starts where
+            // it ends. Checked against Edge's printed pages (issue #2626).
+            var (root, container) = await LayOutOnShortPagesAsync(rows);
+            var cell = LayoutHarness.FindById(root, "cell")!;
+            var corner = LayoutHarness.FindById(root, "corner")!;
+            var middle = LayoutHarness.FindById(root, "middle")!;
+            var end = LayoutHarness.FindById(root, "next")!.Location.Y;
+
+            Assert.True(end > 200, $"{shape}: the cell ends on the first page, at {end}");
+            Assert.Equal(end, corner.ActualBottom, 1);
+            Assert.Equal(cell.Location.Y + (end - cell.Location.Y) / 2, middle.Location.Y, 1);
+
+            // Each box is on the one page it moved to, and not still on the page it was first placed on.
+            foreach (var box in new[] { corner, middle })
+            {
+                var (page, fragment) = Assert.Single(FragmentsOf(container, box));
+                Assert.Equal((int)((box.Location.Y + 1) / 200), page);
+                Assert.Equal(box.Location.Y - page * 200, fragment.Rect.Top, 1);
+            }
+        }
+
+        [Theory]
+        [InlineData("", 0)]
+        [InlineData("<thead><tr><th>head</th><th>head</th></tr></thead>", 10)]
+        public async Task ABoxAtTheBottomOfACellThatEndedEarlier_LeavesTheCellsBackgroundWhole(string group, double headerHeight)
+        {
+            // The cell's text is all on the first page, so its part of the second is stated rather than laid out. A box placed there is not the cell's
+            // content and must not stand in for that part, or the background would shrink to nothing on the page the box is on.
+            var (root, container) = await LayOutOnShortPagesAsync($"<tr><td id='cell'>short{Placed}</td><td>{Lines(30)}</td></tr>", group);
+            var cell = LayoutHarness.FindById(root, "cell")!;
+            var end = LayoutHarness.FindById(root, "next")!.Location.Y;
+
+            var fragments = FragmentsOf(container, cell);
+            Assert.Equal([0, 1], fragments.Select(f => f.Page));
+
+            var painted = Assert.Single(fragments[1].Fragment.Lines).Rect;
+            Assert.Equal(headerHeight, painted.Top, 1);
+            Assert.Equal(end - 200, painted.Bottom, 1);
+        }
+
+        [Fact]
+        public async Task ACellWithAHeight_BesideOneThatSplits_HoldsTheNextRowBack()
+        {
+            // The tall cell's text ends on the first page and its height on the second, below where the split cell's text ends (CSS 2.1 §17.5.3).
+            var (root, _) = await LayOutOnShortPagesAsync(
+                $"<tr><td id='cell'>{Lines(30)}</td><td id='tall' style='height:380pt'>short</td></tr>");
+
+            Assert.Equal(380, LayoutHarness.FindById(root, "next")!.Location.Y, 1);
+            Assert.Equal(380, LayoutHarness.FindById(root, "tall")!.ActualBottom, 1);
+            Assert.Equal(380, LayoutHarness.FindById(root, "cell")!.ActualBottom, 1);
         }
 
         [Fact]
