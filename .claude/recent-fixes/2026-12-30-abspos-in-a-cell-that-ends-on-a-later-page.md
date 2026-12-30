@@ -24,6 +24,13 @@ cell whose second row moves to the next page).
   split at 300pt ended at 580. Main hid most of it, because a split cell ignored the row's bottom. It now counts from where the row began.
 - *A clipping cell drew the box on no page.* The `overflow` clip was read off the cell's live box, which ends on its first page. It now reaches
   to the end of the continuation stated on the page being drawn, the whole cell rather than that part, so borders and corners stay at its real ends.
+- *A row taller than a page has no split cell at all.* A cell that fits its first page is held to it (`AlignmentBottomFor`), and nothing said
+  the rest: its background stopped there, on main too, and a clip did, so a box moved to the row's end was drawn on no page. The rest is stated
+  now, after the row is placed for good (`StateTheRestOfTheCellsHeldToTheirFirstBand`). A row whose cells are all short is sliced below a repeated
+  header by its own height; it was not sliced at all.
+- *A sliced row is laid out in one piece and drawn displaced*, so `ShellIn` compares the displaced rectangle, and only with the strip's part of
+  the page. The first page's part, displaced, lies behind the header of the second, and was taken for what the cell has there.
+- *In columns a positioned box stays where the cell is*, so the part stated in the next column is not its clip.
 - *The part stated for one page was used on the next.* Text that ends a fraction of a point past a page makes the part stated there reach into the
   next one, and `ShellIn` took the first that touched. The clip, and on main the background, was then 0.3pt tall on the third page.
 - *A row can be re-entered with nothing of its own left*, only because a cell spanning past it split. Its bottom is then the page's top, and a box
@@ -33,9 +40,9 @@ cell whose second row moves to the next page).
   `InvalidateEmittedFragmentainersReceiving` is called for a box that moved.
 
 **Not done.** Multi-column containers: see [the accepted gap](../accepted-gaps/an-absolute-box-in-a-table-cell-that-continues-in-another-column-is-placed-against-part-of-it.md). With a repeated header or footer, a percentage `top` counts the room the group takes on each later page as part of the cell, so the
-box is up to that much lower than in Edge, and a row's own `height` counts that room too. `bottom` follows the row's end. The background of a cell in a row that is taller than a page without
-any cell splitting is missing after the first page, on main too and with no positioned box involved.
+box is up to that much lower than in Edge, and a row's own `height` counts that room too. `bottom` follows the row's end. In a row sliced below a repeated header, a percentage `top` that
+falls at the top of a later page puts the box behind the header, where it is clipped.
 
-**Evidence.** About 50 table shapes printed with Edge and compared page by page. `TableCellAbsoluteChildTests`: 13 of the new cases fail without the
-engine change, and more were added for the clip, row-height, spanning-sibling and header cases, which came from a review of the first version: that
-passed every suite with all four wrong.
+**Evidence.** About 90 table shapes printed with Edge and compared page by page. `TableCellAbsoluteChildTests`: 13 of the new cases fail without the
+engine change, and more were added for the clip, row-height, spanning-sibling and header cases, which came from two reviews: the first
+two versions passed every suite with those wrong.

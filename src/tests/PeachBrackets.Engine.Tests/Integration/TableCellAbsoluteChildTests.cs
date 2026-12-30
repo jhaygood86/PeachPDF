@@ -133,6 +133,11 @@ namespace PeachBrackets.Engine.Tests.Integration
             }
         }
 
+        /// <summary>Those of them that are not clipped away whole: content of a sliced row is also behind the repeated header of the page after it.</summary>
+        private static List<(int Page, BoxFragment Fragment)> DrawnFragmentsOf(HtmlContainerInt container, CssBox box) =>
+            [.. FragmentsOf(container, box).Where(f => f.Fragment.OverflowClip is not { } clip
+                || (clip.Top < f.Fragment.Rect.Bottom - 0.1 && clip.Bottom > f.Fragment.Rect.Top + 0.1))];
+
         public static TheoryData<string, string> CellsThatEndOnALaterPage() => new()
         {
             { "its own text splits", $"<tr><td id='cell'>{Lines(30)}{Placed}</td><td>short</td></tr>" },
@@ -224,6 +229,94 @@ namespace PeachBrackets.Engine.Tests.Integration
             var painted = Assert.Single(fragments[2].Fragment.Lines).Rect;
             Assert.Equal(0, painted.Top, 1);
             Assert.Equal(end - 400, painted.Bottom, 1);
+        }
+
+        private const string Head = "<thead><tr style='height:20pt'><th>head</th><th>head</th></tr></thead>";
+        private const string Foot = "<tfoot><tr style='height:20pt'><th>foot</th><th>foot</th></tr></tfoot>";
+
+        /// <summary>Each part's drawn top and bottom on its page, of a cell in a row of the given height, which is given by the row or by the cell beside it.</summary>
+        public static TheoryData<string, double, double[]> RowsTallerThanAPage() => new()
+        {
+            { "", 300, [0, 200, 0, 100] },
+            { "", 500, [0, 200, 0, 200, 0, 100] },
+            { Head, 300, [20, 200, 20, 140] },
+            { Head, 500, [20, 200, 20, 200, 20, 160] },
+            { Foot, 300, [0, 180, 0, 120] },
+            { Foot, 500, [0, 180, 0, 180, 0, 140] },
+            { Head + Foot, 300, [20, 180, 20, 160] },
+            { Head + Foot, 500, [20, 180, 20, 180, 20, 180, 20, 40] },
+        };
+
+        [Theory]
+        [MemberData(nameof(RowsTallerThanAPage))]
+        public async Task AShortCellInARowTallerThanAPage_IsDrawnToTheEndOfTheRow(string groups, double height, double[] parts)
+        {
+            // css-tables-3 §6.1: every cell of a fragmented row is in each of its fragments. The cell was drawn on the first page only, and a clipping
+            // one cut the box at its bottom away with it. The box in the middle has text because a page of backgrounds alone is not printed (css-page-3 §3.2).
+            const string boxes = "<div id='corner' class='c' style='bottom:0'></div><div class='c' style='top:50%'>x</div>";
+            foreach (var style in new[] { "", "overflow:hidden", "border:2pt solid" })
+            foreach (var rows in new[]
+            {
+                $"<tr style='height:{height}pt'><td id='cell' style='background:#eee;{style}'>short{boxes}</td><td>short</td></tr>",
+                $"<tr><td id='cell' style='background:#eee;{style}'>short{boxes}</td><td><div style='height:{height}pt'></div></td></tr>",
+            })
+            {
+                var (root, container) = await LayOutOnShortPagesAsync(rows, groups);
+                var fragments = FragmentsOf(container, LayoutHarness.FindById(root, "cell")!);
+
+                Assert.Equal(parts.Length / 2, fragments.Count);
+                for (var i = 0; i < fragments.Count; i++)
+                {
+                    var (page, fragment) = fragments[i];
+                    var line = Assert.Single(fragment.Lines);
+                    Assert.Equal(i, page);
+                    Assert.Equal(parts[2 * i], line.Rect.Top, 1);
+                    Assert.Equal(parts[2 * i + 1], line.Rect.Bottom, 1);
+                }
+
+                var (last, corner) = Assert.Single(DrawnFragmentsOf(container, LayoutHarness.FindById(root, "corner")!));
+                Assert.Equal(fragments.Count - 1, last);
+                Assert.Equal(parts[^1] - (style.StartsWith("border") ? 2 : 0), corner.Rect.Bottom, 1);
+                if (corner.OverflowClip is { } clip) Assert.True(clip.Top <= corner.Rect.Top + 0.1 && clip.Bottom >= corner.Rect.Bottom - 0.1, rows);
+            }
+        }
+
+        [Fact]
+        public async Task ACellBesideTextInASlicedRow_HasItsBackgroundOnTheRowsLastPage()
+        {
+            // With both groups repeated and a row height, the part stated for the cell is drawn displaced, and has to be looked for there.
+            var (root, container) = await LayOutOnShortPagesAsync(
+                $"<tr style='height:380pt'><td id='cell' style='overflow:hidden'>short{Placed}</td><td>{Lines(30)}</td></tr>", Head + Foot);
+
+            var fragments = FragmentsOf(container, LayoutHarness.FindById(root, "cell")!);
+            Assert.Equal([0, 1, 2], fragments.Select(f => f.Page));
+            Assert.All(fragments, f => Assert.True(Assert.Single(f.Fragment.Lines).Rect.Height > 10));
+
+            var (page, corner) = Assert.Single(DrawnFragmentsOf(container, LayoutHarness.FindById(root, "corner")!));
+            Assert.Equal(2, page);
+            Assert.True(corner.OverflowClip!.Value.Bottom >= corner.Rect.Bottom - 0.1);
+        }
+
+        [Fact]
+        public async Task AClippingCellThatContinuesInTheNextColumn_KeepsItsBoxesDrawnInTheFirst()
+        {
+            // The part of the cell in the second column is no clip for a box that is in the first.
+            var (root, container) = await LayoutHarness.LayoutAsync(
+                LayoutHarness.Wrap($"<style>body{{margin:0}}td{{line-height:10pt}}</style>{Style}<div style='columns:2;column-gap:20pt;width:300pt;column-fill:auto;height:200pt'><table><tr><td id='cell' style='overflow:hidden'>short<div id='corner' class='c' style='top:0'></div></td><td>{Lines(24)}</td></tr></table></div>"),
+                pageHeight: 300, margin: 0);
+
+            var (_, corner) = Assert.Single(FragmentsOf(container, LayoutHarness.FindById(root, "corner")!));
+            var clip = corner.OverflowClip!.Value;
+            Assert.True(clip.Left <= corner.Rect.Left + 0.1 && clip.Right >= corner.Rect.Right - 0.1, $"clipped to {clip.Left}..{clip.Right} at {corner.Rect.Left}");
+        }
+
+        [Fact]
+        public async Task ABoxBelowTheEndOfAClippingCell_MakesNoPage()
+        {
+            var (_, container) = await LayOutOnShortPagesAsync(
+                $"<tr><td id='cell' style='overflow:hidden;height:50pt'>short<div class='c' style='top:450pt'>x</div></td><td>{Lines(30)}</td></tr>");
+
+            Assert.Equal(2, container.FragmentTree!.Fragmentainers.Count);
         }
 
         [Theory]

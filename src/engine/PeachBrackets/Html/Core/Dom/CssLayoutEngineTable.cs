@@ -798,6 +798,9 @@ namespace PeachBrackets.Html.Dom
         /// </summary>
         private Dictionary<CssBox, double>? _heightsPastTheirFragment;
 
+        /// <summary>The cells of the row laid out last that <see cref="AlignmentBottomFor"/> gave less than the row's whole height.</summary>
+        private readonly List<CssBox> _cellsHeldToTheirFirstBand = [];
+
         /// <summary>
         /// Moves each absolutely positioned box whose containing block is <paramref name="cell"/> to where the cell's final height puts it, now that its
         /// row has given the cell that height (<see cref="CssBox.PlaceAgainstFinalContainingBlockHeight"/>: only the block axis moves, and nothing is laid
@@ -5076,7 +5079,9 @@ namespace PeachBrackets.Html.Dom
                 // The only way to pay that is to slice the row's own graphical representation, which is
                 // §4.3's last rung in as many words. Stated after the correction, because a row the
                 // correction moved fits the band it was moved to and has nothing to slice.
+                var rowBottom = cursor.MaxBottom;
                 var slicedRowBottom = SliceARowAcrossTheBandsItOverflows(container, row, cursor, rowTop);
+                StateTheRestOfTheCellsHeldToTheirFirstBand(container, cursor, rowTop, rowBottom, slicedRowBottom);
 
                 rowSlots[i] = slot;
                 rowTops[i] = rowTop;
@@ -7248,6 +7253,10 @@ namespace PeachBrackets.Html.Dom
 
             if (ownBottom <= double.MinValue) return null;
 
+            // Where every cell is shorter than the first band they are all held to it (AlignmentBottomFor), and then the row's own height is the
+            // only thing that says it goes on.
+            ownBottom = Math.Max(ownBottom, rowTop + RowHeightFloor(row));
+
             var depth = ownBottom - rowTop;
             if (depth <= 0) return null;
 
@@ -7337,6 +7346,45 @@ namespace PeachBrackets.Html.Dom
         }
 
         /// <summary>
+        /// States the part of each cell <see cref="AlignmentBottomFor"/> held to the row's first band in every later band the row overflows into, so
+        /// that its background and borders run to the end of the row (css-tables-3 §6.1) and its overflow is clipped there.
+        /// </summary>
+        /// <remarks>
+        /// Stated once the row is placed for good, and only for one too tall for any band: a row that would fit the next one may still be moved
+        /// there, with its table, and what was stated for it would stay behind.
+        /// </remarks>
+        /// <param name="container">the container holding this layout's emitter, null on a measurement run</param>
+        /// <param name="cursor">this pass's row cursor</param>
+        /// <param name="rowTop">where the row was placed</param>
+        /// <param name="rowBottom">the bottom it reached before it was sliced</param>
+        /// <param name="slicedRowBottom">what <see cref="SliceARowAcrossTheBandsItOverflows"/> returned for it</param>
+        private void StateTheRestOfTheCellsHeldToTheirFirstBand(
+            HtmlContainerInt? container, TableRowCursor cursor, double rowTop, double rowBottom, double? slicedRowBottom)
+        {
+            if (container is null || cursor.Stopped || _cellsHeldToTheirFirstBand.Count == 0) return;
+            if ((slicedRowBottom ?? rowBottom) - rowTop <= RoomForARowIn(container, cursor.SlotIndex + 1)) return;
+
+            foreach (var cell in _cellsHeldToTheirFirstBand)
+            {
+                if (slicedRowBottom is not { } ownBottom)
+                {
+                    StateSpanningCellContinuation(container, cell, cursor.SlotIndex, Grid(container).SlotEndingAt(rowBottom), rowBottom);
+                    continue;
+                }
+
+                // A sliced row is laid out in one piece and each strip of it drawn displaced, so the part is stated where the piece has it.
+                foreach (var band in BandsSpannedBy(container, rowTop, ownBottom - rowTop))
+                {
+                    if (band.Slot <= cursor.SlotIndex || band.Depth <= 0) continue;
+
+                    container.RecordContinuationShell(
+                        cell, band.Slot,
+                        new Rect(cell.Location.X, band.ContentTop - band.DrawShift, cell.ActualRight - cell.Location.X, band.Depth));
+                }
+            }
+        }
+
+        /// <summary>
         /// Discards the continuation geometry an earlier run of this table's row loop stated, from
         /// <paramref name="fromSlot"/> on or — with no slot — in every slot.
         /// </summary>
@@ -7393,6 +7441,8 @@ namespace PeachBrackets.Html.Dom
         /// <param name="cursor">where the row loop has got to; read and advanced</param>
         private async ValueTask LayoutBodyRow(Canvas g, CssBox row, double startX, TableRowCursor cursor)
         {
+            _cellsHeldToTheirFirstBand.Clear();
+
             // Issue #166's "leaks past the table's own subtree" symptom: a <tr> is never itself given a
             // PerformLayout/PerformLayoutPrologue call (only its cells are, in the loop below) - only
             // this engine ever positions a row, so nothing else ever sets its UsedPageName either, and
@@ -7867,6 +7917,7 @@ namespace PeachBrackets.Html.Dom
                     // there, not ActualBottom.
                     if (_isVertical) cell.ActualRight = rowMaxBottom;
                     else cell.ActualBottom = AlignmentBottomFor(cell, rowMaxBottom, cursor);
+                    if (!_isVertical && cell.ActualBottom < rowMaxBottom) _cellsHeldToTheirFirstBand.Add(cell);
                     CssLayoutEngine.ApplyCellVerticalAlignment(g, cell, _isVertical, rowBaselineAscent);
                     (closedCells ??= []).Add(cell);
                 }
