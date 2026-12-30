@@ -4403,9 +4403,17 @@ namespace PeachBrackets.Html.Parse
         /// </remarks>
         private static bool GeneratesNoBox(CssBox box) =>
             box is CssBoxMarker
-                ? box.ParentBox?.DerivedStyle.ActualDisplay != Keywords.ListItem
+                ? box.ParentBox is not { } parent || parent.DerivedStyle.ActualDisplay != Keywords.ListItem || !IsMadeFor(box, parent)
                 : (box.IsBeforePseudoElement || box.IsAfterPseudoElement)
                     && (box.DerivedStyle.ActualDisplay == Keywords.None || box is { Content: Keywords.None or Keywords.Normal, ContentImage: null });
+
+        /// <summary>
+        /// Whether the pseudo-element <paramref name="box"/> is one of <paramref name="parent"/>'s own. The children of a <c>display: contents</c> element
+        /// are lifted into its parent, its <c>::marker</c> with them, and in a list item that one was drawn as a second bullet.
+        /// </summary>
+        private static bool IsMadeFor(CssBox box, CssBox parent) =>
+            box.PseudoSource is not { } source
+            || (source.Via is { } via ? ReferenceEquals(via, parent.PseudoSource) : ReferenceEquals(source.Originating, parent.HtmlTag?.Node));
 
         /// <summary>
         /// Go over all word-based replaced-element boxes (&lt;img&gt;, inline &lt;svg&gt;) and if

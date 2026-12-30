@@ -15,7 +15,8 @@ test changed, that rendered as "ab", and so did a link or an `inline-block` that
 **Two more routes to the same bug,** closed by the same predicate:
 
 - `*::marker { color: red }` made a marker box on every element. Only a list item has one (css-lists-3 §3.1), so any other is dropped here. In a
-  table it became an anonymous row or cell, with or without whitespace.
+  table it became an anonymous row or cell, with or without whitespace. The marker of a `display: contents` element is lifted into its parent, so the
+  test is on the element it was made for (`IsMadeFor`): in a list item it was drawn as a second bullet.
 - `*::before { display: none }` kept its box, because the pass skips `display: none` children before it looks at `content`. The predicate is
   asked first now.
 

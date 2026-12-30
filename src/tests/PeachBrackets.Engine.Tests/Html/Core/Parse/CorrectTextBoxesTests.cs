@@ -110,6 +110,17 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
         }
 
         [Fact]
+        public async Task AMarkerRule_MakesNoSecondMarkerForAnElementWithoutABoxInAListItem()
+        {
+            var (root, _) = await LayoutHarness.LayoutAsync(
+                "<!DOCTYPE html><html><head><style>*::marker { color: red } #q::before { content: 'a'; display: list-item }</style></head><body><ul><li id='item'><div style='display:contents'>b</div></li></ul><p id='q'>c</p></body></html>");
+
+            Assert.Single(LayoutHarness.FindById(root, "item")!.Boxes, b => b.IsMarkerPseudoElement);
+            // A ::before that is a list item has a marker of its own.
+            Assert.Single(LayoutHarness.Descendants(LayoutHarness.FindById(root, "q")!), b => b.IsMarkerPseudoElement);
+        }
+
+        [Fact]
         public async Task AMarkerRule_MakesAMarkerOnlyOnAListItem()
         {
             // css-lists-3 §3.1: ::marker is on list items alone, however broad the selector.
