@@ -20,5 +20,6 @@ table below it, and the move then left page 1 blank. `ContentPrecedesTheTableOnI
 **WPT.** No test covers the page case with a header. `css/css-break/table` was added to the gate as `css-break-table`.
 
 **Evidence.** `TableFirstRowPageEdgeTests` (in `PeachBrackets.Tests`; 15 of the first 23 failed before the change).
-They started in `PeachBrackets.Engine.Tests`, where the coverage run does not instrument the `PeachBrackets` assembly,
+They started in `PeachBrackets.Engine.Tests`, where the coverage run did not instrument the `PeachBrackets` assembly at
+the time (fixed on 2026-12-29, see [the invariant](../invariants/testing-a-module-initializer-that-names-an-engine-type-drops-it-from-coverage.md)),
 so CI's diff gate read 51% for code that was tested.

@@ -11,4 +11,4 @@ a method that is not inlined helps only where the condition is false. xunit's pi
 **Symptom.** Every test passes, and the Cobertura report has no `<package>` for the assembly. From 2026-11-05 to 2026-12-29 the engine tests' report had no
 `PeachBrackets` or `PeachDrawing.Text`, so the diff-coverage gate counted lines that only engine tests run as missed.
 
-**Check.** `grep '<package name' coverage/**/*.cobertura.*.xml` after a run with `--coverlet`.
+**Check.** `grep -r --include='*.cobertura.*.xml' '<package name' coverage` after a run with `--coverlet`.
