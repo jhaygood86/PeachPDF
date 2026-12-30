@@ -5,6 +5,7 @@ it with `bottom` or a percentage `top` was placed against part of the cell: usua
 with a `height` that ran past the page beside one whose text split could be overlapped by the next row.
 
 **Now:** the box is placed against the cell's full height over all its pages, so `bottom: 0` is at the bottom of the cell on the page the cell
-ends on, as in browsers. The next row starts below the tallest cell, and a split cell's background and borders reach the bottom of its row.
+ends on, as in browsers. The next row starts below the tallest cell, and a split cell's background and borders reach the bottom of its row. A
+row with a `height` whose text splits is no longer made taller by the part of it on the first page.
 
 **Why:** the containing block is the cell's whole area ([css-tables-3 §4.2](https://www.w3.org/TR/css-tables-3/#abspos-boxes-in-table-internal)).

@@ -20,12 +20,22 @@ cell whose second row moves to the next page).
 - *A tall sibling did not hold the row.* A cell with `height: 380pt` beside one whose text splits at 300pt finished on the first pass and was
   left out of the row's height on the second, so the next row was drawn over it. Its bottom now counts where it passes the fragmentainer's top.
 - *A split cell stopped at its last line* when a sibling was longer; it now runs to the row's bottom, as §6.1 has every cell of the row do.
+- *A row's own `height` was counted again on each page.* `RowHeightFloor` was added to the top of the page being filled, so a 380pt row whose text
+  split at 300pt ended at 580. Main hid most of it, because a split cell ignored the row's bottom. It now counts from where the row began.
+- *A clipping cell drew the box on no page.* The `overflow` clip was read off the cell's live box, which ends on its first page. It now reaches
+  to the end of the continuation stated on the page being drawn, the whole cell rather than that part, so borders and corners stay at its real ends.
+- *The part stated for one page was used on the next.* Text that ends a fraction of a point past a page makes the part stated there reach into the
+  next one, and `ShellIn` took the first that touched. The clip, and on main the background, was then 0.3pt tall on the third page.
+- *A row can be re-entered with nothing of its own left*, only because a cell spanning past it split. Its bottom is then the page's top, and a box
+  placed against that leaves its cell: a row that adds nothing here places boxes against the cell's own box.
+- *A header cell that spans into the body* is drawn from its proxies' snapshots, which were synced before its boxes moved. They are synced again after.
 - A box first placed above the page (`bottom: 0` before any text gave y = -10) holds no fragment, so moving it re-opens nothing by itself:
   `InvalidateEmittedFragmentainersReceiving` is called for a box that moved.
 
-**Not done.** With a repeated header or footer, a percentage `top` counts the room the group takes on each later page as part of the cell, so the
-box is up to that much lower than in Edge; `bottom` is exact. The background of a cell in a row that is taller than a page without
+**Not done.** Multi-column containers: see [the accepted gap](../accepted-gaps/an-absolute-box-in-a-table-cell-that-continues-in-another-column-is-placed-against-part-of-it.md). With a repeated header or footer, a percentage `top` counts the room the group takes on each later page as part of the cell, so the
+box is up to that much lower than in Edge, and a row's own `height` counts that room too. `bottom` follows the row's end. The background of a cell in a row that is taller than a page without
 any cell splitting is missing after the first page, on main too and with no positioned box involved.
 
-**Evidence.** 33 table shapes printed with Edge and compared page by page. `TableCellAbsoluteChildTests`: 13 of the new cases fail without the
-engine change.
+**Evidence.** About 50 table shapes printed with Edge and compared page by page. `TableCellAbsoluteChildTests`: 13 of the new cases fail without the
+engine change, and more were added for the clip, row-height, spanning-sibling and header cases, which came from a review of the first version: that
+passed every suite with all four wrong.

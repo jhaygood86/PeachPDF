@@ -814,7 +814,7 @@ namespace PeachBrackets.Html.Dom
             if (!DomUtils.FormsAbsoluteContainingBlock(cell)) return;
 
             var height = cell.ActualHeight;
-            if (rowBottom - cell.Location.Y is { } wholeHeight && wholeHeight > height)
+            if (rowBottom - cell.Location.Y is { } wholeHeight && wholeHeight > height + 0.001)
             {
                 height = wholeHeight;
                 (_heightsPastTheirFragment ??= new(ReferenceEqualityComparer.Instance))[cell] = height;
@@ -837,6 +837,9 @@ namespace PeachBrackets.Html.Dom
                 if (Math.Abs(positioned.OwnGeometryTop() - top) > 0.001)
                     _tableBox.HtmlContainer?.InvalidateEmittedFragmentainersReceiving(positioned);
             }
+
+            // A header cell that closes in the body is drawn from the snapshots its proxies took, and those were synced before its boxes moved.
+            if (_headerRowSpansCrossingIntoBody.ContainsKey(cell)) ResyncHeaderProxiesFor(cell);
         }
 
         /// <summary>
@@ -7681,10 +7684,16 @@ namespace PeachBrackets.Html.Dom
             // whose own content might still straddle a page boundary here) sees the final, floor-applied
             // value - mirroring the identical "raise, never shrink" carve-out ApplyHeight already gives a
             // table cell.
+            //
+            // A row that continues here from an earlier page has had part of its height there, so the height counts from where the row began, not
+            // from this page's top. Counted again from here, a 380pt row whose text split at 300pt came out 580pt tall.
             var rowHeightFloor = RowHeightFloor(row);
             if (rowHeightFloor > 0)
             {
-                rowMaxBottom = Math.Max(rowMaxBottom, currentY + rowHeightFloor);
+                var began = onThePageGrid
+                    ? row.Boxes.Find(c => c is not CssSpacingBox && (cursor.ResumedFromAnEarlierPass(c) || cursor.FinishedOnAnEarlierPass(c)))
+                    : null;
+                rowMaxBottom = Math.Max(rowMaxBottom, (began?.Location.Y ?? currentY) + rowHeightFloor);
             }
 
             // Row baselines (CSS 2.1 §17.5.3 / css-tables-3 §7.8): a `vertical-align: baseline` cell
@@ -7880,9 +7889,12 @@ namespace PeachBrackets.Html.Dom
                 foreach (var cell in closedCells ?? [])
                     PlaceBoxesAgainstTheCellsFinalHeight(cell, rowMaxBottom);
 
+                // A row can be re-entered only because a cell spanning past it split, and then nothing of the row itself is here: it ended on the
+                // page its own cells did, and so did they.
+                double? continuedBottom = rowMaxBottom > currentY + 0.001 ? rowMaxBottom : null;
                 foreach (var (cell, _, _) in finishedCells)
                 {
-                    if (GetRowSpan(cell) == 1) PlaceBoxesAgainstTheCellsFinalHeight(cell, rowMaxBottom);
+                    if (GetRowSpan(cell) == 1) PlaceBoxesAgainstTheCellsFinalHeight(cell, continuedBottom);
                 }
             }
 

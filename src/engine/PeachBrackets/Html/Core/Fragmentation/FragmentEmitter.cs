@@ -3128,7 +3128,7 @@ namespace PeachBrackets.Html.Fragmentation
         /// is confined to, or the tighter of the rectangular two where a displaced run also sits inside a
         /// clipping ancestor.
         /// </summary>
-        private static (Rect? Clip, OverflowClipCurve? Curve, OverflowClipBasis? Basis) ClipOf(Draft draft)
+        private (Rect? Clip, OverflowClipCurve? Curve, OverflowClipBasis? Basis) ClipOf(Draft draft)
         {
             // Which origin the ancestor's clip is localized against depends on whether that ancestor moves
             // with this fragment. One inside the displaced run does, so it is already in the box's own
@@ -3144,7 +3144,7 @@ namespace PeachBrackets.Html.Fragmentation
             var displacedPastItsClip = draft.Shift != 0 && !ClipIsInsideTheDisplacedRun(draft);
 
             var overflow = OverflowClipOf(
-                draft.Box, draft.Snapshot, displacedPastItsClip ? draft.Slot.LocalOriginY : draft.OriginY);
+                draft.Box, draft.Snapshot, draft.Region, displacedPastItsClip ? draft.Slot.LocalOriginY : draft.OriginY);
 
             Rect? overflowRect = null;
             OverflowClipCurve? curve = null;
@@ -3376,18 +3376,23 @@ namespace PeachBrackets.Html.Fragmentation
         /// </summary>
         /// <remarks>
         /// Asked of the rectangle rather than of the slot the caller recorded against, so a stale band
-        /// counter cannot make a stated fragment land nowhere. See <see cref="_continuationShells"/>.
+        /// counter cannot make a stated fragment land nowhere. See <see cref="_continuationShells"/>.<br/>
+        /// More than one can be: a row's last line may end a fraction of a point past the fragmentainer it is in, and the rectangle stated there
+        /// then reaches into this one. The one that takes up most of the region is the one stated for it.
         /// </remarks>
         private Rect? ShellIn(CssBox box, FragmentRegion region)
         {
             if (!_continuationShells.TryGetValue(box, out var shells)) return null;
 
+            Rect? found = null;
+            var most = 0d;
             foreach (var rect in shells.Values)
             {
-                if (region.Contains(rect)) return rect;
+                var extent = Math.Min(rect.Bottom, region.Bottom) - Math.Max(rect.Top, region.Top);
+                if (extent > most && region.Contains(rect)) (found, most) = (rect, extent);
             }
 
-            return null;
+            return found;
         }
 
         /// <summary>
@@ -4288,7 +4293,7 @@ namespace PeachBrackets.Html.Fragmentation
         /// its own containing block outside the table, which is not proxied and so is read live correctly.
         /// </para>
         /// </remarks>
-        private static (Rect Rect, BorderRadii? Radii, Rect BorderBox, bool AxisOpen)? OverflowClipOf(CssBox box, BoxGeometrySnapshot? snapshot, double originY)
+        private (Rect Rect, BorderRadii? Radii, Rect BorderBox, bool AxisOpen)? OverflowClipOf(CssBox box, BoxGeometrySnapshot? snapshot, FragmentRegion region, double originY)
         {
             var containingBlock = DomUtils.ClippingContainingBlockOf(box);
 
@@ -4296,7 +4301,7 @@ namespace PeachBrackets.Html.Fragmentation
             {
                 if (DomUtils.ClipsItsOverflow(containingBlock))
                 {
-                    var borderBoxRect = ClipSourceBoundsOf(containingBlock, snapshot);
+                    var borderBoxRect = WithStatedContinuation(ClipSourceBoundsOf(containingBlock, snapshot), containingBlock, region);
                     var (clipRect, radii, axisOpen) = RenderUtils.OverflowClipGeometryOf(containingBlock, borderBoxRect);
                     return (Localize(clipRect, originY), radii, Localize(borderBoxRect, originY), axisOpen);
                 }
@@ -4307,6 +4312,23 @@ namespace PeachBrackets.Html.Fragmentation
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// <paramref name="bounds"/>, reaching to the end of the continuation layout stated for <paramref name="box"/> where one is in
+        /// <paramref name="region"/>: a table cell that finished on an earlier page, whose own bounds end there (<see cref="_continuationShells"/>).
+        /// </summary>
+        /// <remarks>
+        /// The whole cell rather than the part stated here, so that its borders and corners are taken off at its real ends and not at a page edge.
+        /// Clipped to its own bounds alone, a box placed against the bottom of an <c>overflow: hidden</c> cell was drawn on no page. A part beside the
+        /// box rather than below it is in another column, and is a clip of its own.
+        /// </remarks>
+        private Rect WithStatedContinuation(Rect bounds, CssBox box, FragmentRegion region)
+        {
+            if (ShellIn(box, region) is not { } stated) return bounds;
+            if (Math.Abs(stated.X - bounds.X) > 0.001) return stated;
+
+            return new Rect(bounds.X, bounds.Y, bounds.Width, Math.Max(bounds.Height, stated.Bottom - bounds.Y));
         }
 
         /// <summary>
@@ -4747,7 +4769,7 @@ namespace PeachBrackets.Html.Fragmentation
         /// repeats identically on every page, so counting it would make every slot — including the
         /// large decorative gaps this test exists to detect — look non-empty.
         /// </summary>
-        private static bool IsPrintableContentIn(CssBox box, BoxGeometrySnapshot? snapshot, bool isFixed, Slot slot)
+        private bool IsPrintableContentIn(CssBox box, BoxGeometrySnapshot? snapshot, bool isFixed, Slot slot)
         {
             if (isFixed) return false;
             if (box is CssBoxMath { HasOutOfFlowElements: true }) return true;
@@ -4807,13 +4829,15 @@ namespace PeachBrackets.Html.Fragmentation
         /// height (fragmentation can only add to the live one), and an ancestor whose height resolves to nothing yet is left out, which keeps
         /// its content rather than cutting it.
         /// </summary>
-        private static (double Top, double Bottom) OverflowClipBandOf(CssBox box)
+        private (double Top, double Bottom) OverflowClipBandOf(CssBox box)
         {
             double top = double.NegativeInfinity, bottom = double.PositiveInfinity;
 
             for (var containingBlock = DomUtils.ClippingContainingBlockOf(box); containingBlock is not null;)
             {
-                if (DomUtils.ClipsItsOverflow(containingBlock) && containingBlock.ClipsOverflowVertically && CssLayoutEngine.IsHeightDefinite(containingBlock))
+                // Nor does a table cell that continues onto a later page end where its own bounds do.
+                if (DomUtils.ClipsItsOverflow(containingBlock) && containingBlock.ClipsOverflowVertically && CssLayoutEngine.IsHeightDefinite(containingBlock)
+                    && !_continuationShells.ContainsKey(containingBlock))
                 {
                     var bounds = ClipSourceBoundsOf(containingBlock, snapshot: null);
                     // A table cell's height is only a minimum (CSS 2.1 §17.5.3): its row decides the used one, so its declared height says

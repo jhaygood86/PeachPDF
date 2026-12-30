@@ -1,6 +1,7 @@
 using PeachBrackets.Html;
 using PeachBrackets.Html.Dom;
 using PeachBrackets.Html.Fragments;
+using PeachDrawing.Core;
 using PeachPDF.Tests.TestSupport;
 using System.Threading.Tasks;
 using Xunit;
@@ -149,6 +150,12 @@ namespace PeachBrackets.Engine.Tests.Integration
             { "it spans two rows and its own text splits", $"<tr><td id='cell' rowspan='2'>{Lines(30)}{Placed}</td><td>{Lines(25)}</td></tr><tr style='height:60pt'><td>second</td></tr>" },
             { "it spans two rows and the second moves to the next page", $"<tr><td id='cell' rowspan='2'>short{Placed}</td><td style='height:150pt'>first</td></tr><tr style='height:80pt'><td>second</td></tr>" },
             { "its row is taller than the page", $"<tr style='height:380pt'><td id='cell'>short{Placed}</td><td>short</td></tr>" },
+            { "its text splits in a row with a height", $"<tr style='height:380pt'><td id='cell'>{Lines(30)}{Placed}</td><td>short</td></tr>" },
+            { "its text splits in a row shorter than it", $"<tr style='height:150pt'><td id='cell'>{Lines(30)}{Placed}</td><td>short</td></tr>" },
+            { "it clips and only a sibling splits", $"<tr><td id='cell' style='overflow:hidden'>short{Placed}</td><td>{Lines(30)}</td></tr>" },
+            { "it clips, has a height, and only a sibling splits", $"<tr><td id='cell' style='overflow:hidden;height:40pt'>short{Placed}</td><td>{Lines(30)}</td></tr>" },
+            { "it clips and only a sibling splits, over three pages", $"<tr><td id='cell' style='overflow:hidden'>short{Placed}</td><td>{Lines(50)}</td></tr>" },
+            { "it is contained and only a sibling splits", $"<tr><td id='cell' style='position:static;contain:paint'>short{Placed}</td><td>{Lines(30)}</td></tr>" },
         };
 
         [Theory]
@@ -173,6 +180,13 @@ namespace PeachBrackets.Engine.Tests.Integration
                 var (page, fragment) = Assert.Single(FragmentsOf(container, box));
                 Assert.Equal((int)((box.Location.Y + 1) / 200), page);
                 Assert.Equal(box.Location.Y - page * 200, fragment.Rect.Top, 1);
+
+                // And drawn there: a cell that clips does so at the end of the whole cell, not where its first page ends.
+                if (fragment.OverflowClip is { } clip)
+                {
+                    Assert.True(clip.Top <= fragment.Rect.Top + 0.1 && clip.Bottom >= fragment.Rect.Bottom - 0.1,
+                        $"{shape}: clipped to {clip.Top}..{clip.Bottom} at {fragment.Rect.Top}..{fragment.Rect.Bottom}");
+                }
             }
         }
 
@@ -193,6 +207,72 @@ namespace PeachBrackets.Engine.Tests.Integration
             var painted = Assert.Single(fragments[1].Fragment.Lines).Rect;
             Assert.Equal(headerHeight, painted.Top, 1);
             Assert.Equal(end - 200, painted.Bottom, 1);
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData(Placed)]
+        public async Task ACellBesideTextOverThreePages_HasItsBackgroundOnEachOfThem(string boxes)
+        {
+            // The text on the second page ends a fraction of a point past it, so the part of the cell stated there reaches into the third page too.
+            var (root, container) = await LayOutOnShortPagesAsync($"<tr><td id='cell'>short{boxes}</td><td>{Lines(50)}</td></tr>");
+            var end = LayoutHarness.FindById(root, "next")!.Location.Y;
+
+            var fragments = FragmentsOf(container, LayoutHarness.FindById(root, "cell")!);
+            Assert.Equal([0, 1, 2], fragments.Select(f => f.Page));
+
+            var painted = Assert.Single(fragments[2].Fragment.Lines).Rect;
+            Assert.Equal(0, painted.Top, 1);
+            Assert.Equal(end - 400, painted.Bottom, 1);
+        }
+
+        [Theory]
+        [InlineData("", 40)]
+        [InlineData("<thead><tr><th>head</th><th>head</th></tr></thead>", 40)]
+        public async Task BesideASpanningCellThatSplits_BoxesStayInACellThatEndsBeforeTheBreak(string group, double height)
+        {
+            // The row is laid out again on the second page only for the spanning cell's text. The row itself ended on the first, and so did this cell.
+            var (root, _) = await LayOutOnShortPagesAsync(
+                $"<tr><td rowspan='2'>{Lines(30)}</td><td id='cell' style='height:{height}pt'>short{Placed}</td></tr><tr><td>second</td></tr>", group);
+            var cell = LayoutHarness.FindById(root, "cell")!;
+
+            Assert.Equal(height, cell.ActualHeight, 1);
+            Assert.Equal(cell.ActualBottom, LayoutHarness.FindById(root, "corner")!.ActualBottom, 1);
+            Assert.Equal(cell.Location.Y + height / 2, LayoutHarness.FindById(root, "middle")!.Location.Y, 1);
+        }
+
+        [Theory]
+        [InlineData(380, 380)]
+        [InlineData(150, 300)]
+        public async Task ARowWithAHeight_WhoseTextSplits_IsNotTallerThanTheLargerOfTheTwo(double rowHeight, double expected)
+        {
+            // The row's height was counted again from the top of the second page, so the next row started that much too low.
+            var (root, container) = await LayOutOnShortPagesAsync($"<tr style='height:{rowHeight}pt'><td id='cell'>{Lines(30)}</td><td>short</td></tr>");
+
+            Assert.Equal(expected, LayoutHarness.FindById(root, "next")!.Location.Y, 1);
+            Assert.Equal(expected, LayoutHarness.FindById(root, "cell")!.ActualBottom, 1);
+            Assert.Equal(2, container.FragmentTree!.Fragmentainers.Count);
+        }
+
+        [Fact]
+        public async Task AHeaderCellThatSpansIntoTheBody_DrawsItsBoxesAtItsBottom()
+        {
+            // The header is drawn from a snapshot, which has to be taken again after the cell's boxes have moved.
+            var (root, container) = await LayOutOnShortPagesAsync(
+                $"<tr><td>{Lines(3)}</td></tr>", $"<thead><tr><th id='cell' rowspan='2' style='position:relative'>head{Placed}</th><th>head</th></tr></thead>");
+
+            List<(string? Id, Rect Rect)> drawn = [];
+            Collect(container.FragmentTree!.Fragmentainers[0].Root);
+            Assert.NotNull(root);
+            Assert.Equal(40, Assert.Single(drawn, d => d.Id == "cell").Rect.Bottom, 1);
+            Assert.Equal(40, Assert.Single(drawn, d => d.Id == "corner").Rect.Bottom, 1);
+            Assert.Equal(20, Assert.Single(drawn, d => d.Id == "middle").Rect.Top, 1);
+
+            void Collect(BoxFragment fragment)
+            {
+                if (fragment.Box.HtmlTag?.TryGetAttribute("id") is { } id) drawn.Add((id, fragment.Rect));
+                foreach (var child in fragment.Children) Collect(child);
+            }
         }
 
         [Fact]
