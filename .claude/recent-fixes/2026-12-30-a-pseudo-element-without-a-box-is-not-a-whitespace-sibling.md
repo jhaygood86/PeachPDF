@@ -16,9 +16,13 @@ test changed, that rendered as "ab", and so did a link or an `inline-block` that
 
 - `*::marker { color: red }` made a marker box on every element. Only a list item has one (css-lists-3 §3.1), so any other is dropped here. In a
   table it became an anonymous row or cell, with or without whitespace. The marker of a `display: contents` element is lifted into its parent, so the
-  test is on the element it was made for (`IsMadeFor`): in a list item it was drawn as a second bullet.
+  test is on the element it was made for (`IsMadeFor`): in a list item it was drawn as a second bullet. That needs no
+  author rule for an `<li>`: the user agent sheet's `li::marker` made one for `<li style="display: contents">`, laid out in an `<ol>` as a stray `0.`.
 - `*::before { display: none }` kept its box, because the pass skips `display: none` children before it looks at `content`. The predicate is
   asked first now.
 
 **Evidence.** 24 document shapes under 10 rule sets, each compared with the same document without the rule: 16 groups of differences on main, none now. Of the
-new cases in `CorrectTextBoxesTests` and `AnonymousTableBoxIntegrationTests`, 36 fail on main and 29 with the suggested change.
+new cases in `CorrectTextBoxesTests` and `AnonymousTableBoxIntegrationTests`, 38 fail on main; of the first 36, 29 fail with the suggested change too.
+
+**Not done.** A comment or `<template>` between two line breaks splits the whitespace in two, and each half counts the other as an inline sibling, so
+it still makes an extra cell (#2651).

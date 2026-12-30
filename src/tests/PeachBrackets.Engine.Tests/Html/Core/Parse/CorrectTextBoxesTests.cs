@@ -121,6 +121,18 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
         }
 
         [Fact]
+        public async Task AListItemWithoutABox_HasNoMarker_WithoutAnyRuleForIt()
+        {
+            // The user agent style sheet's own li::marker rule makes the pseudo-element's box. An element with display: contents has no box for the
+            // marker to belong to, and its marker was laid out in the list as a stray "0.".
+            var (root, _) = await LayoutHarness.LayoutAsync(
+                "<!DOCTYPE html><html><body><ol id='list'><li style='display:contents'>a</li><li id='item'>b</li></ol></body></html>");
+
+            var marker = Assert.Single(LayoutHarness.Descendants(LayoutHarness.FindById(root, "list")!), b => b.IsMarkerPseudoElement);
+            Assert.Same(LayoutHarness.FindById(root, "item"), marker.ParentBox);
+        }
+
+        [Fact]
         public async Task AMarkerRule_MakesAMarkerOnlyOnAListItem()
         {
             // css-lists-3 §3.1: ::marker is on list items alone, however broad the selector.
