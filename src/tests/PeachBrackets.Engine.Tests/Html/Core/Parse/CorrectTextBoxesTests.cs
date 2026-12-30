@@ -63,5 +63,62 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
             // <p>, the whitespace between the paragraphs (in an anonymous box of its own), <p>.
             Assert.Equal(3, pre.Boxes.Count);
         }
+
+        private static async Task<List<string>> WordsWithPositions(string rule, string body)
+        {
+            var (root, _) = await LayoutHarness.LayoutAsync($"<!DOCTYPE html><html><head><style>{rule}</style></head><body>{body}</body></html>");
+
+            return [.. LayoutHarness.Descendants(root).SelectMany(b => b.Words).Where(w => !string.IsNullOrWhiteSpace(w.Text))
+                .Select(w => FormattableString.Invariant($"{w.Text}@{w.Left:0.##},{w.Top:0.##}"))];
+        }
+
+        public static TheoryData<string, string> RulesThatGenerateNoBox()
+        {
+            string[] rules =
+            [
+                "*, *::before, *::after { box-sizing: border-box }",
+                "*::before { content: none }",
+                "*::before { display: none }",
+                "*::marker { color: red }",
+            ];
+            string[] bodies =
+            [
+                // An inline box keeps the space at its start and end, and one that holds only a space keeps that.
+                "<p>a<span> <i>b</i></span></p>",
+                "<p>a<span><i>b</i> </span>c</p>",
+                "<p>a<span> </span>b</p>",
+                "<p>a<b><i> <u>b</u></i></b></p>",
+                "<p>a<a href='#'> <span>b</span></a> c</p>",
+                "<p>\n<span style='display:inline-block'>a</span>\n<span style='display:inline-block'> <b>b</b></span> c</p>",
+                // A block drops it.
+                "<div>\n<p>a</p>\n<p>b</p>\n</div>",
+                "<ul>\n<li>\na</li>\n<li> <b>b</b></li>\n</ul>",
+            ];
+
+            var data = new TheoryData<string, string>();
+            foreach (var rule in rules)
+                foreach (var body in bodies) data.Add(rule, body);
+
+            return data;
+        }
+
+        [Theory]
+        [MemberData(nameof(RulesThatGenerateNoBox))]
+        public async Task APseudoElementThatGeneratesNoBox_DoesNotChangeWhichWhitespaceIsKept(string rule, string body)
+        {
+            Assert.Equal(await WordsWithPositions("", body), await WordsWithPositions(rule, body));
+        }
+
+        [Fact]
+        public async Task AMarkerRule_MakesAMarkerOnlyOnAListItem()
+        {
+            // css-lists-3 §3.1: ::marker is on list items alone, however broad the selector.
+            var (root, _) = await LayoutHarness.LayoutAsync(
+                "<!DOCTYPE html><html><head><style>*::marker { color: red }</style></head><body><div id='d'>a</div><ul><li id='item'>b</li><li id='plain' style='display:block'>c</li></ul></body></html>");
+
+            Assert.DoesNotContain(LayoutHarness.FindById(root, "d")!.Boxes, b => b.IsMarkerPseudoElement);
+            Assert.DoesNotContain(LayoutHarness.FindById(root, "plain")!.Boxes, b => b.IsMarkerPseudoElement);
+            Assert.Contains(LayoutHarness.FindById(root, "item")!.Boxes, b => b.IsMarkerPseudoElement);
+        }
     }
 }

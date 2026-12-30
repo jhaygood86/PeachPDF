@@ -4263,16 +4263,29 @@ namespace PeachBrackets.Html.Parse
             // Boxes this pass drops are only marked: List.RemoveAt shifts the whole tail each time, which for a parent with
             // thousands of whitespace-only text children (a large <math>, a pretty-printed table) was the cost of the pass. The
             // loop runs from the end, so a removal is always above the box being decided and the live list below it is the
-            // original one; `nextLive` is the nearest live box above (the one the old code reached as Boxes[i + 1]) and
-            // `liveCount` what Boxes.Count was after the removals so far. The marked boxes are compacted out once at the end.
+            // original one, and `nextLive` is the nearest live box above (the one the old code reached as Boxes[i + 1]). The marked
+            // boxes are compacted out once at the end.
             bool[]? removed = null;
-            var removedCount = 0;
             var nextLive = -1;
 
             for (var i = children.Count - 1; i >= 0; i--)
             {
                 var childBox = children[i];
-                var liveCount = children.Count - removedCount;
+
+                // A pseudo-element that generates no box is dropped here (see GeneratesNoBox). Without this, a
+                // ::before/::after matched only by a rule that never sets `content` (e.g. PeachPDF's own
+                // default UA stylesheet's blanket ":before, :after { white-space: pre-line }" in
+                // CssDefaults.cs, which matches every element) leaves a real, empty, Display:inline
+                // CssBox on every element in every document - defeating any "this box has no real
+                // content" check elsewhere that inspects Boxes (e.g. CssBox.ActsAsInline's guard against
+                // misclassifying a genuinely empty block box as an inline-only wrapper, which broke
+                // Acid2's own "#eyes-c" - a plain empty block meant to paint bottom-most per Appendix E -
+                // into painting in the wrong stacking pass entirely).
+                if (GeneratesNoBox(childBox))
+                {
+                    (removed ??= new bool[children.Count])[i] = true;
+                    continue;
+                }
 
                 // A display:none subtree (e.g. <style>/<script>/<head> under the UA stylesheet) is
                 // never laid out or painted, so generating its pseudo-content and word-splitting its
@@ -4300,25 +4313,6 @@ namespace PeachBrackets.Html.Parse
                     markerBox.ResolveDefaultContent();
                 }
 
-                // Per CSS2.1 §12.1/CSS Content Level 3, "normal" computes to "none" for ::before/::after
-                // specifically - no box is generated at all, not merely an empty one. Without this, a
-                // ::before/::after matched only by a rule that never sets `content` (e.g. PeachPDF's own
-                // default UA stylesheet's blanket ":before, :after { white-space: pre-line }" in
-                // CssDefaults.cs, which matches every element) leaves a real, empty, Display:inline
-                // CssBox on every element in every document - defeating any "this box has no real
-                // content" check elsewhere that inspects Boxes (e.g. CssBox.ActsAsInline's guard against
-                // misclassifying a genuinely empty block box as an inline-only wrapper, which broke
-                // Acid2's own "#eyes-c" - a plain empty block meant to paint bottom-most per Appendix E -
-                // into painting in the wrong stacking pass entirely).
-                if ((childBox.IsBeforePseudoElement || childBox.IsAfterPseudoElement)
-                    && childBox.Content is Keywords.None or Keywords.Normal
-                    && childBox.ContentImage is null)
-                {
-                    (removed ??= new bool[children.Count])[i] = true;
-                    removedCount++;
-                    continue;
-                }
-
                 if (childBox.Text != null)
                 {
                     // is the box has text - a non-breaking space (U+00A0) is significant CSS content,
@@ -4343,8 +4337,14 @@ namespace PeachBrackets.Html.Parse
                     // is the box is pre-formatted
                     keepBox = keepBox || childBox.PreservesSpaces;
 
+                    // The nearest box below that stays. A ::before or ::marker that generates nothing comes first in its parent, so this loop has
+                    // not dropped it yet, and it must not count as a sibling: `*::before { color: red }` would keep the line break after a <tr>,
+                    // which then became an extra cell (issue #2645).
+                    var previous = i - 1;
+                    while (previous >= 0 && GeneratesNoBox(children[previous])) previous--;
+
                     // is the box is only one in the parent
-                    keepBox = keepBox || liveCount == 1;
+                    keepBox = keepBox || (previous < 0 && nextLive < 0);
 
                     // is it a whitespace between two inline (or table-internal) boxes. CSS2.1 §17.2.1 rule
                     // 1.4 only removes a whitespace-only anonymous inline box when BOTH its immediate
@@ -4353,12 +4353,12 @@ namespace PeachBrackets.Html.Parse
                     // inline box next to a misparented table-cell about to be wrapped into its own
                     // anonymous row/table is not an internal table box, so the whitespace next to it must
                     // stay, exactly as it would next to any other inline sibling.
-                    keepBox = keepBox || (i > 0 && nextLive >= 0
-                        && IsWhitespaceNeighborKeepWorthy(children[i - 1]) && IsWhitespaceNeighborKeepWorthy(children[nextLive])
-                        && !(IsInternalTableBoxOrCaption(children[i - 1]) && IsInternalTableBoxOrCaption(children[nextLive])));
+                    keepBox = keepBox || (previous >= 0 && nextLive >= 0
+                        && IsWhitespaceNeighborKeepWorthy(children[previous]) && IsWhitespaceNeighborKeepWorthy(children[nextLive])
+                        && !(IsInternalTableBoxOrCaption(children[previous]) && IsInternalTableBoxOrCaption(children[nextLive])));
 
                     // is first/last box where is in inline box and it's next/previous box is inline
-                    keepBox = keepBox || (i == 0 && liveCount > 1 && children[nextLive].IsInline && box.IsInline) || (nextLive < 0 && liveCount > 1 && children[i - 1].IsInline && box.IsInline);
+                    keepBox = keepBox || (previous < 0 && nextLive >= 0 && children[nextLive].IsInline && box.IsInline) || (nextLive < 0 && previous >= 0 && children[previous].IsInline && box.IsInline);
 
                     if (keepBox)
                     {
@@ -4369,7 +4369,6 @@ namespace PeachBrackets.Html.Parse
                     {
                         // remove text box that has no 
                         (removed ??= new bool[children.Count])[i] = true;
-                        removedCount++;
                         continue;
                     }
                 }
@@ -4392,6 +4391,21 @@ namespace PeachBrackets.Html.Parse
 
             children.RemoveRange(write, children.Count - write);
         }
+
+        /// <summary>
+        /// Whether <paramref name="box"/> is the box of a pseudo-element that generates none: one is made whenever a rule matches the pseudo-element,
+        /// whatever the rule says.
+        /// </summary>
+        /// <remarks>
+        /// A <c>::before</c> or <c>::after</c> generates no box when it is <c>display: none</c>, or its <c>content</c> is <c>none</c> or <c>normal</c>,
+        /// which computes to <c>none</c> (CSS 2.1 §12.2). A <c>::marker</c> exists only on a list item (css-lists-3 §3.1), so
+        /// <c>*::marker { color: red }</c> makes none on a table row.
+        /// </remarks>
+        private static bool GeneratesNoBox(CssBox box) =>
+            box is CssBoxMarker
+                ? box.ParentBox?.DerivedStyle.ActualDisplay != Keywords.ListItem
+                : (box.IsBeforePseudoElement || box.IsAfterPseudoElement)
+                    && (box.DerivedStyle.ActualDisplay == Keywords.None || box is { Content: Keywords.None or Keywords.Normal, ContentImage: null });
 
         /// <summary>
         /// Go over all word-based replaced-element boxes (&lt;img&gt;, inline &lt;svg&gt;) and if
