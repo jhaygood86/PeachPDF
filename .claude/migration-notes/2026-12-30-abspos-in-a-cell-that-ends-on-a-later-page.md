@@ -9,5 +9,6 @@ ends on, as in browsers. The next row starts below the tallest cell, and a split
 row with a `height` whose text splits is no longer made taller by the part of it on the first page.
 
 In a row taller than a page, a cell shorter than the page also has its background and borders on every page of the row, not only the first.
+So does a `rowspan` cell with no text in it, which was missing on the pages in between.
 
 **Why:** the containing block is the cell's whole area ([css-tables-3 §4.2](https://www.w3.org/TR/css-tables-3/#abspos-boxes-in-table-internal)).

@@ -219,8 +219,10 @@ namespace PeachBrackets.Engine.Tests.Integration
         [InlineData(Placed)]
         public async Task ACellBesideTextOverThreePages_HasItsBackgroundOnEachOfThem(string boxes)
         {
-            // The text on the second page ends a fraction of a point past it, so the part of the cell stated there reaches into the third page too.
-            var (root, container) = await LayOutOnShortPagesAsync($"<tr><td id='cell'>short{boxes}</td><td>{Lines(50)}</td></tr>");
+            // The last line of the second page is 10.4pt tall in the 10pt left there, so it reaches past the page, and so does the part of the cell
+            // stated there. The third page must not take that part for its own.
+            const string tall = "<span style='display:inline-block;vertical-align:top;width:9pt;height:10.4pt'></span>";
+            var (root, container) = await LayOutOnShortPagesAsync($"<tr><td id='cell'>short{boxes}</td><td>{Lines(39)}<br>{tall}<br>{Lines(10)}</td></tr>");
             var end = LayoutHarness.FindById(root, "next")!.Location.Y;
 
             var fragments = FragmentsOf(container, LayoutHarness.FindById(root, "cell")!);
@@ -272,6 +274,9 @@ namespace PeachBrackets.Engine.Tests.Integration
                     Assert.Equal(i, page);
                     Assert.Equal(parts[2 * i], line.Rect.Top, 1);
                     Assert.Equal(parts[2 * i + 1], line.Rect.Bottom, 1);
+                    // The top border is on the first page only and the bottom one on the last (css-break-3 §6.2).
+                    Assert.Equal(i == 0, line.Slice.HasTopEdge);
+                    Assert.Equal(i == fragments.Count - 1, line.Slice.HasBottomEdge);
                 }
 
                 var (last, corner) = Assert.Single(DrawnFragmentsOf(container, LayoutHarness.FindById(root, "corner")!));
@@ -319,6 +324,53 @@ namespace PeachBrackets.Engine.Tests.Integration
             Assert.Equal(2, container.FragmentTree!.Fragmentainers.Count);
         }
 
+        [Fact]
+        public async Task ABoxAtTheEndOfAClippingCell_MakesThePageItIsOn()
+        {
+            // The second page holds nothing but the box and backgrounds. The clip that decides whether the box is there ends with the row, not at the
+            // cell's own height.
+            var (root, container) = await LayoutHarness.LayoutAsync(
+                LayoutHarness.Wrap($"<style>body{{margin:0}}</style>{Style}<table><tr><td id='cell' style='overflow:hidden;height:40pt'>short<div id='corner' class='c' style='bottom:0'>x</div></td><td><div style='height:300pt'></div></td></tr></table>"),
+                pageHeight: 200, margin: 0);
+
+            var (page, corner) = Assert.Single(FragmentsOf(container, LayoutHarness.FindById(root, "corner")!));
+            Assert.Equal(1, page);
+            Assert.Equal(100, corner.Rect.Bottom, 1);
+        }
+
+        [Theory]
+        [InlineData("40%", 30, 0, 180)]
+        [InlineData("75%", 30, 0, 75)]
+        [InlineData("40%", 50, 1, 100)]
+        public async Task ABoxFirstPlacedAboveEveryPage_IsDrawnOnThePageItMovesTo(string inset, int lines, int expectedPage, double expectedBottom)
+        {
+            // The cell has nothing else in it, so its height is 0 until the row ends, and the box is placed above the first page and is on none. The end
+            // of the row puts it on a page that is already emitted. No row comes after it here: placing one opens that page again anyway.
+            var (root, container) = await LayoutHarness.LayoutAsync(
+                LayoutHarness.Wrap($"<style>body{{margin:0}}td{{line-height:10pt}}</style>{Style}<table><tr><td><div id='corner' class='c' style='bottom:{inset}'></div></td><td>{Lines(lines)}</td></tr></table>"),
+                pageHeight: 200, margin: 0);
+
+            var (page, corner) = Assert.Single(FragmentsOf(container, LayoutHarness.FindById(root, "corner")!));
+            Assert.Equal(expectedPage, page);
+            Assert.Equal(expectedBottom, corner.Rect.Bottom, 0);
+        }
+
+        [Theory]
+        [InlineData("", 25, 20)]
+        [InlineData("<div id='corner' class='c' style='bottom:0'></div>", 25, 20)]
+        [InlineData("", 30, 1)]
+        [InlineData("<div id='corner' class='c' style='bottom:0'></div>", 30, 1)]
+        public async Task ASpanningCellWithoutText_HasItsBackgroundOnEveryPageItCrosses(string boxes, int first, int second)
+        {
+            // Nothing gives it a height until the row that ends it, which is on a later page than those already emitted.
+            var (root, container) = await LayOutOnShortPagesAsync($"<tr><td id='cell' rowspan='2'>{boxes}</td><td>{Lines(first)}</td></tr><tr><td>{Lines(second)}</td></tr>");
+            var end = LayoutHarness.FindById(root, "next")!.Location.Y;
+
+            var fragments = FragmentsOf(container, LayoutHarness.FindById(root, "cell")!);
+            Assert.Equal(Enumerable.Range(0, (int)Math.Ceiling(end / 200)), fragments.Select(f => f.Page));
+            Assert.All(fragments, f => Assert.Equal(Math.Min(200, end - f.Page * 200), Assert.Single(f.Fragment.Lines).Rect.Bottom, 0));
+        }
+
         [Theory]
         [InlineData("", 40)]
         [InlineData("<thead><tr><th>head</th><th>head</th></tr></thead>", 40)]
@@ -351,12 +403,11 @@ namespace PeachBrackets.Engine.Tests.Integration
         public async Task AHeaderCellThatSpansIntoTheBody_DrawsItsBoxesAtItsBottom()
         {
             // The header is drawn from a snapshot, which has to be taken again after the cell's boxes have moved.
-            var (root, container) = await LayOutOnShortPagesAsync(
+            var (_, container) = await LayOutOnShortPagesAsync(
                 $"<tr><td>{Lines(3)}</td></tr>", $"<thead><tr><th id='cell' rowspan='2' style='position:relative'>head{Placed}</th><th>head</th></tr></thead>");
 
             List<(string? Id, Rect Rect)> drawn = [];
             Collect(container.FragmentTree!.Fragmentainers[0].Root);
-            Assert.NotNull(root);
             Assert.Equal(40, Assert.Single(drawn, d => d.Id == "cell").Rect.Bottom, 1);
             Assert.Equal(40, Assert.Single(drawn, d => d.Id == "corner").Rect.Bottom, 1);
             Assert.Equal(20, Assert.Single(drawn, d => d.Id == "middle").Rect.Top, 1);

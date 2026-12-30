@@ -3404,6 +3404,16 @@ namespace PeachBrackets.Html.Fragmentation
         }
 
         /// <summary>
+        /// Whether <paramref name="box"/> has a fragment that one stated in <paramref name="region"/> can continue.
+        /// </summary>
+        /// <remarks>
+        /// One it is about to have counts. A spanning cell with nothing in it has no height until the row that ends it, so the page it begins on was
+        /// emitted without it. That page is re-opened when the cell gets its height, but it is emitted again only after the page being filled.
+        /// </remarks>
+        private bool HasAnEarlierFragment(CssBox box, FragmentRegion region) =>
+            _frozen.Contains(box) || (_stale.Count > 0 && box.ActualBottom > box.Location.Y && box.Location.Y < region.Top);
+
+        /// <summary>
         /// Whether a fragment was stated for this draft's box in a <i>later</i> fragmentainer, which is
         /// §6.2's block-end break for a box whose continuation layout states rather than places.
         /// </summary>
@@ -3834,7 +3844,7 @@ namespace PeachBrackets.Html.Fragmentation
                 // "which drafts exist decides whether a frozen slot is emitted again". The set is
                 // monotone and the fragmentainer a box began in is always frozen before the one it
                 // continues into is emitted, so this never rejects a shell that should stand.
-                if (!_frozen.Contains(box) || ShellIn(box, region, shift, displacement?.Band) is not { } stated)
+                if (!HasAnEarlierFragment(box, region) || ShellIn(box, region, shift, displacement?.Band) is not { } stated)
                 {
                     // Nothing here. Two quite different things can make that a fact about the box
                     // rather than about where the walk happens to be, and one of them has to hold:
@@ -3869,7 +3879,7 @@ namespace PeachBrackets.Html.Fragmentation
             // An absolutely positioned box placed against the bottom of a cell that finished on an earlier page lands on the page the cell's row
             // ends on. It is not the cell's content (CSS 2.1 §10.6.3), so the cell's fragment there is still the one layout stated, not the
             // positioned box's own extent.
-            else if (lines.Count == 0 && words.Count == 0 && !ownBoundsCoverRegion && _frozen.Contains(box)
+            else if (lines.Count == 0 && words.Count == 0 && !ownBoundsCoverRegion && HasAnEarlierFragment(box, region)
                      && ShellIn(box, region, shift, displacement?.Band) is { } statedAroundPositionedBoxes)
             {
                 shellRect = statedAroundPositionedBoxes;

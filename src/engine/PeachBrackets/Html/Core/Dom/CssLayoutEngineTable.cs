@@ -822,11 +822,6 @@ namespace PeachBrackets.Html.Dom
                 height = wholeHeight;
                 (_heightsPastTheirFragment ??= new(ReferenceEqualityComparer.Instance))[cell] = height;
             }
-            else
-            {
-                // The row can be laid out again, somewhere the cell is whole.
-                _heightsPastTheirFragment?.Remove(cell);
-            }
 
             foreach (var positioned in AbsolutelyPositionedIn(cell).ToList())
             {
@@ -7740,10 +7735,19 @@ namespace PeachBrackets.Html.Dom
             var rowHeightFloor = RowHeightFloor(row);
             if (rowHeightFloor > 0)
             {
-                var began = onThePageGrid
-                    ? row.Boxes.Find(c => c is not CssSpacingBox && (cursor.ResumedFromAnEarlierPass(c) || cursor.FinishedOnAnEarlierPass(c)))
-                    : null;
-                rowMaxBottom = Math.Max(rowMaxBottom, (began?.Location.Y ?? currentY) + rowHeightFloor);
+                var beganAt = currentY;
+                if (onThePageGrid)
+                {
+                    foreach (var cell in row.Boxes)
+                    {
+                        if (cell is CssSpacingBox || !(cursor.ResumedFromAnEarlierPass(cell) || cursor.FinishedOnAnEarlierPass(cell))) continue;
+
+                        beganAt = cell.Location.Y;
+                        break;
+                    }
+                }
+
+                rowMaxBottom = Math.Max(rowMaxBottom, beganAt + rowHeightFloor);
             }
 
             // Row baselines (CSS 2.1 §17.5.3 / css-tables-3 §7.8): a `vertical-align: baseline` cell

@@ -36,13 +36,19 @@ cell whose second row moves to the next page).
 - *A row can be re-entered with nothing of its own left*, only because a cell spanning past it split. Its bottom is then the page's top, and a box
   placed against that leaves its cell: a row that adds nothing here places boxes against the cell's own box.
 - *A header cell that spans into the body* is drawn from its proxies' snapshots, which were synced before its boxes moved. They are synced again after.
+- *A spanning cell with no text in it was drawn on its first and last pages only* (on main too, unless an absolute box in it happened to give it a
+  fragment). It has no height until the row that ends it. The page it begins on is re-opened then, but emitted again only after the page being filled, and
+  a stated part continues a fragment but never invents one. `HasAnEarlierFragment` counts the one it is about to have.
 - A box first placed above the page (`bottom: 0` before any text gave y = -10) holds no fragment, so moving it re-opens nothing by itself:
   `InvalidateEmittedFragmentainersReceiving` is called for a box that moved.
 
-**Not done.** Multi-column containers: see [the accepted gap](../accepted-gaps/an-absolute-box-in-a-table-cell-that-continues-in-another-column-is-placed-against-part-of-it.md). With a repeated header or footer, a percentage `top` counts the room the group takes on each later page as part of the cell, so the
-box is up to that much lower than in Edge, and a row's own `height` counts that room too. `bottom` follows the row's end. In a row sliced below a repeated header, a percentage `top` that
-falls at the top of a later page puts the box behind the header, where it is clipped.
+**Not done.** Multi-column containers: see [the accepted gap](../accepted-gaps/an-absolute-box-in-a-table-cell-that-continues-in-another-column-is-placed-against-part-of-it.md). With a repeated header or footer, a percentage `top` counts the
+group's room on each later page: see [the other gap](../accepted-gaps/a-percentage-top-in-a-split-table-cell-counts-the-repeated-header-or-footer.md) (#2650).
 
 **Evidence.** About 90 table shapes printed with Edge and compared page by page. `TableCellAbsoluteChildTests`: 13 of the new cases fail without the
 engine change, and more were added for the clip, row-height, spanning-sibling and header cases, which came from two reviews: the first
 two versions passed every suite with those wrong.
+
+The PR review found four pieces that could be removed with every test still passing. Three now have a test that fails without them, found by comparing 700
+generated tables with and without each piece. The fourth, forgetting a recorded height when a row is laid out again, never changed anything and is gone.
+**Take each piece out and run the tests before saying a test covers it.**
