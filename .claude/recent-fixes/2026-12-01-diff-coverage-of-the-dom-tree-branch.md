@@ -3,21 +3,16 @@
 The branch that made the DOM the engine's tree failed the 90% diff-coverage gate at 85% (1597 of 10795 changed lines
 uncovered). What closed the gap, and the traps found on the way.
 
-## `PeachBrackets.Engine.Tests` does not count toward the gate
+## `PeachBrackets.Engine.Tests` did not count toward the gate then
 
-The test that exercises a line is not enough: the line has to be reached by a project whose coverage the gate sees.
-`coverlet.MTP` builds its default `--coverlet-exclude` list for `PeachBrackets.Engine.Tests` with `[PeachBrackets]*`,
-`[PeachDrawing.Text]*` and `[PeachImage]*` in it (seen with `--diagnostic --diagnostic-verbosity Trace`, the
-`[Default] coverlet-exclude` line), so the engine's own assembly is not instrumented in that run. Lines such as
-`DocumentNode.AppendElement` with attributes were covered by `DeclarativeDomMirrorTests` all along and still showed as
-missing in the report. The projects that do instrument `PeachBrackets` are `PeachBrackets.Tests`,
-`PeachBrackets.Scripting.Tests` and `PeachPDF.Tests`; a behavior that matters for the gate is tested there, through the
-public API (or script, or the PDF writer), and not only in `Engine.Tests`.
+It does since 2026-12-29. A module initializer in that project loaded `PeachBrackets` and `PeachDrawing.Text` before coverlet instrumented them, so
+coverlet left both out: they were in its default `--coverlet-exclude` list (seen with `--diagnostic --diagnostic-verbosity Trace`), and with an explicit list
+`PeachBrackets.dll` was "Locked" on Windows. See [the invariant](../invariants/testing-a-module-initializer-that-names-an-engine-type-drops-it-from-coverage.md).
 
-Measuring locally on Windows: `PeachBrackets.Tests` is instrumented with `--coverlet` and nothing else. Passing an
-explicit `--coverlet-exclude` to `Engine.Tests` removes the default list but `PeachBrackets.dll` is then "Locked" (the
-test executable already loaded it), so the engine tests cannot be measured on Windows at all. Shut the build server
-down (`dotnet build-server shutdown`) and run with `--no-build` before a measuring run, or `VBCSCompiler` holds the
+So on this branch, lines such as `DocumentNode.AppendElement` with attributes were covered by `DeclarativeDomMirrorTests` all along and still showed as
+missing, and the tests listed below were put in `PeachBrackets.Tests` and `PeachBrackets.Scripting.Tests`, whose reports did have the engine.
+
+Before a measuring run on Windows, shut the build server down (`dotnet build-server shutdown`) and run with `--no-build`, or `VBCSCompiler` holds the
 assemblies.
 
 ## What was deleted
