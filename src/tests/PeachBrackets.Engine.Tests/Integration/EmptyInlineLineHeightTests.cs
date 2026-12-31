@@ -120,11 +120,25 @@ namespace PeachBrackets.Engine.Tests.Integration
         }
 
         [Fact]
-        public async Task EmptyInline_AfterAWrapOpportunity_GoesToTheNextLineWithTheWordAfterIt()
+        public async Task EmptyInline_AfterAWrapOpportunity_StaysOnTheLineTheWordAfterItLeaves()
         {
-            // The line breaks at the space, and the empty inline comes after that break opportunity.
+            // CSS Text 3 section 5.1 does not say on which side of the empty inline the line breaks; Chrome breaks after it.
             var (root, _) = await LayoutAsync(
                 $"<p id='p' style='width: 120pt'>aaa <span style='font-size: 40pt'></span>{LongWord}</p>");
+
+            var p = Find(root, "p");
+
+            Assert.Equal(2, p.LineBoxes.Count);
+            Assert.Equal(TallLine, p.LineBoxes[0].BaselineExtent!.Value.Height, 3);
+            Assert.Equal(ShortLine, p.LineBoxes[1].BaselineExtent!.Value.Height, 3);
+        }
+
+        [Fact]
+        public async Task EmptyInline_InAnInlineHoldingTheWordAfterIt_GoesToTheNextLineWithIt()
+        {
+            // The inline around them opens after the space, so the line breaks before it.
+            var (root, _) = await LayoutAsync(
+                $"<p id='p' style='width: 120pt'>aaa <b><span style='font-size: 40pt'></span>{LongWord}</b></p>");
 
             var p = Find(root, "p");
 
@@ -294,11 +308,11 @@ namespace PeachBrackets.Engine.Tests.Integration
         public async Task EmptyInline_HeldForTheLineAPageBreakDiscards_IsPlacedOnTheNextPage()
         {
             // Both empty inlines sit at "LongWord"'s ordinal. The first has no space before it and stays on
-            // the first page's line; the 40pt one comes after the space and goes with "LongWord", whose line
+            // the first page's line; the 40pt one shares an inline with "LongWord" and goes with it to a line that
             // crosses the page end and is laid out again on the next page.
             var (root, _) = await LayoutAsync(
                 "<div style='height: 760pt'></div><p id='p' style='width: 120pt; orphans: 1; widows: 1'>" +
-                $"aaaaaaaaaaaa<span></span> <b><span style='font-size: 40pt'></span></b> <b>{LongWord}</b></p>");
+                $"aaaaaaaaaaaa<span></span> <b><span style='font-size: 40pt'></span>{LongWord}</b></p>");
 
             var p = Find(root, "p");
 
@@ -371,10 +385,9 @@ namespace PeachBrackets.Engine.Tests.Integration
         }
 
         [Fact]
-        public async Task EmptyInline_OnALaterLineThanItsParentsText_CountsItsParent()
+        public async Task EmptyInline_EndingItsParent_KeepsItsParentOnTheFirstLine()
         {
-            // The 10pt empty span goes to the second line with the word after it, and it is nested in the
-            // 40pt span, so that span has a fragment on the second line too, though its text is on the first.
+            // The 10pt empty span ends the 40pt span on the first line, so that span has no fragment on the second.
             var (root, _) = await LayoutAsync(
                 "<p id='p' style='width: 120pt'><span style='font-size: 40pt'>aaa <span style='font-size: 10pt'></span></span>" +
                 $"{LongWord}</p>");
@@ -382,7 +395,8 @@ namespace PeachBrackets.Engine.Tests.Integration
             var p = Find(root, "p");
 
             Assert.Equal(2, p.LineBoxes.Count);
-            Assert.Equal(TallLine, p.LineBoxes[1].BaselineExtent!.Value.Height, 3);
+            Assert.Equal(TallLine, p.LineBoxes[0].BaselineExtent!.Value.Height, 3);
+            Assert.Equal(ShortLine, p.LineBoxes[1].BaselineExtent!.Value.Height, 3);
         }
 
         [Fact]

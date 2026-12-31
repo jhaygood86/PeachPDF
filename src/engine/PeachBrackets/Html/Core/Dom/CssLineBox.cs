@@ -39,6 +39,24 @@ namespace PeachBrackets.Html.Dom
         internal double VerticalBottomInset { get; set; }
 
         /// <summary>
+        /// For a column of a vertical writing-mode box: the room before its first word and after its last one that its inline boxes' margins, borders and
+        /// padding take, those of the empty ones included. It is part of the column's content, so text alignment places the words inside it.
+        /// </summary>
+        internal double VerticalLeadingRoom { get; set; }
+
+        /// <inheritdoc cref="VerticalLeadingRoom"/>
+        internal double VerticalTrailingRoom { get; set; }
+
+        /// <summary>For a column of a vertical writing-mode box: how far its block-start edge is from the box's own, along the block axis.</summary>
+        internal double VerticalBlockOffset { get; set; }
+
+        /// <summary>
+        /// For a column of a vertical writing-mode box: where its empty inlines sit along it, the counterpart of <see cref="EmptyInlineSpans"/>.
+        /// <c>CssLayoutEngine.FinalizeVerticalLineBoxes</c> states their rectangles from this once the column is aligned.
+        /// </summary>
+        internal List<VerticalEmptyInlineSpan>? VerticalEmptyInlineSpans { get; set; }
+
+        /// <summary>
         /// Creates a new LineBox
         /// </summary>
         public CssLineBox(CssBox ownerBox)
