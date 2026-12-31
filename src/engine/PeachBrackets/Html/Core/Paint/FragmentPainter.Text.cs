@@ -407,7 +407,7 @@ namespace PeachBrackets.Html.Paint
                 {
                     if (precededBySeparator)
                         PaintWordSeparator(g, styleSource, word, rect, baselineShift, SeparatorPlacement.Upright, null);
-                    PaintUprightVerticalRun(g, text, font, styleSource, rect, baselineAdjust, wordFeatures, logicalText);
+                    PaintUprightVerticalRun(g, word, text, font, styleSource, rect, baselineAdjust, wordFeatures, logicalText);
                 }
                 else
                 {
@@ -504,7 +504,7 @@ namespace PeachBrackets.Html.Paint
 
         /// <summary>
         /// Whether <paramref name="word"/>, drawn as <paramref name="text"/> in <paramref name="styleSource"/>, is drawn in pieces by
-        /// <see cref="DrawSpacedRun"/>: it holds a word separator, <c>word-spacing</c> adds to it, and it holds no tab.
+        /// <see cref="DrawSpacedRun"/>: it holds a word separator, <c>word-spacing</c> adds to it, and it holds no tab (white space, with nothing to draw).
         /// </summary>
         internal static bool IsDrawnSpaced(CssRect word, string text, CssBox styleSource) =>
             styleSource.ActualAddedWordSpacing != 0 && CssBox.HasWordSeparator(text) && !CssBox.HoldsTab(word);
@@ -769,7 +769,7 @@ namespace PeachBrackets.Html.Paint
         /// margin above a glyph's cap-height, never real ink. Do not "fix" this by shifting the clip to
         /// track the anchor without re-verifying against real rendered output first.
         /// </remarks>
-        private static void PaintUprightVerticalRun(Canvas g, string text, Font font, CssBox styleSource, Rect rect, double baselineAdjust, ShapeSettings wordFeatures, string? logicalText = null)
+        private static void PaintUprightVerticalRun(Canvas g, CssRect word, string text, Font font, CssBox styleSource, Rect rect, double baselineAdjust, ShapeSettings wordFeatures, string? logicalText = null)
         {
             var hasVerticalMetrics = font.HasVerticalMetrics;
             var hasVerticalOrigin = font.HasVerticalOrigin;
@@ -785,7 +785,8 @@ namespace PeachBrackets.Html.Paint
                 : null;
 
             var index = 0;
-            var uprightPlacements = EnumerateUprightGlyphPlacements(g, text, font, rect, baselineAdjust, styleSource.ActualLetterSpacing, wordFeatures).ToList();
+            var uprightPlacements = EnumerateUprightGlyphPlacements(g, text, font, rect, baselineAdjust, styleSource.ActualLetterSpacing,
+                UprightSeparatorSpacing(word, text, styleSource), wordFeatures).ToList();
             PaintUprightTextEmphasis(g, styleSource, uprightPlacements);
             foreach (var placement in uprightPlacements)
             {
@@ -828,6 +829,7 @@ namespace PeachBrackets.Html.Paint
         /// <param name="rect">the run's own physical footprint - the column it stacks down</param>
         /// <param name="baselineAdjust">the ascent correction <see cref="DrawWordGlyphs"/> already resolved for this run's font</param>
         /// <param name="letterSpacing">extra advance added between characters</param>
+        /// <param name="separatorSpacing">extra advance added after each word separator (<see cref="UprightSeparatorSpacing"/>)</param>
         /// <param name="wordFeatures">which GSUB features to shape each character with</param>
         /// <returns>
         /// one <see cref="UprightGlyphPlacement"/> per character, in reading order (top to bottom). <c>X</c>/
@@ -838,7 +840,7 @@ namespace PeachBrackets.Html.Paint
         /// against, not the shifted draw position.
         /// </returns>
         private static IEnumerable<UprightGlyphPlacement> EnumerateUprightGlyphPlacements(
-            Canvas g, string text, Font font, Rect rect, double baselineAdjust, double letterSpacing, ShapeSettings wordFeatures)
+            Canvas g, string text, Font font, Rect rect, double baselineAdjust, double letterSpacing, double separatorSpacing, ShapeSettings wordFeatures)
         {
             var hasVerticalMetrics = font.HasVerticalMetrics;
             var hasVerticalOrigin = font.HasVerticalOrigin;
@@ -857,8 +859,18 @@ namespace PeachBrackets.Html.Paint
                 yield return new UprightGlyphPlacement(charText, x, y, charSize, cellTop, advance);
 
                 offset += advance + letterSpacing;
+                if (separatorSpacing != 0 && WordSeparators.Contains(charText))
+                    offset += separatorSpacing;
             }
         }
+
+        /// <summary>
+        /// What <c>word-spacing</c> adds after each word separator of <paramref name="word"/> drawn upright (CSS Text 3 §7.1), which is how
+        /// <c>CssLayoutEngine.NaturalWordSize</c> measured its column: the declared amount, or zero for a word that is not drawn spaced
+        /// (<see cref="IsDrawnSpaced"/>).
+        /// </summary>
+        private static double UprightSeparatorSpacing(CssRect word, string text, CssBox styleSource) =>
+            IsDrawnSpaced(word, text, styleSource) ? styleSource.ActualAddedWordSpacing : 0;
 
         /// <summary>One character's resolved position within an upright vertical run - see <see cref="EnumerateUprightGlyphPlacements"/>.</summary>
         private readonly record struct UprightGlyphPlacement(string CharText, double X, double Y, Size CharSize, double CellTop, double Advance);

@@ -9129,62 +9129,74 @@ namespace PeachBrackets.Html.Dom
         /// whichever of <see cref="CssRect.Text"/>/<see cref="CssRect.FirstLineText"/> is authoritative
         /// immediately before that word is placed - see that loop's own comment.
         /// </para>
-        /// The shift to the target stop is expressed as N literal space characters (rounded from the
-        /// shift over one space's own measured width) rather than leaving the raw tab character in the
-        /// returned text - <see cref="Paint.FragmentPainter"/> draws <see cref="CssRect.Text"/> through
-        /// the font's ordinary glyph path, which has no defined glyph for U+0009, so this is also what
-        /// lets tab-size need zero changes to painting. <c>tab-size: 0</c> is spec-legal (the grammar is
+        /// A tab takes the distance to its stop exactly (<c>Width</c> below). In the returned text it becomes N literal space characters
+        /// (that distance over one space's own advance, rounded) rather than the raw tab character - <see cref="Paint.FragmentPainter"/>
+        /// draws <see cref="CssRect.Text"/> through the font's ordinary glyph path, which has no defined glyph for U+0009. The word has
+        /// no ink, so nothing shows where its spaces are drawn.
+        /// <para>
+        /// A number <c>tab-size</c> is a multiple of the space's advance with its <c>letter-spacing</c> and <c>word-spacing</c>, and a
+        /// stop closer than half a <c>ch</c> is passed over for the next one (CSS Text 3 §4.2). The real spaces beside the tab are spaced
+        /// like any others (§7.1); a tab is not a word separator and gets nothing on top of the distance to its stop.
+        /// </para>
+        /// <c>tab-size: 0</c> is spec-legal (the grammar is
         /// <c>&lt;number [0,∞]&gt;</c>) and, combined with a font whose space glyph has no measurable
-        /// advance, or a non-finite <paramref name="tabSize"/> (an unresolvable relative-unit
+        /// advance, a negative spacing that leaves the space none, or a non-finite tab size (an unresolvable relative-unit
         /// <c>calc()</c>), collapses every tab in <paramref name="text"/> to zero width rather than
         /// dividing by zero below. The number of spaces one tab can expand to is capped at
         /// <see cref="MaxTabExpansionSpaces"/> - PeachPDF renders arbitrary, often untrusted HTML, so an
         /// unbounded <c>tab-size</c> declaration (e.g. <c>tab-size: 1e9</c>) must not be able to turn a
         /// single tab character into a multi-gigabyte string allocation.
         /// </summary>
-        internal static string ExpandTabs(string text, Canvas g, Font font, ShapeSettings shapingFeatures,
-            (bool IsNumber, double Value) tabSize, ref double lineX)
+        /// <returns>the text to draw, and how far along the line it reaches</returns>
+        internal static (string Text, double Width) ExpandTabs(string text, Canvas g, Font font, ShapeSettings shapingFeatures,
+            CssBox styleSource, ref double lineX)
         {
-            var spaceWidth = font.GetWhitespaceWidth(g);
-            var tabStopWidth = tabSize.IsNumber ? tabSize.Value * spaceWidth : tabSize.Value;
+            var tabSize = styleSource.ResolvedTabSize;
+            var naturalSpace = font.GetWhitespaceWidth(g);
+            var letterSpacing = styleSource.ActualLetterSpacing;
+            var spaceAdvance = naturalSpace + letterSpacing + styleSource.ActualAddedWordSpacing;
+            var tabStopWidth = tabSize.IsNumber ? tabSize.Value * spaceAdvance : tabSize.Value;
             var tabStopIsUsable = double.IsFinite(tabStopWidth) && tabStopWidth > 0 &&
-                                  double.IsFinite(spaceWidth) && spaceWidth > 0;
+                                  double.IsFinite(naturalSpace) && naturalSpace > 0;
+            // What one filler space stands for: a length tab-size still has stops when a negative spacing leaves the space no advance of its own.
+            var fillerAdvance = spaceAdvance > 0 ? spaceAdvance : naturalSpace;
+            var halfCh = tabStopIsUsable ? g.MeasureString("0", font, shapingFeatures).Width / 2 : 0;
 
+            var start = lineX;
             var sb = new StringBuilder(text.Length);
             var runStart = 0;
+
+            // The spaces between two tabs, measured as one run.
+            void AppendSpaces(ReadOnlySpan<char> run, ref double x)
+            {
+                if (run.IsEmpty) return;
+
+                sb.Append(run);
+                x += g.MeasureString(run.ToString(), font, shapingFeatures).Width
+                     + run.Length * letterSpacing + WordSeparators.Count(run) * styleSource.ActualAddedWordSpacing;
+            }
 
             for (var i = 0; i < text.Length; i++)
             {
                 if (text[i] != '\t') continue;
 
-                // Flush the plain-text run since the last tab (or the start) as a single MeasureString
-                // call - measuring one character at a time here would defeat font shaping (kerning,
-                // ligatures, contextual substitution) for that run, so lineX could drift from the width
-                // FragmentPainter actually draws it at.
-                if (i > runStart)
-                {
-                    var run = text.Substring(runStart, i - runStart);
-                    sb.Append(run);
-                    lineX += g.MeasureString(run, font, shapingFeatures).Width;
-                }
+                AppendSpaces(text.AsSpan(runStart, i - runStart), ref lineX);
                 runStart = i + 1;
 
                 if (!tabStopIsUsable) continue;
 
-                var nextStop = (Math.Floor(lineX / tabStopWidth) + 1) * tabStopWidth;
-                var spaceCount = Math.Clamp((int)Math.Round((nextStop - lineX) / spaceWidth), 1, MaxTabExpansionSpaces);
-                sb.Append(' ', spaceCount);
-                lineX += spaceCount * spaceWidth;
+                var distance = (Math.Floor(lineX / tabStopWidth) + 1) * tabStopWidth - lineX;
+                // Stops closer together than half a ch leave no later one to take: the next is as close again.
+                if (distance < halfCh) distance += tabStopWidth;
+                distance = Math.Min(distance, MaxTabExpansionSpaces * fillerAdvance);
+
+                sb.Append(' ', Math.Clamp((int)Math.Round(distance / fillerAdvance), 1, MaxTabExpansionSpaces));
+                lineX += distance;
             }
 
-            if (runStart < text.Length)
-            {
-                var run = text[runStart..];
-                sb.Append(run);
-                lineX += g.MeasureString(run, font, shapingFeatures).Width;
-            }
+            AppendSpaces(text.AsSpan(runStart), ref lineX);
 
-            return sb.ToString();
+            return (sb.ToString(), Math.Max(0, lineX - start));
         }
 
         /// <summary>
@@ -9255,7 +9267,6 @@ namespace PeachBrackets.Html.Dom
             if (Words.Count > 0)
             {
                 var lineX = 0d;
-                var tabSize = ResolvedTabSize;
 
                 var wordIndex = -1;
                 foreach (var boxWord in Words)
@@ -9283,11 +9294,15 @@ namespace PeachBrackets.Html.Dom
                     // once this word's real position on its real rendered line is known; this pass exists
                     // so a measurement that never reaches FlowBox (e.g. an intrinsic-width sum) still gets
                     // a reasonable width, and so nothing ever paints a literal, un-expanded tab character.
-                    else if (boxWord is CssRectWord tabWord && tabWord.Text.IndexOf('\t') >= 0)
+                    // From the raw text: a word measured before has its tabs expanded already. Its width has the letter and word spacing in it.
+                    else if (boxWord is CssRectWord tabWord && HoldsTab(tabWord))
                     {
-                        var wordFeatures = ResolveWordShapingFeatures(boxWord);
-                        tabWord.ReplaceText(ExpandTabs(tabWord.Text, g, font, wordFeatures, tabSize, ref lineX));
-                        boxWord.Width = g.MeasureString(boxWord.Text!, font, wordFeatures).Width;
+                        var (expanded, advance) = ExpandTabs(tabWord.OriginalText ?? tabWord.Text, g, font, ResolveWordShapingFeatures(boxWord), this, ref lineX);
+                        tabWord.ReplaceText(expanded);
+                        tabWord.TabAdvance = advance;
+                        boxWord.Width = advance;
+                        boxWord.Height = ActualFont.Height;
+                        continue;
                     }
                     else
                     {
@@ -9296,7 +9311,6 @@ namespace PeachBrackets.Html.Dom
                         var measuredText = (boxWord as CssRectWord)?.PreMirrorText ?? boxWord.Text!;
                         boxWord.Width = g.MeasureString(measuredText, font, ResolveWordShapingFeatures(boxWord)).Width;
                         boxWord.Width += KerningWithNextWord(g, wordIndex, boxWord, font);
-                        lineX += boxWord.Width;
                     }
 
                     // Letter-spacing adds space after every glyph shown including the last (N gaps for
@@ -9315,7 +9329,7 @@ namespace PeachBrackets.Html.Dom
                     // word-spacing also widens the spaces and no-break spaces the word holds (preserved ones, &nbsp;).
                     boxWord.Width = WithWordSeparatorSpacing(boxWord.Width, boxWord, boxWord.Text, this);
                     boxWord.Height = ActualFont.Height;
-
+                    lineX += boxWord.Width;
                 }
             }
 
