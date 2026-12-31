@@ -1547,7 +1547,7 @@ Any other at-rule inside a style rule is skipped.
 
 Both the single-colon legacy syntax (`:before`, `:after`) and the modern double-colon syntax (`::before`, `::after`) are accepted. `::marker` has no legacy single-colon form, matching the spec.
 
-A pseudo-element is generated on an **element** ([Selectors 4 §3.3](https://developer.mozilla.org/en-US/docs/Web/CSS/Pseudo-elements)), so a blanket rule such as `* ::before { … }` or `.wrapper *::after { … }` reaches the elements inside the subtree and nothing else — a bare text node is not an element and gets no pseudo-element of its own.
+A pseudo-element is generated on an **element** ([Selectors 4 §3.3](https://developer.mozilla.org/en-US/docs/Web/CSS/Pseudo-elements)), so a blanket rule such as `* ::before { … }` or `.wrapper *::after { … }` reaches the elements inside the subtree and nothing else — a bare text node is not an element and gets no pseudo-element of its own. A `::before` or `::after` without a `content` value, or with `display: none`, generates no box, so a reset such as `*, *::before, *::after { box-sizing: border-box }` does not change the layout.
 
 **`::marker`** is a real, independently laid-out and painted box (the same as `::before`/`::after`), matching CSS2.1 §12.5.1 / CSS Lists Level 3. It's generated for any element whose *computed* `display` is `list-item` — not just `<li>` — so `<div style="display: list-item">` gets a real marker and numbering too, exactly like a `<li>` would.
 
