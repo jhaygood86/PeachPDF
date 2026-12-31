@@ -23,6 +23,64 @@ namespace PeachBrackets.Engine.Tests.Integration
     /// </summary>
     public class AnonymousTableBoxIntegrationTests
     {
+        private const string Columns = "<col style='width:50%'><col style='width:30%'><col style='width:20%'>";
+        private const string Cells = "<td>A</td><td>B</td><td>C</td>";
+        private const string LastRow = "<tr><td>d</td><td>e</td><td>f</td></tr>";
+
+        /// <summary>
+        /// The white space after the start tag of a table, column group, row group or row is removed (CSS 2.1 §17.2.1) whatever rule matches the
+        /// pseudo-elements of those elements: one that generates no box is not a sibling the space could stand beside. It was kept, and became an
+        /// extra cell or row (issue #2645).
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(RulesAndTables))]
+        public async Task WhitespaceAtTheStartOfATablePart_MakesNoCellOrRow_WhateverMatchesItsPseudoElements(string rule, string table)
+        {
+            var expected = await CellPositions("", table.Replace("\n", ""));
+
+            Assert.Equal(6, expected.Count);
+            Assert.Equal(expected, await CellPositions(rule, table));
+        }
+
+        private static async Task<List<string>> CellPositions(string rule, string table)
+        {
+            var (root, _) = await BuildAndLayout(
+                $"<!DOCTYPE html><html><head><style>table{{width:400pt}}td{{border:1px solid}}{rule}</style></head><body>{table}</body></html>");
+            List<string> found = [];
+            Collect(root);
+            return found;
+
+            void Collect(CssBox box)
+            {
+                foreach (var word in box.Words)
+                    if (!string.IsNullOrWhiteSpace(word.Text)) found.Add(FormattableString.Invariant($"{word.Text}@{word.Left:0.##},{word.Top:0.##}"));
+                foreach (var child in box.Boxes) Collect(child);
+            }
+        }
+
+        public static TheoryData<string, string> RulesAndTables()
+        {
+            string[] rules =
+            [
+                "*, *::before, *::after { box-sizing: border-box }", "*::before { color: red }", "*::before { content: none }",
+                "*::before { display: none }", "*::marker { color: red }", "*::before, *::after, *::marker { color: red }",
+            ];
+            string[] tables =
+            [
+                $"<table>\n<tr>{Cells}</tr>{LastRow}</table>",
+                $"<table><colgroup>\n{Columns}</colgroup><tr>{Cells}</tr>{LastRow}</table>",
+                $"<table><tbody>\n<tr>{Cells}</tr>{LastRow}</tbody></table>",
+                $"<table><tr>\n{Cells}</tr>{LastRow}</table>",
+                $"<table>\n<colgroup>\n{Columns}\n</colgroup>\n<tbody>\n<tr>\n{Cells}\n</tr>\n{LastRow}\n</tbody>\n</table>",
+            ];
+
+            var data = new TheoryData<string, string>();
+            foreach (var rule in rules)
+                foreach (var table in tables) data.Add(rule, table);
+
+            return data;
+        }
+
         [Fact]
         public async Task MixedNonRowChildren_AllGroupIntoOneAnonymousRow_WithOnlyNonCellsWrapped()
         {
