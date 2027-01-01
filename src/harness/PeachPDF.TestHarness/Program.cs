@@ -11745,6 +11745,10 @@ static string RenderingCell(string img, string mode, string note) =>
     "<div class=\"cell\">" +
     $"<div class=\"frame\"><img src=\"{img}\" style=\"width:128px;height:128px;image-rendering:{mode}\"></div>" +
     $"<div class=\"lbl\">image-rendering: {mode}</div><div class=\"sub\">{note}</div></div>";
+static string SvgRenderingCell(string img, string svgAttrs, string imageAttrs, string label) =>
+    "<div class=\"cell\"><div class=\"frame\">" +
+    $"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"128\" height=\"128\" viewBox=\"0 0 8 8\" {svgAttrs}><image width=\"8\" height=\"8\" href=\"{img}\" {imageAttrs}/></svg>" +
+    $"</div><div class=\"lbl\">{label}</div></div>";
 var imageRenderingHtml =
     "<html><head><style>" +
     "body { font-family: sans-serif; margin: 24px; color: #1a1a1a; }" +
@@ -11771,12 +11775,19 @@ var imageRenderingHtml =
     $"<div class=\"cell\"><div class=\"frame\"><img src=\"{pixelArt}\" style=\"width:128px;height:128px\"></div><div class=\"lbl\">inherited pixelated</div></div>" +
     $"<div class=\"cell\"><div class=\"tile\" style=\"background-image:url('{pixelArt}')\"></div><div class=\"lbl\">background, repeat</div></div>" +
     "</div>" +
+    "<h3>On an SVG &lt;image&gt;</h3>" +
+    "<div class=\"row\">" +
+    SvgRenderingCell(pixelArt, "", "", "no image-rendering") +
+    SvgRenderingCell(pixelArt, "", "image-rendering=\"pixelated\"", "pixelated attribute") +
+    SvgRenderingCell(pixelArt, "image-rendering=\"pixelated\"", "", "inherited from svg") +
+    SvgRenderingCell(pixelArt, "", "image-rendering=\"optimizeSpeed\"", "optimizeSpeed (SVG 1.1)") +
+    "</div>" +
     "</body></html>";
 
 await SaveShowcaseAsync("image_rendering", "Images & Replaced Content", "image-rendering",
     "The CSS image-rendering property (auto, smooth, high-quality, crisp-edges, pixelated) on a small pixel-art " +
     "image enlarged sixteen times: blended pixels versus hard-edged ones, inherited down the tree and applied " +
-    "to a repeating background as well as an img.",
+    "to a repeating background as well as an img and an SVG image.",
     imageRenderingHtml, pdfConfig);
 
 // ── srcset / sizes / <picture>: responsive image selection ────────────────────────────────

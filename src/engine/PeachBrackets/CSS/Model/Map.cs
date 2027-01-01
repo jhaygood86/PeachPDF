@@ -1192,7 +1192,10 @@ namespace PeachBrackets.Css
                 {Keywords.Smooth, ImageRenderingMode.Smooth},
                 {Keywords.HighQuality, ImageRenderingMode.HighQuality},
                 {Keywords.CrispEdges, ImageRenderingMode.CrispEdges},
-                {Keywords.Pixelated, ImageRenderingMode.Pixelated}
+                {Keywords.Pixelated, ImageRenderingMode.Pixelated},
+                // The deprecated SVG 1.1 keywords. CSS Images 3 5.3: a user agent must accept them and treat them as crisp-edges and smooth.
+                {Keywords.OptimizeSpeed, ImageRenderingMode.CrispEdges},
+                {Keywords.OptimizeQuality, ImageRenderingMode.Smooth}
             }.Freeze();
         public static readonly KeywordMap<ObjectFitting> ObjectFittings =
             new KeywordMap<ObjectFitting>(StringComparer.OrdinalIgnoreCase)

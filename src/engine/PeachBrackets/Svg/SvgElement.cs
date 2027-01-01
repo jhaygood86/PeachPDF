@@ -503,6 +503,9 @@ namespace PeachBrackets.Svg
         public Image? Image { get; set; }
         public SvgDocument? NestedDocument { get; set; }
 
+        /// <summary>How a raster payload's pixels are sampled, from the element's (inherited) <c>image-rendering</c>.</summary>
+        public ImageSampling Sampling { get; set; } = ImageSampling.Automatic;
+
         /// <summary>Whether the image was read from another origin than the document's, so a picture drawn for a script leaves it out.</summary>
         public bool CrossOrigin { get; set; }
     }

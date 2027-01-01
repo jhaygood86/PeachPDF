@@ -128,6 +128,12 @@ namespace PeachBrackets.Svg
         double? InheritedFontSizePx => null;
 
         /// <summary>
+        /// The <c>image-rendering</c> the root <c>&lt;svg&gt;</c> inherits from the document that embeds it - the computed value of its HTML
+        /// parent (CSS Images 3 §5.3: the property is inherited). Null (the default) for a standalone SVG document, which starts from <c>auto</c>.
+        /// </summary>
+        ImageRenderingMode? InheritedImageRendering => null;
+
+        /// <summary>
         /// The <c>font-size</c>, in CSS px, of the root element of the document that embeds this SVG, which is what <c>rem</c> is (CSS Values 4
         /// §6.1.1) wherever the <c>rem</c> is written, inside an inline <c>&lt;svg&gt;</c> included. Null (the default) for a standalone SVG,
         /// whose root <c>&lt;svg&gt;</c> is the root element.
