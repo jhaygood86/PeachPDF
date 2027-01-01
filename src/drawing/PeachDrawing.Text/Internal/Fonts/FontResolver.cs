@@ -277,9 +277,15 @@ namespace PeachDrawing.Text.Internal.Fonts
             return [];
         }
 
-        public FontResolver()
+        // Whether the fonts installed on the machine are visible to this resolver. When they are not, only fonts added to it are.
+        private readonly bool _includeSystemFonts;
+
+        public FontResolver(bool includeSystemFonts = true)
         {
-            InstalledFonts = new Dictionary<string, FontFamilyModel>(_systemFamilies, StringComparer.OrdinalIgnoreCase);
+            _includeSystemFonts = includeSystemFonts;
+            InstalledFonts = includeSystemFonts
+                ? new Dictionary<string, FontFamilyModel>(_systemFamilies, StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, FontFamilyModel>(StringComparer.OrdinalIgnoreCase);
         }
 
         private readonly struct FontFileInfo
@@ -684,7 +690,7 @@ namespace PeachDrawing.Text.Internal.Fonts
                 return fontBytes;
             }
 
-            if (_systemFontPaths.TryGetValue(fontFaceName, out var systemFont))
+            if (_includeSystemFonts && _systemFontPaths.TryGetValue(fontFaceName, out var systemFont))
             {
                 return _systemFontBytesCache.GetOrAdd(systemFont, static face => LoadSystemFontBytes(face.Path, face.FaceIndex));
             }
@@ -699,7 +705,7 @@ namespace PeachDrawing.Text.Internal.Fonts
         internal FontFileData GetFontSource(string fontFaceName)
         {
             return !_CustomFonts.ContainsKey(fontFaceName)
-                && _systemFontPaths.TryGetValue(fontFaceName, out var systemFont)
+                && _includeSystemFonts && _systemFontPaths.TryGetValue(fontFaceName, out var systemFont)
                 && TryGetSharedFontSource(systemFont.Path, systemFont.FaceIndex, out var shared)
                 ? shared
                 : FontFileData.GetOrCreateFrom(GetFont(fontFaceName));
@@ -767,7 +773,7 @@ namespace PeachDrawing.Text.Internal.Fonts
 
         public bool HasFont(string fontFaceName)
         {
-            return _CustomFonts.ContainsKey(fontFaceName) || _systemFontPaths.ContainsKey(fontFaceName);
+            return _CustomFonts.ContainsKey(fontFaceName) || (_includeSystemFonts && _systemFontPaths.ContainsKey(fontFaceName));
         }
 
         /// <summary>
@@ -1094,7 +1100,7 @@ namespace PeachDrawing.Text.Internal.Fonts
             IReadOnlyList<RuneInterval> coverage;
             try
             {
-                if (!_CustomFonts.ContainsKey(faceName) && _systemFontPaths.TryGetValue(faceName, out var systemFont))
+                if (!_CustomFonts.ContainsKey(faceName) && _includeSystemFonts && _systemFontPaths.TryGetValue(faceName, out var systemFont))
                 {
                     // Scanning every installed face for coverage must not load (and so keep) every font: read the cmap alone.
                     coverage = _systemCoverageCache.GetOrAdd(systemFont, static face => ReadSystemCoverage(face.Path, face.FaceIndex));

@@ -44,8 +44,35 @@ namespace PeachBrackets.Css
 
         public override void ToCss(TextWriter writer, IStyleFormatter formatter)
         {
-            var declarations = formatter.Declarations(Declarations.Where(d => d.HasValue).Select(d => d.ToCss(formatter)));
-            writer.Write(string.Concat("@", BlockName, " { ", declarations, " }"));
+            // A declaration that is not <integer [0,inf]>+ for this block's arity, or whose name is a CSS-wide keyword, is invalid and has no
+            // place in the serialization (the same checks the registry makes, so what is shown is what registers). Each one ends with ";".
+            TryGetBlockKind(BlockName, out var kind);
+            var declarations = Declarations
+                .Where(d => d.HasValue && IsIdentifier(d.Name) && PeachBrackets.Html.RegisteredFontFeatureValues.IsValidFeatureValueName(d.Name)
+                    && PeachBrackets.Html.RegisteredFontFeatureValues.ParseIntegerList(d.Value, kind).Count > 0)
+                .Select(d => SerializeIdentifier(d.Name) + ": " + d.Value + ";");
+            var body = string.Join(" ", declarations);
+            writer.Write(body.Length == 0 ? string.Concat("@", BlockName, " {  }") : string.Concat("@", BlockName, " { ", body, " }"));
+        }
+
+        // A name is a <custom-ident>: it cannot start with a digit, or with a hyphen followed by a digit.
+        private static bool IsIdentifier(string name) =>
+            name.Length > 0 && !char.IsAsciiDigit(name[0]) && !(name[0] == '-' && (name.Length == 1 || char.IsAsciiDigit(name[1])));
+
+        // CSSOM "serialize an identifier": what the tokenizer unescaped is escaped again, so the text parses back to the same name.
+        private static string SerializeIdentifier(string name)
+        {
+            var result = new System.Text.StringBuilder(name.Length);
+            for (var i = 0; i < name.Length; i++)
+            {
+                var c = name[i];
+                if (c == '\0') result.Append('\uFFFD');
+                else if (c < ' ' || c == '\u007F') result.Append('\\').Append(((int)c).ToString("x")).Append(' ');
+                else if (c is >= '\u0080' or '-' or '_' || char.IsAsciiLetterOrDigit(c)) result.Append(c);
+                else result.Append('\\').Append(c);
+            }
+
+            return result.ToString();
         }
 
         /// <summary>

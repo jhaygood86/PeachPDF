@@ -15,7 +15,7 @@
     { "id": "css-color", "dirs": ["css/css-color"] },
     { "id": "css-values", "dirs": ["css/css-values"] },
     { "id": "css-text", "dirs": ["css/css-text"] },
-    { "id": "css-fonts", "dirs": ["css/css-fonts/font-feature-settings-tibetan.html"] },
+    { "id": "css-fonts", "dirs": ["css/css-fonts"] },
     { "id": "css-transforms", "dirs": ["css/css-transforms"] },
     { "id": "css-multicol", "dirs": ["css/css-multicol"] },
     { "id": "css-lists", "dirs": ["css/css-lists"] },

@@ -47,6 +47,9 @@ public enum CssRuleType
 
     /// <summary><c>@supports</c>.</summary>
     Supports = 12,
+
+    /// <summary><c>@font-feature-values</c> (CSSOM's legacy rule number 14).</summary>
+    FontFeatureValues = 14,
 }
 
 /// <summary>A rule of a style sheet, the standard's <see href="https://developer.mozilla.org/docs/Web/API/CSSRule">CSSRule</see>. The kinds with members of their own are the subclasses; any other is a plain <see cref="CssRule"/>.</summary>
@@ -108,6 +111,7 @@ public class CssRule
         Css.RuleType.Namespace => CssRuleType.Namespace,
         Css.RuleType.CounterStyle => CssRuleType.CounterStyle,
         Css.RuleType.Supports => CssRuleType.Supports,
+        Css.RuleType.FontFeatureValues => CssRuleType.FontFeatureValues,
         _ => CssRuleType.Other,
     };
 

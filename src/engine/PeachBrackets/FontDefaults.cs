@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using PeachDrawing.Text;
@@ -11,8 +12,21 @@ namespace PeachBrackets
     /// </summary>
     public static class FontDefaults
     {
-        /// <summary>The family used when a document names none, or none that is installed or registered.</summary>
-        public static string DefaultFamily => DefaultFontResolver.DefaultFont;
+        /// <summary>
+        /// The family used when a document names none, or none that is installed or registered. It starts as the best of the machine's installed families, and
+        /// is process-wide: a host that draws with a font set that does not see the installed fonts (<c>new FontSet(includeInstalledFonts: false)</c>) sets it to
+        /// one of the families it added, before it loads a document.
+        /// </summary>
+        /// <exception cref="ArgumentException">The value is null or white space.</exception>
+        public static string DefaultFamily
+        {
+            get => DefaultFontResolver.DefaultFont;
+            set
+            {
+                ArgumentException.ThrowIfNullOrWhiteSpace(value);
+                DefaultFontResolver.DefaultFont = value;
+            }
+        }
 
         /// <summary>The size, in points, of the root font when a document does not set one (the CSS <c>medium</c> size).</summary>
         public static double DefaultSizePoints => DefaultFontResolver.FontSize;

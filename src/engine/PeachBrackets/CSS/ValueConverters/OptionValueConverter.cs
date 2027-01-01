@@ -14,6 +14,10 @@ namespace PeachBrackets.Css
             _converter = converter;
         }
 
+
+        // The sentinel also arrives behind a delimiter (line-height in "font" is "/ initial" once StartsWithDelimiter has prefixed it).
+        private static bool IsInitialSentinel(string cssText) => cssText == Keywords.Initial || cssText == "/ " + Keywords.Initial;
+
         public IPropertyValue Convert(IReadOnlyList<Token> value)
         {
             return value.Any() ? _converter.Convert(value) : new OptionValue(value);
@@ -28,7 +32,7 @@ namespace PeachBrackets.Css
             // entirely (matching real browser serialization of e.g. "border: 1px outset" - the never-
             // specified color must not round-trip as "1px outset initial"), the same as if this slot
             // had never been set at all.
-            return value is null || value.CssText == Keywords.Initial ? new OptionValue([]) : value;
+            return value is null || IsInitialSentinel(value.CssText) ? new OptionValue([]) : value;
         }
 
         private sealed class OptionValue : IPropertyValue
@@ -58,6 +62,10 @@ namespace PeachBrackets.Css
             _converter = converter;
         }
 
+
+        // The sentinel also arrives behind a delimiter (line-height in "font" is "/ initial" once StartsWithDelimiter has prefixed it).
+        private static bool IsInitialSentinel(string cssText) => cssText == Keywords.Initial || cssText == "/ " + Keywords.Initial;
+
         public IPropertyValue Convert(IReadOnlyList<Token> value)
         {
             return value.Any() ? _converter.Convert(value) : new OptionValue(value);
@@ -68,7 +76,7 @@ namespace PeachBrackets.Css
             var value = _converter.Construct(properties);
             // See OptionValueConverter.Construct above for why the "initial" sentinel must be
             // suppressed here rather than serialized literally.
-            return value is null || value.CssText == Keywords.Initial ? new OptionValue([]) : value;
+            return value is null || IsInitialSentinel(value.CssText) ? new OptionValue([]) : value;
         }
 
         private sealed class OptionValue : IPropertyValue

@@ -657,7 +657,7 @@ the load time; they say which phase the time is in.
 ## Font and URI helpers for a host
 
 A `RenderContext` that wants the HTML engine's font behavior (the CSS generic families, `system-ui`, `font-variation-settings`) needs three
-small things, which `FontDefaults` provides: `DefaultFamily` and `DefaultSizePoints`, `GenericFamilies` (each CSS keyword with the generic
+small things, which `FontDefaults` provides: `DefaultFamily` (settable: a host that draws with a `FontSet` made with `includeInstalledFonts: false`, which sees only the fonts added to it, sets it to one of those before loading a document) and `DefaultSizePoints`, `GenericFamilies` (each CSS keyword with the generic
 family it stands for) and `ToAxisSettings` (the encoded `font-variation-settings` as font axes). `DataUri.TryDecode` decodes a `data:` URI,
 percent-decoding before base64-decoding as the URL standard does, and `PeachBrackets.Svg.SvgGlyphPainter` is the `ISvgGlyphPainter` that paints
 SVG-in-OpenType glyphs onto the canvas a `RenderContext` hands out.

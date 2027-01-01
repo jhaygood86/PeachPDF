@@ -23,13 +23,11 @@ namespace PeachBrackets.Css
         {
             var tokens = value.Where(t => t.Type != TokenType.Whitespace).ToArray();
 
-            bool valid = tokens switch
-            {
-                [{ Type: TokenType.Ident } ident] => IsKeywordOrDashedIdent(ident.Data),
-                _ => PaletteMixGrammar.TryParse(tokens) is not null,
-            };
+            if (tokens is [{ Type: TokenType.Ident } ident])
+                return IsKeywordOrDashedIdent(ident.Data) ? new FontPaletteValue(value, null) : null;
 
-            return valid ? new FontPaletteValue(value) : null;
+            // A palette-mix() is kept in its canonical spelling, which is what the value reads back as.
+            return PaletteMixGrammar.TryParse(tokens) is { } mix ? new FontPaletteValue(value, PaletteMixGrammar.Serialize(mix)) : null;
         }
 
         public IPropertyValue Construct(Property[] properties)
@@ -43,12 +41,15 @@ namespace PeachBrackets.Css
 
         private sealed class FontPaletteValue : IPropertyValue
         {
-            public FontPaletteValue(IEnumerable<Token> tokens)
+            private readonly string _canonical;
+
+            public FontPaletteValue(IEnumerable<Token> tokens, string canonical)
             {
                 Original = new TokenValue(tokens);
+                _canonical = canonical;
             }
 
-            public string CssText => Original.Text;
+            public string CssText => _canonical ?? Original.Text;
 
             public TokenValue Original { get; }
 

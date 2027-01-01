@@ -1,6 +1,7 @@
 {
   "modules": [
     { "id": "css-tables", "dirs": ["css/css-tables"] },
+    { "id": "css-fonts", "dirs": ["css/css-fonts"] },
     { "id": "dom-nodes", "dirs": ["dom/nodes"] },
     { "id": "dom-events", "dirs": ["dom/events"] },
     { "id": "dom-ranges", "dirs": ["dom/ranges"] },

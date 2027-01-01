@@ -95,7 +95,9 @@ internal sealed partial class TestharnessEvaluator(string wptRoot) : IWptEvaluat
         var lines = new List<string>();
         var errors = new List<string>();
         var diagnostics = new List<string>();
-        var context = new RasterRenderContext { DocumentAddress = pageAddress, ResourceLoader = uri => LoadAsync(server, uri) };
+        var context = WptRenderer.CreateContext();
+        context.DocumentAddress = pageAddress;
+        context.ResourceLoader = uri => LoadAsync(server, uri);
         await WptRenderer.PinMathFontAsync(context);
         await WptRenderer.InstallFontsAsync(context, wptRoot);
 

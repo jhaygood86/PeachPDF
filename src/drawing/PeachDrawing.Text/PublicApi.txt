@@ -52,6 +52,7 @@ PeachDrawing.Text.Export.TypefaceExporter : static class
   method static ExportedFont ExportSubset(Typeface typeface, IEnumerable<Int32> glyphs, Boolean keepCharacterMap)
 PeachDrawing.Text.FontSet : sealed class
   ctor()
+  ctor(Boolean includeInstalledFonts)
   method Boolean HasExplicitRanges(String familyName)
   method Boolean TryFindCoveringFamily(Rune rune, EmojiPresentation presentation, out TypefaceFamily family)
   method Boolean TryFindFamily(String name, out TypefaceFamily family)
@@ -62,6 +63,7 @@ PeachDrawing.Text.FontSet : sealed class
   method TypefaceFamily AddFile(String path, AddOptions options = null)
   method TypefaceFamily AddStream(Stream stream, AddOptions options = null)
   method TypefaceMatch MatchOrFallback(String familyName, in TypefaceQuery query)
+  property Boolean IncludesInstalledFonts { get; }
   property IReadOnlyList<String> AddedFamilyNames { get; }
   property Int32 Version { get; }
   property static IReadOnlyList<String> InstalledFamilyNames { get; }
