@@ -204,12 +204,12 @@ namespace PeachBrackets.Engine.Tests.Integration
             var japanese = await LayOut($"<p id='p' lang='ja' style='{Style} line-break:loose'>あいう<b>・</b>えお</p>");
             Assert.Equal(["あいう", "・えお"], LineTexts(japanese));
 
-            // In other languages the seam before the dot is no opportunity: the dot stays on the line of the kana before it (the
-            // layout does not move an unbreakable pair of inline boxes to a line of its own, so that line overflows).
+            // In other languages the seam before the dot is no opportunity: the dot stays with the kana before it, and the pair moves to
+            // the next line as it does not fit.
             var english = await LayOut($"<p id='p' lang='en' style='{Style} line-break:loose'>あいう<b>・</b>えお</p>");
             var words = LayoutHarness.Descendants(english).SelectMany(b => b.Words).Where(w => !string.IsNullOrEmpty(w.Text)).ToList();
             Assert.Equal(words.Single(w => w.Text == "う").Top, words.Single(w => w.Text == "・").Top, 3);
-            Assert.Equal(["あいう・", "えお"], LineTexts(english));
+            Assert.Equal(["あい", "う・え", "お"], LineTexts(english));
         }
 
         [Fact]
