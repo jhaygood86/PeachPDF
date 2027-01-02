@@ -6039,11 +6039,21 @@ namespace PeachBrackets.Html.Dom
         private void SetRowGroupBoxDimensions(int placedRows)
         {
             var placed = _bodyRows.Take(placedRows).ToHashSet();
+            CssBox? before = null;
+            List<CssBox>? leading = null;
 
             foreach (var box in _tableBox.Boxes)
             {
                 if (box.DerivedStyle.ActualDisplay != Keywords.TableRowGroup)
                     continue;
+
+                // A group with no row has no size, but it is in the table, where a link to it goes: after the group before it, or where the first one starts.
+                if (!box.Boxes.Exists(static b => b.DerivedStyle.ActualDisplay == Keywords.TableRow))
+                {
+                    if (before is null) (leading ??= []).Add(box);
+                    else PlaceEmptyGroup(box, _isVertical ? new PaintPoint(before.ActualRight, before.Location.Y) : new PaintPoint(before.Location.X, before.ActualBottom));
+                    continue;
+                }
 
                 var rows = box.Boxes.Where(b => b.DerivedStyle.ActualDisplay == Keywords.TableRow && placed.Contains(b))
                     .ToList();
@@ -6053,6 +6063,17 @@ namespace PeachBrackets.Html.Dom
                 box.Location = new PaintPoint(rows.Min(r => r.Location.X), rows.Min(r => r.Location.Y));
                 box.ActualRight = rows.Max(r => r.ActualRight);
                 box.ActualBottom = rows.Max(r => r.ActualBottom);
+
+                leading?.ForEach(group => PlaceEmptyGroup(group, box.Location));
+                leading = null;
+                before = box;
+            }
+
+            static void PlaceEmptyGroup(CssBox group, PaintPoint location)
+            {
+                group.Location = location;
+                group.ActualRight = location.X;
+                group.ActualBottom = location.Y;
             }
         }
 

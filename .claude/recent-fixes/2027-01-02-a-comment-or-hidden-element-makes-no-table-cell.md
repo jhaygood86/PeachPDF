@@ -20,8 +20,11 @@ fieldset, and `id=1&qty=10&id=2&qty=20` came out with the ids last. It also made
 
 - *A row without cells* had no location, so it and its group reached from the page's corner, and the next row was placed from there. `LayoutBodyRow` places it
   now. Its height is 0 and it takes one border-spacing, measured in Edge.
+- *A row group without rows* is placed after the group before it (`SetRowGroupBoxDimensions`). Its white space made a row before, which gave it a place for a
+  link to go to.
 - *A column group with a `<template>` in it* counted it as a column.
 - *`white-space: pre-line`*: `StripLeadingCollapsibleWhitespace` took a kept line break for a collapsible space after an earlier one.
+- *A space that starts an inline-block* or button after text on the line was drawn. A hidden element there hid it before; `CollapseSiblingRun` drops it now.
 - *A negative top margin on an atomic inline alone on its line* moved it up by all of it, and a comment beside it hid that, because its white space gave the line
   a strut. WPT's `flex-inline.html` passed only for that reason. `ApplyVerticalAlignment` gives such a line its strut; the offsets are Edge's. The line's
   height is still too tall when the box has padding (Edge 20, here 70), as before.

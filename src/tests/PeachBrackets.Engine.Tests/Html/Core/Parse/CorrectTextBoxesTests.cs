@@ -135,6 +135,20 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
             Assert.Equal(await WordsWithPositions("", body), await WordsWithPositions(rule, body));
         }
 
+        /// <summary>A space that starts an inline-block starts its first line, so it is dropped (css-text-3 §4.1.2), after text on the line around it too.</summary>
+        [Theory]
+        [InlineData("<button>@Save</button>")]
+        [InlineData("<span style='display:inline-block'>@Save</span> x")]
+        [InlineData("<span style='display:inline-block'>@<b>@Save</b></span> x")]
+        [InlineData("<span style='display:inline-block'>@<span style='display:inline-block'>@Save</span></span> x")]
+        public async Task ASpaceThatStartsAnInlineBlock_IsDropped(string body)
+        {
+            var expected = await WordsWithPositions("", "<p>Go " + body.Replace("@", "") + "</p>");
+
+            foreach (var space in new[] { " ", "\n<!-- c -->\n", "\n<i hidden>h</i>\n" })
+                Assert.Equal(expected, await WordsWithPositions("", "<p>Go " + body.Replace("@", space) + "</p>"));
+        }
+
         /// <summary>
         /// White space on both sides of a comment, or of an element that is not displayed, is one run: it is kept or dropped for what is around it. The
         /// space next to such an element was dropped, so the words on either side of a script ran together.

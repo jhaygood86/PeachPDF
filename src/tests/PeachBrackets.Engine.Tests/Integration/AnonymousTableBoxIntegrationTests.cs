@@ -176,6 +176,29 @@ namespace PeachBrackets.Engine.Tests.Integration
                 Assert.Equal(expected, await CellPositions("", $"<table>{group.Replace("@", content)}<tr>{Cells}</tr>{LastRow}</table>"));
         }
 
+        /// <summary>A group with no row is in the table, where a link to it goes, and not at the page's corner.</summary>
+        [Theory]
+        [InlineData("")]
+        [InlineData("\n")]
+        [InlineData("\n<tr hidden><td>h</td></tr>\n")]
+        public async Task AGroupWithNothingToShow_IsPlacedInTheTable(string content)
+        {
+            const string row = "<tr><td>c</td></tr>";
+            foreach (var mode in new[] { "horizontal-tb", "vertical-lr" })
+            {
+                var (root, _) = await BuildAndLayout($"<!DOCTYPE html><html><body><p>x</p><table style='writing-mode:{mode}'><tbody id='first'>{content}</tbody><tbody id='a'>{row}</tbody>"
+                    + $"<tbody id='mid'>{content}</tbody><tbody id='b'>{row}</tbody><tbody id='last'>{content}</tbody></table></body></html>");
+                CssBox a = Part("a"), b = Part("b");
+
+                Assert.Equal(a.Location, Part("first").Location);
+                Assert.Equal(mode == "horizontal-tb" ? new(a.Location.X, a.ActualBottom) : new(a.ActualRight, a.Location.Y), Part("mid").Location);
+                Assert.Equal(mode == "horizontal-tb" ? new(b.Location.X, b.ActualBottom) : new(b.ActualRight, b.Location.Y), Part("last").Location);
+                Assert.Equal(Part("mid").Location, new(Part("mid").ActualRight, Part("mid").ActualBottom));
+
+                CssBox Part(string id) => LayoutHarness.FindById(root, id)!;
+            }
+        }
+
         /// <summary>A row without cells has no height and takes one border-spacing, as in Chrome. The row after an empty first one was at the top of the page.</summary>
         [Theory]
         [InlineData("<tr></tr>")]

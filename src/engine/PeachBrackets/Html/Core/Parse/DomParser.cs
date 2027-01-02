@@ -5109,7 +5109,9 @@ namespace PeachBrackets.Html.Parse
 
             if ((!box.IsInline || box.DerivedStyle.ActualDisplay == Keywords.InlineBlock) && box.Boxes.Count > 0)
             {
-                CollapseSiblingRun(box.Boxes);
+                // A space that starts an inline-block starts its first line, so it goes (css-text-3 §4.1.2). Layout drops the one that starts a line of the
+                // block around it, and an inline-block's text can be flowed into the middle of such a line.
+                CollapseSiblingRun(box.Boxes, pending: box.DerivedStyle.ActualDisplay == Keywords.InlineBlock);
             }
 
             foreach (var childBox in box.Boxes)
@@ -5122,9 +5124,8 @@ namespace PeachBrackets.Html.Parse
         /// Threads "does a collapsible run already extend into the next sibling" across one inline
         /// formatting context root's own direct children, in source order.
         /// </summary>
-        private static void CollapseSiblingRun(List<CssBox> boxes)
+        private static void CollapseSiblingRun(List<CssBox> boxes, bool pending)
         {
-            var pending = false;
             foreach (var box in boxes)
             {
                 pending = CollapseWhitespaceRun(box, pending);
