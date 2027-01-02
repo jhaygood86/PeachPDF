@@ -116,6 +116,9 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
                 "<p>a</p><div style='border:1px solid'>\n@\n</div><p>b</p>",
                 "<div style='display:flex'>\n@\n<span>a</span>\n@\n<span>b</span>\n@\n</div>",
                 "<ul>\n@\n<li>\n@\na</li>\n@\n<li>b</li>\n@\n</ul>",
+                "<p style='white-space:pre-line'><b>a</b> @\nb</p>",
+                "<p style='white-space:pre-line'><b>a</b>\n@\n<i>b</i></p>",
+                "<p><span style='display:inline-table'>word @ </span>x</p>",
             ];
 
             var data = new TheoryData<string, string>();

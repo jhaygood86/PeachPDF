@@ -7383,8 +7383,12 @@ namespace PeachBrackets.Html.Dom
             var rowMaxBottom = cursor.MaxBottom;
 
             // A row with no cells has no height, but it is a row: it ends where it starts, with a border-spacing on either side. Without this, the row after an
-            // empty first one was placed from the top of the page.
-            if (row.Boxes.Count == 0 && _columnCount > 0) rowMaxBottom = Math.Max(rowMaxBottom, currentY);
+            // empty first one was placed from the top of the page, and the empty one reached from there.
+            if (row.Boxes.Count == 0 && _columnCount > 0)
+            {
+                row.Location = _isVertical ? new PaintPoint(currentY, startX) : new PaintPoint(startX, currentY);
+                rowMaxBottom = Math.Max(rowMaxBottom, currentY);
+            }
 
             var rowMaxRight = cursor.MaxRight;
 

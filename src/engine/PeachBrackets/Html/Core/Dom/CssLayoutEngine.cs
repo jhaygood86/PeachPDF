@@ -2831,6 +2831,9 @@ namespace PeachBrackets.Html.Dom
 
             foreach (var child in box.Boxes)
             {
+                // No box, so no words: a hidden form control has one of its own, and took the room of a visible one.
+                if (child.DerivedStyle.ActualDisplay == Keywords.None) continue;
+
                 // A floated or absolutely/fixed-positioned descendant establishes its own formatting/
                 // positioning context (CSS2.1 §9.7/§10.1) - its whole subtree is excluded from this box's
                 // own word stream, not recursed into at all, and laid out separately once this box's own
@@ -12339,6 +12342,14 @@ namespace PeachBrackets.Html.Dom
                 var atomicExtent = RaisedBy(
                     new LineBoxExtent(atomicBaseline - marginTop, marginBottom - atomicBaseline),
                     CumulativeRaiseOf(box, lineBox.OwnerBox));
+
+                // A negative top margin takes the box out of the line's height, not the line's own strut (CSS 2.1 §10.8.1). A line with text on it has
+                // the strut in its extent already; one that holds only the box went up by the whole margin.
+                if (box.ActualMarginTop < 0 && !box.IsImage && !SizesLinesTheQuirkyWay(lineBox.OwnerBox))
+                {
+                    var strut = HalfLeadingExtentOf(lineBox.OwnerBox.ActualFont, lineBox.OwnerBox.ActualLineHeight);
+                    atomicExtent = atomicExtent with { AboveBaseline = Math.Max(atomicExtent.AboveBaseline, strut.AboveBaseline) };
+                }
 
                 baselineExtent = baselineExtent is { } held ? held.Union(atomicExtent) : atomicExtent;
 

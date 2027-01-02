@@ -4271,6 +4271,7 @@ namespace PeachBrackets.Html.Parse
             bool[]? removed = null;
             var nextLive = -1;
             var previous = children.Count;
+            var runStart = 0;
 
             for (var i = children.Count - 1; i >= 0; i--)
             {
@@ -4345,13 +4346,18 @@ namespace PeachBrackets.Html.Parse
                     // (issue #2645). One search serves a whole run of whitespace.
                     if (isWhitespace && previous >= i)
                     {
-                        previous = i - 1;
-                        while (previous >= 0 && (GeneratesNoBox(children[previous]) || children[previous].DerivedStyle.ActualDisplay == Keywords.None
-                            || IsCollapsibleWhitespaceBox(children[previous]))) previous--;
+                        runStart = i;
+                        for (previous = i - 1; previous >= 0; previous--)
+                        {
+                            if (IsCollapsibleWhitespaceBox(children[previous])) runStart = previous;
+                            else if (!GeneratesNoBox(children[previous]) && children[previous].DerivedStyle.ActualDisplay != Keywords.None) break;
+                        }
                     }
 
-                    // is the box is only one in the parent
-                    keepBox = keepBox || (previous < 0 && nextLive < 0);
+                    // is the box is only one in the parent. White space that is all there is between the tags of a table, row group or row makes no row or
+                    // cell (CSS 2.1 §17.2.1 rule 1.3).
+                    keepBox = keepBox || (previous < 0 && nextLive < 0
+                        && box.DerivedStyle.ActualDisplay is not (Keywords.Table or Keywords.InlineTable or Keywords.TableRow) && !box.IsTableRowGroupBox);
 
                     // is it a whitespace between two inline (or table-internal) boxes. CSS2.1 §17.2.1 rule
                     // 1.4 only removes a whitespace-only anonymous inline box when BOTH its immediate
@@ -4366,6 +4372,10 @@ namespace PeachBrackets.Html.Parse
 
                     // is first/last box where is in inline box and it's next/previous box is inline
                     keepBox = keepBox || (previous < 0 && nextLive >= 0 && children[nextLive].IsInline && box.IsInline) || (nextLive < 0 && previous >= 0 && children[previous].IsInline && box.IsInline);
+
+                    // A run of white space is one space, and none after text that ends in one. Its first box stands for it, unless line breaks are kept.
+                    if (isWhitespace && keepBox && !childBox.PreservesBreaks)
+                        keepBox = i == runStart && !(previous >= 0 && EndsInCollapsibleSpace(children[previous]));
 
                     if (keepBox)
                     {
@@ -4406,6 +4416,9 @@ namespace PeachBrackets.Html.Parse
         private static bool IsCollapsibleWhitespaceBox(CssBox box) =>
             box.Text is { } text && box is not CssBoxMarker && !box.IsBeforePseudoElement && !box.IsAfterPseudoElement && !box.IsBrElement
                 && !box.PreservesSpaces && HtmlUtils.IsNullOrCollapsibleWhitespace(text);
+
+        private static bool EndsInCollapsibleSpace(CssBox box) =>
+            box.Text is { Length: > 0 } text && !box.PreservesSpaces && HtmlUtils.IsCollapsibleWhitespace(text[^1]);
 
         /// <summary>
         /// Whether <paramref name="box"/> is the box of a pseudo-element that generates none: one is made whenever a rule matches the pseudo-element,
@@ -5197,7 +5210,8 @@ namespace PeachBrackets.Html.Parse
         {
             var text = box.Text!;
             var count = 0;
-            while (count < text.Length && HtmlUtils.IsCollapsibleWhitespace(text[count]))
+            // A line break that 'white-space: pre-line' keeps is no collapsible space: only the spaces before it go (css-text-3 §4.1.1).
+            while (count < text.Length && HtmlUtils.IsCollapsibleWhitespace(text[count]) && !(box.PreservesBreaks && text[count] is '\n' or '\r'))
                 count++;
 
             if (count == 0) return false;
@@ -5431,6 +5445,77 @@ namespace PeachBrackets.Html.Parse
             {
                 CorrectAnonymousTables(childBox);
             }
+
+            // Last, when every row of a group and every cell of a row is there.
+            SettleUndisplayedTableParts(box);
+        }
+
+        /// <summary>
+        /// Moves the 'display: none' children of a row or row group, a hidden cell or row, a &lt;template&gt; or an &lt;input type="hidden"&gt;, out of the way
+        /// of the table layout, which finds a row's cells by their place among its children and counts the rows of a header or footer. They generate no box
+        /// (css-display-3 §2.5), so they are no cell or row and take no column.
+        /// </summary>
+        /// <remarks>
+        /// A form finds its controls, and their order, in this tree. So such a child goes to the end of the cell before it, or the start of the one after
+        /// it, which keeps its place in the document, and never into or out of a form or fieldset.
+        /// </remarks>
+        private static void SettleUndisplayedTableParts(CssBox box)
+        {
+            var isRow = box.DerivedStyle.ActualDisplay is Keywords.TableRow;
+            if ((!isRow && !box.IsTableRowGroupBox) || !box.Boxes.Exists(IsUndisplayed)) return;
+
+            var children = box.Boxes.ToArray();
+            var home = CellOf(Array.Find(children, child => CellOf(child) is not null));
+            var ahead = home is not null;
+            var placed = 0;
+
+            foreach (var child in children)
+            {
+                if (!IsUndisplayed(child))
+                {
+                    if (CellOf(child) is { } cell) (home, ahead) = (cell, false);
+                    continue;
+                }
+
+                if (home is null)
+                {
+                    // Nothing in a group to hold it: it stands after the group in the table. In a row, or where that would leave a form, it gets a cell.
+                    if (!isRow && !OwnsControls(box) && box.ParentBox is { } table)
+                    {
+                        child.ParentBox = table;
+                        table.Boxes.RemoveAt(table.Boxes.Count - 1);
+                        table.Boxes.Insert(table.Boxes.IndexOf(box) + ++placed, child);
+                        continue;
+                    }
+
+                    var row = isRow ? box : AddAnonymous(box, Keywords.TableRow, DisplayMode.TableRow);
+                    home = AddAnonymous(row, Keywords.TableCell, DisplayMode.TableCell);
+                }
+
+                child.ParentBox = home;
+                if (!ahead) continue;
+
+                home.Boxes.RemoveAt(home.Boxes.Count - 1);
+                home.Boxes.Insert(placed++, child);
+            }
+
+            static bool IsUndisplayed(CssBox child) => child.DerivedStyle.ActualDisplay is Keywords.None;
+
+            static bool OwnsControls(CssBox part) => part.HtmlTag?.Name.ToLowerInvariant() is "form" or "fieldset";
+
+            static CssBox? CellOf(CssBox? part)
+            {
+                if (part is null || OwnsControls(part)) return null;
+                if (part.DerivedStyle.ActualDisplay is Keywords.TableCell) return part;
+                return part.DerivedStyle.ActualDisplay is Keywords.TableRow ? part.Boxes.FindLast(static cell => CellOf(cell) is not null) : null;
+            }
+
+            static CssBox AddAnonymous(CssBox parent, string keyword, DisplayMode mode)
+            {
+                var part = CreateAnonymousTableBox(parent);
+                part.Display = CssProperty<DisplayMode>.FromValue(keyword, mode);
+                return part;
+            }
         }
 
         private static void CorrectAnonymousTablesRemoveIrrelevantBoxes(CssBox box)
@@ -5460,22 +5545,6 @@ namespace PeachBrackets.Html.Parse
 
             // 1.3 This is handled via CorrectTextBoxes above
             // 1.4 This is handled via CorrectTextBoxes above
-
-            // A 'display: none' child generates no box (css-display-3 §2.5), so it is no cell or row and takes no column. The table layout finds a row's
-            // cells by their place among its children, and counts the rows of a header or footer, so such a child - a <template> or <script>, a
-            // hidden <td> or <tr> - goes to what holds the rows.
-            if (IsRowOrRowGroup(box) && box.Boxes.Exists(static child => child.DerivedStyle.ActualDisplay is Keywords.None))
-            {
-                var holder = box.ParentBox;
-                while (holder is not null && IsRowOrRowGroup(holder)) holder = holder.ParentBox;
-
-                if (holder is not null)
-                {
-                    foreach (var hidden in box.Boxes.FindAll(static child => child.DerivedStyle.ActualDisplay is Keywords.None)) hidden.ParentBox = holder;
-                }
-            }
-
-            static bool IsRowOrRowGroup(CssBox box) => box.DerivedStyle.ActualDisplay is Keywords.TableRow || box.IsTableRowGroupBox;
         }
 
         /// <summary>
