@@ -45,6 +45,25 @@ public class FormSubmissionTests
         Assert.EndsWith("/send?old=1#top", submission.Action);
     }
 
+    /// <summary>A hidden control between table parts makes no cell, and still belongs to the form and the place in it that the document gives it.</summary>
+    [Theory]
+    [InlineData("<form><table><tr><input type=hidden name=id value=1><td><input name=qty value=10></td></tr><tr><td><input name=qty value=20></td><input type=hidden name=id value=2></tr></table>@</form>", "id=1&qty=10&qty=20&id=2&go=Go")]
+    [InlineData("<form><table><tr><td hidden><input name=a value=1></td><td hidden><input name=b value=2></td><td><input name=c value=3></td></tr></table>@</form>", "a=1&b=2&c=3&go=Go")]
+    [InlineData("<form><table><tr hidden><td><input name=a value=1></td></tr><tr><td><input name=b value=2></td></tr><tr hidden><td><input name=c value=3></td></tr></table>@</form>", "a=1&b=2&c=3&go=Go")]
+    [InlineData("<form><table><tr><td><input name=a value=1></td></tr><tr><td hidden><input name=b value=2></td></tr><tr><td><input name=c value=3></td></tr></table>@</form>", "a=1&b=2&c=3&go=Go")]
+    [InlineData("<form><table><tbody><tr hidden><td><input name=a value=1></td></tr><tr hidden><td><input name=b value=2></td></tr></tbody><tbody><tr><td><input name=c value=3></td></tr></tbody></table>@</form>", "a=1&b=2&c=3&go=Go")]
+    [InlineData("<div style='display:table'><form style='display:table-row'><input type=hidden name=token value=T><div style='display:table-cell'><input name=q value=x>@</div></form></div>", "token=T&q=x&go=Go")]
+    [InlineData("<div style='display:table'><form style='display:table-row-group'><input type=hidden name=token value=T><div style='display:table-row'><div style='display:table-cell'><input name=q value=x>@</div></div></form></div>", "token=T&q=x&go=Go")]
+    [InlineData("<form style='display:table-row-group'><input type=hidden name=token value=T></form><form style='display:table-row'><input type=hidden name=own value=O><div style='display:table-cell'>@</div></form>", "own=O&go=Go")]
+    [InlineData("<div style='display:table'><div style='display:table-row'><input type=hidden name=stray value=S><form style='display:table-cell'>@</form></div></div>", "go=Go")]
+    [InlineData("<form><div style='display:table'><fieldset disabled style='display:table-row'><div hidden><input name=token value=T></div><div style='display:table-cell'><input name=q value=x></div></fieldset></div>@</form>", "go=Go")]
+    public async Task AHiddenControlBetweenTableParts_StaysInItsFormAndInOrder(string body, string expected)
+    {
+        var document = await LoadAsync(body.Replace("@", "<input type=submit id=go name=go value=Go>"));
+
+        Assert.Equal(expected, string.Join("&", document.CreateFormSubmission(document.GetElement("go")!)!.Entries.Select(e => $"{e.Name}={e.Value}")));
+    }
+
     [Fact]
     public async Task OnlyTheButtonThatWasUsedIsSent()
     {

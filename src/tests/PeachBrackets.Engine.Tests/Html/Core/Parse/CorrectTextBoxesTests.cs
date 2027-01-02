@@ -102,11 +102,62 @@ namespace PeachBrackets.Engine.Tests.Html.Core.Parse
             return data;
         }
 
+        public static TheoryData<string, string> ThingsWithoutABox()
+        {
+            string[] bodies =
+            [
+                "<p><b>a</b>\n@\n<i>b</i></p>",
+                "<p><b>a</b>@ <i>b</i> <b>a</b> @<i>b</i>@<b>c</b></p>",
+                "<p>a<span>\n@\n<i>b</i></span></p>",
+                "<p>a<span><i>b</i>\n@\n</span>c</p>",
+                "<p>a<span>\n@\n</span>b</p>",
+                "<p>\n@\n<span style='display:inline-block'>a</span>\n@\n<a href='#'>\n@\n<span>b</span>\n@\n</a>\n@\nc</p>",
+                "<div>\n@\n<p>a</p>\n@\n<p>b</p>\n@\n<b>c</b>\n@\n<p>d</p>\n@\n</div>",
+                "<p>a</p><div style='border:1px solid'>\n@\n</div><p>b</p>",
+                "<div style='display:flex'>\n@\n<span>a</span>\n@\n<span>b</span>\n@\n</div>",
+                "<ul>\n@\n<li>\n@\na</li>\n@\n<li>b</li>\n@\n</ul>",
+                "<p style='white-space:pre-line'><b>a</b> @\nb</p>",
+                "<p style='white-space:pre-line'><b>a</b>\n@\n<i>b</i></p>",
+                "<p><span style='display:inline-table'>word @ </span>x</p>",
+            ];
+
+            var data = new TheoryData<string, string>();
+            foreach (var thing in new[] { "<!-- c -->", "<template>t</template>", "<script>1</script>", "<span hidden>h</span>" })
+                foreach (var body in bodies) data.Add(thing, body);
+
+            return data;
+        }
+
         [Theory]
         [MemberData(nameof(RulesThatGenerateNoBox))]
         public async Task APseudoElementThatGeneratesNoBox_DoesNotChangeWhichWhitespaceIsKept(string rule, string body)
         {
             Assert.Equal(await WordsWithPositions("", body), await WordsWithPositions(rule, body));
+        }
+
+        /// <summary>A space that starts an inline-block starts its first line, so it is dropped (css-text-3 §4.1.2), after text on the line around it too.</summary>
+        [Theory]
+        [InlineData("<button>@Save</button>")]
+        [InlineData("<span style='display:inline-block'>@Save</span> x")]
+        [InlineData("<span style='display:inline-block'>@<b>@Save</b></span> x")]
+        [InlineData("<span style='display:inline-block'>@<span style='display:inline-block'>@Save</span></span> x")]
+        public async Task ASpaceThatStartsAnInlineBlock_IsDropped(string body)
+        {
+            var expected = await WordsWithPositions("", "<p>Go " + body.Replace("@", "") + "</p>");
+
+            foreach (var space in new[] { " ", "\n<!-- c -->\n", "\n<i hidden>h</i>\n" })
+                Assert.Equal(expected, await WordsWithPositions("", "<p>Go " + body.Replace("@", space) + "</p>"));
+        }
+
+        /// <summary>
+        /// White space on both sides of a comment, or of an element that is not displayed, is one run: it is kept or dropped for what is around it. The
+        /// space next to such an element was dropped, so the words on either side of a script ran together.
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(ThingsWithoutABox))]
+        public async Task WhatHasNoBox_DoesNotChangeWhichWhitespaceIsKept(string thing, string body)
+        {
+            Assert.Equal(await WordsWithPositions("", body.Replace("@", "")), await WordsWithPositions("", body.Replace("@", thing)));
         }
 
         [Fact]
