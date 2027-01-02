@@ -2123,7 +2123,8 @@ namespace PeachBrackets.Html.Dom
                             _columns.Add(box);
                         break;
                     case Keywords.TableColumnGroup:
-                        if (box.Boxes.Count == 0)
+                        // Anything else in it has no box (CSS 2.1 §17.2.1 rule 1.2).
+                        if (!box.Boxes.Exists(static child => child.DerivedStyle.ActualDisplay == Keywords.TableColumn))
                         {
                             int gspan = GetSpan(box);
                             for (int i = 0; i < gspan; i++)
@@ -2135,6 +2136,8 @@ namespace PeachBrackets.Html.Dom
                         {
                             foreach (CssBox bb in box.Boxes)
                             {
+                                if (bb.DerivedStyle.ActualDisplay != Keywords.TableColumn) continue;
+
                                 int bbspan = GetSpan(bb);
                                 for (int i = 0; i < bbspan; i++)
                                 {
@@ -7378,6 +7381,11 @@ namespace PeachBrackets.Html.Dom
 
             var currentX = startX;
             var rowMaxBottom = cursor.MaxBottom;
+
+            // A row with no cells has no height, but it is a row: it ends where it starts, with a border-spacing on either side. Without this, the row after an
+            // empty first one was placed from the top of the page.
+            if (row.Boxes.Count == 0 && _columnCount > 0) rowMaxBottom = Math.Max(rowMaxBottom, currentY);
+
             var rowMaxRight = cursor.MaxRight;
 
             // The next grid column this row's own Boxes list is expected to reach, absent any gap - see

@@ -4263,10 +4263,14 @@ namespace PeachBrackets.Html.Parse
             // Boxes this pass drops are only marked: List.RemoveAt shifts the whole tail each time, which for a parent with
             // thousands of whitespace-only text children (a large <math>, a pretty-printed table) was the cost of the pass. The
             // loop runs from the end, so a removal is always above the box being decided and the live list below it is the
-            // original one, and `nextLive` is the nearest live box above (the one the old code reached as Boxes[i + 1]). The marked
-            // boxes are compacted out once at the end.
+            // original one. The marked boxes are compacted out once at the end.
+            //
+            // `previous` and `nextLive` are the nearest boxes below and above that whitespace is judged by. Neither is another piece of
+            // whitespace, nor a box that generates nothing: a comment splits the white space of the source into two text boxes, and a
+            // <template> or <script> stands between two, and the whole run is kept or dropped for what is on either side of it (issue #2651).
             bool[]? removed = null;
             var nextLive = -1;
+            var previous = children.Count;
 
             for (var i = children.Count - 1; i >= 0; i--)
             {
@@ -4293,11 +4297,7 @@ namespace PeachBrackets.Html.Parse
                 // it is the dominant cost of parsing the document at all. Leave the subtree exactly as
                 // HTML parsing produced it; nothing downstream reads it (layout/paint already skip
                 // display:none via this same check in a dozen places across CssBox.cs).
-                if (childBox.DerivedStyle.ActualDisplay == Keywords.None)
-                {
-                    nextLive = i;
-                    continue;
-                }
+                if (childBox.DerivedStyle.ActualDisplay == Keywords.None) continue;
 
                 CssContentEngine.ApplyContent(childBox);
 
@@ -4313,6 +4313,7 @@ namespace PeachBrackets.Html.Parse
                     markerBox.ResolveDefaultContent();
                 }
 
+                var isWhitespace = false;
                 if (childBox.Text != null)
                 {
                     // is the box has text - a non-breaking space (U+00A0) is significant CSS content,
@@ -4337,11 +4338,17 @@ namespace PeachBrackets.Html.Parse
                     // is the box is pre-formatted
                     keepBox = keepBox || childBox.PreservesSpaces;
 
-                    // The nearest box below that stays. A ::before or ::marker that generates nothing comes first in its parent, so this loop has
-                    // not dropped it yet, and it must not count as a sibling: `*::before { color: red }` would keep the line break after a <tr>,
-                    // which then became an extra cell (issue #2645).
-                    var previous = i - 1;
-                    while (previous >= 0 && GeneratesNoBox(children[previous])) previous--;
+                    isWhitespace = !keepBox;
+
+                    // A ::before or ::marker that generates nothing comes first in its parent, so this loop has not dropped it yet, and it must not
+                    // count as a sibling: `*::before { color: red }` would keep the line break after a <tr>, which then became an extra cell
+                    // (issue #2645). One search serves a whole run of whitespace.
+                    if (isWhitespace && previous >= i)
+                    {
+                        previous = i - 1;
+                        while (previous >= 0 && (GeneratesNoBox(children[previous]) || children[previous].DerivedStyle.ActualDisplay == Keywords.None
+                            || IsCollapsibleWhitespaceBox(children[previous]))) previous--;
+                    }
 
                     // is the box is only one in the parent
                     keepBox = keepBox || (previous < 0 && nextLive < 0);
@@ -4378,7 +4385,7 @@ namespace PeachBrackets.Html.Parse
                     CorrectTextBoxes(childBox);
                 }
 
-                nextLive = i;
+                if (!isWhitespace) nextLive = i;
             }
 
             if (removed is null) return;
@@ -4391,6 +4398,14 @@ namespace PeachBrackets.Html.Parse
 
             children.RemoveRange(write, children.Count - write);
         }
+
+        /// <summary>
+        /// Whether <paramref name="box"/> is white space of the source that <see cref="CorrectTextBoxes"/> may drop, so not a sibling to judge other
+        /// white space by.
+        /// </summary>
+        private static bool IsCollapsibleWhitespaceBox(CssBox box) =>
+            box.Text is { } text && box is not CssBoxMarker && !box.IsBeforePseudoElement && !box.IsAfterPseudoElement && !box.IsBrElement
+                && !box.PreservesSpaces && HtmlUtils.IsNullOrCollapsibleWhitespace(text);
 
         /// <summary>
         /// Whether <paramref name="box"/> is the box of a pseudo-element that generates none: one is made whenever a rule matches the pseudo-element,
@@ -5445,6 +5460,22 @@ namespace PeachBrackets.Html.Parse
 
             // 1.3 This is handled via CorrectTextBoxes above
             // 1.4 This is handled via CorrectTextBoxes above
+
+            // A 'display: none' child generates no box (css-display-3 §2.5), so it is no cell or row and takes no column. The table layout finds a row's
+            // cells by their place among its children, and counts the rows of a header or footer, so such a child - a <template> or <script>, a
+            // hidden <td> or <tr> - goes to what holds the rows.
+            if (IsRowOrRowGroup(box) && box.Boxes.Exists(static child => child.DerivedStyle.ActualDisplay is Keywords.None))
+            {
+                var holder = box.ParentBox;
+                while (holder is not null && IsRowOrRowGroup(holder)) holder = holder.ParentBox;
+
+                if (holder is not null)
+                {
+                    foreach (var hidden in box.Boxes.FindAll(static child => child.DerivedStyle.ActualDisplay is Keywords.None)) hidden.ParentBox = holder;
+                }
+            }
+
+            static bool IsRowOrRowGroup(CssBox box) => box.DerivedStyle.ActualDisplay is Keywords.TableRow || box.IsTableRowGroupBox;
         }
 
         /// <summary>
@@ -5483,6 +5514,9 @@ namespace PeachBrackets.Html.Parse
 
         private static void CorrectAnonymousTablesGenerateMissingChildWrappers(CssBox box)
         {
+            // Nothing is generated around a child that has no box.
+            if (box.DerivedStyle.ActualDisplay is Keywords.None) return;
+
             // 2.1 If a child C of a 'table' or 'inline-table' box is not a proper table child, then generate an anonymous 'table-row' box around C and all consecutive siblings of C that are not proper table children.
             if (box.ParentBox?.DerivedStyle.ActualDisplay is Keywords.Table or Keywords.InlineTable)
             {
@@ -5563,7 +5597,7 @@ namespace PeachBrackets.Html.Parse
                 if (box.ParentBox?.DerivedStyle.ActualDisplay is not Keywords.TableRow)
                 {
                     var followingMatchingSiblings =
-                        DomUtils.GetFollowingSiblings(box, sibling => sibling.DerivedStyle.ActualDisplay is Keywords.TableCell, true)
+                        DomUtils.GetFollowingSiblings(box, sibling => sibling.DerivedStyle.ActualDisplay is Keywords.TableCell or Keywords.None, true)
                             .ToList();
 
                     var tableRowBox = CreateAnonymousTableBox(box.ParentBox);
@@ -5614,7 +5648,7 @@ namespace PeachBrackets.Html.Parse
                     var parentDisplayMode = isBlockTable ? DisplayMode.Table : DisplayMode.InlineTable;
 
                     var followingMatchingSiblings =
-                        DomUtils.GetFollowingSiblings(box, DomUtils.IsProperTableChild, true)
+                        DomUtils.GetFollowingSiblings(box, sibling => DomUtils.IsProperTableChild(sibling) || sibling.DerivedStyle.ActualDisplay is Keywords.None, true)
                             .ToList();
 
                     var tableBox = CreateAnonymousTableBox(originalParent);

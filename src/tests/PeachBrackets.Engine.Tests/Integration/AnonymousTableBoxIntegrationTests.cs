@@ -6,6 +6,7 @@ using PeachBrackets.Html;
 using PeachBrackets.Html.Dom;
 using PeachBrackets.Html.Utils;
 using PeachDrawing.PDF.Engine.Drawing;
+using PeachPDF.Tests.TestSupport;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -40,6 +41,86 @@ namespace PeachBrackets.Engine.Tests.Integration
 
             Assert.Equal(6, expected.Count);
             Assert.Equal(expected, await CellPositions(rule, table));
+        }
+
+        /// <summary>
+        /// A comment splits the white space around it into two text boxes, and an element that is not displayed stands between two without a box of its own.
+        /// Each text box was kept for the other, and became an extra cell or row (issue #2651); the element itself did too.
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(ThingsWithoutABoxInTables))]
+        public async Task WhatHasNoBoxBetweenTableParts_MakesNoCellOrRow(string thing, string table)
+        {
+            var expected = await CellPositions("", table.Replace("@", ""));
+
+            Assert.NotEmpty(expected);
+            Assert.Equal(expected, await CellPositions("", table.Replace("@", thing)));
+        }
+
+        public static TheoryData<string, string> ThingsWithoutABoxInTables()
+        {
+            // '@' is where the comment or element goes. The parser takes only a comment or a <template> in a column group.
+            const string inColumns = $"<table>\n@\n<colgroup>\n@\n{Columns}\n@\n</colgroup>\n@\n<tr>{Cells}</tr>{LastRow}</table>";
+            string[] anywhere =
+            [
+                $"<table><tr>\n@\n{Cells}</tr>{LastRow}</table>",
+                $"<table><tr><td>A</td>\n@\n<td>B</td>\n@\n<td>C</td>\n@\n</tr>{LastRow}</table>",
+                $"<table><tr>@<td>A</td>@<td>B</td>@<td>C</td>@</tr>{LastRow}</table>",
+                $"<table>\n@\n<tr>{Cells}</tr>\n@\n{LastRow}\n@\n</table>",
+                $"<table>\n@\n<thead>\n@\n<tr>\n@\n{Cells}\n@\n</tr>\n@\n</thead>\n@\n<tbody>\n@\n{LastRow}\n@\n</tbody>\n@\n<tfoot>@<tr><td>x</td></tr>@</tfoot></table>",
+                $"<table>\n@\n<caption>cap</caption>\n@\n<tr>{Cells}</tr></table>",
+                $"<table><tr>@<td rowspan='2'>A</td>@<td>B</td>@</tr><tr>@<td>C</td>@</tr>{LastRow}</table>",
+                $"<table style='border-collapse:collapse'><tr>@<td>A</td>@<td>B</td>@</tr>{LastRow}</table>",
+            ];
+            // Cells with no row or table of their own, which get one anonymous row between them.
+            const string cellsAlone = "<div>\n@\n<span style='display:table-cell'>A</span>\n@\n<span style='display:table-cell'>B</span>\n@\n</div>";
+
+            var data = new TheoryData<string, string>();
+            foreach (var thing in new[] { "<!-- c -->", "<!-- c -->\n<!-- d -->", "<template><td>t</td></template>", "<script>1</script>" })
+            {
+                foreach (var table in anywhere) data.Add(thing, table);
+                data.Add(thing, cellsAlone);
+                if (!thing.StartsWith("<script")) data.Add(thing, inColumns);
+            }
+
+            foreach (var table in anywhere[..3]) data.Add("<td hidden>h</td>", table);
+            data.Add("<tr hidden><td>h</td><td>i</td><td>j</td><td>k</td></tr>", anywhere[3]);
+            data.Add("<tr hidden><td>h</td></tr>", $"<table><thead>@<tr>{Cells}</tr>@</thead><tfoot>@<tr><td>x</td></tr>@</tfoot><tbody>@{LastRow}@</tbody></table>");
+
+            return data;
+        }
+
+        [Fact]
+        public async Task AColumnGroupWithoutColumns_SpansItsOwnCount_WhateverElseIsInIt()
+        {
+            const string table = "<table style='width:auto'><colgroup span='2' style='width:60pt'>@</colgroup><tr><td>A</td><td>B</td></tr></table>";
+
+            Assert.Equal(await CellPositions("", table.Replace("@", "")), await CellPositions("", table.Replace("@", "\n<template></template>\n")));
+        }
+
+        /// <summary>A row without cells has no height and takes one border-spacing, as in Chrome. The row after an empty first one was at the top of the page.</summary>
+        [Theory]
+        [InlineData("<tr></tr>")]
+        [InlineData("<tr><td hidden>h</td></tr>")]
+        [InlineData("<tr><!-- c --></tr>")]
+        public async Task ARowWithoutCells_TakesOneBorderSpacing(string empty)
+        {
+            const string rule = "table{width:auto;border-spacing:6pt}td{height:20pt;padding:0;border:0}p{height:30pt;margin:0}";
+
+            Assert.Equal(await Tops("", ""), await Tops("", empty, 6));
+            Assert.Equal(await Tops("", ""), await Tops(empty, "", 6));
+            Assert.Equal(await Tops("", ""), await Tops("<thead>" + empty + "</thead>", "", 6));
+
+            // The tops of both cells, less what an empty row before them is expected to add.
+            async Task<List<double>> Tops(string first, string between, double added = 0)
+            {
+                var (root, _) = await BuildAndLayout(
+                    $"<!DOCTYPE html><html><head><style>{rule}</style></head><body><p></p><table>{first}<tr><td id='a'>a</td></tr>{between}<tr><td id='b'>b</td></tr></table></body></html>");
+
+                return [Top("a") - (first.Length > 0 ? added : 0), Top("b") - added];
+
+                double Top(string id) => Math.Round(LayoutHarness.FindById(root, id)!.Location.Y, 2);
+            }
         }
 
         private static async Task<List<string>> CellPositions(string rule, string table)
