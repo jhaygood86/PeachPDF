@@ -68,7 +68,9 @@ jobs:
         head -1 "$RUNNER_TEMP/macos-smoke.txt" | grep -qx OK
 
     # The media provider on a real AVFoundation: both modes, a clip with sound and a picture, five checks.
+    # Each check has its own limit and prints where it was stuck; the step's limit is for a hang outside them.
     - name: Check the media provider on macOS
+      timeout-minutes: 10
       run: |
         src/examples/PeachBrackets.Media.Apple.Example/run.sh --report "$RUNNER_TEMP/media-smoke.txt" || true
         cat "$RUNNER_TEMP/media-smoke.txt"
