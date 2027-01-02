@@ -6,6 +6,7 @@ using PeachBrackets.Html;
 using PeachBrackets.Html.Dom;
 using PeachBrackets.Html.Utils;
 using PeachDrawing.PDF.Engine.Drawing;
+using PeachPDF.Tests.TestSupport;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -40,6 +41,189 @@ namespace PeachBrackets.Engine.Tests.Integration
 
             Assert.Equal(6, expected.Count);
             Assert.Equal(expected, await CellPositions(rule, table));
+        }
+
+        /// <summary>
+        /// A comment splits the white space around it into two text boxes, and an element that is not displayed stands between two without a box of its own.
+        /// Each text box was kept for the other, and became an extra cell or row (issue #2651); the element itself did too.
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(ThingsWithoutABoxInTables))]
+        public async Task WhatHasNoBoxBetweenTableParts_MakesNoCellOrRow(string thing, string table)
+        {
+            var expected = await CellPositions("", table.Replace("@", ""));
+
+            Assert.NotEmpty(expected);
+            Assert.Equal(expected, await CellPositions("", table.Replace("@", thing)));
+        }
+
+        public static TheoryData<string, string> ThingsWithoutABoxInTables()
+        {
+            // '@' is where the comment or element goes. The parser takes only a comment or a <template> in a column group.
+            const string inColumns = $"<table>\n@\n<colgroup>\n@\n{Columns}\n@\n</colgroup>\n@\n<tr>{Cells}</tr>{LastRow}</table>";
+            string[] anywhere =
+            [
+                $"<table><tr>\n@\n{Cells}</tr>{LastRow}</table>",
+                $"<table><tr><td>A</td>\n@\n<td>B</td>\n@\n<td>C</td>\n@\n</tr>{LastRow}</table>",
+                $"<table><tr>@<td>A</td>@<td>B</td>@<td>C</td>@</tr>{LastRow}</table>",
+                $"<table>\n@\n<tr>{Cells}</tr>\n@\n{LastRow}\n@\n</table>",
+                $"<table>\n@\n<thead>\n@\n<tr>\n@\n{Cells}\n@\n</tr>\n@\n</thead>\n@\n<tbody>\n@\n{LastRow}\n@\n</tbody>\n@\n<tfoot>@<tr><td>x</td></tr>@</tfoot></table>",
+                $"<table>\n@\n<caption>cap</caption>\n@\n<tr>{Cells}</tr></table>",
+                $"<table><tr>@<td rowspan='2'>A</td>@<td>B</td>@</tr><tr>@<td>C</td>@</tr>{LastRow}</table>",
+                $"<table style='border-collapse:collapse'><tr>@<td>A</td>@<td>B</td>@</tr>{LastRow}</table>",
+            ];
+            // Cells with no row or table of their own, which get one anonymous row between them.
+            const string cellsAlone = "<div>\n@\n<span style='display:table-cell'>A</span>\n@\n<span style='display:table-cell'>B</span>\n@\n</div>";
+
+            var data = new TheoryData<string, string>();
+            foreach (var thing in new[] { "<!-- c -->", "<!-- c -->\n<!-- d -->", "<template><td>t</td></template>", "<script>1</script>" })
+            {
+                foreach (var table in anywhere) data.Add(thing, table);
+                data.Add(thing, cellsAlone);
+                if (!thing.StartsWith("<script")) data.Add(thing, inColumns);
+            }
+
+            foreach (var table in anywhere[..3]) data.Add("<td hidden>h</td>", table);
+            data.Add("<tr hidden><td>h</td><td>i</td><td>j</td><td>k</td></tr>", anywhere[3]);
+            data.Add("<tr hidden><td>h</td></tr>", $"<table><thead>@<tr>{Cells}</tr>@</thead><tfoot>@<tr><td>x</td></tr>@</tfoot><tbody>@{LastRow}@</tbody></table>");
+
+            return data;
+        }
+
+        [Fact]
+        public async Task AColumnGroupWithoutColumns_SpansItsOwnCount_WhateverElseIsInIt()
+        {
+            const string table = "<table style='width:auto'><colgroup span='2' style='width:60pt'>@</colgroup><tr><td>A</td><td>B</td></tr></table>";
+
+            Assert.Equal(await CellPositions("", table.Replace("@", "")), await CellPositions("", table.Replace("@", "\n<template></template>\n")));
+        }
+
+        /// <summary>A row with nothing in it to show is where it is in the table, so the table's height and the group around it are not measured from the page's corner.</summary>
+        [Theory]
+        [InlineData("<tr id='m'></tr>")]
+        [InlineData("<tr id='m'>\n</tr>")]
+        [InlineData("<tr id='m'><td hidden>h</td></tr>")]
+        [InlineData("<tr id='m'>\n<td hidden>h</td>\n<td hidden>h</td>\n</tr>")]
+        public async Task ARowWithoutCells_IsPlacedInTheTable(string empty)
+        {
+            const string row = "<tr><td>c</td></tr>";
+            foreach (var mode in new[] { "horizontal-tb", "vertical-rl", "vertical-lr" })
+            foreach (var rows in new[] { empty + row, row + empty, row + empty + row })
+            {
+                var (root, _) = await BuildAndLayout("<!DOCTYPE html><html><head><style>table{border-spacing:6pt}td{height:20pt;padding:0}p{height:30pt;margin:0}</style></head><body><p></p>"
+                    + $"<table id='t' style='writing-mode:{mode};block-size:200pt'><tbody id='g'>{rows}</tbody></table></body></html>");
+                CssBox table = LayoutHarness.FindById(root, "t")!, group = LayoutHarness.FindById(root, "g")!, line = LayoutHarness.FindById(root, "m")!;
+
+                if (mode == "horizontal-tb") Assert.Equal(200, table.ActualBottom - table.Location.Y, 1);
+                foreach (var part in new[] { group, line })
+                {
+                    Assert.InRange(part.Location.X, table.Location.X, table.ActualRight);
+                    Assert.InRange(part.Location.Y, table.Location.Y, table.ActualBottom);
+                    Assert.InRange(part.ActualRight, part.Location.X, table.ActualRight);
+                    Assert.InRange(part.ActualBottom, part.Location.Y, table.ActualBottom);
+                }
+            }
+        }
+
+        /// <summary>
+        /// A negative top margin takes an atomic inline out of its line's height but not below the height of an empty line (CSS 2.1 §10.8.1), so a comment
+        /// beside it changes nothing. The expected offsets are Chrome's.
+        /// </summary>
+        [Theory]
+        [InlineData("-200px", "0", 0)]
+        [InlineData("-5px", "0", 0)]
+        [InlineData("-200px", "50px", -50)]
+        [InlineData("-20px", "50px", -20)]
+        [InlineData("20px", "0", 20)]
+        public async Task ANegativeTopMarginOnALoneAtomicInline_KeepsTheLinesStrut(string margin, string padding, double expected)
+        {
+            foreach (var display in new[] { "inline-flex", "inline-grid", "inline-block" })
+            foreach (var around in new[] { "", "\n", "\n<!-- c -->\n" })
+            {
+                var (root, _) = await BuildAndLayout("<!DOCTYPE html><html><head><style>body{margin:0;font:12pt/20px Arial}p{height:300px;margin:0}</style></head><body><p></p>"
+                    + $"<div id='line'>{around}<div id='box' style='display:{display};margin-top:{margin};padding-top:{padding}'><div>S</div></div>{around}</div></body></html>");
+
+                Assert.Equal(expected, (LayoutHarness.FindById(root, "box")!.Location.Y - LayoutHarness.FindById(root, "line")!.Location.Y) / 0.75, 1);
+            }
+        }
+
+        /// <summary>A hidden form control has a word of its own, which vertical text gave the room of a visible one, in a cell or anywhere else.</summary>
+        [Theory]
+        [InlineData("<div style='writing-mode:vertical-rl'><span id='a'>a</span>@<span id='b'>b</span></div>")]
+        [InlineData("<table style='writing-mode:vertical-rl'><tr><td id='a'>a@</td>@<td id='b'>b</td></tr></table>")]
+        public async Task AHiddenControl_TakesNoRoomInVerticalText(string body)
+        {
+            Assert.Equal(await Positions(""), await Positions("<input type='hidden' name='x'>"));
+
+            async Task<string> Positions(string control)
+            {
+                var (root, _) = await BuildAndLayout("<!DOCTYPE html><html><body>" + body.Replace("@", control) + "</body></html>");
+                return string.Join(" ", new[] { "a", "b" }.Select(id => LayoutHarness.FindById(root, id)!)
+                    .Select(b => $"{b.ActualBottom:0.##} {string.Join(",", LayoutHarness.Descendants(b).Where(x => x.HtmlTag?.Name is not "input").SelectMany(x => x.Words).Select(w => $"{w.Left:0.##}/{w.Top:0.##}"))}"));
+            }
+        }
+
+        /// <summary>A group with no row to show takes no border-spacing, with line breaks around what is hidden in it too.</summary>
+        [Theory]
+        [InlineData("<tbody>@</tbody>")]
+        [InlineData("<thead>@</thead>")]
+        [InlineData("<tfoot>@</tfoot>")]
+        public async Task AGroupWithNothingToShow_TakesNoSpace(string group)
+        {
+            var expected = await CellPositions("", $"<table>{group.Replace("@", "")}<tr>{Cells}</tr>{LastRow}</table>");
+
+            foreach (var content in new[] { "\n", "\n<!-- c -->\n", "\n<tr hidden><td>h</td></tr>\n", "<template></template>" })
+                Assert.Equal(expected, await CellPositions("", $"<table>{group.Replace("@", content)}<tr>{Cells}</tr>{LastRow}</table>"));
+        }
+
+        /// <summary>A group with no row is in the table, where a link to it goes, and not at the page's corner.</summary>
+        [Theory]
+        [InlineData("")]
+        [InlineData("\n")]
+        [InlineData("\n<tr hidden><td>h</td></tr>\n")]
+        public async Task AGroupWithNothingToShow_IsPlacedInTheTable(string content)
+        {
+            const string row = "<tr><td>c</td></tr>";
+            foreach (var mode in new[] { "horizontal-tb", "vertical-lr" })
+            {
+                var (root, _) = await BuildAndLayout($"<!DOCTYPE html><html><body><p>x</p><table style='writing-mode:{mode}'><tbody id='first'>{content}</tbody><tbody id='a'>{row}</tbody>"
+                    + $"<tbody id='mid'>{content}</tbody><tbody id='b'>{row}</tbody><tbody id='last'>{content}</tbody></table></body></html>");
+                CssBox a = Part("a"), b = Part("b");
+
+                Assert.Equal(a.Location, Part("first").Location);
+                Assert.Equal(mode == "horizontal-tb" ? new(a.Location.X, a.ActualBottom) : new(a.ActualRight, a.Location.Y), Part("mid").Location);
+                Assert.Equal(mode == "horizontal-tb" ? new(b.Location.X, b.ActualBottom) : new(b.ActualRight, b.Location.Y), Part("last").Location);
+                Assert.Equal(Part("mid").Location, new(Part("mid").ActualRight, Part("mid").ActualBottom));
+
+                CssBox Part(string id) => LayoutHarness.FindById(root, id)!;
+            }
+        }
+
+        /// <summary>A row without cells has no height and takes one border-spacing, as in Chrome. The row after an empty first one was at the top of the page.</summary>
+        [Theory]
+        [InlineData("<tr></tr>")]
+        [InlineData("<tr><td hidden>h</td></tr>")]
+        [InlineData("<tr><!-- c --></tr>")]
+        [InlineData("<tr>\n<!-- c -->\n</tr>")]
+        [InlineData("<tr>\n<td hidden>h</td>\n</tr>")]
+        public async Task ARowWithoutCells_TakesOneBorderSpacing(string empty)
+        {
+            const string rule = "table{width:auto;border-spacing:6pt}td{height:20pt;padding:0;border:0}p{height:30pt;margin:0}";
+
+            Assert.Equal(await Tops("", ""), await Tops("", empty, 6));
+            Assert.Equal(await Tops("", ""), await Tops(empty, "", 6));
+            Assert.Equal(await Tops("", ""), await Tops("<thead>" + empty + "</thead>", "", 6));
+
+            // The tops of both cells, less what an empty row before them is expected to add.
+            async Task<List<double>> Tops(string first, string between, double added = 0)
+            {
+                var (root, _) = await BuildAndLayout(
+                    $"<!DOCTYPE html><html><head><style>{rule}</style></head><body><p></p><table>{first}<tr><td id='a'>a</td></tr>{between}<tr><td id='b'>b</td></tr></table></body></html>");
+
+                return [Top("a") - (first.Length > 0 ? added : 0), Top("b") - added];
+
+                double Top(string id) => Math.Round(LayoutHarness.FindById(root, id)!.Location.Y, 2);
+            }
         }
 
         private static async Task<List<string>> CellPositions(string rule, string table)
