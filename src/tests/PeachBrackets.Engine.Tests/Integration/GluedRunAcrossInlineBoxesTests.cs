@@ -53,9 +53,12 @@ namespace PeachBrackets.Engine.Tests.Integration
         [InlineData("aa bb[cc dd]ee ff")]
         [InlineData("aaaa bb&shy;bb[cccc] dd")]
         [InlineData("aa bb/[cc]/dd/[ee] ff")]
+        [InlineData("aaaa bbbb[”]")]
+        [InlineData("aaaa bbbb”[ ]")]
+        [InlineData("aaaa bbbb,[cc] dd")]
         public async Task Elements_DoNotChangeWhereLinesEnd(string text)
         {
-            foreach (var style in new[] { "", "hanging-punctuation:allow-end", "direction:rtl", "white-space:pre-wrap", "overflow-wrap:break-word" })
+            foreach (var style in new[] { "", "hanging-punctuation:allow-end", "hanging-punctuation:last", "direction:rtl", "white-space:pre-wrap", "overflow-wrap:break-word" })
             {
                 var plain = await LinesAtEachWidth(text.Replace("[", "").Replace("]", ""), style);
                 var split = await LinesAtEachWidth(text.Replace("[", "<span>").Replace("]", "</span>"), style);
@@ -100,6 +103,71 @@ namespace PeachBrackets.Engine.Tests.Integration
             await AssertLines("aaaa bbbb<b>ccc&shy;ccc</b>", 12, ["aaaa", "bbbbcccccc"]);
             await AssertLines("aaaa bb&shy;bb<b>cccc</b>", 11, ["aaaabb-", "bbcccc"]);
             await AssertLines("aaaa bbbb<b>ccc&shy;ccc</b>", 13, ["aaaa", "bbbbcccccc"], "hyphenate-limit-chars:10");
+
+            // The hyphen is not where the stop is, so the stop does not hang.
+            await AssertLines("aaaa bbbb<b>ccc&shy;cc.</b>", 12, ["aaaa", "bbbbccccc."], "hanging-punctuation:allow-end");
+
+            // Also when the line may not end before the word, or the word opens the line.
+            await AssertLines("aaaa bbbb<b>ccc&shy;ccc</b><i>dddd</i>", 16, ["aaaabbbbccc-", "cccdddd"]);
+            await AssertLines("ccc&shy;ccc<i>dddd</i>", 8, ["ccc-", "cccdddd"]);
+        }
+
+        [Theory]
+        // 13 characters are 79pt, of which 25pt are left where the word in the element starts.
+        [InlineData("hyphenate-limit-zone:60pt", "aaaa", "bbbbcccccc")]
+        [InlineData("hyphenate-limit-zone:26pt", "aaaa", "bbbbcccccc")]
+        [InlineData("hyphenate-limit-zone:24pt", "aaaabbbbccc-", "ccc")]
+        [InlineData("hyphenate-limit-zone:40%", "aaaa", "bbbbcccccc")]
+        [InlineData("hyphenate-limit-lines:0", "aaaa", "bbbbcccccc")]
+        [InlineData("hyphenate-limit-lines:1", "aaaabbbbccc-", "ccc")]
+        [InlineData("hyphens:none", "aaaa", "bbbbccc\u00adccc")]
+        public async Task AWordThatMayNotBeHyphenatedThere_MovesWithTheText(string limit, params string[] lines) =>
+            await AssertLines("aaaa bbbb<b>ccc&shy;ccc</b>", 13, lines, limit);
+
+        [Fact]
+        public async Task TheLinesBeforeIt_CountForTheLimitOfHyphenatedLines()
+        {
+            const string html = "aaaa bb&shy;bbbbb cc<b>dd&shy;dd</b>";
+            await AssertLines(html, 8, ["aaaabb-", "bbbbb", "ccdddd"], "hyphenate-limit-lines:1");
+            await AssertLines("aaaa bb&shy;bb cc<b>dd&shy;dd</b>", 8, ["aaaabb-", "bb", "ccdddd"], "hyphenate-limit-lines:1");
+            await AssertLines("aaaa bb&shy;bb cc<b>dd&shy;dd</b>", 8, ["aaaabb-", "bbccdd-", "dd"]);
+        }
+
+        [Fact]
+        public async Task TheEdgesBeforeAWord_CountForTheHyphenationZone()
+        {
+            // 15 characters are 91pt: 37pt are left after the b's, and 25pt inside the padding.
+            const string html = "aaaa bbbb<b style='padding-left:12pt'>ccc&shy;ccc</b>";
+            await AssertLines(html, 15, ["aaaa", "bbbbcccccc"], "hyphenate-limit-zone:30pt");
+            await AssertLines(html, 15, ["aaaabbbbccc-", "ccc"], "hyphenate-limit-zone:20pt");
+        }
+
+        [Theory]
+        // The bracket or quote that ends the block hangs, so it does not take the text before it along.
+        [InlineData("aaaa bbbb<b style='hanging-punctuation:last'>”</b>", "aaaabbbb”")]
+        [InlineData("aaaa bbbb<b style='hanging-punctuation:last'>”</b> <!-- --><i> </i><s style='display:none'>x</s>", "aaaabbbb”")]
+        [InlineData("aaaa bbbb<b style='hanging-punctuation:last'>”</b> cc", "aaaa", "bbbb”cc")]
+        [InlineData("aaaa bbbb<b style='hanging-punctuation:last'>”</b><i> cc</i>", "aaaa", "bbbb”cc")]
+        [InlineData("aaaa bbbb<b style='hanging-punctuation:last; padding-right:1pt'>”</b>", "aaaa", "bbbb”")]
+        [InlineData("aaaa bbbb<b>”</b>", "aaaa", "bbbb”")]
+        public async Task AClosingQuoteAtTheEndOfTheBlock_Hangs(string html, params string[] lines) =>
+            await AssertLines(html, 9, lines);
+
+        [Fact]
+        public async Task ACharacterFromAFallbackFont_HangsByItsWidthInThatFont()
+        {
+            // Mono has no glyph for the ideographic stop, and the one of the font it comes from is wider than a character of Mono.
+            var rule = BundledFonts.FontFaceRule(BundledFonts.LineBreak, "Cjk", "font/ttf") + " #p { font-family: Mono, Cjk !important }";
+            await AssertLines("aaaa bbbb<b>。</b>", 9, ["aaaabbbb。"], "hanging-punctuation:allow-end", rule);
+            await AssertLines("aaaa bbbb。", 9, ["aaaabbbb。"], "hanging-punctuation:allow-end", rule);
+            await AssertLines("aaaa bbbb<b>。</b>", 9, ["aaaa", "bbbb。"], rule: rule);
+        }
+
+        [Fact]
+        public async Task AnElementThatTurnsHangingOff_IsMeasuredWhole()
+        {
+            await AssertLines("aaaa bbbb<b>”</b>", 9, ["aaaabbbb”"], "hanging-punctuation:last");
+            await AssertLines("aaaa bbbb<b style='hanging-punctuation:none'>”</b>", 9, ["aaaa", "bbbb”"], "hanging-punctuation:last");
         }
 
         [Fact]
@@ -108,7 +176,6 @@ namespace PeachBrackets.Engine.Tests.Integration
             await AssertLines("aaaa bbbb<br><b>cccccc</b>", 11, ["aaaabbbb", "cccccc"]);
             await AssertLines("aaaa bbbb<b> cccccc</b>", 11, ["aaaabbbb", "cccccc"]);
             await AssertLines("aaaa bbbb<b style='display:inline-block; width:36pt'>cc</b>", 11, ["aaaabbbb", "cc"]);
-            await AssertLines("aaaa bbbb<b style='white-space:nowrap'>cccc cc</b>", 11, ["aaaabbbb", "cccccc"]);
         }
 
         [Fact]

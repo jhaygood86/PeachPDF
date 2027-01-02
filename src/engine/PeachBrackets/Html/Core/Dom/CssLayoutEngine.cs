@@ -6678,9 +6678,22 @@ namespace PeachBrackets.Html.Dom
             return true;
         }
 
-        /// <summary>What a line may not end before, collected from the word it follows on. See <see cref="GluedRunWidthAfter"/>.</summary>
-        private sealed class GluedRun(CssRect first)
+        /// <summary>
+        /// What a line may not end before, collected from the word it follows on. See <see cref="GluedRunWidthAfter"/>. A struct, as one is
+        /// made for most words that are placed.
+        /// </summary>
+        /// <param name="first">the word it follows on</param>
+        /// <param name="blockBox">the block whose lines are filled</param>
+        /// <param name="room">the width the line has left after that word</param>
+        /// <param name="lineLength">the width of the whole line</param>
+        /// <param name="mayHyphenate">whether <c>hyphenate-limit-lines</c> lets the line end with a hyphen</param>
+        private struct GluedRun(CssRect first, CssBox blockBox, double room, double lineLength, bool mayHyphenate)
         {
+            private readonly CssBox _firstBox = first.OwnerBox;
+
+            /// <summary>The start edges of the boxes entered since the last word. They are on the line only if a word follows.</summary>
+            private double _openedEdges;
+
             /// <summary>The last word of the run, which is the word it follows on while it is empty.</summary>
             public CssRect Last { get; private set; } = first;
 
@@ -6690,8 +6703,8 @@ namespace PeachBrackets.Html.Dom
             /// <summary>Whether a word was glued on. Edges alone are not a run.</summary>
             public bool HasWords { get; private set; }
 
-            /// <summary>The start edges of the boxes entered since the last word. They are on the line only if a word follows.</summary>
-            private double _openedEdges;
+            /// <summary>Whether the run ends at a hyphen inside <see cref="Last"/>, and not after it.</summary>
+            public bool EndsAtHyphen { get; private set; }
 
             public void Open(CssBox box) => _openedEdges += InlineStartEdge(box);
 
@@ -6702,6 +6715,26 @@ namespace PeachBrackets.Html.Dom
                 Last = word;
                 HasWords = true;
                 Add(width);
+            }
+
+            /// <summary>Ends the run with the part of <paramref name="word"/> before a hyphen.</summary>
+            public void AddUpToHyphen(CssRect word, double width)
+            {
+                Add(word, width);
+                EndsAtHyphen = true;
+            }
+
+            /// <summary>
+            /// Whether the line may end with a hyphen in <paramref name="word"/>, the next word of the run. The limits are the ones the flow
+            /// applies when it reaches the word, with the room the line has left there.
+            /// </summary>
+            public readonly bool MayHyphenate(CssRect word)
+            {
+                if (!mayHyphenate || word.HyphenationCandidates is not { Count: > 0 }) return false;
+
+                // The caller has taken the end edge of the first box off the room already.
+                var endEdge = ReferenceEquals(word.OwnerBox, _firstBox) ? 0d : InlineEndEdge(word.OwnerBox);
+                return IsWithinHyphenateLimitZone(blockBox, room - Width - _openedEdges - endEdge, lineLength);
             }
 
             private void Add(double width)
@@ -6722,25 +6755,28 @@ namespace PeachBrackets.Html.Dom
         /// <param name="box">the inline box the word is in. Its end edge is not counted: the caller reserves it for every word of the box</param>
         /// <param name="wordIndex">where the word is in the box</param>
         /// <param name="crossesBoxes">whether the boxes after <paramref name="box"/> are looked at</param>
-        private static async ValueTask<double> GluedRunWidthAfter(Canvas g, CssBox blockBox, CssBox box, int wordIndex, bool crossesBoxes)
+        /// <param name="room">the width the line has left after the word</param>
+        /// <param name="lineLength">the width of the whole line</param>
+        /// <param name="mayHyphenate">whether <c>hyphenate-limit-lines</c> lets the line end with a hyphen</param>
+        private static async ValueTask<double> GluedRunWidthAfter(Canvas g, CssBox blockBox, CssBox box, int wordIndex, bool crossesBoxes,
+            double room, double lineLength, bool mayHyphenate)
         {
-            var run = new GluedRun(box.Words[wordIndex]);
+            var run = new GluedRun(box.Words[wordIndex], blockBox, room, lineLength, mayHyphenate);
 
-            if (ExtendGluedRun(g, run, box, wordIndex + 1) && crossesBoxes)
-                await ExtendGluedRunPast(g, run, box, blockBox);
+            if (ExtendGluedRun(g, ref run, box, wordIndex + 1) && crossesBoxes)
+                run = await ExtendGluedRunPast(g, run, box, blockBox);
 
             if (!run.HasWords) return 0d;
+            if (run.EndsAtHyphen) return run.Width;
 
             // The end of the run can hang, and the letter-spacing after its last character is not applied at the end of a line.
-            var hang = blockBox.Direction.Value == DirectionMode.Rtl
-                ? 0d
-                : MeasureEndHang(g, blockBox, run.Last, HangingPunctuationFlags.AllowEnd | HangingPunctuationFlags.ForceEnd);
+            var hang = blockBox.Direction.Value == DirectionMode.Rtl ? 0d : MeasureEndHangWhileFilling(g, blockBox, run.Last);
             return run.Width - Math.Max(hang, TrailingLetterSpacing(run.Last));
         }
 
         /// <summary>Extends <paramref name="run"/> with the words of <paramref name="box"/> from <paramref name="wordIndex"/> on.</summary>
         /// <returns>false when the run ends in the box</returns>
-        private static bool ExtendGluedRun(Canvas g, GluedRun run, CssBox box, int wordIndex)
+        private static bool ExtendGluedRun(Canvas g, ref GluedRun run, CssBox box, int wordIndex)
         {
             for (var i = wordIndex; i < box.Words.Count; i++)
             {
@@ -6754,9 +6790,9 @@ namespace PeachBrackets.Html.Dom
                     || (!next.SuppressWrapBefore && HasOrdinaryWrapOpportunityBefore(run.Last, next))) return false;
 
                 // A line may end inside a word that can be hyphenated, so only the shortest part before a hyphen has to stay.
-                if (!next.SuppressWrapBefore && ShortestHyphenatedPrefixWidth(g, box, next) is { } prefixWidth)
+                if (!next.SuppressWrapBefore && run.MayHyphenate(next) && ShortestHyphenatedPrefixWidth(g, box, next) is { } prefixWidth)
                 {
-                    run.Add(next, prefixWidth);
+                    run.AddUpToHyphen(next, prefixWidth);
                     return false;
                 }
 
@@ -6767,45 +6803,45 @@ namespace PeachBrackets.Html.Dom
         }
 
         /// <summary>Extends <paramref name="run"/> with what comes after <paramref name="box"/> in the lines of <paramref name="blockBox"/>.</summary>
-        private static async ValueTask ExtendGluedRunPast(Canvas g, GluedRun run, CssBox box, CssBox blockBox)
+        /// <returns>the extended run</returns>
+        private static async ValueTask<GluedRun> ExtendGluedRunPast(Canvas g, GluedRun run, CssBox box, CssBox blockBox)
         {
-            for (var current = box; !ReferenceEquals(current, blockBox);)
+            for (var current = box; current.ParentBox is { } parent && !ReferenceEquals(current, blockBox); current = parent)
             {
-                foreach (var next in DomUtils.GetFollowingSiblings(current, static _ => true, false))
+                for (var i = parent.IndexOfChild(current) + 1; i < parent.Boxes.Count; i++)
                 {
-                    if (!await ExtendGluedRunInto(g, run, next)) return;
+                    (run, var goesOn) = await ExtendGluedRunInto(g, run, parent.Boxes[i]);
+                    if (!goesOn) return run;
                 }
 
-                if (current.ParentBox is not { } parent || ReferenceEquals(parent, blockBox) || !IsPlainInline(parent)) return;
+                if (ReferenceEquals(parent, blockBox) || !IsPlainInline(parent)) return run;
 
                 // A box that repeats its edges on every line already has its end one reserved on this line.
                 if (parent.BoxDecorationBreak.Value != BoxDecorationBreakMode.Clone) run.Close(parent);
-
-                current = parent;
             }
+
+            return run;
         }
 
         /// <summary>Extends <paramref name="run"/> with the content of <paramref name="box"/>, the next box on the line.</summary>
-        /// <returns>false when the run ends before the box or in it</returns>
-        private static async ValueTask<bool> ExtendGluedRunInto(Canvas g, GluedRun run, CssBox box)
+        /// <returns>the extended run, and false when it ends before the box or in it</returns>
+        private static async ValueTask<(GluedRun Run, bool GoesOn)> ExtendGluedRunInto(Canvas g, GluedRun run, CssBox box)
         {
-            if (box.DerivedStyle.ActualDisplay == Keywords.None || (box.IsAbsolutelyPositioned && !box.IsInline)) return true;
+            if (box.DerivedStyle.ActualDisplay == Keywords.None || (box.IsAbsolutelyPositioned && !box.IsInline)) return (run, true);
 
             // What a float, an atomic inline or a nowrap run does to the line is decided when the flow reaches it.
-            if (box.IsOutOfFlow || !IsPlainInline(box) || box.IsNoWrapRun) return false;
+            if (box.IsOutOfFlow || !IsPlainInline(box) || box.IsNoWrapRun) return (run, false);
 
             run.Open(box);
             await box.MeasureWordsSize(g);
 
-            if (!ExtendGluedRun(g, run, box, 0)) return false;
+            var goesOn = ExtendGluedRun(g, ref run, box, 0);
 
-            foreach (var child in box.Boxes)
-            {
-                if (!await ExtendGluedRunInto(g, run, child)) return false;
-            }
+            for (var i = 0; goesOn && i < box.Boxes.Count; i++)
+                (run, goesOn) = await ExtendGluedRunInto(g, run, box.Boxes[i]);
 
-            run.Close(box);
-            return true;
+            if (goesOn) run.Close(box);
+            return (run, goesOn);
         }
 
         private static bool IsPlainInline(CssBox box) =>
@@ -9106,15 +9142,23 @@ namespace PeachBrackets.Html.Dom
                                          && coordinates.CurrentX + word.Width - TrailingLetterSpacing(word) + rightSpacing + clonedTrailing > actualLimitRight + LineFitTolerance
                                          && (!b.PreservedSpacesHang || !word.IsSpaces);
 
-                        // hanging-punctuation: allow-end / force-end (CSS Text 3 §8.1): a stop or comma that
-                        // ends the word is not measured when it is the last thing on its line, so a word that
-                        // overflows only by that character still fits and hangs outside the end edge. A word
-                        // that fits whole is left alone here (force-end hangs it at line close, see
-                        // ApplyEndHang), so nothing else on the line moves.
+                        var availableWidth = actualLimitRight - coordinates.CurrentX - rightSpacing - clonedTrailing;
+                        var lineLength = actualLimitRight - lineStartX;
+                        var mayHyphenate = IsWithinHyphenateLimitLines(blockBox, coordinates.ConsecutiveHyphenatedLines);
+                        // The boxes after this one are measured in their own style, which is not what a ::first-line rule gives them.
+                        var looksPastTheBox = blockBox.ResolvedFirstLineStyle is null || coordinates.Line != blockBox.LineBoxes[0];
+
+                        // hanging-punctuation: allow-end / force-end / last (CSS Text 3 §8.1): a stop or comma that ends the
+                        // word, or a bracket or quote that ends the block, is not measured at the end of its line, so a word that
+                        // overflows only by that character still fits and hangs outside the end edge. A word that fits whole is
+                        // left alone here (force-end hangs it at line close, see ApplyEndHang), so nothing else on the line moves.
                         word.HungEndWidth = 0d;
                         if (overflows && !isRtl && !word.IsSpaces && !word.IsLineBreak
-                            && MeasureEndHang(g, blockBox, word, HangingPunctuationFlags.AllowEnd | HangingPunctuationFlags.ForceEnd) is > 0d and var endHang
-                            && coordinates.CurrentX + word.Width - endHang + rightSpacing + clonedTrailing <= actualLimitRight + LineFitTolerance)
+                            && MeasureEndHangWhileFilling(g, blockBox, word) is > 0d and var endHang
+                            && coordinates.CurrentX + word.Width - endHang + rightSpacing + clonedTrailing <= actualLimitRight + LineFitTolerance
+                            // It is not the last thing on its line when text that may not start a line follows, as in `aa,<b>bb</b>`.
+                            && await GluedRunWidthAfter(g, blockBox, b, wordIndex, looksPastTheBox, availableWidth - word.Width, lineLength,
+                                mayHyphenate) is 0d)
                         {
                             overflows = false;
                             word.HungEndWidth = endHang;
@@ -9130,14 +9174,6 @@ namespace PeachBrackets.Html.Dom
                             word.HungEndWidth = spaceHang;
                         }
 
-                        // hyphens:auto/manual: before giving up and wrapping the whole word, see if a
-                        // cached candidate break point (from ParseToWords - either an explicit soft
-                        // hyphen or an automatic Hyphenator suggestion) lets a hyphenated prefix
-                        // fit in the space remaining on the current line instead - gated by
-                        // hyphenate-limit-lines (no more than N consecutive hyphenated lines) and
-                        // hyphenate-limit-zone (only bother when skipping the hyphen would otherwise
-                        // leave more than the zone's worth of unfilled space on this line).
-                        var availableWidth = actualLimitRight - coordinates.CurrentX - rightSpacing - clonedTrailing;
                         var previousWord = coordinates.Line.Words.Count > 0
                             ? coordinates.Line.Words[^1]
                             : null;
@@ -9155,21 +9191,30 @@ namespace PeachBrackets.Html.Dom
                             previousWord, word, coordinates.TrailingRegionalIndicatorCount,
                             coordinates.TrailingGraphemeContext);
 
-                        // The boxes after this one are measured in their own style, which is not what a ::first-line rule gives them.
-                        var looksPastTheBox = blockBox.ResolvedFirstLineStyle is null || coordinates.Line != blockBox.LineBoxes[0];
                         // A word the line may end before takes with it the words after it that the line may not end before (css-text-3 section 5: a
                         // line breaks only at a soft wrap opportunity), so `中⦘`, where the ⦘ cannot start a line, wraps as a pair when the pair does
                         // not fit, rather than the ⦘ overflowing the line it was glued to.
-                        var gluedRunOverflows = !overflows && hasOrdinaryWrapBefore && b.WhiteSpacePermitsWrapping && !word.IsLineBreak
-                            && !word.IsSpaces && word.HungEndWidth == 0d && !IsAtLineStart(coordinates) && !word.SuppressWrapBefore
-                            && await GluedRunWidthAfter(g, blockBox, b, wordIndex, looksPastTheBox) is > 0d and var gluedRunWidth
+                        // A word that the line may only end inside, at a hyphen, is split there when they do not fit.
+                        var canMoveToTheNextLine = hasOrdinaryWrapBefore && !IsAtLineStart(coordinates);
+                        var gluedRunOverflows = !overflows && (canMoveToTheNextLine || word.HyphenationCandidates is { Count: > 0 })
+                            && b.WhiteSpacePermitsWrapping && !word.IsLineBreak
+                            && !word.IsSpaces && word.HungEndWidth == 0d && !word.SuppressWrapBefore
+                            && await GluedRunWidthAfter(g, blockBox, b, wordIndex, looksPastTheBox, availableWidth - word.Width, lineLength,
+                                mayHyphenate) is > 0d and var gluedRunWidth
                             && coordinates.CurrentX + word.Width + gluedRunWidth + rightSpacing + clonedTrailing
                                 > actualLimitRight + LineFitTolerance;
 
+                        // hyphens:auto/manual: before giving up and wrapping the whole word, see if a
+                        // cached candidate break point (from ParseToWords - either an explicit soft
+                        // hyphen or an automatic Hyphenator suggestion) lets a hyphenated prefix
+                        // fit in the space remaining on the current line instead - gated by
+                        // hyphenate-limit-lines (no more than N consecutive hyphenated lines) and
+                        // hyphenate-limit-zone (only bother when skipping the hyphen would otherwise
+                        // leave more than the zone's worth of unfilled space on this line).
                         if (!word.SuppressWrapBefore && (overflows || gluedRunOverflows) && !word.IsLineBreak && !wrapNoWrapBox &&
                             word.HyphenationCandidates is { Count: > 0 } &&
-                            IsWithinHyphenateLimitLines(blockBox, coordinates.ConsecutiveHyphenatedLines) &&
-                            IsWithinHyphenateLimitZone(blockBox, availableWidth, actualLimitRight - lineStartX) &&
+                            mayHyphenate &&
+                            IsWithinHyphenateLimitZone(blockBox, availableWidth, lineLength) &&
                             TryHyphenateWord(g, b, word, availableWidth, out var prefixWord, out var suffixWord))
                         {
                             b.Words[wordIndex] = prefixWord!;
@@ -9200,7 +9245,8 @@ namespace PeachBrackets.Html.Dom
                             && !hasOrdinaryWrapBefore && isGraphemeBoundary
                             && AllowsOverflowWrapAtBoundary(previousWord, word);
                         var wrapping = (!word.SuppressWrapBefore
-                                && (word.IsLineBreak || wrapNoWrapBox || ((overflows || gluedRunOverflows) && hasOrdinaryWrapBefore)))
+                                && (word.IsLineBreak || wrapNoWrapBox || (overflows && hasOrdinaryWrapBefore)
+                                    || (gluedRunOverflows && canMoveToTheNextLine)))
                             || emergencyBoundaryWrap;
 
                         if (wrapping && coordinates.SuppressLeadingWrap && IsAtLineStart(coordinates))
@@ -10646,8 +10692,6 @@ namespace PeachBrackets.Html.Dom
         /// <summary>The width of the shortest part of <paramref name="word"/> a line can end after with a hyphen, or null when it cannot be hyphenated.</summary>
         private static double? ShortestHyphenatedPrefixWidth(Canvas g, CssBox b, CssRect word)
         {
-            if (word.HyphenationCandidates is not { Count: > 0 }) return null;
-
             var breakAt = HyphenationBreaksFromLast(b, word).LastOrDefault();
             return breakAt == 0
                 ? null
@@ -13224,8 +13268,9 @@ namespace PeachBrackets.Html.Dom
                     or UnicodeCategory.InitialQuotePunctuation or UnicodeCategory.FinalQuotePunctuation);
             if (!isStop && !isClosing) return 0d;
 
-            // "none" is nearly every block; reading it as a value for each one's first line was a large part of laying out a table of tens of thousands of rows.
-            if (blockBox.HangingPunctuation is not { Length: > 0 } declared
+            // The property applies to text, so an inline box can set its own. "none" is nearly every box; reading it as a value for each block's
+            // first line was a large part of laying out a table of tens of thousands of rows.
+            if (word.OwnerBox.HangingPunctuation is not { Length: > 0 } declared
                 || declared == "none"
                 || !HangingPunctuationGrammar.TryParse(declared, out var flags)) return 0d;
 
@@ -13245,7 +13290,52 @@ namespace PeachBrackets.Html.Dom
                 closes = inline.ParentBox is { } parent && ReferenceEquals(parent.Boxes[^1], inline);
             }
 
-            return g.MeasureString(rune.ToString(), owner.ActualFont, owner.ActualTextShapingFeatures).Width;
+            // In the font the word is set in, which is a fallback one when the box's own has no glyph for the character.
+            return g.MeasureString(rune.ToString(), CssBox.ResolveWordFont(word, owner), owner.ActualTextShapingFeatures).Width;
+        }
+
+        /// <summary>
+        /// <see cref="MeasureEndHang"/> for a word the line is still being filled with. <see cref="HangingPunctuationFlags.Last"/> hangs only
+        /// what ends the block, as the line it ends is the last one.
+        /// </summary>
+        private static double MeasureEndHangWhileFilling(Canvas g, CssBox blockBox, CssRect word)
+        {
+            var hang = MeasureEndHang(g, blockBox, word, HangingPunctuationFlags.AllowEnd | HangingPunctuationFlags.ForceEnd);
+            if (hang > 0d) return hang;
+
+            hang = MeasureEndHang(g, blockBox, word, HangingPunctuationFlags.Last);
+            return hang > 0d && EndsTheBlock(blockBox, word) ? hang : 0d;
+        }
+
+        /// <summary>Whether nothing but white space that is collapsed away follows <paramref name="word"/> in the lines of <paramref name="blockBox"/>.</summary>
+        private static bool EndsTheBlock(CssBox blockBox, CssRect word)
+        {
+            var box = word.OwnerBox;
+            if (HasContentFrom(box, box.Words.IndexOf(word) + 1, 0)) return false;
+
+            for (; !ReferenceEquals(box, blockBox) && box.ParentBox is { } parent; box = parent)
+            {
+                if (HasContentFrom(parent, parent.Words.Count, parent.IndexOfChild(box) + 1)) return false;
+            }
+
+            return true;
+
+            static bool HasContentFrom(CssBox box, int wordIndex, int childIndex)
+            {
+                for (var i = wordIndex; i < box.Words.Count; i++)
+                {
+                    if (!box.Words[i].IsSpaces || box.WhiteSpaceCollapse.Value != PeachBrackets.Css.WhiteSpaceCollapse.Collapse) return true;
+                }
+
+                for (var i = childIndex; i < box.Boxes.Count; i++)
+                {
+                    var child = box.Boxes[i];
+                    if (child.DerivedStyle.ActualDisplay == Keywords.None || child.IsOutOfFlow) continue;
+                    if (!IsPlainInline(child) || HasContentFrom(child, 0, 0)) return true;
+                }
+
+                return false;
+            }
         }
 
         /// <summary>
@@ -13294,8 +13384,6 @@ namespace PeachBrackets.Html.Dom
             }
 
             if (!closing.IsLineBreak && closing.HungEndWidth == 0d) closing.HungEndWidth = TrailingLetterSpacing(closing);
-
-            if (blockBox.HangingPunctuation is not { Length: > 0 }) return;
 
             var word = lineBox.Words[^1];
             if (word.IsSpaces || word.IsLineBreak || word.HungEndWidth > 0d) return;
