@@ -759,7 +759,8 @@ namespace PeachBrackets.Html.Dom
                     }
                     else if (ReferenceEquals(containingBlock, cell))
                     {
-                        positioned.PlaceAgainstFinalContainingBlockHeight(cell.ActualHeight);
+                        positioned.PlaceAgainstFinalContainingBlockHeight(
+                            _heightsPastTheirFragment?.TryGetValue(cell, out var height) is true ? height : cell.ActualHeight);
                     }
                 }
             }
@@ -791,21 +792,52 @@ namespace PeachBrackets.Html.Dom
         }
 
         /// <summary>
+        /// The height of each cell that ends in a later fragmentainer than its own box: one that finished before the row it is in did, or one whose
+        /// <c>rowspan</c> crosses a break. Its box closes at the foot of the fragmentainer its content ends in and the rest is stated apart from it
+        /// (<see cref="HtmlContainerInt.RecordContinuationShell"/>), so <see cref="CssBox.ActualHeight"/> is only its first part. Null until there is one.
+        /// </summary>
+        private Dictionary<CssBox, double>? _heightsPastTheirFragment;
+
+        /// <summary>The cells of the row laid out last that <see cref="AlignmentBottomFor"/> gave less than the row's whole height.</summary>
+        private readonly List<CssBox> _cellsHeldToTheirFirstBand = [];
+
+        /// <summary>
         /// Moves each absolutely positioned box whose containing block is <paramref name="cell"/> to where the cell's final height puts it, now that its
         /// row has given the cell that height (<see cref="CssBox.PlaceAgainstFinalContainingBlockHeight"/>: only the block axis moves, and nothing is laid
         /// out again).
         /// </summary>
         /// <param name="cell">a cell its row has just given its final height</param>
-        private static void PlaceBoxesAgainstTheCellsFinalHeight(CssBox cell)
+        /// <param name="rowBottom">
+        /// the bottom of the row that ends the cell, in document coordinates, or null to read the cell's own box. The cell's containing block is every
+        /// fragment of the cell together, and only the row knows where the last one ends (<see cref="_heightsPastTheirFragment"/>).
+        /// </param>
+        private void PlaceBoxesAgainstTheCellsFinalHeight(CssBox cell, double? rowBottom)
         {
             // Only a cell that is a containing block (positioned, or with layout or paint containment) has boxes placed against it.
             if (!DomUtils.FormsAbsoluteContainingBlock(cell)) return;
 
+            var height = cell.ActualHeight;
+            if (rowBottom - cell.Location.Y is { } wholeHeight && wholeHeight > height + 0.001)
+            {
+                height = wholeHeight;
+                (_heightsPastTheirFragment ??= new(ReferenceEqualityComparer.Instance))[cell] = height;
+            }
+
             foreach (var positioned in AbsolutelyPositionedIn(cell).ToList())
             {
-                if (ReferenceEquals(DomUtils.GetNearestPositionedAncestor(positioned), cell))
-                    positioned.PlaceAgainstFinalContainingBlockHeight(cell.ActualHeight);
+                if (!ReferenceEquals(DomUtils.GetNearestPositionedAncestor(positioned), cell)) continue;
+
+                var top = positioned.OwnGeometryTop();
+                positioned.PlaceAgainstFinalContainingBlockHeight(height);
+
+                // The move re-opens the pages that already held the box. One that held none, because it was first placed outside every page, can land
+                // on a page that is already emitted too.
+                if (Math.Abs(positioned.OwnGeometryTop() - top) > 0.001)
+                    _tableBox.HtmlContainer?.InvalidateEmittedFragmentainersReceiving(positioned);
             }
+
+            // A header cell that closes in the body is drawn from the snapshots its proxies took, and those were synced before its boxes moved.
+            if (_headerRowSpansCrossingIntoBody.ContainsKey(cell)) ResyncHeaderProxiesFor(cell);
         }
 
         /// <summary>
@@ -5045,7 +5077,9 @@ namespace PeachBrackets.Html.Dom
                 // The only way to pay that is to slice the row's own graphical representation, which is
                 // §4.3's last rung in as many words. Stated after the correction, because a row the
                 // correction moved fits the band it was moved to and has nothing to slice.
+                var rowBottom = cursor.MaxBottom;
                 var slicedRowBottom = SliceARowAcrossTheBandsItOverflows(container, row, cursor, rowTop);
+                StateTheRestOfTheCellsHeldToTheirFirstBand(container, cursor, rowTop, rowBottom, slicedRowBottom);
 
                 rowSlots[i] = slot;
                 rowTops[i] = rowTop;
@@ -7238,6 +7272,10 @@ namespace PeachBrackets.Html.Dom
 
             if (ownBottom <= double.MinValue) return null;
 
+            // Where every cell is shorter than the first band they are all held to it (AlignmentBottomFor), and then the row's own height is the
+            // only thing that says it goes on.
+            ownBottom = Math.Max(ownBottom, rowTop + RowHeightFloor(row));
+
             var depth = ownBottom - rowTop;
             if (depth <= 0) return null;
 
@@ -7327,6 +7365,45 @@ namespace PeachBrackets.Html.Dom
         }
 
         /// <summary>
+        /// States the part of each cell <see cref="AlignmentBottomFor"/> held to the row's first band in every later band the row overflows into, so
+        /// that its background and borders run to the end of the row (css-tables-3 §6.1) and its overflow is clipped there.
+        /// </summary>
+        /// <remarks>
+        /// Stated once the row is placed for good, and only for one too tall for any band: a row that would fit the next one may still be moved
+        /// there, with its table, and what was stated for it would stay behind.
+        /// </remarks>
+        /// <param name="container">the container holding this layout's emitter, null on a measurement run</param>
+        /// <param name="cursor">this pass's row cursor</param>
+        /// <param name="rowTop">where the row was placed</param>
+        /// <param name="rowBottom">the bottom it reached before it was sliced</param>
+        /// <param name="slicedRowBottom">what <see cref="SliceARowAcrossTheBandsItOverflows"/> returned for it</param>
+        private void StateTheRestOfTheCellsHeldToTheirFirstBand(
+            HtmlContainerInt? container, TableRowCursor cursor, double rowTop, double rowBottom, double? slicedRowBottom)
+        {
+            if (container is null || cursor.Stopped || _cellsHeldToTheirFirstBand.Count == 0) return;
+            if ((slicedRowBottom ?? rowBottom) - rowTop <= RoomForARowIn(container, cursor.SlotIndex + 1)) return;
+
+            foreach (var cell in _cellsHeldToTheirFirstBand)
+            {
+                if (slicedRowBottom is not { } ownBottom)
+                {
+                    StateSpanningCellContinuation(container, cell, cursor.SlotIndex, Grid(container).SlotEndingAt(rowBottom), rowBottom);
+                    continue;
+                }
+
+                // A sliced row is laid out in one piece and each strip of it drawn displaced, so the part is stated where the piece has it.
+                foreach (var band in BandsSpannedBy(container, rowTop, ownBottom - rowTop))
+                {
+                    if (band.Slot <= cursor.SlotIndex || band.Depth <= 0) continue;
+
+                    container.RecordContinuationShell(
+                        cell, band.Slot,
+                        new Rect(cell.Location.X, band.ContentTop - band.DrawShift, cell.ActualRight - cell.Location.X, band.Depth));
+                }
+            }
+        }
+
+        /// <summary>
         /// Discards the continuation geometry an earlier run of this table's row loop stated, from
         /// <paramref name="fromSlot"/> on or — with no slot — in every slot.
         /// </summary>
@@ -7383,6 +7460,8 @@ namespace PeachBrackets.Html.Dom
         /// <param name="cursor">where the row loop has got to; read and advanced</param>
         private async ValueTask LayoutBodyRow(Canvas g, CssBox row, double startX, TableRowCursor cursor)
         {
+            _cellsHeldToTheirFirstBand.Clear();
+
             // Issue #166's "leaks past the table's own subtree" symptom: a <tr> is never itself given a
             // PerformLayout/PerformLayoutPrologue call (only its cells are, in the loop below) - only
             // this engine ever positions a row, so nothing else ever sets its UsedPageName either, and
@@ -7412,6 +7491,10 @@ namespace PeachBrackets.Html.Dom
             }
 
             var rowMaxRight = cursor.MaxRight;
+
+            // Whether a cell can have a part in more than one fragmentainer that one coordinate space describes: not a vertical table, whose row loop
+            // never fragments, nor one in a multi-column column, where the next part of a cell is beside the first rather than below it.
+            var onThePageGrid = !_isVertical && _tableBox.HtmlContainer is { HasRealPageGrid: true, CurrentFragmentainer: { HasOwnBand: false } };
 
             // The next grid column this row's own Boxes list is expected to reach, absent any gap - see
             // the skip-forward below for why this can fall behind columnIndex.
@@ -7481,6 +7564,11 @@ namespace PeachBrackets.Html.Dom
                     // Still finished, and this pass's own record has to say so - see CarryForwardFinished
                     // for what a record that forgets costs.
                     cursor.CarryForwardFinished(cell);
+
+                    // Its content is done, but its own height can run on past the page it was placed on (a cell with a `height` beside one whose
+                    // text splits), and then the row is still that tall (CSS 2.1 §17.5.3), or the rows after it are drawn over the cell.
+                    if (onThePageGrid && GetRowSpan(cell) == 1 && cell is not CssSpacingBox && cell.ActualBottom > currentY)
+                        rowMaxBottom = Math.Max(rowMaxBottom, cell.ActualBottom);
 
                     // A rowspan placeholder reaches this arm too - LayoutBodyRow records every cell it
                     // enters as finished or not, spacers included - and states nothing here. It is
@@ -7674,10 +7762,25 @@ namespace PeachBrackets.Html.Dom
             // whose own content might still straddle a page boundary here) sees the final, floor-applied
             // value - mirroring the identical "raise, never shrink" carve-out ApplyHeight already gives a
             // table cell.
+            //
+            // A row that continues here from an earlier page has had part of its height there, so the height counts from where the row began, not
+            // from this page's top. Counted again from here, a 380pt row whose text split at 300pt came out 580pt tall.
             var rowHeightFloor = RowHeightFloor(row);
             if (rowHeightFloor > 0)
             {
-                rowMaxBottom = Math.Max(rowMaxBottom, currentY + rowHeightFloor);
+                var beganAt = currentY;
+                if (onThePageGrid)
+                {
+                    foreach (var cell in row.Boxes)
+                    {
+                        if (cell is CssSpacingBox || !(cursor.ResumedFromAnEarlierPass(cell) || cursor.FinishedOnAnEarlierPass(cell))) continue;
+
+                        beganAt = cell.Location.Y;
+                        break;
+                    }
+                }
+
+                rowMaxBottom = Math.Max(rowMaxBottom, beganAt + rowHeightFloor);
             }
 
             // Row baselines (CSS 2.1 §17.5.3 / css-tables-3 §7.8): a `vertical-align: baseline` cell
@@ -7833,6 +7936,15 @@ namespace PeachBrackets.Html.Dom
                     // arms rather than beside the FinishedCells guard above, because a spacer that stopped
                     // still has to align the cell it stands in for, and a spanning cell ending this row must
                     // reach CloseSpanningCell even where it also - falsely, for this row - answers resumed.
+                    //
+                    // One that ends here still runs to the bottom of the row's fragment, as every other cell of the row does (css-tables-3 §6.1), so its
+                    // background and borders do not stop at its last line.
+                    if (onThePageGrid && !stoppedCells.Contains(cell) && GetRowSpan(cell) == 1)
+                    {
+                        cell.ActualBottom = Math.Max(cell.ActualBottom, rowMaxBottom);
+                        (closedCells ??= []).Add(cell);
+                    }
+
                     continue;
                 }
                 else if (GetRowSpan(cell) == 1)
@@ -7842,6 +7954,7 @@ namespace PeachBrackets.Html.Dom
                     // there, not ActualBottom.
                     if (_isVertical) cell.ActualRight = rowMaxBottom;
                     else cell.ActualBottom = AlignmentBottomFor(cell, rowMaxBottom, cursor);
+                    if (!_isVertical && cell.ActualBottom < rowMaxBottom) _cellsHeldToTheirFirstBand.Add(cell);
                     CssLayoutEngine.ApplyCellVerticalAlignment(g, cell, _isVertical, rowBaselineAscent);
                     (closedCells ??= []).Add(cell);
                 }
@@ -7851,10 +7964,26 @@ namespace PeachBrackets.Html.Dom
             // height now, so the box is placed again against it (css-tables-3 §4.2). A table that finishes where it starts does this again once it is
             // done (ApplyRelativePartOffsetsAsync); a split one never reaches that pass, and its rows are emitted page by page, so it is done here,
             // before this row is emitted (issue #2598).
-            if (closedCells is not null)
+            //
+            // A row that stops in this fragmentainer has not ended, and neither has any cell of it: the containing block is all of a cell's fragments
+            // together (issue #2626). The pass that ends the row places the boxes of every cell in it, those an earlier pass finished among them.
+            if (!onThePageGrid)
             {
-                foreach (var cell in closedCells)
-                    PlaceBoxesAgainstTheCellsFinalHeight(cell);
+                foreach (var cell in closedCells ?? [])
+                    PlaceBoxesAgainstTheCellsFinalHeight(cell, rowBottom: null);
+            }
+            else if (stoppedCells.Count == 0)
+            {
+                foreach (var cell in closedCells ?? [])
+                    PlaceBoxesAgainstTheCellsFinalHeight(cell, rowMaxBottom);
+
+                // A row can be re-entered only because a cell spanning past it split, and then nothing of the row itself is here: it ended on the
+                // page its own cells did, and so did they.
+                double? continuedBottom = rowMaxBottom > currentY + 0.001 ? rowMaxBottom : null;
+                foreach (var (cell, _, _) in finishedCells)
+                {
+                    if (GetRowSpan(cell) == 1) PlaceBoxesAgainstTheCellsFinalHeight(cell, continuedBottom);
+                }
             }
 
             cursor.MaxRight = rowMaxRight;
@@ -7876,11 +8005,20 @@ namespace PeachBrackets.Html.Dom
             // here has to be undone when a placement is retracted, either - a shell is stated only for a
             // cell an *earlier pass* finished, those cells are named by the carried record, and a record
             // names only the row a continuation re-enters, which is the one row never retracted.
+            //
+            // A cell whose own height already brings its box into this fragmentainer needs no statement: the box itself is
+            // here, and it runs to the bottom of the row's fragment.
             if (finishedCells.Count > 0 && rowMaxBottom > currentY
                 && _tableBox.HtmlContainer is { } htmlContainer)
             {
                 foreach (var (cell, left, cellWidth) in finishedCells)
                 {
+                    if (onThePageGrid && GetRowSpan(cell) == 1 && cell.ActualBottom > currentY)
+                    {
+                        cell.ActualBottom = Math.Max(cell.ActualBottom, rowMaxBottom);
+                        continue;
+                    }
+
                     htmlContainer.RecordContinuationShell(
                         cell, cursor.SlotIndex, new Rect(left, currentY, cellWidth, rowMaxBottom - currentY));
                 }
